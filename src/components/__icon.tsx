@@ -1,0 +1,68 @@
+import __animation from "../assets/icons/animation.svg";
+import __arrow_left from "../assets/icons/arrow-left.svg";
+import __arrow_right from "../assets/icons/arrow-right.svg";
+import __capture from "../assets/icons/capture.svg";
+import __chevron_right from "../assets/icons/chevron-right-small.svg";
+import __chat from "../assets/icons/chat-bubble-7.svg";
+import __close from "../assets/icons/x.svg";
+import __gamecontroller from "../assets/icons/gamecontroller.svg";
+import __maximize from "../assets/icons/full-screen.svg";
+import __minimize from "../assets/icons/minus-small.svg";
+import __refresh from "../assets/icons/arrow-rotate-clockwise.svg";
+import __search from "../assets/icons/magnifying-glass.svg";
+import __settings from "../assets/icons/settings-slider-three.svg";
+import __shield from "../assets/icons/shield-check.svg";
+import __sidebar from "../assets/icons/sidebar-simple-left-wide.svg";
+import __target from "../assets/icons/target-2.svg";
+import __thumb_up from "../assets/icons/thumb-up-curved.svg";
+import __user from "../assets/icons/user.svg";
+import __visuals from "../assets/icons/eye-open.svg";
+
+const __icons = {
+
+  animation: __animation,
+  arrow_left: __arrow_left,
+  arrow_right: __arrow_right,
+  capture: __capture,
+  chat: __chat,
+  chevron_right: __chevron_right,
+  close: __close,
+  gamecontroller: __gamecontroller,
+  maximize: __maximize,
+  minimize: __minimize,
+  refresh: __refresh,
+  search: __search,
+  settings: __settings,
+  shield: __shield,
+  sidebar: __sidebar,
+  target: __target,
+  thumb_up: __thumb_up,
+  user: __user,
+  visuals: __visuals,
+
+} as const;
+
+export type icon_name = keyof typeof __icons;
+
+interface __icon_props {
+  class_name?: string;
+  dark?: boolean;
+  name: icon_name;
+}
+
+/**begin __icon */
+export function __Icon({ class_name = "", dark = false, name }: __icon_props) {
+
+  return (
+
+    <img
+      alt=""
+      aria-hidden="true"
+      className={`inline-block size-[18px] shrink-0 object-contain ${dark ? "opacity-70" : "brightness-0 invert opacity-60"} ${class_name}`}
+      draggable={false}
+      src={__icons[name]}
+    />
+
+  );
+
+}
