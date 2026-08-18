@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 
 import __background from "../../../assets/__login_background.png";
 import __logo from "../../../assets/__logo.svg";
+import __web_background from "../../../assets/__web_background.png";
 
 const __styles = {
 
@@ -16,7 +17,7 @@ const __styles = {
   __input: "h-[clamp(58px,8vh,82px)] w-full rounded-full border border-black/12 bg-white/20 px-7 text-center text-[clamp(17px,2vw,26px)] text-black outline-none placeholder:text-black/55 focus:border-black/30 focus:bg-white/35",
   __key_button: "flex h-[clamp(64px,10.4vh,120px)] w-full items-center justify-center rounded-full border border-black/10 bg-white/5 px-8 text-[clamp(20px,2.1vw,40px)] font-medium text-black shadow-[inset_0_1px_rgba(255,255,255,0.35)]",
   __logo: "h-auto w-[clamp(68px,8vw,112px)] brightness-0",
-  __page: "relative flex size-full min-h-[560px] min-w-[720px] items-start justify-center overflow-hidden bg-[#8eabef] pt-[7.8vh]",
+  __page: "relative flex size-full min-h-[560px] min-w-0 items-start justify-center overflow-hidden bg-[#8eabef] pt-[7.8vh]",
   __stack: "mt-[clamp(52px,9vh,108px)] grid w-[min(39%,600px)] min-w-[360px] gap-[clamp(34px,6.2vh,72px)] max-[760px]:w-[72%] max-[760px]:min-w-0",
   __submit: "h-[clamp(58px,8vh,82px)] rounded-full border-0 bg-[#0d0d0e] px-8 text-[clamp(17px,2vw,26px)] font-medium text-white",
   __title: "m-0 whitespace-nowrap text-[clamp(38px,4.2vw,70px)] font-medium tracking-[-0.045em] text-black",
@@ -33,6 +34,7 @@ export function __LoginPage({ on_login }: __login_page_props) {
   const [key_open, set_key_open]       = useState(false);
   const [license_key, set_license_key] = useState("");
   const [error, set_error]             = useState<string | null>(null);
+  const __background_src               = document.documentElement.dataset.host === "web" ? __web_background : __background;
 
   const handle_discord = () => {
 
@@ -70,7 +72,7 @@ export function __LoginPage({ on_login }: __login_page_props) {
   return (
 
     <motion.main className={__styles.__page} exit={{ opacity: 0 }}>
-      <img alt="" aria-hidden="true" className={__styles.__background} draggable={false} src={__background} />
+      <img alt="" aria-hidden="true" className={__styles.__background} draggable={false} src={__background_src} />
       <section aria-labelledby="login_title" className={__styles.__card}>
         <div className={__styles.__copy}>
           <img alt="Fatomic" className={__styles.__logo} draggable={false} src={__logo} />
