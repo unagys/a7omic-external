@@ -23,7 +23,7 @@ export function __Status({ state }: __status_props) {
 
   return (
 
-    <div className="flex min-h-9 items-center gap-2 whitespace-nowrap rounded-[11px] border border-white/[0.075] bg-[#2c2c2e] px-3 text-[10px] text-[#a1a1a3] shadow-[inset_0_1px_rgba(255,255,255,0.025)]">
+    <div className="flex min-h-8 items-center gap-2 whitespace-nowrap rounded-xl border border-border-button-default bg-background-tertiary-default px-3 text-[9px] text-text-secondary">
       <span className={`size-[7px] rounded-full ${dot_class}`} />
       <span>{label}</span>
       {state.target_version ? <span className="hidden">{state.target_version}</span> : null}
@@ -46,7 +46,7 @@ function __Affinity({ label, status }: __affinity_props) {
 
   return (
 
-    <div className="grid grid-cols-[minmax(90px,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-[11px] border border-white/[0.075] bg-[#2c2c2e] px-3 py-2.5 text-[10px] text-[#a1a1a3] first:mt-3.5">
+    <div className="grid grid-cols-[minmax(90px,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-xl border border-border-button-default bg-background-tertiary-default px-3 py-2.5 text-[10px] text-text-secondary first:mt-3.5">
       <span>{label}</span>
       <strong className="font-semibold text-emerald-300">{state}</strong>
       <code className="font-mono text-[9px] text-text-tertiary">0x{status.affinity.toString(16).padStart(8, "0")}</code>
@@ -66,7 +66,7 @@ export function __StreamproofStatus({ status }: __streamproof_status_props) {
 
   return (
 
-    <div aria-label="Stream proof diagnostics" className="grid gap-2 border-t border-white/[0.055] px-4 pb-3.5">
+    <div aria-label="Stream proof diagnostics" className="grid gap-2 border-t border-[#2a2d35] px-4 pb-3.5">
       <__Affinity label="Menu window" status={status.menu} />
       <__Affinity label="Overlay window" status={status.overlay} />
     </div>

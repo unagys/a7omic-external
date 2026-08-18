@@ -12,7 +12,6 @@ const __key_names: Readonly<Record<number, string>> = {
   18: "Alt",
   27: "Escape",
   32: "Space",
-  45: "Insert",
 };
 
 function get_key_name(key: number) {
@@ -77,10 +76,10 @@ export function __Keybind({ label, on_change, value }: __keybind_props) {
 
   return (
 
-    <div className="flex min-h-[54px] items-center justify-between gap-[18px] px-4">
-      <span className="text-[13px] font-medium text-[#dededf]">{label}</span>
+    <div className="flex min-h-[54px] items-center justify-between gap-[18px] border-t border-[#2a2d35] px-4 first:border-t-0">
+      <span className="text-xs font-medium text-text-primary">{label}</span>
       <button
-        className={`h-8 w-fit cursor-pointer rounded-[9px] border bg-[#2c2c2e] px-2.5 text-[11px] shadow-[inset_0_1px_rgba(255,255,255,0.025)] ${waiting ? "border-amber-500/60 text-amber-300" : "border-white/[0.075] text-[#e6e6e7]"}`}
+        className={`min-h-9 min-w-24 cursor-pointer rounded-xl border bg-background-tertiary-default px-3 py-1 text-[11px] ${waiting ? "border-amber-500/60 text-amber-300" : "border-border-button-default text-text-primary"}`}
         onClick={() => set_waiting(true)}
         type="button"
       >
