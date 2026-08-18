@@ -1,21 +1,29 @@
-# A7omic External Frontend
+# A7omic External
 
-Frontend-only React interface for A7omic External.
+React interface for A7omic External with a Tauri macOS application shell.
 
 ## Requirements
 
 - Bun 1.2 or newer
-- macOS, Windows, or Linux
+- Rust stable
+- Xcode Command Line Tools on macOS
 
-## Development on macOS
+## Run the macOS app
 
 ```bash
-brew install oven-sh/bun/bun
 bun install
+bun run app:dev
+```
+
+This starts Vite and opens the native Fatomic window through Tauri.
+
+## Web preview
+
+```bash
 bun run dev
 ```
 
-Open [http://localhost:1420](http://localhost:1420).
+Open [http://localhost:1420](http://localhost:1420) for the browser-only preview.
 
 ## Validation
 
@@ -23,11 +31,9 @@ Open [http://localhost:1420](http://localhost:1420).
 bun run typecheck
 bun run test
 bun run build
+bun run app:build
 ```
 
 ## Scope
 
-This repository contains frontend code only. Native runtime code, process logic, Rust, C++, offsets, binaries, and Tauri backend sources are intentionally excluded.
-
-The UI can run directly in a browser for design work on macOS. Tauri bridge calls degrade safely when the native runtime is unavailable.
-
+The `src-tauri` directory provides the macOS shell and window configuration. Native runtime commands are supplied separately; the frontend bridge degrades safely when those commands are unavailable.
