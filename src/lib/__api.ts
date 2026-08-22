@@ -1,7 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { app_state_dto, settings_patch } from "./__types";
+import type {
+  app_state_dto,
+  ball_telemetry_dto,
+  combat_state_dto,
+  config_entry_dto,
+  feature_notice_dto,
+  fastflag_state_dto,
+  player_mods_state_dto,
+  ranked_tracker_state_dto,
+  recorder_state_dto,
+  settings_patch,
+  workspace_page_dto,
+  workspace_scan_dto,
+} from "./__types";
 
 export async function get_app_state(): Promise<app_state_dto> {
 
@@ -27,8 +40,140 @@ export async function shutdown(): Promise<void> {
 
 }
 
+export async function rescan_game(): Promise<void> {
+
+  await invoke("rescan_game");
+
+}
+
+export async function eject_game(): Promise<void> {
+
+  await invoke("eject_game");
+
+}
+
+export async function list_configs(): Promise<config_entry_dto[]> {
+
+  return invoke<config_entry_dto[]>("list_configs");
+
+}
+
+export async function save_config(name: string): Promise<void> {
+
+  await invoke("save_config", { name });
+
+}
+
+export async function load_config(name: string): Promise<app_state_dto> {
+
+  return invoke<app_state_dto>("load_config", { name });
+
+}
+
+export async function delete_config(name: string): Promise<void> {
+
+  await invoke("delete_config", { name });
+
+}
+
+export async function set_config_auto_load(name: string | null): Promise<void> {
+
+  await invoke("set_config_auto_load", { name });
+
+}
+
+export async function scan_workspace(): Promise<workspace_scan_dto> {
+
+  return invoke<workspace_scan_dto>("scan_workspace");
+
+}
+
+export async function get_workspace_nodes(
+  generation: number,
+  parent_id: string | null,
+  query: string,
+  offset = 0,
+  limit = 100,
+): Promise<workspace_page_dto> {
+
+  return invoke<workspace_page_dto>("get_workspace_nodes", {
+    generation,
+    limit,
+    offset,
+    parentId: parent_id,
+    query: query || null,
+  });
+
+}
+
+export async function export_workspace_dump(generation: number): Promise<string> {
+
+  return invoke<string>("export_workspace_dump", { generation });
+
+}
+
+export async function start_gameplay_recording(): Promise<recorder_state_dto> {
+
+  return invoke<recorder_state_dto>("start_gameplay_recording");
+
+}
+
+export async function stop_gameplay_recording(): Promise<recorder_state_dto> {
+
+  return invoke<recorder_state_dto>("stop_gameplay_recording");
+
+}
+
+export async function get_gameplay_recorder_state(): Promise<recorder_state_dto> {
+
+  return invoke<recorder_state_dto>("get_gameplay_recorder_state");
+
+}
+
 export async function listen_state(callback: (state: app_state_dto) => void): Promise<UnlistenFn> {
 
   return listen<app_state_dto>("app://state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_ball_state(callback: (state: ball_telemetry_dto) => void): Promise<UnlistenFn> {
+
+  return listen<ball_telemetry_dto>("app://ball-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_combat_state(callback: (state: combat_state_dto) => void): Promise<UnlistenFn> {
+
+  return listen<combat_state_dto>("app://combat-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_feature_notice(callback: (notice: feature_notice_dto) => void): Promise<UnlistenFn> {
+
+  return listen<feature_notice_dto>("app://feature-notice", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_player_mods_state(callback: (state: player_mods_state_dto) => void): Promise<UnlistenFn> {
+
+  return listen<player_mods_state_dto>("app://player-mods-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_fastflags_state(callback: (state: fastflag_state_dto) => void): Promise<UnlistenFn> {
+
+  return listen<fastflag_state_dto>("app://fastflags-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_ranked_tracker_state(callback: (state: ranked_tracker_state_dto) => void): Promise<UnlistenFn> {
+
+  return listen<ranked_tracker_state_dto>("app://ranked-tracker-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_recorder_state(callback: (state: recorder_state_dto) => void): Promise<UnlistenFn> {
+
+  return listen<recorder_state_dto>("app://recorder-state", ({ payload }) => callback(payload));
 
 }

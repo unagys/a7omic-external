@@ -1,13 +1,18 @@
 import __animation from "../assets/icons/animation.svg";
 import __arrow_left from "../assets/icons/arrow-left.svg";
 import __arrow_right from "../assets/icons/arrow-right.svg";
+import __ball from "../assets/icons/ball.svg";
 import __capture from "../assets/icons/capture.svg";
 import __chevron_right from "../assets/icons/chevron-right-small.svg";
 import __chat from "../assets/icons/chat-bubble-7.svg";
+import __cloud from "../assets/icons/cloud.svg";
 import __close from "../assets/icons/x.svg";
+import __flag from "../assets/icons/flag.svg";
+import __folder from "../assets/icons/folder.svg";
 import __gamecontroller from "../assets/icons/gamecontroller.svg";
 import __maximize from "../assets/icons/full-screen.svg";
 import __minimize from "../assets/icons/minus-small.svg";
+import __mouse_click from "../assets/icons/mouse-click.svg";
 import __refresh from "../assets/icons/arrow-rotate-clockwise.svg";
 import __search from "../assets/icons/magnifying-glass.svg";
 import __settings from "../assets/icons/settings-slider-three.svg";
@@ -23,13 +28,18 @@ const __icons = {
   animation: __animation,
   arrow_left: __arrow_left,
   arrow_right: __arrow_right,
+  ball: __ball,
   capture: __capture,
   chat: __chat,
   chevron_right: __chevron_right,
+  cloud: __cloud,
   close: __close,
+  flag: __flag,
+  folder: __folder,
   gamecontroller: __gamecontroller,
   maximize: __maximize,
   minimize: __minimize,
+  mouse_click: __mouse_click,
   refresh: __refresh,
   search: __search,
   settings: __settings,

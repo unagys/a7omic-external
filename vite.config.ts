@@ -3,6 +3,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  base: "./",
+  build: {
+    assetsInlineLimit: 0,
+  },
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {

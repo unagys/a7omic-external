@@ -1,38 +1,66 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent as react_mouse_event } from "react";
 
-import __background from "../../../assets/__login_background.png";
+import __card_background from "../../../assets/__login_intro_background.png";
+import __discord from "../../../assets/icons/central-icons-fill/discord.svg";
 import __logo from "../../../assets/__logo.svg";
 
 const __styles = {
 
-  __back: "border-0 bg-transparent px-5 py-2 text-sm font-medium text-black/55 hover:text-black",
-  __background: "pointer-events-none absolute inset-0 size-full object-cover",
-  __card: "relative flex min-h-full w-[82%] flex-col items-center overflow-hidden rounded-[clamp(42px,4.5vw,86px)] border border-white/60 bg-white/50 px-8 pb-16 pt-[clamp(140px,25.4vh,292px)] shadow-[inset_0_1px_1px_rgba(255,255,255,0.72),0_30px_90px_rgba(33,65,173,0.18)] backdrop-blur-[34px] backdrop-saturate-150 max-[760px]:w-[90%]",
-  __copy: "grid w-full justify-items-center gap-4 text-center",
-  __discord: "flex h-[clamp(64px,10.4vh,120px)] w-full items-center justify-center rounded-full border-0 bg-[#0d0d0e] px-8 text-[clamp(20px,2.1vw,40px)] font-medium text-white shadow-[0_10px_30px_rgba(0,0,0,0.12)]",
-  __error: "min-h-5 text-center text-sm font-medium text-[#9d2633]",
-  __form: "grid w-full gap-2",
-  __input: "h-[clamp(58px,8vh,82px)] w-full rounded-full border border-black/12 bg-white/20 px-7 text-center text-[clamp(17px,2vw,26px)] text-black outline-none placeholder:text-black/55 focus:border-black/30 focus:bg-white/35",
-  __key_button: "flex h-[clamp(64px,10.4vh,120px)] w-full items-center justify-center rounded-full border border-black/10 bg-white/5 px-8 text-[clamp(20px,2.1vw,40px)] font-medium text-black shadow-[inset_0_1px_rgba(255,255,255,0.35)]",
-  __logo: "h-auto w-[clamp(68px,8vw,112px)] brightness-0",
-  __page: "relative flex size-full min-h-[560px] min-w-[720px] items-start justify-center overflow-hidden bg-[#8eabef] pt-[7.8vh]",
-  __stack: "mt-[clamp(52px,9vh,108px)] grid w-[min(39%,600px)] min-w-[360px] gap-[clamp(34px,6.2vh,72px)] max-[760px]:w-[72%] max-[760px]:min-w-0",
-  __submit: "h-[clamp(58px,8vh,82px)] rounded-full border-0 bg-[#0d0d0e] px-8 text-[clamp(17px,2vw,26px)] font-medium text-white",
-  __title: "m-0 whitespace-nowrap text-[clamp(38px,4.2vw,70px)] font-medium tracking-[-0.045em] text-black",
+  __back: "w-fit border-0 bg-transparent px-1 py-1 text-[12px] font-medium text-white/70 hover:text-white",
+  __brand: "m-0 text-[clamp(34px,5.8vh,46px)] leading-[0.92] font-semibold tracking-[-0.065em] text-[#151515]",
+  __card: "relative aspect-[0.64] h-[min(680px,calc(100%-40px))] max-h-full w-auto max-w-[calc(100%-40px)] overflow-hidden rounded-[42px] bg-white",
+  __choice: "flex min-h-[52px] w-full items-center justify-between gap-4 border-0 bg-transparent p-0 text-left text-[clamp(18px,3vh,23px)] leading-[1.05] font-normal tracking-[-0.035em] text-white",
+  __choice_arrow: "grid size-[44px] shrink-0 place-items-center rounded-full bg-white text-[27px] leading-none font-normal text-[#607de4]",
+  __choice_copy: "flex min-w-0 items-center gap-2.5",
+  __discord_icon: "size-5 shrink-0 brightness-0 invert",
+  __error: "min-h-5 text-[11px] font-medium text-white/90",
+  __eyebrow: "m-0 text-[clamp(20px,3.2vh,27px)] leading-[1.03] font-normal tracking-[-0.04em] text-[#171717]",
+  __form: "grid w-full gap-2.5",
+  __input: "h-[50px] w-full rounded-[16px] border border-white/70 bg-white/80 px-4 text-[13px] font-medium text-[#18245a] shadow-[0_10px_30px_rgba(31,53,130,0.16)] outline-none placeholder:text-[#6878ad] focus:border-white focus:bg-white",
+  __intro: "grid gap-5",
+  __key_button: "w-fit rounded-full border border-white bg-white px-4 py-2.5 text-[12px] font-semibold text-[#151515] shadow-[0_8px_22px_rgba(30,50,120,0.14)] hover:bg-[#f4f4f4]",
+  __logo: "absolute top-9 right-8 w-[48px] brightness-0 opacity-[0.11]",
+  __page: "fixed inset-0 grid min-h-[560px] min-w-0 place-items-center overflow-hidden bg-transparent p-5 sm:p-7",
+  __primary: "flex min-h-[62px] w-full items-center justify-between gap-3 border-0 bg-transparent p-0 text-left text-[clamp(34px,6vh,52px)] leading-[0.9] font-semibold tracking-[-0.065em] text-white",
+  __primary_arrow: "grid size-[46px] shrink-0 place-items-center rounded-full bg-white text-[28px] leading-none font-normal text-[#607de4]",
+  __submit: "h-[50px] rounded-[16px] border border-white bg-white px-5 text-[13px] font-semibold text-[#263979] shadow-[0_10px_30px_rgba(31,53,130,0.2)]",
+  __tagline: "m-0 max-w-[280px] text-[clamp(20px,3.7vh,28px)] leading-[1.02] font-normal tracking-[-0.045em] text-white",
+  __top: "relative z-10 grid gap-2 px-[clamp(28px,5.2vh,40px)] pt-[clamp(32px,5.6vh,44px)]",
+  __visual: "pointer-events-none absolute inset-0 size-full object-cover",
+  __bottom: "absolute inset-x-0 bottom-0 z-10 px-[clamp(28px,5.2vh,40px)] pb-[clamp(38px,6.5vh,52px)]",
 
 } as const;
+
+type __login_stage = "intro" | "choices" | "license";
 
 interface __login_page_props {
   on_login: () => void;
 }
 
+async function start_dragging(event: react_mouse_event<HTMLElement>) {
+
+  if (event.button !== 0) return;
+  const target = event.target as HTMLElement;
+  if (target.closest("button, input, select, a")) return;
+  await getCurrentWindow().startDragging();
+
+}
+
 /**begin __login_page */
 export function __LoginPage({ on_login }: __login_page_props) {
 
-  const [key_open, set_key_open]       = useState(false);
+  const [stage, set_stage]             = useState<__login_stage>("intro");
   const [license_key, set_license_key] = useState("");
   const [error, set_error]             = useState<string | null>(null);
+
+  const handle_begin = () => {
+
+    set_error(null);
+    set_stage("choices");
+
+  };
 
   const handle_discord = () => {
 
@@ -56,75 +84,102 @@ export function __LoginPage({ on_login }: __login_page_props) {
   const handle_open_key = () => {
 
     set_error(null);
-    set_key_open(true);
+    set_stage("license");
 
   };
 
   const handle_back = () => {
 
     set_error(null);
-    set_key_open(false);
+    set_stage(stage === "license" ? "choices" : "intro");
 
   };
 
   return (
 
-    <motion.main className={__styles.__page} exit={{ opacity: 0 }}>
-      <img alt="" aria-hidden="true" className={__styles.__background} draggable={false} src={__background} />
-      <section aria-labelledby="login_title" className={__styles.__card}>
-        <div className={__styles.__copy}>
-          <img alt="Fatomic" className={__styles.__logo} draggable={false} src={__logo} />
-          <div className={__styles.__stack}>
-            <h1 className={__styles.__title} id="login_title">Welcome to Fatomic</h1>
-            <AnimatePresence initial={false} mode="wait">
-              {key_open ? (
-                <motion.form
-                  animate={{ opacity: 1, y: 0 }}
-                  className={__styles.__form}
-                  exit={{ opacity: 0, y: 8 }}
-                  initial={{ opacity: 0, y: 8 }}
-                  key="license"
-                  onSubmit={handle_key}
-                  transition={{ duration: 0.18 }}
-                >
-                  <input
-                    aria-label="License key"
-                    autoComplete="off"
-                    autoFocus
-                    className={__styles.__input}
-                    onChange={(event) => set_license_key(event.target.value)}
-                    placeholder="Enter license key"
-                    spellCheck={false}
-                    type="password"
-                    value={license_key}
-                  />
-                  <motion.button className={__styles.__submit} type="submit" whileHover={{ scale: 1.012 }} whileTap={{ scale: 0.985 }}>
-                    Continue
-                  </motion.button>
-                  <p aria-live="polite" className={__styles.__error}>{error ?? ""}</p>
-                  <motion.button className={__styles.__back} onClick={handle_back} type="button" whileTap={{ scale: 0.97 }}>
-                    Back
-                  </motion.button>
-                </motion.form>
-              ) : (
-                <motion.div
-                  animate={{ opacity: 1, y: 0 }}
-                  className="grid gap-[clamp(22px,4vh,48px)]"
-                  exit={{ opacity: 0, y: -8 }}
-                  initial={{ opacity: 0, y: -8 }}
-                  key="choices"
-                  transition={{ duration: 0.18 }}
-                >
-                  <motion.button className={__styles.__discord} onClick={handle_discord} type="button" whileHover={{ scale: 1.012 }} whileTap={{ scale: 0.985 }}>
-                    Continue with Discord
-                  </motion.button>
-                  <motion.button className={__styles.__key_button} onClick={handle_open_key} type="button" whileHover={{ backgroundColor: "rgba(255,255,255,0.16)" }} whileTap={{ scale: 0.985 }}>
-                    Enter license key
-                  </motion.button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+    <motion.main animate={{ opacity: 1 }} className={__styles.__page} data-login-page data-tauri-drag-region exit={{ opacity: 0 }} initial={{ opacity: 0 }} onMouseDown={(event) => void start_dragging(event).catch(() => undefined)} transition={{ duration: 0.38 }}>
+      <section aria-labelledby="login_title" className={__styles.__card} data-login-card>
+        <img alt="" aria-hidden="true" className={__styles.__visual} draggable={false} src={__card_background} />
+        <img alt="" aria-hidden="true" className={__styles.__logo} draggable={false} src={__logo} />
+
+        <header className={__styles.__top}>
+          <p className={__styles.__eyebrow}>Welcome to</p>
+          <h1 className={__styles.__brand} id="login_title">Atomic</h1>
+        </header>
+
+        <div className={__styles.__bottom}>
+          <AnimatePresence initial={false} mode="wait">
+            {stage === "intro" ? (
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                className={__styles.__intro}
+                exit={{ opacity: 0, y: -14 }}
+                initial={{ opacity: 0, y: 14 }}
+                key="intro"
+                transition={{ duration: 0.24 }}
+              >
+                <p className={__styles.__tagline}>Your edge, ready when you are.</p>
+                <motion.button className={__styles.__primary} onClick={handle_begin} type="button" whileHover={{ x: 4 }} whileTap={{ scale: 0.985 }}>
+                  <span>Get started</span>
+                  <span aria-hidden="true" className={__styles.__primary_arrow}>→</span>
+                </motion.button>
+              </motion.div>
+            ) : stage === "choices" ? (
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                className="grid gap-4"
+                exit={{ opacity: 0, y: -14 }}
+                initial={{ opacity: 0, y: 14 }}
+                key="choices"
+                transition={{ duration: 0.24 }}
+              >
+                <p className={__styles.__tagline}>Choose how you want to continue.</p>
+                <motion.button className={__styles.__choice} onClick={handle_discord} type="button" whileHover={{ x: 4 }} whileTap={{ scale: 0.985 }}>
+                  <span className={__styles.__choice_copy}>
+                    <img alt="" aria-hidden="true" className={__styles.__discord_icon} draggable={false} src={__discord} />
+                    <span>Continue with Discord</span>
+                  </span>
+                  <span aria-hidden="true" className={__styles.__choice_arrow}>→</span>
+                </motion.button>
+                <motion.button className={__styles.__key_button} onClick={handle_open_key} type="button" whileTap={{ scale: 0.975 }}>
+                  Enter license key
+                </motion.button>
+                <motion.button className={__styles.__back} onClick={handle_back} type="button" whileTap={{ scale: 0.97 }}>
+                  Back
+                </motion.button>
+              </motion.div>
+            ) : (
+              <motion.form
+                animate={{ opacity: 1, y: 0 }}
+                className={__styles.__form}
+                exit={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 14 }}
+                key="license"
+                onSubmit={handle_key}
+                transition={{ duration: 0.24 }}
+              >
+                <p className={__styles.__tagline}>Enter your license key.</p>
+                <input
+                  aria-label="License key"
+                  autoComplete="off"
+                  autoFocus
+                  className={__styles.__input}
+                  onChange={(event) => set_license_key(event.target.value)}
+                  placeholder="License key"
+                  spellCheck={false}
+                  type="password"
+                  value={license_key}
+                />
+                <motion.button className={__styles.__submit} type="submit" whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.985 }}>
+                  Continue
+                </motion.button>
+                <p aria-live="polite" className={__styles.__error}>{error ?? ""}</p>
+                <motion.button className={__styles.__back} onClick={handle_back} type="button" whileTap={{ scale: 0.97 }}>
+                  Back
+                </motion.button>
+              </motion.form>
+            )}
+          </AnimatePresence>
         </div>
       </section>
     </motion.main>

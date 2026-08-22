@@ -1,4 +1,9 @@
+import type { ReactNode } from "react";
+
+import { __SettingsToggle } from "./__settings_row";
+
 interface __toggle_props {
+  accessory?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   label: string;
@@ -7,27 +12,20 @@ interface __toggle_props {
 }
 
 /**begin __toggle */
-export function __Toggle({ checked, disabled = false, label, note, on_change }: __toggle_props) {
+export function __Toggle({ accessory, checked, disabled = false, label, note, on_change }: __toggle_props) {
 
   return (
 
-    <label className="flex min-h-[54px] cursor-pointer items-center justify-between gap-[18px] border-t border-[#2a2d35] px-4 first:border-t-0">
+    <div className="flex min-h-[62px] items-center justify-between gap-[18px] border-t border-white/[0.055] px-4 first:border-t-0">
       <span className="grid gap-[3px]">
-        <span className="text-xs font-medium text-text-primary">{label}</span>
-        {note ? <span className="max-w-[380px] text-[10px] leading-[1.45] text-text-tertiary">{note}</span> : null}
+        <span className="text-[13px] font-medium text-[#dededf]">{label}</span>
+        {note ? <span className="max-w-[420px] text-[11px] leading-[1.45] text-[#89898b]">{note}</span> : null}
       </span>
-      <input
-        aria-label={label}
-        checked={checked}
-        className="peer sr-only"
-        disabled={disabled}
-        onChange={(event) => on_change(event.currentTarget.checked)}
-        type="checkbox"
-      />
-      <span aria-hidden="true" className="flex h-6 w-10 shrink-0 items-center rounded-full border border-border-button-default bg-background-tertiary-default p-0.5 peer-checked:justify-end peer-checked:border-blue-400 peer-checked:bg-blue-500">
-        <span className="size-[18px] rounded-full bg-white shadow-[0_2px_5px_rgba(0,0,0,0.38)]" />
+      <span className="flex shrink-0 items-center gap-2" data-slot="toggle-controls">
+        {accessory}
+        <__SettingsToggle checked={checked} disabled={disabled} label={label} on_change={on_change} />
       </span>
-    </label>
+    </div>
 
   );
 

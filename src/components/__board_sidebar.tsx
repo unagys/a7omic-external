@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import __account_avatar from "../assets/__account_avatar.jpeg";
 import { __Icon, type icon_name } from "./__icon";
 
 export interface board_sidebar_item {
@@ -20,14 +21,16 @@ interface __board_sidebar_props {
 
 const __styles = {
 
-  __aside: "h-full shrink-0 overflow-hidden border-r border-white/[0.07] bg-[rgba(28,31,34,0.68)] shadow-[inset_-1px_0_rgba(255,255,255,0.02)] backdrop-blur-[24px] backdrop-saturate-150",
-  __footer: "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[11px] font-medium text-[#9a9da3] hover:bg-white/[0.06] hover:text-[#e8e9ea] [&>img]:size-4",
+  __aside: "h-full shrink-0 overflow-hidden bg-transparent",
+  __footer: "flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2 text-left hover:bg-white/[0.055]",
+  __footer_avatar: "size-8 shrink-0 rounded-full border border-white/[0.1] object-cover object-center shadow-[0_2px_8px_rgba(0,0,0,0.22)]",
+  __footer_copy: "grid min-w-0 gap-0.5 leading-none",
   __group: "grid gap-0.5",
-  __group_title: "mb-1 px-2.5 text-[9px] font-semibold text-[#73777e]",
-  __nav: "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-3 [scrollbar-width:none]",
-  __nav_item: "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 text-left text-[11px] font-medium text-[#96999f] hover:bg-white/[0.055] hover:text-[#e0e1e3] [&>img]:size-4",
-  __nav_item_active: "bg-[#45484d] text-[#f3f3f4] shadow-[inset_0_1px_rgba(255,255,255,0.055),0_3px_10px_rgba(0,0,0,0.12)] hover:bg-[#45484d] [&>img]:opacity-100",
-  __search: "flex h-9 items-center gap-2.5 rounded-[10px] border border-white/[0.07] bg-white/[0.035] px-3 text-[#777b82] shadow-[inset_0_1px_rgba(255,255,255,0.025),0_3px_12px_rgba(0,0,0,0.08)] focus-within:border-white/[0.12] focus-within:bg-white/[0.055] [&>img]:size-4",
+  __group_title: "mb-1.5 px-2.5 text-[11px] font-semibold text-[#85868a]",
+  __nav: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3.5 [scrollbar-width:none]",
+  __nav_item: "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[9px] border border-transparent bg-transparent px-2.5 text-left text-[12px] font-medium text-[#97989b] hover:bg-white/[0.05] hover:text-[#e7e7e8] [&>img]:size-[16px]",
+  __nav_item_active: "border-white/[0.035] !bg-[#4a4a4c] text-[#f4f4f4] shadow-[inset_0_1px_rgba(255,255,255,0.045)] hover:!bg-[#4a4a4c] [&>img]:opacity-100",
+  __search: "flex h-9 items-center gap-2.5 rounded-[10px] border border-white/[0.075] bg-white/[0.028] px-2.5 text-[#85868a] shadow-[inset_0_1px_rgba(255,255,255,0.025),0_3px_12px_rgba(0,0,0,0.08)] focus-within:border-white/[0.13] focus-within:bg-white/[0.045] [&>img]:size-4",
 
 } as const;
 
@@ -82,11 +85,11 @@ export function __BoardSidebar({ active_id, items, on_expand, on_select, visible
 
   return (
 
-    <motion.aside animate={{ opacity: visible ? 1 : 0, width: visible ? 210 : 0 }} aria-hidden={!visible} className={__styles.__aside} initial={false} transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}>
-      <div className="flex h-full w-[210px] flex-col px-2.5 pb-2 pt-3">
+    <motion.aside animate={{ opacity: visible ? 1 : 0, width: visible ? 232 : 0 }} aria-hidden={!visible} className={__styles.__aside} initial={false} transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}>
+      <div className="flex h-full w-[232px] flex-col px-3 pb-2.5">
         <label className={__styles.__search}>
           <__Icon name="search" />
-          <input ref={search_ref} aria-label="Search settings" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[11px] text-[#e2e3e5] outline-0 placeholder:text-[#7c8087] [&::-webkit-search-cancel-button]:hidden" onChange={(event) => set_query(event.currentTarget.value)} placeholder="Search.." tabIndex={visible ? 0 : -1} type="search" value={query} />
+          <input ref={search_ref} aria-label="Search settings" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[12px] text-[#e2e3e4] outline-0 placeholder:text-[#87888c] [&::-webkit-search-cancel-button]:hidden" onChange={(event) => set_query(event.currentTarget.value)} placeholder="Search.." tabIndex={visible ? 0 : -1} type="search" value={query} />
         </label>
 
         <nav aria-label="Feature sections" className={__styles.__nav}>
@@ -108,9 +111,12 @@ export function __BoardSidebar({ active_id, items, on_expand, on_select, visible
           {filtered_items.length === 0 ? <p className="px-2.5 py-3 text-[10px] text-[#70747b]">No matching settings</p> : null}
         </nav>
 
-        <button className={__styles.__footer} type="button">
-          <__Icon name="chat" />
-          <span>Send feedback</span>
+        <button aria-label="Account" className={__styles.__footer} type="button">
+          <img alt="Account avatar" className={__styles.__footer_avatar} draggable={false} src={__account_avatar} />
+          <span className={__styles.__footer_copy}>
+            <strong className="truncate text-[12px] font-medium text-[#d5d6d7]">{"{Display_Name}"}</strong>
+            <span className="truncate text-[10px] text-[#818388]">Expire until...</span>
+          </span>
         </button>
       </div>
     </motion.aside>
