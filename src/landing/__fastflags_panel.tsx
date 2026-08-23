@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
+import { __Slider } from "../components/__slider";
 import { __Toggle } from "../components/__toggle";
 import { listen_fastflags_state } from "../lib/__api";
 import type { fastflag_settings, fastflag_state_dto, settings_patch } from "../lib/__types";
@@ -10,7 +11,9 @@ interface __fastflags_panel_props {
   settings: fastflag_settings;
 }
 
-const __presets: readonly { key: keyof fastflag_settings; label: string }[] = [
+type __preset_key = "fps_boost" | "gray_sky" | "force_region" | "lag_ball" | "disable_shadows" | "hide_gui" | "ping_boost" | "low_quality" | "display_roblox_fps" | "fps_ping_boost_streamable";
+
+const __presets: readonly { key: __preset_key; label: string }[] = [
 
   { key: "fps_boost", label: "FPS Boost" },
   { key: "gray_sky", label: "Gray Sky" },
@@ -86,6 +89,9 @@ export function __FastFlagsPanel({ patch, settings }: __fastflags_panel_props) {
           <section className={__styles.__section}>
             <h2 className={__styles.__section_title}>Blade Ball Presets</h2>
             <div className={__styles.__group}>
+              <__Toggle checked={settings.continuously_set_fastflags} label="Continuously Set FastFlags" note="Reapply enabled presets every five seconds after verified read-back writes." on_change={(continuously_set_fastflags) => patch({ fastflags: { continuously_set_fastflags } })} />
+              <__Slider label="Disable Shadows Value" max={21} min={0} on_change={(disable_shadows_value) => patch({ fastflags: { disable_shadows_value } })} value={settings.disable_shadows_value} />
+              <__Slider label="Low Quality Value" max={255} min={0} on_change={(low_quality_value) => patch({ fastflags: { low_quality_value } })} value={settings.low_quality_value} />
               {__presets.map((preset) => (
 
                 <__Toggle

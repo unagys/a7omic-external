@@ -64,6 +64,21 @@
     @apply m-0 size-full min-h-[560px] min-w-[720px] overflow-hidden;
   }
 
+  html[data-view="notifications"],
+  html[data-view="notifications"] body,
+  html[data-view="notifications"] #root {
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0;
+  }
+
+  html[data-view="notifications"][data-preview="true"],
+  html[data-view="notifications"][data-preview="true"] body,
+  html[data-view="notifications"][data-preview="true"] #root {
+    background: #121212 !important;
+  }
+
   button:focus-visible,
   input:focus-visible,
   select:focus-visible {

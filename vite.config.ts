@@ -15,6 +15,14 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    exclude: [
+      ".codex-temp/**",
+      "archive/**",
+      "v2_ui_beta/**",
+      "**/node_modules/**",
+      "**/dist/**",
+    ],
+    include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/__test_setup.ts"],
   },
 });

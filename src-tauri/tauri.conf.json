@@ -1,46 +1,44 @@
 {
-  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "$schema": "https://schema.tauri.app/config/2",
   "productName": "Fatomic",
-  "version": "0.1.0",
-  "identifier": "com.a7omic.fatomic",
+  "version": "1.0.0",
+  "identifier": "com.fatomic.desktop",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://localhost:1420",
     "beforeDevCommand": "bun run dev",
-    "beforeBuildCommand": "bun run build"
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
   },
   "app": {
-    "macOSPrivateApi": true,
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost"
+    },
     "windows": [
       {
+        "label": "main",
         "title": "Fatomic",
-        "width": 1180,
-        "height": 760,
+        "width": 940,
+        "height": 650,
         "minWidth": 720,
         "minHeight": 560,
+        "center": true,
         "decorations": false,
-        "transparent": true,
-        "shadow": true,
         "resizable": true,
-        "fullscreen": false
+        "transparent": true,
+        "backgroundColor": "#00000000",
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
       }
-    ],
-    "security": {
-      "csp": null
-    }
+    ]
   },
   "bundle": {
-    "active": true,
-    "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+    "active": false,
+    "resources": [
+      "assets/fastflags/*.json",
+      "assets/a7mc/releases/*/core.bin"
     ],
-    "android": {
-      "debugApplicationIdSuffix": ".debug"
-    }
+    "targets": "nsis"
   }
 }

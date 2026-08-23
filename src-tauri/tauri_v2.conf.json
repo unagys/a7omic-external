@@ -1,0 +1,28 @@
+{
+  "build": {
+    "beforeDevCommand": "bun run --cwd v2_ui_beta dev",
+    "devUrl": "http://localhost:1422",
+    "beforeBuildCommand": "bun run --cwd v2_ui_beta build",
+    "frontendDist": "../v2_ui_beta/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Fatomic v2 beta",
+        "width": 500,
+        "height": 176,
+        "minWidth": 500,
+        "minHeight": 176,
+        "decorations": false,
+        "resizable": false,
+        "transparent": true,
+        "backgroundColor": "#00000000",
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
+      }
+    ]
+  }
+}

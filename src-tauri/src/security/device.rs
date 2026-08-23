@@ -1,0 +1,373 @@
+use p256::PublicKey;
+use p256::ecdsa::Signature;
+use windows::Win32::Foundation::NTE_BAD_KEYSET;
+use windows::Win32::Security::Cryptography::{
+    BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDH_PUBLIC_P256_MAGIC, BCRYPT_ECDSA_PUBLIC_P256_MAGIC,
+    BCRYPT_KDF_RAW_SECRET, CERT_KEY_SPEC, MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_ECDH_P256_ALGORITHM,
+    NCRYPT_ECDSA_P256_ALGORITHM, NCRYPT_EXPORT_POLICY_PROPERTY, NCRYPT_FLAGS, NCRYPT_HANDLE,
+    NCRYPT_IMPL_HARDWARE_FLAG, NCRYPT_IMPL_TYPE_PROPERTY, NCRYPT_KEY_HANDLE, NCRYPT_PERSIST_FLAG,
+    NCRYPT_PKCS8_PRIVATE_KEY_BLOB, NCRYPT_PROV_HANDLE, NCRYPT_SECRET_HANDLE, NCRYPT_SILENT_FLAG,
+    NCryptCreatePersistedKey, NCryptDeriveKey, NCryptExportKey, NCryptFinalizeKey,
+    NCryptFreeObject, NCryptGetProperty, NCryptImportKey, NCryptOpenKey, NCryptOpenStorageProvider,
+    NCryptSecretAgreement, NCryptSetProperty, NCryptSignHash,
+};
+use windows::core::{HSTRING, PCWSTR};
+use zeroize::Zeroize;
+
+const __SIGN_KEY_NAME: &str = "A7MC.Device.Sign.P256.v1";
+const __WRAP_KEY_NAME: &str = "A7MC.Device.Wrap.P256.v1";
+const __P256_BYTES: usize = 32;
+const __ECC_BLOB_BYTES: usize = 8 + (__P256_BYTES * 2);
+const __P256_SPKI_PREFIX: [u8; 26] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
+    0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+
+struct ProviderHandle(NCRYPT_PROV_HANDLE);
+
+impl Drop for ProviderHandle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = NCryptFreeObject(self.0.into());
+        }
+    }
+}
+
+struct KeyHandle(NCRYPT_KEY_HANDLE);
+
+impl Drop for KeyHandle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = NCryptFreeObject(self.0.into());
+        }
+    }
+}
+
+struct SecretHandle(NCRYPT_SECRET_HANDLE);
+
+impl Drop for SecretHandle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = NCryptFreeObject(NCRYPT_HANDLE(self.0.0));
+        }
+    }
+}
+
+pub struct DeviceKeys {
+    sign: KeyHandle,
+    wrap: KeyHandle,
+    sign_spki: Vec<u8>,
+    wrap_spki: Vec<u8>,
+    _provider: ProviderHandle,
+}
+
+impl DeviceKeys {
+    pub fn load_or_create() -> Result<Self, String> {
+        let provider = open_platform_provider()?;
+        require_hardware_provider(provider.0)?;
+        let sign = open_or_create_key(
+            provider.0,
+            __SIGN_KEY_NAME,
+            NCRYPT_ECDSA_P256_ALGORITHM,
+            BCRYPT_ECDSA_PUBLIC_P256_MAGIC,
+        )?;
+        let wrap = open_or_create_key(
+            provider.0,
+            __WRAP_KEY_NAME,
+            NCRYPT_ECDH_P256_ALGORITHM,
+            BCRYPT_ECDH_PUBLIC_P256_MAGIC,
+        )?;
+        let sign_spki = export_spki(sign.0, BCRYPT_ECDSA_PUBLIC_P256_MAGIC)?;
+        let wrap_spki = export_spki(wrap.0, BCRYPT_ECDH_PUBLIC_P256_MAGIC)?;
+
+        Ok(Self {
+            sign,
+            wrap,
+            sign_spki,
+            wrap_spki,
+            _provider: provider,
+        })
+    }
+
+    pub fn sign_spki(&self) -> &[u8] {
+        &self.sign_spki
+    }
+
+    pub fn wrap_spki(&self) -> &[u8] {
+        &self.wrap_spki
+    }
+
+    pub fn sign_hash(&self, hash: &[u8; 32]) -> Result<[u8; 64], String> {
+        let mut output = [0u8; 64];
+        let mut written = 0u32;
+        unsafe {
+            NCryptSignHash(
+                self.sign.0,
+                None,
+                hash,
+                Some(&mut output),
+                &mut written,
+                NCRYPT_SILENT_FLAG,
+            )
+            .map_err(|error| format!("device signature failed: {error}"))?;
+        }
+        if written as usize != output.len() {
+            output.zeroize();
+            return Err("device signature length is invalid".to_string());
+        }
+        normalize_signature(output)
+    }
+
+    pub fn derive_shared_x(&self, server_sec1: &[u8]) -> Result<[u8; 32], String> {
+        let public_blob = sec1_to_blob(server_sec1, BCRYPT_ECDH_PUBLIC_P256_MAGIC)?;
+        let mut public = NCRYPT_KEY_HANDLE::default();
+        unsafe {
+            NCryptImportKey(
+                self._provider.0,
+                None,
+                BCRYPT_ECCPUBLIC_BLOB,
+                None,
+                &mut public,
+                &public_blob,
+                NCRYPT_FLAGS(0),
+            )
+            .map_err(|error| format!("server wrap key import failed: {error}"))?;
+        }
+        let public = KeyHandle(public);
+        let mut secret = NCRYPT_SECRET_HANDLE::default();
+        unsafe {
+            NCryptSecretAgreement(self.wrap.0, public.0, &mut secret, NCRYPT_SILENT_FLAG)
+                .map_err(|error| format!("device key agreement failed: {error}"))?;
+        }
+        let secret = SecretHandle(secret);
+        let mut raw_little_endian = [0u8; 32];
+        let mut written = 0u32;
+        unsafe {
+            NCryptDeriveKey(
+                secret.0,
+                BCRYPT_KDF_RAW_SECRET,
+                None,
+                Some(&mut raw_little_endian),
+                &mut written,
+                0,
+            )
+            .map_err(|error| format!("device shared secret export failed: {error}"))?;
+        }
+        if written as usize != raw_little_endian.len() {
+            raw_little_endian.zeroize();
+            return Err("device shared secret length is invalid".to_string());
+        }
+
+        raw_little_endian.reverse();
+        Ok(raw_little_endian)
+    }
+}
+
+fn open_platform_provider() -> Result<ProviderHandle, String> {
+    let mut provider = NCRYPT_PROV_HANDLE::default();
+    unsafe {
+        NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0)
+            .map_err(|error| format!("TPM provider is unavailable: {error}"))?;
+    }
+    Ok(ProviderHandle(provider))
+}
+
+fn require_hardware_provider(provider: NCRYPT_PROV_HANDLE) -> Result<(), String> {
+    let flags = get_u32(provider.into(), NCRYPT_IMPL_TYPE_PROPERTY)?;
+    if flags & NCRYPT_IMPL_HARDWARE_FLAG == 0 {
+        return Err("TPM provider did not report hardware backing".to_string());
+    }
+    Ok(())
+}
+
+fn open_or_create_key(
+    provider: NCRYPT_PROV_HANDLE,
+    name: &str,
+    algorithm: PCWSTR,
+    expected_magic: u32,
+) -> Result<KeyHandle, String> {
+    let name = HSTRING::from(name);
+    let mut key = NCRYPT_KEY_HANDLE::default();
+    let opened = unsafe {
+        NCryptOpenKey(
+            provider,
+            &mut key,
+            &name,
+            CERT_KEY_SPEC(0),
+            NCRYPT_SILENT_FLAG,
+        )
+    };
+    let created = match opened {
+        Ok(()) => false,
+        Err(error) if error.code() == NTE_BAD_KEYSET => unsafe {
+            NCryptCreatePersistedKey(
+                provider,
+                &mut key,
+                algorithm,
+                &name,
+                CERT_KEY_SPEC(0),
+                NCRYPT_SILENT_FLAG,
+            )
+            .map_err(|error| format!("TPM key creation failed: {error}"))?;
+            true
+        },
+        Err(error) => return Err(format!("TPM key open failed: {error}")),
+    };
+
+    let key = KeyHandle(key);
+    if created {
+        set_u32(
+            key.0.into(),
+            NCRYPT_EXPORT_POLICY_PROPERTY,
+            0,
+            "export policy",
+        )?;
+        unsafe {
+            NCryptFinalizeKey(key.0, NCRYPT_SILENT_FLAG)
+                .map_err(|error| format!("TPM key finalization failed: {error}"))?;
+        }
+    }
+    if get_u32(key.0.into(), NCRYPT_EXPORT_POLICY_PROPERTY)? != 0 {
+        return Err("TPM private key is exportable".to_string());
+    }
+    require_private_export_blocked(key.0)?;
+    let blob = export_public_blob(key.0)?;
+    validate_blob(&blob, expected_magic)?;
+    Ok(key)
+}
+
+fn require_private_export_blocked(key: NCRYPT_KEY_HANDLE) -> Result<(), String> {
+    let mut size = 0u32;
+    let result = unsafe {
+        NCryptExportKey(
+            key,
+            None,
+            NCRYPT_PKCS8_PRIVATE_KEY_BLOB,
+            None,
+            None,
+            &mut size,
+            NCRYPT_FLAGS(0),
+        )
+    };
+    if result.is_ok() {
+        return Err("TPM private key export unexpectedly succeeded".to_string());
+    }
+    Ok(())
+}
+
+fn get_u32(handle: NCRYPT_HANDLE, property: PCWSTR) -> Result<u32, String> {
+    let mut output = [0u8; 4];
+    let mut written = 0u32;
+    unsafe {
+        NCryptGetProperty(
+            handle,
+            property,
+            Some(&mut output),
+            &mut written,
+            Default::default(),
+        )
+        .map_err(|error| format!("TPM property read failed: {error}"))?;
+    }
+    if written != 4 {
+        return Err("TPM property length is invalid".to_string());
+    }
+    Ok(u32::from_ne_bytes(output))
+}
+
+fn set_u32(handle: NCRYPT_HANDLE, property: PCWSTR, value: u32, field: &str) -> Result<(), String> {
+    unsafe {
+        NCryptSetProperty(handle, property, &value.to_ne_bytes(), NCRYPT_PERSIST_FLAG)
+            .map_err(|error| format!("TPM {field} write failed: {error}"))?;
+    }
+    Ok(())
+}
+
+fn export_public_blob(key: NCRYPT_KEY_HANDLE) -> Result<Vec<u8>, String> {
+    let mut size = 0u32;
+    unsafe {
+        NCryptExportKey(
+            key,
+            None,
+            BCRYPT_ECCPUBLIC_BLOB,
+            None,
+            None,
+            &mut size,
+            NCRYPT_FLAGS(0),
+        )
+        .map_err(|error| format!("TPM public key size failed: {error}"))?;
+    }
+    if size as usize != __ECC_BLOB_BYTES {
+        return Err("TPM public key size is invalid".to_string());
+    }
+    let mut output = vec![0u8; size as usize];
+    let mut written = 0u32;
+    unsafe {
+        NCryptExportKey(
+            key,
+            None,
+            BCRYPT_ECCPUBLIC_BLOB,
+            None,
+            Some(&mut output),
+            &mut written,
+            NCRYPT_FLAGS(0),
+        )
+        .map_err(|error| format!("TPM public key export failed: {error}"))?;
+    }
+    if written != size {
+        return Err("TPM public key export was truncated".to_string());
+    }
+    Ok(output)
+}
+
+fn export_spki(key: NCRYPT_KEY_HANDLE, expected_magic: u32) -> Result<Vec<u8>, String> {
+    blob_to_spki(&export_public_blob(key)?, expected_magic)
+}
+
+fn validate_blob(blob: &[u8], expected_magic: u32) -> Result<(), String> {
+    if blob.len() != __ECC_BLOB_BYTES {
+        return Err("P-256 public blob length is invalid".to_string());
+    }
+    let magic = u32::from_le_bytes(blob[0..4].try_into().unwrap());
+    let width = u32::from_le_bytes(blob[4..8].try_into().unwrap());
+    if magic != expected_magic || width != __P256_BYTES as u32 {
+        return Err("P-256 public blob header is invalid".to_string());
+    }
+    let mut sec1 = [0u8; 65];
+    sec1[0] = 4;
+    sec1[1..].copy_from_slice(&blob[8..]);
+    PublicKey::from_sec1_bytes(&sec1).map_err(|_| "P-256 public point is invalid".to_string())?;
+    Ok(())
+}
+
+fn blob_to_spki(blob: &[u8], expected_magic: u32) -> Result<Vec<u8>, String> {
+    validate_blob(blob, expected_magic)?;
+    let mut output = Vec::with_capacity(__P256_SPKI_PREFIX.len() + 65);
+    output.extend_from_slice(&__P256_SPKI_PREFIX);
+    output.push(4);
+    output.extend_from_slice(&blob[8..]);
+    Ok(output)
+}
+
+fn sec1_to_blob(sec1: &[u8], magic: u32) -> Result<Vec<u8>, String> {
+    if sec1.len() != 65 || sec1[0] != 4 {
+        return Err("server P-256 key must be uncompressed SEC1".to_string());
+    }
+    PublicKey::from_sec1_bytes(sec1)
+        .map_err(|_| "server P-256 public point is invalid".to_string())?;
+    let mut output = Vec::with_capacity(__ECC_BLOB_BYTES);
+    output.extend_from_slice(&magic.to_le_bytes());
+    output.extend_from_slice(&(__P256_BYTES as u32).to_le_bytes());
+    output.extend_from_slice(&sec1[1..]);
+    Ok(output)
+}
+
+fn normalize_signature(raw: [u8; 64]) -> Result<[u8; 64], String> {
+    let signature = Signature::from_slice(&raw)
+        .map_err(|_| "device signature scalar is invalid".to_string())?;
+    let normalized = signature.normalize_s().unwrap_or(signature);
+    Ok(normalized.to_bytes().into())
+}
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod device_tests;

@@ -38,6 +38,7 @@ describe("configs panel", () => {
       auto_load: false,
       modified_at_ms: 1_777_777_777_000,
       name: "Default",
+      profile: "blade_ball",
       size: 2048,
     }]);
     __load_config.mockReset().mockResolvedValue(undefined);

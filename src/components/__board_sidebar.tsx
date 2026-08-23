@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import __account_avatar from "../assets/__account_avatar.jpeg";
@@ -28,8 +28,10 @@ const __styles = {
   __group: "grid gap-0.5",
   __group_title: "mb-1.5 px-2.5 text-[11px] font-semibold text-[#85868a]",
   __nav: "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3.5 [scrollbar-width:none]",
+  __nav_item_shell: "relative isolate",
   __nav_item: "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[9px] border border-transparent bg-transparent px-2.5 text-left text-[12px] font-medium text-[#97989b] hover:bg-white/[0.05] hover:text-[#e7e7e8] [&>img]:size-[16px]",
-  __nav_item_active: "border-white/[0.035] !bg-[#4a4a4c] text-[#f4f4f4] shadow-[inset_0_1px_rgba(255,255,255,0.045)] hover:!bg-[#4a4a4c] [&>img]:opacity-100",
+  __nav_item_active: "relative z-10 border-white/[0.08] !bg-[#151719] text-[#f4f4f4] shadow-[0_0_0_1px_rgba(59,224,188,0.08),inset_0_1px_rgba(255,255,255,0.065),inset_0_0_18px_rgba(59,224,188,0.045)] hover:!bg-[#151719] [&>img]:opacity-100",
+  __nav_item_glow: "pointer-events-none absolute -inset-x-1.5 -inset-y-1 rounded-[12px] blur-[13px]",
   __search: "flex h-9 items-center gap-2.5 rounded-[10px] border border-white/[0.075] bg-white/[0.028] px-2.5 text-[#85868a] shadow-[inset_0_1px_rgba(255,255,255,0.025),0_3px_12px_rgba(0,0,0,0.08)] focus-within:border-white/[0.13] focus-within:bg-white/[0.045] [&>img]:size-4",
 
 } as const;
@@ -42,12 +44,23 @@ interface __nav_row_props {
 
 function __NavRow({ active, item, on_select }: __nav_row_props) {
 
+  const reduced_motion = useReducedMotion();
+
   return (
 
-    <button aria-current={active ? "page" : undefined} aria-label={item.label} className={`${__styles.__nav_item} ${active ? __styles.__nav_item_active : ""}`} onClick={() => on_select(item.id)} type="button">
-      <__Icon name={item.icon} />
-      <span className="truncate">{item.label}</span>
-    </button>
+    <div className={__styles.__nav_item_shell}>
+      <motion.span
+        animate={active ? reduced_motion ? { backgroundPosition: "50% 50%", opacity: 0.5 } : { backgroundPosition: ["0% 50%", "100% 50%", "0% 50%"], opacity: [0.42, 0.62, 0.42] } : { backgroundPosition: "50% 50%", opacity: 0 }}
+        className={__styles.__nav_item_glow}
+        initial={false}
+        style={{ backgroundImage: "linear-gradient(115deg, rgba(59,224,188,0.34), rgba(78,140,255,0.22) 48%, rgba(59,224,188,0.3))", backgroundSize: "220% 160%" }}
+        transition={active && !reduced_motion ? { duration: 8, ease: "easeInOut", repeat: Infinity } : { duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+      />
+      <button aria-current={active ? "page" : undefined} aria-label={item.label} className={`${__styles.__nav_item} ${active ? __styles.__nav_item_active : ""}`} onClick={() => on_select(item.id)} type="button">
+        <__Icon name={item.icon} />
+        <span className="truncate">{item.label}</span>
+      </button>
+    </div>
 
   );
 

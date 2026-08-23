@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { __ConfirmDialog } from "../components/__confirm_dialog";
 import { __SettingsToggle } from "../components/__settings_row";
 import { delete_config, list_configs, load_config, save_config, set_config_auto_load } from "../lib/__api";
-import type { config_entry_dto } from "../lib/__types";
+import type { config_entry_dto, game_profile } from "../lib/__types";
+
+interface __configs_panel_props {
+  profile?: game_profile;
+}
 
 const __styles = {
 
@@ -24,7 +28,7 @@ const __styles = {
 } as const;
 
 /**begin __configs_panel */
-export function __ConfigsPanel() {
+export function __ConfigsPanel({ profile = "blade_ball" }: __configs_panel_props) {
 
   const [configs, set_configs]       = useState<config_entry_dto[]>([]);
   const [name, set_name]             = useState("Default");
@@ -36,12 +40,12 @@ export function __ConfigsPanel() {
 
     void refresh_configs();
 
-  }, []);
+  }, [profile]);
 
   async function refresh_configs() {
 
     try {
-      set_configs(await list_configs());
+      set_configs((await list_configs()).filter((config) => config.profile === profile));
       set_error(null);
     } catch (next_error) {
       set_error(next_error instanceof Error ? next_error.message : String(next_error));
@@ -83,7 +87,7 @@ export function __ConfigsPanel() {
 
     <div className={__styles.__canvas}>
       <motion.div animate={{ opacity: 1, y: 0 }} className={__styles.__inner} initial={{ opacity: 0, y: 5 }} transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}>
-        <h1 className={__styles.__heading}>Configs</h1>
+        <h1 className={__styles.__heading}>{profile === "universal" ? "Universal" : "Blade Ball"} Configs</h1>
 
         <section className={__styles.__section}>
           <h2 className={__styles.__section_title}>Save Current Settings</h2>

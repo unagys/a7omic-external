@@ -236,7 +236,7 @@ export function __WorkspaceDebugPanel() {
 
             {scan ? (
               <div className={__styles.__summary}>
-                <span>{scan.total_nodes.toLocaleString()} nodes</span>
+              <span>{scan.total_nodes.toLocaleString("en-US")} nodes</span>
                 <span>{scan.direct_children} direct children</span>
                 <span>{scan.real_balls} real ball</span>
                 <span>{page?.total ?? 0} shown</span>

@@ -2,15 +2,26 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __App, __default_settings, __default_streamproof } from "./__app";
+import { __DesignPlayground } from "./__design_playground";
+import { __WorkspaceDebugPanel } from "./__workspace_debug_panel";
 
-const { __invoke, __start_dragging } = vi.hoisted(() => ({ __invoke: vi.fn(), __start_dragging: vi.fn() }));
+const { __invoke, __listeners, __start_dragging } = vi.hoisted(() => ({
+  __invoke: vi.fn(),
+  __listeners: new Map<string, (event: { payload: unknown }) => void>(),
+  __start_dragging: vi.fn(),
+}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: __invoke,
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn().mockResolvedValue(() => undefined),
+  listen: vi.fn((event: string, callback: (event: { payload: unknown }) => void) => {
+
+    __listeners.set(event, callback);
+    return Promise.resolve(() => __listeners.delete(event));
+
+  }),
 }));
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -24,11 +35,70 @@ vi.mock("@tauri-apps/api/window", () => ({
 async function unlock() {
 
   fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Enter license key" }));
   fireEvent.change(await screen.findByLabelText("License key"), { target: { value: "test-license" } });
   fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
   await screen.findByLabelText("Workspace canvas");
   await waitFor(() => expect(document.querySelector("[data-login-page]")).not.toBeInTheDocument());
+
+}
+
+function profile_app_state(profile: "blade_ball" | "universal" | null) {
+
+  return {
+    connection: profile ? "attached" : "searching",
+    error: null,
+    menu_open: true,
+    profile_error: null,
+    profile_status: profile ? "active" : "idle",
+    selected_game: profile,
+    settings: __default_settings,
+    streamproof: __default_streamproof,
+    target_pid: profile ? 7421 : null,
+    target_version: profile ? "version-test" : null,
+  };
+
+}
+
+function auth_state(status: "active" | "expired" | "signed_out") {
+
+  return {
+    status,
+    session_id: status === "active" ? "22222222-2222-4222-8222-222222222222" : null,
+    device_id: status === "active" ? "33333333-3333-4333-8333-333333333333" : null,
+    release_id: status === "active" ? "44444444-4444-4444-8444-444444444444" : null,
+    build_id: status === "active" ? "a7mc-test" : null,
+    generation: status === "active" ? "1" : null,
+    expires_at_s: status === "active" ? "1787418090" : null,
+    failure_code: status === "expired" ? "lease_expired" : null,
+    retryable: false,
+  };
+
+}
+
+const __profile_catalog = [
+
+  { availability: "available", label: "Blade Ball", profile: "blade_ball", reason: null },
+  { availability: "available", label: "Universal", profile: "universal", reason: null },
+  { availability: "unavailable", label: "Violence District", profile: "violence_district", reason: "runtime is not implemented yet" },
+  { availability: "unavailable", label: "Hypershoot", profile: "hypershoot", reason: "runtime is not implemented yet" },
+
+] as const;
+
+async function choose_blade_ball() {
+
+  fireEvent.click(screen.getByRole("button", { name: "Select Blade Ball" }));
+  await waitFor(() => expect(__invoke).toHaveBeenCalledWith("select_game_profile", { profile: "blade_ball" }));
+  const autoparry = await screen.findByRole("button", { name: "Autoparry" });
+
+  fireEvent.click(autoparry);
+  await screen.findByRole("heading", { name: "Auto Parry", level: 1 });
+
+}
+
+async function unlock_blade_ball() {
+
+  await unlock();
+  await choose_blade_ball();
 
 }
 
@@ -37,7 +107,18 @@ describe("app", () => {
   beforeEach(() => {
 
     __invoke.mockReset();
-    __invoke.mockResolvedValue(undefined);
+    __listeners.clear();
+    __invoke.mockImplementation((command: string, args?: { profile?: "blade_ball" | "universal" | null }) => {
+
+      if (command === "select_game_profile") return Promise.resolve(profile_app_state(args?.profile ?? null));
+      if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
+      if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "list_game_profiles") return Promise.resolve(__profile_catalog);
+      if (command === "login_with_license") return Promise.resolve(auth_state("active"));
+      if (command === "sign_out") return Promise.resolve(auth_state("signed_out"));
+      return Promise.resolve(undefined);
+
+    });
     __start_dragging.mockReset();
     __start_dragging.mockResolvedValue(undefined);
 
@@ -55,19 +136,25 @@ describe("app", () => {
     fireEvent.mouseDown(document.querySelector("[data-login-card]")!, { button: 0 });
     await waitFor(() => expect(__start_dragging).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
-    expect(await screen.findByRole("button", { name: "Continue with Discord" })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Enter license key" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Enter a license key to continue.")).toBeInTheDocument();
 
   });
 
-  it("shows Auto Parry by default and settings only on the settings tab", async () => {
+  it("starts on the game selector and keeps settings available without a profile", async () => {
 
     render(<__App />);
     await unlock();
 
-    expect(screen.getByRole("heading", { name: "Auto Parry", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Choose a game profile", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select Universal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select Blade Ball" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Violence District unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hypershoot unavailable" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Violence District unavailable" }));
+    expect(__invoke).not.toHaveBeenCalledWith("select_game_profile", { profile: "violence_district" });
+    expect(screen.queryByRole("button", { name: "Autoparry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aimbot" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByLabelText("Workspace canvas")).not.toBeEmptyDOMElement();
     expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
@@ -109,7 +196,7 @@ describe("app", () => {
     }));
 
     fireEvent.click(screen.getByRole("tab", { name: "Game" }));
-    expect(screen.getByRole("heading", { name: "Game" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Workspace canvas")).getByRole("heading", { name: "Game" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Fast Loading" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("switch", { name: "Auto Select Game" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: "Rescan" })).toHaveClass("h-7", "border-0", "bg-transparent");
@@ -128,24 +215,26 @@ describe("app", () => {
     expect(screen.getByText("Copyright © 2026 Atomic LancarJaya")).toBeInTheDocument();
     expect(screen.getByText("Made with love by 7Kim")).toBeInTheDocument();
     expect(screen.queryByText("Authorized test target")).not.toBeInTheDocument();
-    for (const tab of ["Autoparry", "External 2 Logic", "Triggerbot", "Ability Triggerbot", "Auto Spam", "Manual Spam", "Ball Stats", "ESP", "Player Mods", "FastFlags", "Ranked Tracker", "Settings", "Configs", "Workspace Debug", "Design Playground"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Game Selector" }));
+    await choose_blade_ball();
+    for (const tab of ["Game Selector", "Autoparry", "External 2 Logic", "Triggerbot", "Ability Triggerbot", "Auto Spam", "Manual Spam", "Ball Stats", "ESP", "Player Mods", "FastFlags", "Ranked Tracker", "Settings", "Configs"]) {
       expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
     }
-    for (const unfinished of ["Player", "Cloud"]) {
+    for (const unfinished of ["Player", "Cloud", "Workspace Debug", "Design Playground"]) {
       expect(screen.queryByRole("button", { name: unfinished })).not.toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Settings" })).toHaveClass("h-8");
     expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
     expect(screen.getByAltText("Account avatar")).toBeInTheDocument();
-    expect(screen.getAllByText("{Display_Name}")).toHaveLength(2);
-    expect(screen.getAllByText("Expire until...")).toHaveLength(2);
+    expect(screen.getAllByText("{Display_Name}")).toHaveLength(1);
+    expect(screen.getAllByText("Expire until...")).toHaveLength(1);
 
   });
 
   it("matches the reference Auto Parry settings surface", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
 
     expect(screen.getByRole("heading", { name: "General" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Auto Parry" })).toHaveAttribute("aria-checked", "false");
@@ -181,10 +270,46 @@ describe("app", () => {
 
   });
 
-  it("renders and patches the original combat panels", async () => {
+  it("does not invent selectable profiles when the catalog fails", async () => {
+
+    __invoke.mockImplementation((command: string) => {
+
+      if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
+      if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "login_with_license") return Promise.resolve(auth_state("active"));
+      if (command === "list_game_profiles") return Promise.reject(new Error("catalog offline"));
+      return Promise.resolve(undefined);
+
+    });
+    render(<__App />);
+    await unlock();
+
+    expect(await screen.findByText("Profile catalog unavailable: catalog offline")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Select Blade Ball" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Select Universal" })).not.toBeInTheDocument();
+    expect(__invoke.mock.calls.some(([command]) => command === "select_game_profile")).toBe(false);
+
+  });
+
+  it("passes the exact license to native auth and closes on lease expiry", async () => {
 
     render(<__App />);
     await unlock();
+
+    expect(__invoke).toHaveBeenCalledWith("login_with_license", { license: "test-license" });
+    await waitFor(() => expect(__listeners.has("app://auth-state")).toBe(true));
+    __listeners.get("app://auth-state")?.({ payload: auth_state("expired") });
+
+    expect(await screen.findByRole("heading", { name: "Atomic" })).toBeInTheDocument();
+    expect(document.querySelector("[data-login-page]")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace canvas")).not.toBeInTheDocument();
+
+  });
+
+  it("renders and patches the original combat panels", async () => {
+
+    render(<__App />);
+    await unlock_blade_ball();
 
     fireEvent.click(screen.getByRole("button", { name: "Triggerbot" }));
     expect(screen.getByRole("heading", { name: "Triggerbot", level: 1 })).toBeInTheDocument();
@@ -237,7 +362,7 @@ describe("app", () => {
   it("wires the recovered Blade Ball panels without faking live support", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
 
     fireEvent.click(screen.getByRole("button", { name: "External 2 Logic" }));
     expect(screen.getByRole("heading", { name: "External 2 Logic", level: 1 })).toBeInTheDocument();
@@ -288,73 +413,151 @@ describe("app", () => {
 
   });
 
-  it("starts and stops the native gameplay recorder", async () => {
+  it("opens Universal only after the backend acknowledges the profile", async () => {
 
-    const idle = {
-      status: "idle",
-      session_id: null,
-      directory: null,
-      started_at_ms: null,
-      elapsed_ms: 0,
-      sample_count: 0,
-      event_count: 0,
-      death_count: 0,
-      bytes_written: 0,
-      video_running: false,
-      error: null,
-    };
+    render(<__App />);
+    await unlock();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("select_game_profile", { profile: "universal" }));
+    expect(await screen.findByRole("button", { name: "Aimbot" })).toBeInTheDocument();
+    for (const tab of ["Game Selector", "Aimbot", "Triggerbot", "ESP", "Player Mods", "FastFlags", "Configs", "Settings"]) {
+      expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "Autoparry" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aimbot" }));
+    expect(screen.getByRole("heading", { name: "Universal Aimbot", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Aimbot" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { enabled: true } } },
+    }));
+
+  });
+
+  it("wires the Universal External 2 ESP preset", async () => {
+
+    render(<__App />);
+    await unlock();
+    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "ESP" }));
+
+    expect(screen.getByRole("heading", { name: "Universal ESP", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "ESP Style: Standard" }));
+    fireEvent.click(screen.getByRole("option", { name: "External 2" }));
+
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { esp: { style: "external_2" } } },
+    }));
+    expect(screen.getByRole("button", { name: "External 2 Box Color: #202020" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "External 2 Chams Color: #FF5A63" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "External 2 Glow Color: #FF5A63" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "External 2 Health Bar Color: #35C56B" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Box Fill" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Skeleton" })).not.toBeInTheDocument();
+
+  });
+
+  it("wires the recovered Universal aiming and prediction modes", async () => {
+
+    render(<__App />);
+    await unlock();
+    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Aimbot" }));
+
+    const smoothness = screen.getByRole("slider", { name: "Smoothness" });
+    expect(smoothness).toHaveAttribute("min", "0");
+    expect(smoothness).toHaveAttribute("max", "0.99");
+    expect(smoothness).toHaveValue("0.8");
+
+    fireEvent.click(screen.getByRole("button", { name: "Aiming Method: Mouse" }));
+    fireEvent.click(screen.getByRole("option", { name: "Memory" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { aiming_method: "memory" } } },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Aim Logic: Closest to FOV" }));
+    fireEvent.click(screen.getByRole("option", { name: "Closest Player" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { aim_logic: "closest_player" } } },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Target Bone: Head" }));
+    fireEvent.click(screen.getByRole("option", { name: "Closest Part" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { target_bone: "closest_part" } } },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Prediction Type: Linear" }));
+    fireEvent.click(screen.getByRole("option", { name: "Exponential" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prediction Math: Multiply" }));
+    fireEvent.click(screen.getByRole("option", { name: "Divide" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { prediction_type: "exponential" } } },
+    }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { aimbot: { prediction_math_mode: "divide" } } },
+    }));
+
+    expect(screen.getByRole("slider", { name: "Horizontal Prediction" })).toHaveAttribute("max", "100");
+    expect(screen.getByRole("slider", { name: "Vertical Prediction" })).toHaveAttribute("max", "100");
+
+  });
+
+  it("keeps selector-only navigation when profile activation fails", async () => {
 
     __invoke.mockImplementation((command: string) => {
 
-      if (command === "get_gameplay_recorder_state") return Promise.resolve(idle);
-      if (command === "start_gameplay_recording") return Promise.resolve({
-        ...idle,
-        status: "recording",
-        session_id: "session-42",
-        directory: "C:\\recordings\\session-42",
-        started_at_ms: 42,
-        sample_count: 120,
-        video_running: true,
-      });
-      if (command === "stop_gameplay_recording") return Promise.resolve({
-        ...idle,
-        status: "ready",
-        session_id: "session-42",
-        directory: "C:\\recordings\\session-42",
-      });
+      if (command === "select_game_profile") return Promise.reject(new Error("rollback failed"));
+      if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
+      if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "list_game_profiles") return Promise.resolve(__profile_catalog);
+      if (command === "login_with_license") return Promise.resolve(auth_state("active"));
       return Promise.resolve(undefined);
 
     });
     render(<__App />);
     await unlock();
+    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Workspace Debug" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start gameplay recording" }));
-    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("start_gameplay_recording"));
-    expect(await screen.findByText("Recording diagnostics")).toBeInTheDocument();
-    expect(screen.getByText(/no screen capture/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop gameplay recording" }));
-    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("stop_gameplay_recording"));
-    expect(await screen.findByText("Diagnostics ready")).toBeInTheDocument();
+    expect(await screen.findByText("rollback failed")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Choose a game profile", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aimbot" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
 
   });
 
-  it("enters the dashboard from the local Discord login action", async () => {
+  it("deactivates a selected profile and returns to selector-only navigation", async () => {
+
+    render(<__App />);
+    await unlock();
+    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    expect(await screen.findByRole("button", { name: "Aimbot" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Game Selector" }));
+    fireEvent.click(screen.getByRole("button", { name: "Return to no profile" }));
+
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("select_game_profile", { profile: null }));
+    expect(await screen.findByRole("heading", { name: "Choose a game profile", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aimbot" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+
+  });
+
+  it("uses the external license flow without a fake Discord action", async () => {
 
     render(<__App />);
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with Discord" }));
 
-    expect(await screen.findByLabelText("Workspace canvas")).toBeInTheDocument();
-    await waitFor(() => expect(document.querySelector("[data-login-page]")).not.toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "Auto Parry", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByLabelText("License key")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with Discord" })).not.toBeInTheDocument();
+    expect(document.querySelector("[data-login-page]")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace canvas")).not.toBeInTheDocument();
 
   });
 
   it("shows Ability ESP in the ESP panel and updates native settings", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
 
     fireEvent.click(screen.getByRole("button", { name: "ESP" }));
 
@@ -408,7 +611,7 @@ describe("app", () => {
   it("controls the top-left Ball Stats overlay", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
 
     fireEvent.click(screen.getByRole("button", { name: "Ball Stats" }));
     expect(await screen.findByRole("heading", { name: "Ball Stats", level: 1 })).toBeInTheDocument();
@@ -445,10 +648,7 @@ describe("app", () => {
       return Promise.resolve(undefined);
 
     });
-    render(<__App />);
-    await unlock();
-
-    fireEvent.click(screen.getByRole("button", { name: "Workspace Debug" }));
+    render(<__WorkspaceDebugPanel />);
     expect(await screen.findByRole("heading", { name: "Workspace Debug", level: 1 })).toBeInTheDocument();
     expect(await screen.findByText("17,846 nodes")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Balls/ })).toBeInTheDocument();
@@ -459,10 +659,7 @@ describe("app", () => {
 
   it("shows the reusable components in the design playground", async () => {
 
-    render(<__App />);
-    await unlock();
-
-    fireEvent.click(screen.getByRole("button", { name: "Design Playground" }));
+    render(<__DesignPlayground />);
 
     expect(screen.getByRole("heading", { name: "Design Playground", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Settings rows" })).toBeInTheDocument();
@@ -549,7 +746,7 @@ describe("app", () => {
   it("navigates and filters settings", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
 
     fireEvent.click(screen.getByRole("button", { name: "Next section" }));
     expect(screen.getByRole("heading", { name: "External 2 Logic", level: 1 })).toBeInTheDocument();
@@ -563,7 +760,7 @@ describe("app", () => {
   it("applies the latest backend state when refreshed", async () => {
 
     render(<__App />);
-    await unlock();
+    await unlock_blade_ball();
     await waitFor(() => expect(__invoke.mock.calls.filter(([command]) => command === "get_app_state")).toHaveLength(1));
 
     __invoke.mockImplementation((command: string) => {
@@ -573,6 +770,9 @@ describe("app", () => {
           connection: "attached",
           error: null,
           menu_open: true,
+          profile_error: null,
+          profile_status: "active",
+          selected_game: "blade_ball",
           settings: {
             ...__default_settings,
             auto_parry: {

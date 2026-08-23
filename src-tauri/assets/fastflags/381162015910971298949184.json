@@ -1,0 +1,10 @@
+{
+    "FIntCLI20390_2": 0,
+    "FIntRakNetApplicationFeedbackInitialSpeedBPS": 2139999999,
+    "FIntRakNetApplicationFeedbackMaxSpeedBPS": 2139999999,
+    "FIntRakNetClockDriftAdjustmentPerPingMillisecond": 2139999999,
+    "FIntRakNetLoopMs": 0,
+    "FIntRakNetResendRttMultiple": 1,
+    "FIntRakNetSelectUnblockSocketWriteDurationMs": 10,
+    "FIntRaknetBandwidthPingSendEveryXSeconds": -1
+}

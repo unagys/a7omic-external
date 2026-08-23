@@ -1,16 +1,28 @@
+mod app;
+#[cfg(test)]
+mod architecture_contract;
+mod configs;
+mod diagnostics;
+mod games;
+mod platform;
+mod runtime;
+mod security;
+#[cfg(test)]
+mod security_contract;
+mod services;
+mod settings;
+mod shared;
+
+pub(crate) use app::state;
+pub(crate) use app::windows::{apply_stealth, apply_streamproof};
+pub(crate) use games::bladeball::recorder;
+pub(crate) use platform::{offsets, overlay, process, roblox as sdk};
+pub(crate) use security::{
+    ak1, auth, auth_clock, auth_envelope, auth_service, auth_services, auth_transport, core_crypto,
+    core_runtime, device, protocol, protocol_body,
+};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .setup(|app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
-            Ok(())
-        })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    app::bootstrap::run();
 }

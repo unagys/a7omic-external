@@ -1,3 +1,6 @@
+#[path = "build/support.rs"]
+mod support;
+
 fn main() {
-    tauri_build::build()
+    support::run();
 }

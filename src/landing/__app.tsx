@@ -1,13 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, type MouseEvent as react_mouse_event } from "react";
 
 import __logo from "../assets/__logo.svg";
 import { __BoardSidebar, type board_sidebar_item } from "../components/__board_sidebar";
 import { __Icon } from "../components/__icon";
-import { get_app_state, listen_state, set_menu_open, update_settings } from "../lib/__api";
-import { __navigation, type panel_key } from "../lib/__navigation";
-import type { app_settings, settings_patch, streamproof_status } from "../lib/__types";
+import { get_app_state, get_auth_state, list_game_profiles, listen_auth_state, listen_state, login_with_license, select_game_profile, set_menu_open, sign_out, update_settings } from "../lib/__api";
+import { get_navigation, type panel_key } from "../lib/__navigation";
+import type { app_settings, game_profile, game_profile_descriptor_dto, profile_status, settings_patch, streamproof_status, violence_district_settings } from "../lib/__types";
 import { __AutoParryPanel } from "./__auto_parry_panel";
 import { __AbilityTriggerbotPanel } from "./__ability_triggerbot_panel";
 import { __AutoSpamPanel } from "./__auto_spam_panel";
@@ -24,10 +24,184 @@ import { __VisualsPanel } from "./features/visuals/__visuals_panel";
 import { __DesignPlayground } from "./__design_playground";
 import { __SettingsCanvas } from "./__settings_canvas";
 import { __WorkspaceDebugPanel } from "./__workspace_debug_panel";
+import { __GameSelectorPanel } from "./__game_selector_panel";
+import { __UniversalAimbotPanel, __UniversalEspPanel, __UniversalFastFlagsPanel, __UniversalPlayerModsPanel, __UniversalTriggerbotPanel } from "./__universal_panels";
+import { __VdOverviewPanel } from "./__vd_overview_panel";
+import { __VdSurvivorPanel } from "./__vd_survivor_panel";
+import { __VdKillerPanel } from "./__vd_killer_panel";
+import { __VdAimPanel } from "./__vd_aim_panel";
+import { __VdVisualsPanel } from "./__vd_visuals_panel";
+import { __VdPlayerPanel } from "./__vd_player_panel";
+import { __VdLabPanel } from "./__vd_lab_panel";
 
-const __default_navigation = __navigation[0]!;
 export const __default_settings: app_settings = {
 
+  violence_district: null as unknown as violence_district_settings,
+  universal: {
+    aimbot: {
+      enabled: false,
+      keybind: 2,
+      mode: "hold",
+      notify: false,
+      aiming_method: "mouse",
+      aim_logic: "closest_to_fov",
+      sticky_aim: true,
+      dont_reacquire: false,
+      team_check: true,
+      wallcheck: false,
+      render_bots: true,
+      fov: 150,
+      range: 1000,
+      smoothness: 0.8,
+      smoothness_multiplier: 1,
+      target_bone: "head",
+      airpart_enabled: true,
+      air_target_bone: "upper_torso",
+      prediction_enabled: false,
+      prediction_keybind: 0,
+      prediction_mode: "hold",
+      prediction_notify: false,
+      prediction_type: "linear",
+      prediction_math_mode: "multiply",
+      prediction_time_x: 0,
+      prediction_time_y: 0,
+      prediction_only_fov: true,
+      prediction_point: false,
+      prediction_point_color: "#FFFFFF",
+      dampen_fall: false,
+      dampen_fall_multiplier: 0.5,
+      fall_multiplier_enabled: false,
+      fall_multiplier_value: 1,
+      invert_fall: false,
+      invert_fall_multiplier: 1,
+      shake_enabled: false,
+      shake_keybind: 0,
+      shake_mode: "hold",
+      shake_notify: false,
+      shake_speed: 8,
+      shake_smoothness: 1,
+      shake_x: 0,
+      shake_y: 0,
+      show_fov_circle: true,
+      fov_color: "#FFFFFF",
+      fov_glow: false,
+      fov_glow_color: "#4E8CFF",
+      fov_glow_thickness: 2,
+    },
+    triggerbot: {
+      enabled: false,
+      keybind: 0,
+      mode: "hold",
+      notify: false,
+      delay_ms: 0,
+      fov: 120,
+      fov_check: true,
+      threshold: 12,
+      hitchance: 100,
+      team_check: true,
+      wallcheck: false,
+      forcefield_check: true,
+      render_bots: true,
+      target_bone: "head",
+      prediction_enabled: false,
+      prediction_keybind: 0,
+      prediction_mode: "hold",
+      prediction_notify: false,
+      prediction_type: "linear",
+      prediction_math_mode: "multiply",
+      prediction_time_x: 0,
+      prediction_time_y: 0,
+      prediction_only_fov: true,
+      prediction_point: false,
+      prediction_point_color: "#FFFFFF",
+    },
+    esp: {
+      enabled: false,
+      style: "standard",
+      team_check: true,
+      wallcheck: false,
+      wallcheck_action: "hide",
+      render_bots: true,
+      max_distance: 1000,
+      visible_color: "#FFFFFF",
+      not_visible_color: "#FF4D5A",
+      box_enabled: true,
+      box_type: "full",
+      box_fill: false,
+      box_fill_color: "#FFFFFF",
+      box_glow: false,
+      box_glow_color: "#4E8CFF",
+      name: true,
+      display_name: false,
+      name_color: "#FFFFFF",
+      name_position: "top",
+      health_bar: true,
+      health_bar_color: "#38D477",
+      health_bar_position: "left",
+      health_text: false,
+      health_text_color: "#FFFFFF",
+      health_text_position: "right",
+      distance: true,
+      distance_color: "#C9CBD0",
+      distance_position: "bottom",
+      weapons: false,
+      weapon_color: "#FFFFFF",
+      weapon_position: "bottom",
+      skeleton: false,
+      skeleton_color: "#FFFFFF",
+      flags: false,
+      flags_color: "#F0C75E",
+      flags_position: "bottom",
+      tracers: false,
+      tracer_color: "#FFFFFF",
+      tracer_origin: "bottom",
+      tracer_bezier: false,
+      tracer_tension: 0.5,
+      tracer_thickness: 1,
+      origin_x: 0.5,
+      origin_y: 1,
+      china_hat: false,
+      china_hat_color: "#FFFFFF",
+      indicator: false,
+      indicator_color: "#FFFFFF",
+      sonar: false,
+      sonar_color: "#4E8CFF",
+      sonar_base_radius: 18,
+      sonar_pulse_multiplier: 1,
+      sonar_thickness: 1,
+      chams: false,
+      chams_color: "#4E8CFF",
+      glow: false,
+      glow_color: "#4E8CFF",
+      glow_value: 6,
+      external_2_box_color: "#202020",
+      external_2_chams_color: "#FF5A63",
+      external_2_glow_color: "#FF5A63",
+      external_2_health_bar_color: "#35C56B",
+    },
+    player_mods: {
+      walkspeed: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 32 },
+      jump_power: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+      camera_fov: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 70 },
+      noclip: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+      fly: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+      spinbot: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 1 },
+    },
+    fastflags: {
+      continuously_set_fastflags: true,
+      fps_boost: false,
+      gray_sky: false,
+      force_region: false,
+      lag_ball: false,
+      disable_shadows: false,
+      disable_shadows_value: 1,
+      ping_boost: false,
+      low_quality: false,
+      low_quality_value: 44,
+      display_roblox_fps: false,
+      fps_ping_boost_streamable: false,
+    },
+  },
   team_check: false,
   combat_logic_mode: "modern",
   auto_parry: {
@@ -201,14 +375,17 @@ export const __default_settings: app_settings = {
     spinbot_speed: 1,
   },
   fastflags: {
+    continuously_set_fastflags: true,
     fps_boost: false,
     gray_sky: false,
     force_region: false,
     lag_ball: false,
     disable_shadows: false,
+    disable_shadows_value: 1,
     hide_gui: false,
     ping_boost: false,
     low_quality: false,
+    low_quality_value: 44,
     display_roblox_fps: false,
     fps_ping_boost_streamable: false,
   },
@@ -231,6 +408,71 @@ export const __default_settings: app_settings = {
   },
 
 };
+__default_settings.violence_district = {
+
+  aim: { ...__default_settings.universal.aimbot },
+  player_esp: { ...__default_settings.universal.esp, max_distance: 2000, weapons: true },
+  player_mods: {
+    ...__default_settings.universal.player_mods,
+    walkspeed: { ...__default_settings.universal.player_mods.walkspeed, binding: { ...__default_settings.universal.player_mods.walkspeed.binding } },
+    jump_power: { ...__default_settings.universal.player_mods.jump_power, binding: { ...__default_settings.universal.player_mods.jump_power.binding } },
+    camera_fov: { ...__default_settings.universal.player_mods.camera_fov, binding: { ...__default_settings.universal.player_mods.camera_fov.binding } },
+    noclip: { ...__default_settings.universal.player_mods.noclip },
+    fly: { ...__default_settings.universal.player_mods.fly, binding: { ...__default_settings.universal.player_mods.fly.binding } },
+    spinbot: { ...__default_settings.universal.player_mods.spinbot, binding: { ...__default_settings.universal.player_mods.spinbot.binding } },
+  },
+  combat: {
+    auto_attack: false,
+    attack_range: 12,
+    auto_parry: false,
+    parry_range: 15,
+    parry_angle: 30,
+    parry_cooldown_ms: 800,
+    auto_skill_check: false,
+    skill_check_tolerance: 7,
+    attack_key: 1,
+    parry_key: 2,
+    skill_check_key: 32,
+    cancel_repair_key: 88,
+  },
+  world: {
+    object_esp: {
+      enabled: false,
+      show_distance: true,
+      max_distance: 2000,
+      generators: true,
+      gates: true,
+      hooks: true,
+      pallets: true,
+      windows: true,
+      generator_color: "#F0C75E",
+      gate_color: "#45B8FF",
+      hook_color: "#FF5A63",
+      pallet_color: "#C38A55",
+      window_color: "#B69CFF",
+      closest_hook: false,
+      velocity_arrows: false,
+      offscreen_arrows: false,
+    },
+    crosshair: false,
+    fullbright: false,
+    no_fog: false,
+    hide_skill_check_ui: false,
+    third_person: false,
+    shift_lock: false,
+  },
+  lab: {
+    enabled: false,
+    teleport_generator: false,
+    teleport_gate: false,
+    teleport_hook: false,
+    auto_flee: false,
+    flee_distance: 40,
+    hitbox_enabled: false,
+    hitbox_size: 15,
+  },
+
+};
 export const __default_streamproof: streamproof_status = {
 
   menu: {
@@ -247,15 +489,6 @@ export const __default_streamproof: streamproof_status = {
   },
 
 };
-const __sidebar_items: readonly board_sidebar_item[] = __navigation.map((item) => ({
-
-  group: item.group,
-  icon: item.icon,
-  id: item.id,
-  label: item.label,
-
-}));
-
 const __styles = {
 
   __app_shell: "relative grid size-full grid-rows-[52px_minmax(0,1fr)] overflow-hidden rounded-[24px] border border-white/[0.12] bg-[rgba(31,32,34,0.99)]",
@@ -298,15 +531,30 @@ interface __control_panel_props {
 
 function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
-  const [selected_panel, set_selected_panel] = useState<panel_key>("autoparry");
-  const [sidebar_open, set_sidebar_open]      = useState(true);
-  const [settings, set_settings]              = useState<app_settings>(__default_settings);
-  const [streamproof, set_streamproof]        = useState<streamproof_status>(__default_streamproof);
-  const [target_version, set_target_version]  = useState<string | null>(null);
-  const patch_queue                          = useRef(Promise.resolve());
+  const [selected_panel, set_selected_panel] = useState<panel_key>("game_selector");
+  const [selected_game, set_selected_game]   = useState<game_profile | null>(null);
+  const [profile_state, set_profile_state]   = useState<profile_status>("idle");
+  const [profile_error, set_profile_error]   = useState<string | null>(null);
+  const [profile_catalog, set_profile_catalog] = useState<readonly game_profile_descriptor_dto[]>([]);
+  const [catalog_error, set_catalog_error]   = useState<string | null>(null);
+  const [sidebar_open, set_sidebar_open]     = useState(true);
+  const [settings, set_settings]             = useState<app_settings>(__default_settings);
+  const [streamproof, set_streamproof]       = useState<streamproof_status>(__default_streamproof);
+  const [target_version, set_target_version] = useState<string | null>(null);
+  const patch_queue                         = useRef(Promise.resolve());
 
-  const active_item  = __navigation.find((item) => item.id === selected_panel) ?? __default_navigation;
-  const active_index = __navigation.findIndex((item) => item.id === selected_panel);
+  const navigation    = get_navigation(selected_game);
+  const active_panel  = navigation.some((item) => item.id === selected_panel) ? selected_panel : "game_selector";
+  const active_item   = navigation.find((item) => item.id === active_panel) ?? navigation[0]!;
+  const active_index  = navigation.findIndex((item) => item.id === active_panel);
+  const sidebar_items: readonly board_sidebar_item[] = navigation.map((item) => ({
+
+    group: item.group,
+    icon: item.icon,
+    id: item.id,
+    label: item.label,
+
+  }));
 
   useEffect(() => {
 
@@ -320,10 +568,26 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
           set_settings(state.settings);
           set_streamproof(state.streamproof);
           set_target_version(state.target_version);
+          set_selected_game(state.selected_game);
+          set_profile_state(state.profile_status);
+          set_profile_error(state.profile_error);
         }
 
       })
       .catch(() => undefined);
+
+    void list_game_profiles()
+      .then((profiles) => {
+
+        if (active && Array.isArray(profiles)) set_profile_catalog(profiles);
+        else if (active) set_catalog_error("backend returned an invalid profile catalog");
+
+      })
+      .catch((error: unknown) => {
+
+        if (active) set_catalog_error(error instanceof Error ? error.message : String(error));
+
+      });
 
     void listen_state((state) => {
 
@@ -331,6 +595,9 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
         set_settings(state.settings);
         set_streamproof(state.streamproof);
         set_target_version(state.target_version);
+        set_selected_game(state.selected_game);
+        set_profile_state(state.profile_status);
+        set_profile_error(state.profile_error);
       }
 
     }).then((stop) => {
@@ -349,17 +616,23 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
   }, []);
 
+  useEffect(() => {
+
+    if (!navigation.some((item) => item.id === selected_panel)) set_selected_panel("game_selector");
+
+  }, [navigation, selected_panel]);
+
   const handle_back = () => {
 
     const next_index = Math.max(0, active_index - 1);
-    set_selected_panel(__navigation[next_index]!.id);
+    set_selected_panel(navigation[next_index]!.id);
 
   };
 
   const handle_forward = () => {
 
-    const next_index = Math.min(__navigation.length - 1, active_index + 1);
-    set_selected_panel(__navigation[next_index]!.id);
+    const next_index = Math.min(navigation.length - 1, active_index + 1);
+    set_selected_panel(navigation[next_index]!.id);
 
   };
 
@@ -372,6 +645,9 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
           set_settings(state.settings);
           set_streamproof(state.streamproof);
           set_target_version(state.target_version);
+          set_selected_game(state.selected_game);
+          set_profile_state(state.profile_status);
+          set_profile_error(state.profile_error);
         }
 
       })
@@ -381,7 +657,31 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
   const handle_select = (id: string) => {
 
-    if (__navigation.some((item) => item.id === id)) set_selected_panel(id as panel_key);
+    if (navigation.some((item) => item.id === id)) set_selected_panel(id as panel_key);
+
+  };
+
+  const handle_profile_select = (profile: game_profile | null) => {
+
+    set_profile_state("switching");
+    set_profile_error(null);
+    void select_game_profile(profile)
+      .then((state) => {
+
+        set_settings(state.settings);
+        set_streamproof(state.streamproof);
+        set_target_version(state.target_version);
+        set_selected_game(state.selected_game);
+        set_profile_state(state.profile_status);
+        set_profile_error(state.profile_error);
+
+      })
+      .catch((error: unknown) => {
+
+        set_profile_state("error");
+        set_profile_error(error instanceof Error ? error.message : String(error));
+
+      });
 
   };
 
@@ -439,7 +739,7 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
           <button aria-label="Previous section" className={__styles.__toolbar_button} disabled={active_index === 0} onClick={handle_back} type="button">
             <__Icon name="arrow_left" />
           </button>
-          <button aria-label="Next section" className={__styles.__toolbar_button} disabled={active_index === __navigation.length - 1} onClick={handle_forward} type="button">
+          <button aria-label="Next section" className={__styles.__toolbar_button} disabled={active_index === navigation.length - 1} onClick={handle_forward} type="button">
             <__Icon name="arrow_right" />
           </button>
           <button aria-label="Refresh state" className={__styles.__toolbar_button} onClick={handle_refresh} type="button">
@@ -451,7 +751,7 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
           <span className={__styles.__brand_mark}><img alt="" aria-hidden="true" draggable={false} src={__logo} /></span>
           <strong>Atomic</strong>
           <span className="mx-1 h-[22px] w-px bg-white/[0.09]" />
-          <span>Settings</span>
+          <span>{selected_game === "universal" ? "Universal" : selected_game === "blade_ball" ? "Blade Ball" : selected_game === "violence_district" ? "Violence District" : "Profiles"}</span>
           <__Icon class_name="size-3" name="chevron_right" />
           <span>{active_item.label}</span>
         </div>
@@ -459,37 +759,54 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
       <div className={__styles.__workspace}>
         <__BoardSidebar
-          active_id={selected_panel}
-          items={__sidebar_items}
+          active_id={active_panel}
+          items={sidebar_items}
           on_expand={() => set_sidebar_open(true)}
           on_select={handle_select}
           visible={sidebar_open}
         />
 
         <section aria-label="Workspace canvas" className={__styles.__content}>
-          {selected_panel === "autoparry" ? <__AutoParryPanel patch={patch_settings} settings={settings.auto_parry} /> : null}
-          {selected_panel === "source_parity" ? <__SourceParityPanel patch={patch_settings} settings={settings} /> : null}
-          {selected_panel === "triggerbot" ? <__TriggerbotPanel patch={patch_settings} settings={settings.triggerbot} /> : null}
-          {selected_panel === "ability_triggerbot" ? <__AbilityTriggerbotPanel patch={patch_settings} settings={settings.ability_triggerbot} /> : null}
-          {selected_panel === "auto_spam" ? <__AutoSpamPanel patch={patch_settings} settings={settings.auto_spam} /> : null}
-          {selected_panel === "manual_spam" ? <__ManualSpamPanel patch={patch_settings} settings={settings.manual_spam} /> : null}
-          {selected_panel === "ball_stats" ? <__BallStatsPanel patch={patch_settings} settings={settings.ball_stats} /> : null}
-          {selected_panel === "esp" ? <__VisualsPanel patch={patch_settings} settings={settings} /> : null}
-          {selected_panel === "player_mods" ? <__PlayerModsPanel patch={patch_settings} settings={settings.player_mods} /> : null}
-          {selected_panel === "fastflags" ? <__FastFlagsPanel patch={patch_settings} settings={settings.fastflags} /> : null}
-          {selected_panel === "ranked_tracker" ? <__RankedTrackerPanel patch={patch_settings} settings={settings.ranked_tracker} /> : null}
-          {selected_panel === "settings" ? (
+          {active_panel === "game_selector" ? <__GameSelectorPanel catalog_error={catalog_error} error={profile_error} games={profile_catalog} on_select={handle_profile_select} selected={selected_game} status={profile_state} /> : null}
+          {active_panel === "universal_aimbot" ? <__UniversalAimbotPanel patch={patch_settings} settings={settings.universal.aimbot} /> : null}
+          {active_panel === "universal_triggerbot" ? <__UniversalTriggerbotPanel patch={patch_settings} settings={settings.universal.triggerbot} /> : null}
+          {active_panel === "universal_esp" ? <__UniversalEspPanel patch={patch_settings} settings={settings.universal.esp} /> : null}
+          {active_panel === "universal_player_mods" ? <__UniversalPlayerModsPanel patch={patch_settings} settings={settings.universal.player_mods} /> : null}
+          {active_panel === "universal_fastflags" ? <__UniversalFastFlagsPanel patch={patch_settings} settings={settings.universal.fastflags} /> : null}
+          {active_panel === "vd_overview" ? <__VdOverviewPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_survivor" ? <__VdSurvivorPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_killer" ? <__VdKillerPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_aim" ? <__VdAimPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_visuals" ? <__VdVisualsPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_player" ? <__VdPlayerPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "vd_lab" ? <__VdLabPanel on_change={(violence_district) => patch_settings({ violence_district })} settings={settings.violence_district} /> : null}
+          {active_panel === "autoparry" ? <__AutoParryPanel patch={patch_settings} settings={settings.auto_parry} /> : null}
+          {active_panel === "source_parity" ? <__SourceParityPanel patch={patch_settings} settings={settings} /> : null}
+          {active_panel === "triggerbot" ? <__TriggerbotPanel patch={patch_settings} settings={settings.triggerbot} /> : null}
+          {active_panel === "ability_triggerbot" ? <__AbilityTriggerbotPanel patch={patch_settings} settings={settings.ability_triggerbot} /> : null}
+          {active_panel === "auto_spam" ? <__AutoSpamPanel patch={patch_settings} settings={settings.auto_spam} /> : null}
+          {active_panel === "manual_spam" ? <__ManualSpamPanel patch={patch_settings} settings={settings.manual_spam} /> : null}
+          {active_panel === "ball_stats" ? <__BallStatsPanel patch={patch_settings} settings={settings.ball_stats} /> : null}
+          {active_panel === "esp" ? <__VisualsPanel patch={patch_settings} settings={settings} /> : null}
+          {active_panel === "player_mods" ? <__PlayerModsPanel patch={patch_settings} settings={settings.player_mods} /> : null}
+          {active_panel === "fastflags" ? <__FastFlagsPanel patch={patch_settings} settings={settings.fastflags} /> : null}
+          {active_panel === "ranked_tracker" ? <__RankedTrackerPanel patch={patch_settings} settings={settings.ranked_tracker} /> : null}
+          {active_panel === "settings" ? (
             <__SettingsCanvas
               on_change={(misc) => patch_settings({ misc })}
+              on_return_to_selector={() => set_selected_panel("game_selector")}
               on_sign_out={on_sign_out}
+              profile={selected_game}
+              profile_error={profile_error}
+              profile_status={profile_state}
               settings={settings.misc}
               streamproof_status={streamproof}
               target_version={target_version}
             />
           ) : null}
-          {selected_panel === "configs" ? <__ConfigsPanel /> : null}
-          {selected_panel === "workspace_debug" ? <__WorkspaceDebugPanel /> : null}
-          {selected_panel === "design_playground" ? <__DesignPlayground /> : null}
+          {active_panel === "configs" && selected_game ? <__ConfigsPanel profile={selected_game} /> : null}
+          {active_panel === "workspace_debug" ? <__WorkspaceDebugPanel /> : null}
+          {active_panel === "design_playground" ? <__DesignPlayground /> : null}
         </section>
       </div>
     </main>
@@ -504,6 +821,57 @@ function merge_settings(settings: app_settings, patch: settings_patch): app_sett
     ...settings,
     ...(patch.team_check === undefined ? {} : { team_check: patch.team_check }),
     ...(patch.combat_logic_mode === undefined ? {} : { combat_logic_mode: patch.combat_logic_mode }),
+    violence_district: patch.violence_district ?? settings.violence_district,
+    universal: {
+      ...settings.universal,
+      ...patch.universal,
+      aimbot: {
+        ...settings.universal.aimbot,
+        ...patch.universal?.aimbot,
+      },
+      triggerbot: {
+        ...settings.universal.triggerbot,
+        ...patch.universal?.triggerbot,
+      },
+      esp: {
+        ...settings.universal.esp,
+        ...patch.universal?.esp,
+      },
+      player_mods: {
+        ...settings.universal.player_mods,
+        ...patch.universal?.player_mods,
+        walkspeed: {
+          ...settings.universal.player_mods.walkspeed,
+          ...patch.universal?.player_mods?.walkspeed,
+          binding: { ...settings.universal.player_mods.walkspeed.binding, ...patch.universal?.player_mods?.walkspeed?.binding },
+        },
+        jump_power: {
+          ...settings.universal.player_mods.jump_power,
+          ...patch.universal?.player_mods?.jump_power,
+          binding: { ...settings.universal.player_mods.jump_power.binding, ...patch.universal?.player_mods?.jump_power?.binding },
+        },
+        camera_fov: {
+          ...settings.universal.player_mods.camera_fov,
+          ...patch.universal?.player_mods?.camera_fov,
+          binding: { ...settings.universal.player_mods.camera_fov.binding, ...patch.universal?.player_mods?.camera_fov?.binding },
+        },
+        noclip: { ...settings.universal.player_mods.noclip, ...patch.universal?.player_mods?.noclip },
+        fly: {
+          ...settings.universal.player_mods.fly,
+          ...patch.universal?.player_mods?.fly,
+          binding: { ...settings.universal.player_mods.fly.binding, ...patch.universal?.player_mods?.fly?.binding },
+        },
+        spinbot: {
+          ...settings.universal.player_mods.spinbot,
+          ...patch.universal?.player_mods?.spinbot,
+          binding: { ...settings.universal.player_mods.spinbot.binding, ...patch.universal?.player_mods?.spinbot?.binding },
+        },
+      },
+      fastflags: {
+        ...settings.universal.fastflags,
+        ...patch.universal?.fastflags,
+      },
+    },
     auto_parry: {
       ...settings.auto_parry,
       ...patch.auto_parry,
@@ -575,17 +943,63 @@ export function __App() {
 
   const [authenticated, set_authenticated] = useState(false);
 
+  useEffect(() => {
+
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void get_auth_state()
+      .then((state) => {
+
+        if (!disposed) set_authenticated(state.status === "active");
+
+      })
+      .catch(() => {
+
+        if (!disposed) set_authenticated(false);
+
+      });
+    void listen_auth_state((state) => {
+
+      if (!disposed) set_authenticated(state.status === "active");
+
+    }).then((stop) => {
+
+      if (disposed) stop();
+      else unlisten = stop;
+
+    });
+    return () => {
+
+      disposed = true;
+      unlisten?.();
+
+    };
+
+  }, []);
+
+  const handle_login = async (license: string) => {
+
+    const state = await login_with_license(license);
+    if (state.status !== "active") throw new Error("Authentication did not activate this client.");
+    set_authenticated(true);
+
+  };
+
+  const handle_sign_out = () => {
+
+    void sign_out().then(() => set_authenticated(false));
+
+  };
+
   return (
 
-    <AnimatePresence mode="sync">
-      {authenticated ? (
-        <motion.div animate={{ opacity: 1 }} className="size-full" initial={{ opacity: 0 }} key="control_panel" transition={{ duration: 0.24 }}>
-          <__ControlPanel on_sign_out={() => set_authenticated(false)} />
-        </motion.div>
-      ) : (
-        <__LoginPage key="login" on_login={() => set_authenticated(true)} />
-      )}
-    </AnimatePresence>
+    authenticated ? (
+      <motion.div animate={{ opacity: 1 }} className="size-full" initial={{ opacity: 0 }} transition={{ duration: 0.24 }}>
+        <__ControlPanel on_sign_out={handle_sign_out} />
+      </motion.div>
+    ) : (
+      <__LoginPage on_login={handle_login} />
+    )
 
   );
 

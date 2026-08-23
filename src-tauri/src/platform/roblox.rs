@@ -1,0 +1,321 @@
+use std::collections::{HashSet, VecDeque};
+
+use crate::offsets;
+use crate::process::{ProcessError, ProcessIo, read_value};
+use crate::shared::math::{Mat3, Vec3};
+
+const __ATTRIBUTE_COMPONENT_MAP: usize = 0x38;
+const __ATTRIBUTE_KEY_NAME: usize = 0x8;
+const __ATTRIBUTE_VALUE: usize = 0x18;
+const __ATTRIBUTE_SIZE: usize = 0x58;
+const __COMPONENT_STRIDE: usize = 0x10;
+const __MAX_ATTRIBUTE_COMPONENT_SPAN: usize = 0x100000;
+const __MAX_ATTRIBUTES: usize = 256;
+
+#[derive(Clone, Copy)]
+pub struct Instance<'a> {
+    process: &'a dyn ProcessIo,
+    pub address: usize,
+}
+
+impl<'a> Instance<'a> {
+    pub fn new(process: &'a dyn ProcessIo, address: usize) -> Self {
+        Self { process, address }
+    }
+
+    pub fn name(&self) -> Result<String, ProcessError> {
+        let container: usize = read_value(
+            self.process,
+            self.address + offsets::instance::NAME_CONTAINER,
+        )?;
+        if container == 0 {
+            return Ok(String::new());
+        }
+        read_string(self.process, container + offsets::instance::NAME)
+    }
+
+    pub fn class(&self) -> Result<String, ProcessError> {
+        let descriptor: usize = read_value(
+            self.process,
+            self.address + offsets::instance::CLASS_DESCRIPTOR,
+        )?;
+        if descriptor == 0 {
+            return Ok(String::new());
+        }
+        let name: usize = read_value(self.process, descriptor + offsets::instance::CLASS_NAME)?;
+        if name == 0 {
+            return Ok(String::new());
+        }
+        read_string(self.process, name)
+    }
+
+    pub fn children(&self) -> Result<Vec<Self>, ProcessError> {
+        if self.address == 0 {
+            return Ok(Vec::new());
+        }
+        let list: usize = read_value(
+            self.process,
+            self.address + offsets::instance::CHILDREN_START,
+        )?;
+        if list == 0 {
+            return Ok(Vec::new());
+        }
+        let start: usize = read_value(self.process, list)?;
+        let end: usize = read_value(self.process, list + offsets::instance::CHILDREN_END)?;
+        if start == 0 || end < start {
+            return Ok(Vec::new());
+        }
+
+        let count = ((end - start) / 0x10).min(4096);
+        let mut children = Vec::with_capacity(count);
+        for index in 0..count {
+            let address: usize = read_value(self.process, start + index * 0x10)?;
+            if address != 0 {
+                children.push(Self::new(self.process, address));
+            }
+        }
+        Ok(children)
+    }
+
+    pub fn find_child(&self, name: &str) -> Result<Option<Self>, ProcessError> {
+        for child in self.children()? {
+            if child.name()? == name {
+                return Ok(Some(child));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn find_class(&self, class: &str) -> Result<Option<Self>, ProcessError> {
+        for child in self.children()? {
+            if child.class()? == class {
+                return Ok(Some(child));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn parent(&self) -> Result<Option<Self>, ProcessError> {
+        let address = read_value(self.process, self.address + offsets::instance::PARENT)?;
+        Ok((address != 0).then(|| Self::new(self.process, address)))
+    }
+
+    pub fn model(&self) -> Result<Option<Self>, ProcessError> {
+        let address = read_value(self.process, self.address + offsets::player::MODEL_INSTANCE)?;
+        Ok((address != 0).then(|| Self::new(self.process, address)))
+    }
+
+    pub fn position(&self) -> Result<Option<Vec3>, ProcessError> {
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(self.process, primitive + offsets::primitive::POSITION).map(Some)
+    }
+
+    pub fn primitive(&self) -> Result<Option<usize>, ProcessError> {
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+        Ok((primitive != 0).then_some(primitive))
+    }
+
+    #[allow(dead_code)]
+    pub fn rotation(&self) -> Result<Option<Mat3>, ProcessError> {
+        let Some(primitive) = self.primitive()? else {
+            return Ok(None);
+        };
+        read_value(self.process, primitive + offsets::primitive::ROTATION).map(Some)
+    }
+
+    pub fn velocity(&self) -> Result<Option<Vec3>, ProcessError> {
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(
+            self.process,
+            primitive + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+        )
+        .map(Some)
+    }
+
+    #[allow(dead_code)]
+    pub fn size(&self) -> Result<Option<Vec3>, ProcessError> {
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(self.process, primitive + offsets::primitive::SIZE).map(Some)
+    }
+
+    pub fn attribute_bool(&self, name: &str) -> Result<Option<bool>, ProcessError> {
+        let Some(address) = self.find_attribute(name)? else {
+            return Ok(None);
+        };
+        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?)
+            .map(|value| Some(value != 0))
+    }
+
+    pub fn attribute_string(&self, name: &str) -> Result<Option<String>, ProcessError> {
+        let Some(address) = self.find_attribute(name)? else {
+            return Ok(None);
+        };
+        read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
+    }
+
+    pub fn attribute_address(&self, name: &str) -> Result<Option<usize>, ProcessError> {
+        self.find_attribute(name)
+    }
+
+    pub fn attribute_bool_at(&self, address: usize) -> Result<bool, ProcessError> {
+        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?).map(|value| value != 0)
+    }
+
+    pub fn attribute_string_at(&self, address: usize) -> Result<String, ProcessError> {
+        read_string(self.process, add(address, __ATTRIBUTE_VALUE)?)
+    }
+
+    pub fn attribute_names(&self) -> Result<Vec<String>, ProcessError> {
+        let mut names = Vec::new();
+        for address in self.attribute_addresses()? {
+            let key: usize = read_value(self.process, address)?;
+            if key == 0 {
+                continue;
+            }
+            let Ok(key_name) = add(key, __ATTRIBUTE_KEY_NAME) else {
+                continue;
+            };
+            if let Ok(name) = read_string(self.process, key_name)
+                && !name.is_empty()
+                && !names.contains(&name)
+            {
+                names.push(name);
+            }
+        }
+        Ok(names)
+    }
+
+    #[allow(dead_code)]
+    pub fn descendants(
+        &self,
+        max_nodes: usize,
+        max_depth: u16,
+    ) -> Result<Vec<(Self, u16)>, ProcessError> {
+        let mut found = Vec::new();
+        let mut queue = VecDeque::from([(*self, 0_u16)]);
+        let mut seen = HashSet::new();
+        while let Some((current, depth)) = queue.pop_front() {
+            if !seen.insert(current.address) {
+                continue;
+            }
+            found.push((current, depth));
+            if found.len() >= max_nodes || depth >= max_depth {
+                continue;
+            }
+            for child in current.children()? {
+                queue.push_back((child, depth + 1));
+            }
+        }
+        Ok(found)
+    }
+
+    fn find_attribute(&self, name: &str) -> Result<Option<usize>, ProcessError> {
+        for address in self.attribute_addresses()? {
+            let key: usize = read_value(self.process, address)?;
+            let Some(key_name) = key.checked_add(__ATTRIBUTE_KEY_NAME) else {
+                continue;
+            };
+            if key != 0 && read_string(self.process, key_name).ok().as_deref() == Some(name) {
+                return Ok(Some(address));
+            }
+        }
+        Ok(None)
+    }
+
+    fn attribute_addresses(&self) -> Result<Vec<usize>, ProcessError> {
+        let component: usize =
+            read_value(self.process, add(self.address, __ATTRIBUTE_COMPONENT_MAP)?)?;
+        if component == 0 {
+            return Ok(Vec::new());
+        }
+        let start: usize = read_value(self.process, component)?;
+        let end: usize = read_value(self.process, add(component, 0x8)?)?;
+        let Some(span) = end.checked_sub(start) else {
+            return Ok(Vec::new());
+        };
+        if start == 0 || span == 0 || span > __MAX_ATTRIBUTE_COMPONENT_SPAN {
+            return Ok(Vec::new());
+        }
+
+        let mut attributes = Vec::new();
+        for component_offset in (0..span).step_by(__COMPONENT_STRIDE) {
+            let Some(component_address) = start.checked_add(component_offset) else {
+                continue;
+            };
+            let Ok(entry) = read_value::<usize>(self.process, component_address) else {
+                continue;
+            };
+            if entry == 0 {
+                continue;
+            }
+            let Some(listing_address) = entry.checked_add(0x10) else {
+                continue;
+            };
+            let Ok(listing) = read_value::<usize>(self.process, listing_address) else {
+                continue;
+            };
+            if listing == 0 {
+                continue;
+            }
+            let count = read_value::<u32>(self.process, entry)
+                .map(|value| value as usize)
+                .unwrap_or(__MAX_ATTRIBUTES)
+                .clamp(1, __MAX_ATTRIBUTES);
+            for index in 0..count {
+                let Some(address) = listing.checked_add(index * __ATTRIBUTE_SIZE) else {
+                    break;
+                };
+                let key: usize = match read_value(self.process, address) {
+                    Ok(key) => key,
+                    Err(_) => break,
+                };
+                if key == 0 {
+                    break;
+                }
+                attributes.push(address);
+            }
+        }
+        Ok(attributes)
+    }
+}
+
+pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, ProcessError> {
+    if address == 0 {
+        return Err(ProcessError::InvalidString);
+    }
+    let length: u64 = read_value(process, add(address, offsets::misc::STRING_LENGTH)?)?;
+    if length > 255 {
+        return Err(ProcessError::InvalidString);
+    }
+    let data = if length >= 16 {
+        read_value(process, address)?
+    } else {
+        address
+    };
+    let mut bytes = vec![0; length as usize];
+    process.read_bytes(data, &mut bytes)?;
+    String::from_utf8(bytes).map_err(|_| ProcessError::InvalidString)
+}
+
+fn add(address: usize, offset: usize) -> Result<usize, ProcessError> {
+    address
+        .checked_add(offset)
+        .ok_or(ProcessError::InvalidString)
+}
+
+#[cfg(test)]
+#[path = "roblox_tests.rs"]
+mod roblox_tests;

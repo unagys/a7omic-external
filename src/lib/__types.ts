@@ -1,10 +1,43 @@
 export type connection_status = "searching" | "attached" | "error" | "stopped";
+export type game_profile = "universal" | "blade_ball" | "violence_district" | "hypershoot";
+export type game_profile_availability = "available" | "unavailable";
+export type profile_status = "idle" | "switching" | "active" | "error";
 export type feature_mode = "hold" | "toggle";
 export type parry_type = "keyboard" | "mouse";
 export type curve_mode = "random" | "accelerated" | "backwards" | "high";
 export type anti_phantom_mode = "delay" | "suppress";
 export type combat_logic_mode = "modern" | "external_2";
 export type esp_layout = "combined" | "external_2";
+export type universal_aim_part = "head" | "humanoid_root_part" | "upper_torso" | "lower_torso" | "left_upper_arm" | "left_lower_arm" | "left_hand" | "right_upper_arm" | "right_lower_arm" | "right_hand" | "left_upper_leg" | "left_lower_leg" | "left_foot" | "right_upper_leg" | "right_lower_leg" | "right_foot" | "random" | "closest_part";
+export type universal_aiming_method = "memory" | "mouse";
+export type universal_aim_logic = "closest_player" | "closest_to_fov";
+export type universal_prediction_type = "linear" | "exponential";
+export type universal_prediction_math_mode = "multiply" | "divide";
+export type universal_wallcheck_action = "hide" | "color";
+export type universal_tracer_origin = "top" | "center" | "bottom" | "mouse" | "custom";
+export type universal_esp_position = "top" | "bottom" | "left" | "right";
+export type universal_box_type = "full" | "corner";
+export type universal_esp_style = "standard" | "external_2";
+export type auth_status = "signed_out" | "authenticating" | "active" | "expired" | "denied" | "unavailable";
+
+export interface game_profile_descriptor_dto {
+  profile: game_profile;
+  label: string;
+  availability: game_profile_availability;
+  reason: string | null;
+}
+
+export interface auth_state_dto {
+  status: auth_status;
+  session_id: string | null;
+  device_id: string | null;
+  release_id: string | null;
+  build_id: string | null;
+  generation: string | null;
+  expires_at_s: string | null;
+  failure_code: string | null;
+  retryable: boolean;
+}
 
 export interface bound_feature_settings {
   enabled: boolean;
@@ -56,6 +89,11 @@ export interface vec3 {
   x: number;
   y: number;
   z: number;
+}
+
+export interface vec2 {
+  x: number;
+  y: number;
 }
 
 export interface auto_parry_settings {
@@ -187,16 +225,264 @@ export interface player_mods_settings {
 }
 
 export interface fastflag_settings {
+  continuously_set_fastflags: boolean;
   fps_boost: boolean;
   gray_sky: boolean;
   force_region: boolean;
   lag_ball: boolean;
   disable_shadows: boolean;
+  disable_shadows_value: number;
   hide_gui: boolean;
   ping_boost: boolean;
   low_quality: boolean;
+  low_quality_value: number;
   display_roblox_fps: boolean;
   fps_ping_boost_streamable: boolean;
+}
+
+export interface universal_aimbot_settings {
+  enabled: boolean;
+  keybind: number;
+  mode: feature_mode;
+  notify: boolean;
+  aiming_method: universal_aiming_method;
+  aim_logic: universal_aim_logic;
+  sticky_aim: boolean;
+  dont_reacquire: boolean;
+  team_check: boolean;
+  wallcheck: boolean;
+  render_bots: boolean;
+  fov: number;
+  range: number;
+  smoothness: number;
+  smoothness_multiplier: number;
+  target_bone: universal_aim_part;
+  airpart_enabled: boolean;
+  air_target_bone: universal_aim_part;
+  prediction_enabled: boolean;
+  prediction_keybind: number;
+  prediction_mode: feature_mode;
+  prediction_notify: boolean;
+  prediction_type: universal_prediction_type;
+  prediction_math_mode: universal_prediction_math_mode;
+  prediction_time_x: number;
+  prediction_time_y: number;
+  prediction_only_fov: boolean;
+  prediction_point: boolean;
+  prediction_point_color: string;
+  dampen_fall: boolean;
+  dampen_fall_multiplier: number;
+  fall_multiplier_enabled: boolean;
+  fall_multiplier_value: number;
+  invert_fall: boolean;
+  invert_fall_multiplier: number;
+  shake_enabled: boolean;
+  shake_keybind: number;
+  shake_mode: feature_mode;
+  shake_notify: boolean;
+  shake_speed: number;
+  shake_smoothness: number;
+  shake_x: number;
+  shake_y: number;
+  show_fov_circle: boolean;
+  fov_color: string;
+  fov_glow: boolean;
+  fov_glow_color: string;
+  fov_glow_thickness: number;
+}
+
+export interface universal_triggerbot_settings {
+  enabled: boolean;
+  keybind: number;
+  mode: feature_mode;
+  notify: boolean;
+  delay_ms: number;
+  fov: number;
+  fov_check: boolean;
+  threshold: number;
+  hitchance: number;
+  team_check: boolean;
+  wallcheck: boolean;
+  forcefield_check: boolean;
+  render_bots: boolean;
+  target_bone: universal_aim_part;
+  prediction_enabled: boolean;
+  prediction_keybind: number;
+  prediction_mode: feature_mode;
+  prediction_notify: boolean;
+  prediction_type: universal_prediction_type;
+  prediction_math_mode: universal_prediction_math_mode;
+  prediction_time_x: number;
+  prediction_time_y: number;
+  prediction_only_fov: boolean;
+  prediction_point: boolean;
+  prediction_point_color: string;
+}
+
+export interface universal_esp_settings {
+  enabled: boolean;
+  style: universal_esp_style;
+  team_check: boolean;
+  wallcheck: boolean;
+  wallcheck_action: universal_wallcheck_action;
+  render_bots: boolean;
+  max_distance: number;
+  visible_color: string;
+  not_visible_color: string;
+  box_enabled: boolean;
+  box_type: universal_box_type;
+  box_fill: boolean;
+  box_fill_color: string;
+  box_glow: boolean;
+  box_glow_color: string;
+  name: boolean;
+  display_name: boolean;
+  name_color: string;
+  name_position: universal_esp_position;
+  health_bar: boolean;
+  health_bar_color: string;
+  health_bar_position: universal_esp_position;
+  health_text: boolean;
+  health_text_color: string;
+  health_text_position: universal_esp_position;
+  distance: boolean;
+  distance_color: string;
+  distance_position: universal_esp_position;
+  weapons: boolean;
+  weapon_color: string;
+  weapon_position: universal_esp_position;
+  skeleton: boolean;
+  skeleton_color: string;
+  flags: boolean;
+  flags_color: string;
+  flags_position: universal_esp_position;
+  tracers: boolean;
+  tracer_color: string;
+  tracer_origin: universal_tracer_origin;
+  tracer_bezier: boolean;
+  tracer_tension: number;
+  tracer_thickness: number;
+  origin_x: number;
+  origin_y: number;
+  china_hat: boolean;
+  china_hat_color: string;
+  indicator: boolean;
+  indicator_color: string;
+  sonar: boolean;
+  sonar_color: string;
+  sonar_base_radius: number;
+  sonar_pulse_multiplier: number;
+  sonar_thickness: number;
+  chams: boolean;
+  chams_color: string;
+  glow: boolean;
+  glow_color: string;
+  glow_value: number;
+  external_2_box_color: string;
+  external_2_chams_color: string;
+  external_2_glow_color: string;
+  external_2_health_bar_color: string;
+}
+
+export interface universal_modifier_settings {
+  binding: bound_feature_settings;
+  value: number;
+}
+
+export interface universal_player_mods_settings {
+  walkspeed: universal_modifier_settings;
+  jump_power: universal_modifier_settings;
+  camera_fov: universal_modifier_settings;
+  noclip: bound_feature_settings;
+  fly: universal_modifier_settings;
+  spinbot: universal_modifier_settings;
+}
+
+export interface universal_fastflag_settings {
+  continuously_set_fastflags: boolean;
+  fps_boost: boolean;
+  gray_sky: boolean;
+  force_region: boolean;
+  lag_ball: boolean;
+  disable_shadows: boolean;
+  disable_shadows_value: number;
+  ping_boost: boolean;
+  low_quality: boolean;
+  low_quality_value: number;
+  display_roblox_fps: boolean;
+  fps_ping_boost_streamable: boolean;
+}
+
+export interface universal_settings {
+  aimbot: universal_aimbot_settings;
+  triggerbot: universal_triggerbot_settings;
+  esp: universal_esp_settings;
+  player_mods: universal_player_mods_settings;
+  fastflags: universal_fastflag_settings;
+}
+
+export interface violence_district_combat_settings {
+  auto_attack: boolean;
+  attack_range: number;
+  auto_parry: boolean;
+  parry_range: number;
+  parry_angle: number;
+  parry_cooldown_ms: number;
+  auto_skill_check: boolean;
+  skill_check_tolerance: number;
+  attack_key: number;
+  parry_key: number;
+  skill_check_key: number;
+  cancel_repair_key: number;
+}
+
+export interface violence_district_object_esp_settings {
+  enabled: boolean;
+  show_distance: boolean;
+  max_distance: number;
+  generators: boolean;
+  gates: boolean;
+  hooks: boolean;
+  pallets: boolean;
+  windows: boolean;
+  generator_color: string;
+  gate_color: string;
+  hook_color: string;
+  pallet_color: string;
+  window_color: string;
+  closest_hook: boolean;
+  velocity_arrows: boolean;
+  offscreen_arrows: boolean;
+}
+
+export interface violence_district_world_settings {
+  object_esp: violence_district_object_esp_settings;
+  crosshair: boolean;
+  fullbright: boolean;
+  no_fog: boolean;
+  hide_skill_check_ui: boolean;
+  third_person: boolean;
+  shift_lock: boolean;
+}
+
+export interface violence_district_lab_settings {
+  enabled: boolean;
+  teleport_generator: boolean;
+  teleport_gate: boolean;
+  teleport_hook: boolean;
+  auto_flee: boolean;
+  flee_distance: number;
+  hitbox_enabled: boolean;
+  hitbox_size: number;
+}
+
+export interface violence_district_settings {
+  aim: universal_aimbot_settings;
+  player_esp: universal_esp_settings;
+  player_mods: universal_player_mods_settings;
+  combat: violence_district_combat_settings;
+  world: violence_district_world_settings;
+  lab: violence_district_lab_settings;
 }
 
 export interface ranked_tracker_settings {
@@ -234,6 +520,8 @@ export interface misc_settings {
 }
 
 export interface app_settings {
+  universal: universal_settings;
+  violence_district: violence_district_settings;
   team_check: boolean;
   combat_logic_mode: combat_logic_mode;
   auto_parry: auto_parry_settings;
@@ -265,6 +553,9 @@ export interface app_state_dto {
   connection: connection_status;
   target_pid: number | null;
   target_version: string | null;
+  selected_game: game_profile | null;
+  profile_status: profile_status;
+  profile_error: string | null;
   menu_open: boolean;
   error: string | null;
   settings: app_settings;
@@ -276,6 +567,8 @@ export type deep_partial<T> = {
 };
 
 export type settings_patch = Partial<{
+  universal: deep_partial<universal_settings>;
+  violence_district: violence_district_settings;
   team_check: boolean;
   combat_logic_mode: combat_logic_mode;
   auto_parry: deep_partial<auto_parry_settings>;
@@ -415,6 +708,59 @@ export interface player_mods_state_dto {
   updated_at_ms: number;
 }
 
+export interface universal_state_dto {
+  active: boolean;
+  input_allowed: boolean;
+  wallcheck_supported: boolean;
+  aimbot_active: boolean;
+  aimbot_status: string;
+  aimbot_target: string | null;
+  aimbot_screen_distance: number | null;
+  aimbot_prediction_point: vec2 | null;
+  aimbot_input_result: string | null;
+  triggerbot_active: boolean;
+  triggerbot_status: string;
+  triggerbot_target: string | null;
+  triggerbot_prediction_point: vec2 | null;
+  triggerbot_pending_ms: number | null;
+  triggerbot_roll: number | null;
+  triggerbot_input_result: string | null;
+  esp_status: string;
+  esp_players: number;
+  updated_at_ms: number;
+}
+
+export type violence_district_role = "lobby" | "survivor" | "killer" | "unknown";
+
+export interface violence_district_state_dto {
+  active: boolean;
+  compatible_game: boolean;
+  offset_compatible: boolean;
+  roblox_build: string;
+  place_id: number;
+  universe_id: number;
+  role: violence_district_role;
+  map_name: string | null;
+  player_count: number;
+  ping_ms: number | null;
+  equipped_item: string | null;
+  active_animation: string | null;
+  animation_mapping: string;
+  qte_mapping: string;
+  qte_active: boolean;
+  qte_delta_degrees: number | null;
+  object_count: number;
+  nearest_threat: string | null;
+  nearest_threat_distance: number | null;
+  last_action: string | null;
+  last_action_reason: string;
+  runtime_status: string;
+  input_dispatched: boolean;
+  game_state_observed: boolean;
+  unavailable_reason: string | null;
+  updated_at_ms: number;
+}
+
 export type fastflag_preset = "fps_boost" | "gray_sky" | "force_region" | "lag_ball" | "disable_shadows" | "hide_gui" | "ping_boost" | "low_quality" | "display_roblox_fps" | "fps_ping_boost_streamable";
 
 export interface fastflag_preset_state_dto {
@@ -473,6 +819,11 @@ export interface feature_notice_dto {
   enabled: boolean;
 }
 
+export interface notification_test_dto {
+  title: string;
+  description: string;
+}
+
 export interface workspace_scan_dto {
   generation: number;
   scanned_at_ms: number;
@@ -522,6 +873,7 @@ export interface recorder_state_dto {
 
 export interface config_entry_dto {
   name: string;
+  profile: game_profile;
   modified_at_ms: number;
   size: number;
   auto_load: boolean;

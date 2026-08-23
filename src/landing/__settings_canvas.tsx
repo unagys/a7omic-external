@@ -6,14 +6,18 @@ import { __ConfirmDialog } from "../components/__confirm_dialog";
 import { __FeatureControl } from "../components/__feature_control";
 import { __Icon } from "../components/__icon";
 import { __SettingsRow, __SettingsToggle } from "../components/__settings_row";
-import { eject_game, rescan_game } from "../lib/__api";
-import type { deep_partial, misc_settings, streamproof_status } from "../lib/__types";
+import { eject_game, rescan_game, select_game_profile } from "../lib/__api";
+import type { deep_partial, game_profile, misc_settings, profile_status, streamproof_status } from "../lib/__types";
 
 type __settings_tab = "menu" | "game" | "miscellaneous";
 
 interface __settings_canvas_props {
   on_change: (patch: deep_partial<misc_settings>) => void;
+  on_return_to_selector: () => void;
   on_sign_out: () => void;
+  profile: game_profile | null;
+  profile_error: string | null;
+  profile_status: profile_status;
   settings: misc_settings;
   streamproof_status: streamproof_status;
   target_version: string | null;
@@ -48,11 +52,11 @@ const __styles = {
 } as const;
 
 /**begin __settings_canvas */
-export function __SettingsCanvas({ on_change, on_sign_out, settings, streamproof_status, target_version }: __settings_canvas_props) {
+export function __SettingsCanvas({ on_change, on_return_to_selector, on_sign_out, profile, profile_error, profile_status, settings, streamproof_status, target_version }: __settings_canvas_props) {
 
   const [tab, set_tab]                   = useState<__settings_tab>("menu");
   const [warning_open, set_warning_open] = useState(false);
-  const [action, set_action]             = useState<"idle" | "rescan" | "eject">("idle");
+  const [action, set_action]             = useState<"idle" | "rescan" | "return" | "eject">("idle");
   const [action_error, set_action_error] = useState<string | null>(null);
   const streamproof_applied              = settings.stream_proof
     && streamproof_status.menu.requested
@@ -77,13 +81,16 @@ export function __SettingsCanvas({ on_change, on_sign_out, settings, streamproof
 
   }
 
-  async function run_action(next_action: "rescan" | "eject") {
+  async function run_action(next_action: "rescan" | "return" | "eject") {
 
     set_action(next_action);
     set_action_error(null);
     try {
       if (next_action === "rescan") await rescan_game();
-      else await eject_game();
+      else if (next_action === "return") {
+        await select_game_profile(null);
+        on_return_to_selector();
+      } else await eject_game();
     } catch (error) {
       set_action_error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -163,6 +170,9 @@ export function __SettingsCanvas({ on_change, on_sign_out, settings, streamproof
           <section className={__styles.__section}>
             <h2 className={__styles.__section_title}>Game</h2>
             <div className={__styles.__group}>
+              <__SettingsRow description={profile_error ?? (profile ? `${profile === "blade_ball" ? "Blade Ball" : "Universal"} runtime profile` : "No gameplay profile selected")} label="Active Profile">
+                <span className="text-[11px] capitalize text-[#8c8e91]">{profile_status}</span>
+              </__SettingsRow>
               <__SettingsRow description="Use the fast attach and recovery polling interval" label="Fast Loading">
                 <__SettingsToggle checked={settings.fast_loading} label="Fast Loading" on_change={(fast_loading) => on_change({ fast_loading })} />
               </__SettingsRow>
@@ -176,8 +186,8 @@ export function __SettingsCanvas({ on_change, on_sign_out, settings, streamproof
                 </motion.button>
               </__SettingsRow>
               <__SettingsRow description="Detach and wait on the game selection state" label="Return To Game Select">
-                <motion.button className={__styles.__danger_button} disabled={action !== "idle"} onClick={() => void run_action("eject")} type="button" whileHover={{ color: "#ffc1c1" }} whileTap={{ scale: 0.97 }}>
-                  {action === "eject" ? "Detaching..." : "Return"}
+                <motion.button className={__styles.__danger_button} disabled={action !== "idle"} onClick={() => void run_action("return")} type="button" whileHover={{ color: "#ffc1c1" }} whileTap={{ scale: 0.97 }}>
+                  {action === "return" ? "Returning..." : "Return"}
                 </motion.button>
               </__SettingsRow>
               <__SettingsRow description={target_version ?? "No verified Roblox target attached"} label="Current Roblox Version">
