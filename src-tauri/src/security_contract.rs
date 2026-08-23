@@ -509,4 +509,24 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(runbook.contains("Clean-machine acceptance"));
     assert!(runbook.contains("Canary and rollback"));
     assert!(runbook.contains("Any missing item is a no-go"));
+
+    let client_ci = include_str!("../../.github/workflows/frontend.yml");
+    for gate in [
+        "runs-on: windows-latest",
+        "permissions:",
+        "contents: read",
+        "bun-version: 1.3.14",
+        "rustup toolchain install 1.97.1",
+        "Parse production PowerShell",
+        "cargo test --manifest-path src-tauri/Cargo.toml --lib",
+        "cargo test --manifest-path tools/a7mc_pack/Cargo.toml --locked",
+        "cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings",
+        "cargo audit --file src-tauri/Cargo.lock",
+        "cargo audit --file tools/a7mc_pack/Cargo.lock",
+        "bun audit",
+    ] {
+        assert!(client_ci.contains(gate), "A7MC client CI lost gate: {gate}");
+    }
+    assert!(!client_ci.contains("@v"));
+    assert!(!client_ci.contains("bun-version: latest"));
 }
