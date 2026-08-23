@@ -45,7 +45,14 @@ $toolchainText = Get-Content -Raw -LiteralPath (Join-Path $repo 'rust-toolchain.
 if ($toolchainText -notmatch '(?m)^channel\s*=\s*"(\d+\.\d+\.\d+)"\s*$') {
     throw 'rust-toolchain.toml must pin an exact Rust version'
 }
-$cargo = Join-Path $env:USERPROFILE ".rustup\toolchains\$($Matches[1])-x86_64-pc-windows-msvc\bin\cargo.exe"
+$toolchainBin = Join-Path $env:USERPROFILE ".rustup\toolchains\$($Matches[1])-x86_64-pc-windows-msvc\bin"
+$cargo = Join-Path $toolchainBin 'cargo.exe'
+$rustc = Join-Path $toolchainBin 'rustc.exe'
+$rustdoc = Join-Path $toolchainBin 'rustdoc.exe'
+$previousRustc = $env:RUSTC
+$previousRustdoc = $env:RUSTDOC
+$env:RUSTC = $rustc
+$env:RUSTDOC = $rustdoc
 $checks = [Collections.Generic.List[object]]::new()
 $failed = $false
 
@@ -121,8 +128,10 @@ try {
     if (-not $secretPath -or -not (Test-Path -LiteralPath $secretPath -PathType Leaf)) {
         throw 'release key is missing'
     }
-    if (-not (Test-Path -LiteralPath $cargo -PathType Leaf)) {
-        throw 'the exact pinned Rust x64 toolchain is missing'
+    if (-not (Test-Path -LiteralPath $cargo -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $rustc -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $rustdoc -PathType Leaf)) {
+        throw 'the exact pinned Rust x64 toolchain is missing or incomplete'
     }
     & $cargo build --quiet --locked --release --manifest-path $packerManifest --bin a7mc_pack
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $packerExe -PathType Leaf)) {
@@ -285,8 +294,10 @@ try {
 }
 
 try {
-    if (-not (Test-Path -LiteralPath $cargo -PathType Leaf)) {
-        throw 'cargo is missing'
+    if (-not (Test-Path -LiteralPath $cargo -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $rustc -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $rustdoc -PathType Leaf)) {
+        throw 'the exact pinned Rust x64 toolchain is missing or incomplete'
     }
     $providerOutput = & $cargo test --quiet --locked --manifest-path (Join-Path $repo 'src-tauri\Cargo.toml') --lib security::device::device_tests::tests::platform_provider_reports_hardware -- --ignored --exact 2>&1 | Out-String
     $providerExitCode = $LASTEXITCODE
@@ -341,6 +352,17 @@ if ($SkipLiveOrigin) {
         if ($null -ne $client) { $client.Dispose() }
         if ($null -ne $handler) { $handler.Dispose() }
     }
+}
+
+if ($null -eq $previousRustc) {
+    Remove-Item Env:RUSTC -ErrorAction SilentlyContinue
+} else {
+    $env:RUSTC = $previousRustc
+}
+if ($null -eq $previousRustdoc) {
+    Remove-Item Env:RUSTDOC -ErrorAction SilentlyContinue
+} else {
+    $env:RUSTDOC = $previousRustdoc
 }
 
 [ordered]@{

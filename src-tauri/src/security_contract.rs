@@ -414,6 +414,9 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(preflight.contains("'verify'"));
     assert!(preflight.contains("test --quiet --locked"));
     assert!(preflight.contains("build --quiet --locked --release"));
+    assert!(preflight.contains("$env:RUSTC = $rustc"));
+    assert!(preflight.contains("$env:RUSTDOC = $rustdoc"));
+    assert!(preflight.contains("rust-toolchain.toml must pin an exact Rust version"));
     assert!(preflight.contains("$verifyStart.FileName = $packerExe"));
     assert!(!preflight.contains("$verifyStart.FileName = $cargo"));
     assert!(
@@ -426,6 +429,11 @@ fn production_release_inputs_and_outputs_stay_immutable() {
         )
     );
     assert!(preflight.contains("test result: ok\\. 1 passed;"));
+
+    let attributes = include_str!("../../.gitattributes");
+    assert!(
+        attributes.contains("src-tauri/assets/a7mc/releases/*/release_manifest.json text eol=lf")
+    );
 
     let archive = include_str!("../../scripts/__verify_a7mc_archive.ps1");
     assert!(archive.contains("Rfc3161TimestampRequest"));
