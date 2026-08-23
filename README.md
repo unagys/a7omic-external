@@ -159,7 +159,9 @@ AK1 remains the outer wire encoding. Canonical request and response frames add d
 The sensitive authorization core is bundled as AES-256-GCM ciphertext. A successful device-bound start response wraps its release DEK and session secret. The client verifies the ciphertext hash before decryption, verifies the plaintext hash after decryption, derives a domain-separated core-binding key from the session secret and signed release identity, loads the WebAssembly core without imports, verifies exact key-dependent binding and authorization receipts, and clears its bound secret state when the session runtime is dropped. The raw transport secret is never passed into the core, and the plaintext remains only in process memory. The release DEK is generated and stored outside the repository under Windows DPAPI protection:
 
 ```powershell
-pwsh -File scripts/__pack_a7mc_core.ps1 -BuildId <build-id>
+pwsh -File scripts/__pack_a7mc_core.ps1 `
+  -BuildId <build-id> `
+  -ScriptId <dedicated-script-uuid>
 ```
 
 After the fixed backend importer is provisioned, stage the exact release without exposing the raw DEK to a PowerShell pipeline:

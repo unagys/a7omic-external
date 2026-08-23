@@ -118,7 +118,13 @@ fn validate_a7mc_release() {
         expected_hash.as_slice(),
         "bundled A7MC core does not match its compiled hash"
     );
-    validate_release_manifest(&manifest_path, &build_id, &expected_hash);
+    validate_release_manifest(
+        &manifest_path,
+        &script_id,
+        &build_id,
+        core_bytes.len(),
+        &expected_hash,
+    );
 }
 
 fn decode_b64(value: &str, field: &str) -> Vec<u8> {
@@ -160,15 +166,53 @@ fn manifest_string<'a>(manifest: &'a Value, field: &str) -> &'a str {
         .unwrap_or_else(|| panic!("A7MC release manifest is missing {field}"))
 }
 
-fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) {
+fn validate_release_manifest(
+    path: &Path,
+    script_id: &str,
+    build_id: &str,
+    ciphertext_size: usize,
+    expected_hash: &[u8],
+) {
     let raw = fs::read_to_string(path)
         .unwrap_or_else(|_| panic!("configured A7MC build is missing {}", path.display()));
     let manifest: Value = serde_json::from_str(&raw)
         .unwrap_or_else(|_| panic!("{} is not valid JSON", path.display()));
+    let object = manifest
+        .as_object()
+        .unwrap_or_else(|| panic!("{} must contain a JSON object", path.display()));
+    let expected_fields = [
+        "schema",
+        "script_id",
+        "build_id",
+        "algorithm",
+        "client_version",
+        "min_client_version",
+        "ciphertext_size",
+        "cipher_hash",
+        "plain_hash",
+        "core_nonce",
+        "core_tag",
+    ];
     assert_eq!(
-        manifest.get("version").and_then(Value::as_u64),
-        Some(1),
-        "A7MC release manifest version is invalid"
+        object.len(),
+        expected_fields.len(),
+        "A7MC release manifest field count is invalid"
+    );
+    assert!(
+        expected_fields
+            .iter()
+            .all(|field| object.contains_key(*field)),
+        "A7MC release manifest fields are invalid"
+    );
+    assert_eq!(
+        manifest_string(&manifest, "schema"),
+        "a7mc-release/1",
+        "A7MC release manifest schema is invalid"
+    );
+    assert_eq!(
+        manifest_string(&manifest, "script_id"),
+        script_id,
+        "A7MC release manifest script id does not match"
     );
     assert_eq!(
         manifest_string(&manifest, "build_id"),
@@ -176,13 +220,18 @@ fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) 
         "A7MC release manifest build id does not match"
     );
     assert_eq!(
-        manifest_string(&manifest, "core_alg"),
+        manifest_string(&manifest, "algorithm"),
         "aes-256-gcm",
         "A7MC release manifest cipher is invalid"
     );
     assert_eq!(
+        manifest.get("ciphertext_size").and_then(Value::as_u64),
+        u64::try_from(ciphertext_size).ok(),
+        "A7MC release manifest ciphertext size does not match"
+    );
+    assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "core_cipher_sha256_b64url"),
+            manifest_string(&manifest, "cipher_hash"),
             "manifest core cipher hash",
         ),
         expected_hash,
@@ -190,7 +239,7 @@ fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) 
     );
     assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "core_plain_sha256_b64url"),
+            manifest_string(&manifest, "plain_hash"),
             "manifest core plain hash",
         )
         .len(),
@@ -199,7 +248,7 @@ fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) 
     );
     assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "core_nonce_b64url"),
+            manifest_string(&manifest, "core_nonce"),
             "manifest core nonce",
         )
         .len(),
@@ -207,11 +256,7 @@ fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) 
         "manifest core nonce must be 12 bytes"
     );
     assert_eq!(
-        decode_b64(
-            manifest_string(&manifest, "core_tag_b64url"),
-            "manifest core tag",
-        )
-        .len(),
+        decode_b64(manifest_string(&manifest, "core_tag"), "manifest core tag",).len(),
         16,
         "manifest core tag must be 16 bytes"
     );

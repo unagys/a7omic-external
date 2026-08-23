@@ -282,7 +282,37 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(!pack.contains("$start.FileName = $cargo"));
     assert!(pack.contains("[IO.FileShare]::None"));
     assert!(pack.contains("another A7MC pack operation already owns this BuildId"));
+    assert!(pack.contains("[string]$ScriptId"));
+    assert!(pack.contains("$BuildId, $ScriptId, $ClientVersion, $MinClientVersion"));
     assert!(!pack.contains("ProtectedData]::Unprotect"));
+
+    let packer = include_str!("../../tools/a7mc_pack/src/main.rs");
+    for field in [
+        "a7mc-release/1",
+        "script_id",
+        "ciphertext_size",
+        "cipher_hash",
+        "plain_hash",
+        "core_nonce",
+        "core_tag",
+    ] {
+        assert!(
+            packer.contains(field),
+            "release packer lost manifest field: {field}"
+        );
+    }
+    for legacy in [
+        "core_alg",
+        "core_cipher_sha256_b64url",
+        "core_plain_sha256_b64url",
+        "core_nonce_b64url",
+        "core_tag_b64url",
+    ] {
+        assert!(
+            !packer.contains(legacy),
+            "release packer restored legacy manifest field: {legacy}"
+        );
+    }
 
     let importer = include_str!("../../scripts/__import_a7mc_release.ps1");
     assert!(importer.contains("/opt/lua-aegis-ext/bin/a7mc-import-release"));
@@ -302,6 +332,11 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(!importer.contains("invoke_with_dek -FilePath $cargo"));
     assert!(!importer.contains("OpenStandardOutput().Write"));
     assert!(!importer.contains("WriteAllBytes($releaseKey"));
+    assert!(importer.contains("a7mc-release-import/1"));
+    assert!(importer.contains("'request_id'"));
+    assert!(importer.contains("'current_kid'"));
+    assert!(importer.contains("'next_kid'"));
+    assert!(importer.contains("-cnotin $receiptFields"));
 
     let frame_writer = importer
         .split("function invoke_with_frame")
@@ -407,6 +442,7 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(!build.contains("[string]$NextServerSpkiB64 = ''"));
     assert!(build.contains("assets/a7mc/releases/$BuildId/core.bin"));
     assert!(!build.contains("$bun x tauri"));
+    assert!(build.contains("-cnotin $backendReceiptFields"));
 
     let preflight = include_str!("../../scripts/__check_a7mc_production.ps1");
     assert!(preflight.contains("release_dek_core_binding"));
@@ -429,6 +465,7 @@ fn production_release_inputs_and_outputs_stay_immutable() {
         )
     );
     assert!(preflight.contains("test result: ok\\. 1 passed;"));
+    assert!(preflight.contains("-cnotin $backendReceiptFields"));
 
     let attributes = include_str!("../../.gitattributes");
     assert!(
@@ -441,11 +478,17 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(archive.contains("VerificationTime = $trustedTime"));
     assert!(archive.contains("archive toolchain provenance is incomplete or invalid"));
     assert!(archive.contains("archive contains missing, nested, or unexpected files"));
+    assert!(archive.contains("$backendReceiptFields.Count"));
+    assert!(archive.contains("-cnotin $backendReceiptFields"));
 
     let build_rs = include_str!("../build/support.rs");
     assert!(build_rs.contains("const REQUIRED: [&str; 7]"));
     assert!(build_rs.contains("\"A7MC_SERVER_SPKI_NEXT_B64\""));
     assert!(build_rs.contains(".join(\"releases\")"));
+    assert!(build_rs.contains("a7mc-release/1"));
+    assert!(build_rs.contains("\"script_id\""));
+    assert!(build_rs.contains("\"ciphertext_size\""));
+    assert!(build_rs.contains("\"cipher_hash\""));
 
     let auth_release = include_str!("security/auth_release.rs");
     assert!(auth_release.contains(".join(\"releases\")"));
