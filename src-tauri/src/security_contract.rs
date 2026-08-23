@@ -527,6 +527,16 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     ] {
         assert!(client_ci.contains(gate), "A7MC client CI lost gate: {gate}");
     }
+    let frontend_build = client_ci
+        .find("bun run build")
+        .expect("A7MC client CI must build the frontend");
+    let rust_lint = client_ci
+        .find("cargo clippy --manifest-path src-tauri/Cargo.toml")
+        .expect("A7MC client CI must lint the Rust client");
+    assert!(
+        frontend_build < rust_lint,
+        "Tauri compile-time context requires frontendDist before Rust lint/build"
+    );
     assert!(!client_ci.contains("@v"));
     assert!(!client_ci.contains("bun-version: latest"));
 }

@@ -68,17 +68,17 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --lib
           cargo test --manifest-path tools/a7mc_pack/Cargo.toml --locked
 
-      - name: Lint and build Rust client
-        run: |
-          cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
-          cargo clippy --manifest-path tools/a7mc_pack/Cargo.toml --locked -- -D warnings
-          cargo build --manifest-path src-tauri/Cargo.toml --lib
-
       - name: Test and build frontend
         run: |
           bun run typecheck
           bun run test
           bun run build
+
+      - name: Lint and build Rust client
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
+          cargo clippy --manifest-path tools/a7mc_pack/Cargo.toml --locked -- -D warnings
+          cargo build --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Audit locked dependencies
         shell: pwsh
