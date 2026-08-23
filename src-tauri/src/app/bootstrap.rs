@@ -1,8 +1,12 @@
+#[cfg(debug_assertions)]
+use tauri::PhysicalPosition;
 use tauri::webview::Color;
-use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
 
 use super::commands::*;
-use super::notifications::{NotificationQueue, start_notification_test_server};
+use super::notifications::NotificationQueue;
+#[cfg(debug_assertions)]
+use super::notifications::start_notification_test_server;
 use super::windows::{
     SingleInstance, V2DockState, apply_stealth, apply_streamproof, is_v2_dock,
     start_v2_dock_visibility,
@@ -74,6 +78,7 @@ pub(crate) fn run() {
                 )
                 .into());
             }
+            #[cfg(debug_assertions)]
             let notification_position = PhysicalPosition::new(
                 (notification_x * notification_scale).round() as i32,
                 (notification_y * notification_scale).round() as i32,

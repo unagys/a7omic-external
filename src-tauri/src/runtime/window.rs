@@ -1,5 +1,22 @@
 use super::*;
 
+pub(crate) fn create_overlay_renderer(
+    app: &AppHandle,
+    state: &SharedState,
+    overlay: Arc<Window>,
+) -> Option<OverlayRenderer> {
+    match pollster::block_on(OverlayRenderer::new(overlay)) {
+        Ok(renderer) => Some(renderer),
+        Err(error) => {
+            state.update(|current| {
+                current.error = Some(format!("overlay initialization failed: {error}"));
+            });
+            emit(app, state);
+            None
+        }
+    }
+}
+
 pub(crate) fn toggle_menu(
     app: &AppHandle,
     state: &SharedState,

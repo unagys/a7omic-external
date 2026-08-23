@@ -1,5 +1,5 @@
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use semver::Version;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -124,9 +124,9 @@ pub fn init_request(
         release.build_id,
         URL_SAFE_NO_PAD.encode(release.cipher_hash),
         "ecdsa-p256-sha256",
-        URL_SAFE_NO_PAD.encode(sign_spki),
+        STANDARD.encode(sign_spki),
         "ecdh-p256",
-        URL_SAFE_NO_PAD.encode(wrap_spki),
+        STANDARD.encode(wrap_spki),
         "claimed"
     ]))
 }
@@ -144,8 +144,8 @@ pub fn start_request(
     encode_body(json!([
         1,
         URL_SAFE_NO_PAD.encode(challenge),
-        URL_SAFE_NO_PAD.encode(sign_spki),
-        URL_SAFE_NO_PAD.encode(wrap_spki),
+        STANDARD.encode(sign_spki),
+        STANDARD.encode(wrap_spki),
         release.client_version,
         release.build_id,
         URL_SAFE_NO_PAD.encode(release.cipher_hash)

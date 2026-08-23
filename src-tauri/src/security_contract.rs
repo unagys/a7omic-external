@@ -195,6 +195,11 @@ fn runtime_and_shared_boundaries_remain_fail_closed() {
     assert!(runtime.contains("BallPosHeartbeat::new"));
     assert!(gameplay.contains("ball_pos_heartbeat.due(now)"));
     assert!(heartbeat.contains("Duration::from_millis(50)"));
+    assert!(runtime.contains("state.update(|current| current.menu_open = true)"));
+    assert!(runtime.contains("!authorized,\n                !authorized,"));
+    assert!(runtime.contains(
+        "sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible)"
+    ));
 }
 
 #[test]
@@ -321,7 +326,8 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(importer.contains("$Core.Length -gt 1048576"));
     assert!(importer.contains("$Dek.Length -ne 32"));
     assert!(importer.contains("'StrictHostKeyChecking=yes'"));
-    assert!(importer.contains("UserKnownHostsFile=$knownHosts"));
+    assert!(importer.contains("$sshKnownHosts = $knownHosts.Replace('\\', '/')"));
+    assert!(importer.contains("UserKnownHostsFile=$sshKnownHosts"));
     assert!(importer.contains("'GlobalKnownHostsFile=NUL'"));
     assert!(importer.contains("'UpdateHostKeys=no'"));
     assert!(importer.contains("'verify'"));

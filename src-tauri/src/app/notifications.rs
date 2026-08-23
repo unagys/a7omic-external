@@ -1,20 +1,36 @@
+#[cfg(debug_assertions)]
 use std::io::{Read, Write};
+#[cfg(debug_assertions)]
 use std::net::TcpListener;
+use std::sync::Arc;
+#[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+#[cfg(debug_assertions)]
+use std::sync::mpsc;
+#[cfg(debug_assertions)]
 use std::thread;
+#[cfg(debug_assertions)]
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+#[cfg(debug_assertions)]
 use tauri::{Manager, PhysicalPosition};
 
+#[cfg(debug_assertions)]
 const __NOTIFICATION_TEST_ADDRESS: &str = "127.0.0.1:47631";
+#[cfg(debug_assertions)]
 const __NOTIFICATION_OFFSET: i32 = 28;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_IN_MS: u64 = 220;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_HOLD_MS: u64 = 3_550;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_OUT_MS: u64 = 180;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_GLASS_RETRIES: usize = 24;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_GLASS_DELAY_MS: u64 = 16;
+#[cfg(debug_assertions)]
 const __NOTIFICATION_BACKDROP_PADDING: i32 = 20;
 
 #[derive(Clone, Deserialize, Serialize)]

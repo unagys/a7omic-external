@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -29,6 +29,23 @@ use crate::protocol_body::{
     signed_lease_hash, start_request, validate_init_binding, validate_refresh_binding,
     validate_start_binding, verify_signed_lease,
 };
+
+pub(crate) trait AuthApp: Clone + Send + Sync + 'static {
+    fn resource_dir(&self) -> Result<PathBuf, String>;
+    fn emit_auth_state(&self, state: AuthStateDto);
+}
+
+impl<R: Runtime> AuthApp for AppHandle<R> {
+    fn resource_dir(&self) -> Result<PathBuf, String> {
+        self.path()
+            .resource_dir()
+            .map_err(|_| "client resource directory is unavailable".to_string())
+    }
+
+    fn emit_auth_state(&self, state: AuthStateDto) {
+        let _ = self.emit("app://auth-state", state);
+    }
+}
 
 const __FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
 const __FIXTURE_KID: &str = "oFCDfYUHBYLM9zlLCYiEfMMSy4glm4lImfbyOc8XkaU";
@@ -100,7 +117,7 @@ impl AuthFlow {
         }
     }
 
-    pub fn login(&self, app: &AppHandle, license: String) -> Result<AuthStateDto, String> {
+    pub fn login<A: AuthApp>(&self, app: &A, license: String) -> Result<AuthStateDto, String> {
         let generation = self.next_generation();
         let attempt_epoch = self.auth.begin_auth();
         self.clear_session();
@@ -129,7 +146,7 @@ impl AuthFlow {
         Ok(self.auth.snapshot())
     }
 
-    pub fn sign_out(&self, app: &AppHandle) -> AuthStateDto {
+    pub fn sign_out<A: AuthApp>(&self, app: &A) -> AuthStateDto {
         self.next_generation();
         self.auth.sign_out();
         self.clear_session();
@@ -154,9 +171,9 @@ impl AuthFlow {
         )
     }
 
-    fn login_inner(
+    fn login_inner<A: AuthApp>(
         &self,
-        app: &AppHandle,
+        app: &A,
         license: &str,
         attempt_epoch: u64,
         generation: u64,

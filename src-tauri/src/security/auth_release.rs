@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn load_release(app: &AppHandle) -> Result<ClientRelease, String> {
+pub(super) fn load_release<A: AuthApp>(app: &A) -> Result<ClientRelease, String> {
     let script_id = option_env!("A7MC_SCRIPT_ID")
         .ok_or_else(|| "A7MC script id is not compiled into this client".to_string())?;
     let script_id =
@@ -31,11 +31,9 @@ pub(super) fn load_release(app: &AppHandle) -> Result<ClientRelease, String> {
     })
 }
 
-pub(super) fn core_path(app: &AppHandle, build_id: &str) -> Result<PathBuf, String> {
+pub(super) fn core_path<A: AuthApp>(app: &A, build_id: &str) -> Result<PathBuf, String> {
     Ok(app
-        .path()
-        .resource_dir()
-        .map_err(|_| "client resource directory is unavailable".to_string())?
+        .resource_dir()?
         .join("assets")
         .join("a7mc")
         .join("releases")
@@ -103,6 +101,6 @@ pub(super) fn verified_lease(lease: &LeaseClaims, server_time_s: u64) -> Verifie
     }
 }
 
-pub(super) fn emit_auth(app: &AppHandle, auth: &AuthControl) {
-    let _ = app.emit("app://auth-state", auth.snapshot());
+pub(super) fn emit_auth<A: AuthApp>(app: &A, auth: &AuthControl) {
+    app.emit_auth_state(auth.snapshot());
 }

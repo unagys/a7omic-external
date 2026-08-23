@@ -96,7 +96,7 @@ impl AuthFlow {
         Ok(next_epoch)
     }
 
-    pub(super) fn spawn_refresh(&self, app: AppHandle, generation: u64, active_epoch: u64) {
+    pub(super) fn spawn_refresh<A: AuthApp>(&self, app: A, generation: u64, active_epoch: u64) {
         let service = self.clone();
         thread::spawn(move || {
             let mut epoch = active_epoch;

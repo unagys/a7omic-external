@@ -15,16 +15,7 @@ pub(crate) fn run(
         .manage_menu
         .then(|| app.get_webview_window("main"))
         .flatten();
-    let mut renderer = match pollster::block_on(OverlayRenderer::new(overlay.clone())) {
-        Ok(renderer) => Some(renderer),
-        Err(error) => {
-            state.update(|current| {
-                current.error = Some(format!("overlay initialization failed: {error}"));
-            });
-            emit(&app, &state);
-            None
-        }
-    };
+    let mut renderer = create_overlay_renderer(&app, &state, overlay.clone());
     let mut session: Option<EngineSession> = None;
     let mut active_game: Option<Box<dyn GameRuntime>> = None;
     let mut bounds = WindowBounds::default();
@@ -87,6 +78,7 @@ pub(crate) fn run(
                 &mut renderer,
             );
             ball_events.disconnect();
+            state.update(|current| current.menu_open = true);
         }
         was_authorized = authorized;
         let attach_interval = state.read(|current| {
@@ -168,7 +160,14 @@ pub(crate) fn run(
                 &mut emitted_combat_owner,
                 &mut emitted_combat_error,
             );
-            sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
+            sync_menu_visibility(
+                menu.as_ref(),
+                &state,
+                !authorized,
+                !authorized,
+                None,
+                &mut menu_visible,
+            );
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
             continue;

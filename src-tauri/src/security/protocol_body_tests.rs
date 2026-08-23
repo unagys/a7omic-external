@@ -3,6 +3,20 @@ use super::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_spkis_use_canonical_standard_base64() {
+        let sign_spki = [0xfb; 91];
+        let wrap_spki = [0xff; 91];
+        let body = init_request(&release(), &sign_spki, &wrap_spki).unwrap();
+        let fields: Value = serde_json::from_slice(&body).unwrap();
+        let fields = fields.as_array().unwrap();
+
+        assert_eq!(fields[8], STANDARD.encode(sign_spki));
+        assert_eq!(fields[10], STANDARD.encode(wrap_spki));
+        assert!(fields[8].as_str().unwrap().contains('+'));
+        assert!(fields[10].as_str().unwrap().contains('/'));
+    }
     use ed25519_dalek::pkcs8::EncodePublicKey;
     use ed25519_dalek::{Signer, SigningKey};
 

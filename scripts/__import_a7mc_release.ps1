@@ -47,6 +47,7 @@ if (-not (Test-Path -LiteralPath $knownHosts -PathType Leaf) -or
     (Get-Item -LiteralPath $knownHosts).Length -gt 65536) {
     throw 'dedicated SSH known_hosts file is missing or invalid'
 }
+$sshKnownHosts = $knownHosts.Replace('\', '/')
 
 function invoke_with_dek {
 
@@ -238,7 +239,7 @@ try {
         '-o',
         'StrictHostKeyChecking=yes',
         '-o',
-        "UserKnownHostsFile=$knownHosts",
+        "UserKnownHostsFile=$sshKnownHosts",
         '-o',
         'GlobalKnownHostsFile=NUL',
         '-o',
