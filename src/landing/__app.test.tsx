@@ -418,7 +418,7 @@ describe("app", () => {
     render(<__App />);
     await unlock();
 
-    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
     await waitFor(() => expect(__invoke).toHaveBeenCalledWith("select_game_profile", { profile: "universal" }));
     expect(await screen.findByRole("button", { name: "Aimbot" })).toBeInTheDocument();
     for (const tab of ["Game Selector", "Aimbot", "Triggerbot", "ESP", "Player Mods", "FastFlags", "Configs", "Settings"]) {
@@ -438,7 +438,7 @@ describe("app", () => {
 
     render(<__App />);
     await unlock();
-    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
     fireEvent.click(await screen.findByRole("button", { name: "ESP" }));
 
     expect(screen.getByRole("heading", { name: "Universal ESP", level: 1 })).toBeInTheDocument();
@@ -461,7 +461,7 @@ describe("app", () => {
 
     render(<__App />);
     await unlock();
-    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
     fireEvent.click(await screen.findByRole("button", { name: "Aimbot" }));
 
     const smoothness = screen.getByRole("slider", { name: "Smoothness" });
@@ -517,7 +517,7 @@ describe("app", () => {
     });
     render(<__App />);
     await unlock();
-    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
 
     expect(await screen.findByText("rollback failed")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Choose a game profile", level: 1 })).toBeInTheDocument();
@@ -530,7 +530,7 @@ describe("app", () => {
 
     render(<__App />);
     await unlock();
-    fireEvent.click(screen.getByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
     expect(await screen.findByRole("button", { name: "Aimbot" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Game Selector" }));
     fireEvent.click(screen.getByRole("button", { name: "Return to no profile" }));
