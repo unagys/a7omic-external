@@ -1,5 +1,14 @@
 use super::*;
 
+pub(crate) struct HomeSnapshot {
+    pub(crate) universe_id: Option<u64>,
+    pub(crate) user_id: Option<u64>,
+    pub(crate) name: String,
+    pub(crate) display_name: String,
+    pub(crate) player_count: usize,
+    pub(crate) ping_ms: Option<f32>,
+}
+
 pub(crate) struct EngineSession {
     pub(crate) process_session: ProcessSession,
     pub(crate) services: ServiceHub,
@@ -37,6 +46,35 @@ impl EngineSession {
             .ok()
             .filter(|value| *value != 0);
         (universe_id, place_id)
+    }
+
+    pub(crate) fn home_snapshot(&self) -> HomeSnapshot {
+        let local = Instance::new(&self.process, self.addresses.local_player);
+        let name = local.name().unwrap_or_default();
+        let display_name = read_string(
+            &self.process,
+            self.addresses.local_player + offsets::player::DISPLAY_NAME,
+        )
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| name.clone());
+        let user_id = self
+            .process
+            .read::<u64>(self.addresses.local_player + offsets::player::USER_ID)
+            .ok()
+            .filter(|value| *value != 0);
+        let player_count = Instance::new(&self.process, self.addresses.players)
+            .children()
+            .map(|players| players.len())
+            .unwrap_or_default();
+        HomeSnapshot {
+            universe_id: self.game_identity().0,
+            user_id,
+            name,
+            display_name,
+            player_count,
+            ping_ms: read_metric(&self.process, self.addresses.ping_item),
+        }
     }
 
     pub fn attach(auth: AuthService) -> Result<Self, String> {

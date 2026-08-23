@@ -3,6 +3,7 @@ use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowB
 
 use super::commands::*;
 use super::notifications::{NotificationQueue, start_notification_test_server};
+use super::v2_home::*;
 use super::windows::{
     SingleInstance, V2DockState, apply_stealth, apply_streamproof, is_v2_dock,
     start_v2_dock_visibility,

@@ -21,7 +21,7 @@ use crate::state::{AffinityStatus, SharedState};
 const __V2_DOCK_TITLE: &str = "Fatomic v2 beta";
 const __V2_FOCUS_GRACE: Duration = Duration::from_millis(150);
 const __V2_DROP_DURATION: Duration = Duration::from_millis(230);
-const __V2_SURFACE_HEIGHT: i32 = 176;
+const __V2_SURFACE_HEIGHT: i32 = 830;
 
 #[derive(Clone, Default)]
 pub(crate) struct V2DockState {

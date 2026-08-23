@@ -16,9 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::auth_services::{AuthService, CoreCapability};
 use crate::offsets::CLIENT_VERSION;
 
+use super::TARGET_EXE;
 use super::discovery::{find_module, find_processes, find_window, process_path};
-
-pub const TARGET_EXE: &str = "RobloxPlayerBeta.exe";
 
 pub(crate) fn target_foreground_window() -> Option<HWND> {
     let foreground = unsafe { GetForegroundWindow() };

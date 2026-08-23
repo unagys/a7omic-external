@@ -39,7 +39,7 @@ use universal::UniversalEngine;
 
 pub(crate) type PlayerData = PlayerSnapshot;
 
-pub(crate) use engine::EngineSession;
+pub(crate) use engine::{EngineSession, HomeSnapshot};
 pub(crate) use resolve::string_error;
 use resolve::{read_metric, read_ranked_elo, resolve_addresses};
 

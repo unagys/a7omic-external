@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
 use crate::app::notifications::{NotificationQueue, TestNotificationDto};
@@ -9,35 +8,6 @@ use crate::recorder::RecorderStateDto;
 use crate::runtime::{self, GameProfileDescriptorDto, RuntimeControl};
 use crate::settings::SettingsPatch;
 use crate::state::{AppStateDto, GameProfile, SharedState};
-
-#[derive(Serialize)]
-pub(crate) struct V2HomeStateDto {
-    pub(crate) game_name: Option<String>,
-    pub(crate) thumbnail_url: Option<String>,
-    pub(crate) roblox_version: Option<String>,
-    pub(crate) a7mc_version: &'static str,
-}
-
-#[derive(Deserialize)]
-struct RobloxGamesResponse {
-    data: Vec<RobloxGame>,
-}
-
-#[derive(Deserialize)]
-struct RobloxGame {
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct RobloxThumbnailsResponse {
-    data: Vec<RobloxThumbnail>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RobloxThumbnail {
-    image_url: String,
-}
 
 #[tauri::command]
 pub(crate) fn finish_v2_loading(
@@ -54,64 +24,6 @@ pub(crate) fn get_app_state(
 ) -> Result<AppStateDto, String> {
     auth.require_active()?;
     Ok(state.snapshot())
-}
-
-#[tauri::command]
-pub(crate) async fn get_v2_home_state(
-    state: tauri::State<'_, SharedState>,
-) -> Result<V2HomeStateDto, String> {
-    let snapshot = state.snapshot();
-    let fallback_name = snapshot.selected_game.map(game_label).map(str::to_string);
-    let Some(universe_id) = snapshot.target_universe_id else {
-        return Ok(V2HomeStateDto {
-            game_name: fallback_name,
-            thumbnail_url: None,
-            roblox_version: snapshot.target_version,
-            a7mc_version: env!("CARGO_PKG_VERSION"),
-        });
-    };
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(4))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let games_url = format!("https://games.roblox.com/v1/games?universeIds={universe_id}");
-    let thumbnails_url = format!(
-        "https://thumbnails.roblox.com/v1/games/icons?universeIds={universe_id}&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false"
-    );
-    let game_name = match client.get(games_url).send().await {
-        Ok(response) => response
-            .json::<RobloxGamesResponse>()
-            .await
-            .ok()
-            .and_then(|response| response.data.into_iter().next())
-            .map(|game| game.name)
-            .or(fallback_name),
-        Err(_) => fallback_name,
-    };
-    let thumbnail_url = match client.get(thumbnails_url).send().await {
-        Ok(response) => response
-            .json::<RobloxThumbnailsResponse>()
-            .await
-            .ok()
-            .and_then(|response| response.data.into_iter().next())
-            .map(|thumbnail| thumbnail.image_url),
-        Err(_) => None,
-    };
-    Ok(V2HomeStateDto {
-        game_name,
-        thumbnail_url,
-        roblox_version: snapshot.target_version,
-        a7mc_version: env!("CARGO_PKG_VERSION"),
-    })
-}
-
-fn game_label(profile: GameProfile) -> &'static str {
-    match profile {
-        GameProfile::BladeBall => "Blade Ball",
-        GameProfile::Hypershoot => "Hypershoot",
-        GameProfile::Universal => "Universal",
-        GameProfile::ViolenceDistrict => "Violence District",
-    }
 }
 
 #[tauri::command]
