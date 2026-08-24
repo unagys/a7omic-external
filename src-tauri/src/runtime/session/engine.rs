@@ -6,7 +6,14 @@ pub(crate) struct HomeSnapshot {
     pub(crate) name: String,
     pub(crate) display_name: String,
     pub(crate) player_count: usize,
+    pub(crate) server_players: Vec<HomePlayerSnapshot>,
     pub(crate) ping_ms: Option<f32>,
+}
+
+pub(crate) struct HomePlayerSnapshot {
+    pub(crate) user_id: Option<u64>,
+    pub(crate) name: String,
+    pub(crate) display_name: String,
 }
 
 pub(crate) struct EngineSession {
@@ -63,16 +70,42 @@ impl EngineSession {
             .read::<u64>(self.addresses.local_player + offsets::player::USER_ID)
             .ok()
             .filter(|value| *value != 0);
-        let player_count = Instance::new(&self.process, self.addresses.players)
+        let server_players = Instance::new(&self.process, self.addresses.players)
             .children()
-            .map(|players| players.len())
+            .map(|players| {
+                players
+                    .into_iter()
+                    .filter_map(|player| {
+                        let name = player.name().ok()?;
+                        let display_name = read_string(
+                            &self.process,
+                            player.address + offsets::player::DISPLAY_NAME,
+                        )
+                        .ok()
+                        .filter(|value| !value.trim().is_empty())
+                        .unwrap_or_else(|| name.clone());
+                        let user_id = self
+                            .process
+                            .read::<u64>(player.address + offsets::player::USER_ID)
+                            .ok()
+                            .filter(|value| *value != 0);
+                        Some(HomePlayerSnapshot {
+                            user_id,
+                            name,
+                            display_name,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
+        let player_count = server_players.len();
         HomeSnapshot {
             universe_id: self.game_identity().0,
             user_id,
             name,
             display_name,
             player_count,
+            server_players,
             ping_ms: read_metric(&self.process, self.addresses.ping_item),
         }
     }

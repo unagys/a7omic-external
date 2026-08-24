@@ -181,7 +181,7 @@ impl Default for MiscSettings {
             fast_loading: true,
             auto_select_game: false,
             menu_key_enabled: true,
-            menu_keybind: 45,
+            menu_keybind: 0x4B,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
             staff_detection: false,

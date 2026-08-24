@@ -139,6 +139,7 @@ pub(crate) fn run() {
             stop_gameplay_recording,
             get_gameplay_recorder_state,
             take_test_notifications,
+            finish_v2_close,
             finish_v2_loading,
             shutdown,
         ])

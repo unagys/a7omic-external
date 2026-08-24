@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::auth_services::{AuthControl, AuthService};
 use crate::runtime::session::{EngineSession, HomeSnapshot};
@@ -14,6 +15,7 @@ pub(crate) struct V2HomeStateDto {
     auth_active: bool,
     player: Option<V2PlayerDto>,
     player_count: Option<usize>,
+    server_players: Vec<V2ServerPlayerDto>,
     server_capacity: Option<u32>,
     ping_ms: Option<f32>,
     player_mods: PlayerModsSettings,
@@ -29,6 +31,14 @@ struct V2PlayerDto {
     friends: Option<u32>,
     friends_joined: Option<usize>,
     friends_online: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct V2ServerPlayerDto {
+    user_id: Option<u64>,
+    name: String,
+    display_name: String,
+    avatar_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +62,7 @@ struct RobloxThumbnailsResponse {
 #[serde(rename_all = "camelCase")]
 struct RobloxThumbnail {
     image_url: String,
+    target_id: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +127,7 @@ pub(crate) async fn get_v2_home_state(
     let (game_name, thumbnail_url, server_capacity) =
         game_details(&client, universe_id, fallback_name).await;
     let player = player_details(&client, runtime.as_ref(), universe_id).await;
+    let server_players = server_player_details(&client, runtime.as_ref()).await;
     Ok(V2HomeStateDto {
         game_name,
         thumbnail_url,
@@ -124,10 +136,65 @@ pub(crate) async fn get_v2_home_state(
         auth_active: auth.is_active(),
         player,
         player_count: runtime.as_ref().map(|value| value.player_count),
+        server_players,
         server_capacity,
         ping_ms: runtime.as_ref().and_then(|value| value.ping_ms),
         player_mods: snapshot.settings.player_mods,
     })
+}
+
+async fn server_player_details(
+    client: &reqwest::Client,
+    runtime: Option<&HomeSnapshot>,
+) -> Vec<V2ServerPlayerDto> {
+    let Some(runtime) = runtime else {
+        return Vec::new();
+    };
+    let user_ids = runtime
+        .server_players
+        .iter()
+        .filter_map(|player| player.user_id)
+        .collect::<Vec<_>>();
+    let avatar_urls = if user_ids.is_empty() {
+        HashMap::new()
+    } else {
+        response::<RobloxThumbnailsResponse>(
+            client,
+            format!(
+                "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={}&size=150x150&format=Png&isCircular=false",
+                user_ids
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+        )
+        .await
+        .map(|response| {
+            response
+                .data
+                .into_iter()
+                .filter_map(|thumbnail| {
+                    thumbnail
+                        .target_id
+                        .map(|target_id| (target_id, thumbnail.image_url))
+                })
+                .collect::<HashMap<_, _>>()
+        })
+        .unwrap_or_default()
+    };
+    runtime
+        .server_players
+        .iter()
+        .map(|player| V2ServerPlayerDto {
+            user_id: player.user_id,
+            name: player.name.clone(),
+            display_name: player.display_name.clone(),
+            avatar_url: player
+                .user_id
+                .and_then(|user_id| avatar_urls.get(&user_id).cloned()),
+        })
+        .collect()
 }
 
 async fn read_runtime(version: Option<&String>, service: AuthService) -> Option<HomeSnapshot> {

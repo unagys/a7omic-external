@@ -18,6 +18,15 @@ pub(crate) fn finish_v2_loading(
 }
 
 #[tauri::command]
+pub(crate) fn finish_v2_close(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, SharedState>,
+    dock_state: tauri::State<'_, super::windows::V2DockState>,
+) -> Result<(), String> {
+    super::windows::finish_v2_close(window, state.inner(), dock_state.inner())
+}
+
+#[tauri::command]
 pub(crate) fn get_app_state(
     auth: tauri::State<'_, AuthControl>,
     state: tauri::State<'_, SharedState>,

@@ -1,0 +1,85 @@
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+import { __Icon } from "./__icon";
+
+type loader_panel_props = {
+
+  brand: string;
+  discord_icon: string;
+  logo: string;
+  progress: number;
+  status: string;
+
+};
+
+const __ease = [0.22, 1, 0.36, 1] as const;
+
+/**begin loader_panel */
+export function __LoaderPanel({ brand, discord_icon, logo, progress, status }: loader_panel_props) {
+
+  const __reduced_motion = useReducedMotion();
+
+  return (
+
+    <motion.section
+      animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
+      aria-label="A7omic bootstrap status"
+      className="flex size-full flex-col rounded-[36px] bg-[#111315] p-3 text-[#f5f7fb] shadow-[0_34px_100px_rgba(0,0,0,0.58),inset_0_1px_rgba(255,255,255,0.04)] ring-1 ring-white/[0.055]"
+      exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.98, y: __reduced_motion ? 0 : -8 }}
+      initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.975, y: __reduced_motion ? 0 : 8 }}
+      transition={{ duration: __reduced_motion ? 0 : 0.4, ease: __ease }}
+    >
+      <header className="flex h-16 shrink-0 items-center justify-between px-3">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <img alt="" aria-hidden="true" className="h-[28px] w-[31px] shrink-0 object-contain" draggable={false} src={logo} />
+          <h1 className="m-0 truncate text-[23px] leading-none font-semibold tracking-[-0.035em] text-white">{brand}</h1>
+        </div>
+        <span aria-label="Discord" className="grid size-9 shrink-0 place-items-center text-white">
+          <__Icon class_name="size-[22px]" src={discord_icon} />
+        </span>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col rounded-[27px] bg-[#1a1c1f] px-7 py-6 shadow-[inset_0_1px_rgba(255,255,255,0.035)] ring-1 ring-white/[0.05]">
+        <div className="flex items-center justify-between text-[13px] leading-none font-medium tracking-[-0.01em] text-white/34">
+          <span>0.734.0.7340917</span>
+          <span>ROBLOX</span>
+        </div>
+
+        <div className="mt-auto">
+          <div className="relative min-h-[34px] overflow-hidden">
+            <AnimatePresence initial={false} mode="wait">
+              <motion.div
+                animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
+                aria-live="polite"
+                exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -5 }}
+                initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 5 }}
+                key={status}
+                transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeInOut" }}
+              >
+                <p className="m-0 text-[30px] leading-none font-medium tracking-[-0.04em] text-white">{status}</p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <div
+            aria-label={`${Math.round(progress * 100)}% complete`}
+            aria-valuemax={100}
+            aria-valuemin={0}
+            aria-valuenow={Math.round(progress * 100)}
+            className="mt-5 h-[7px] w-full overflow-hidden rounded-full bg-white/[0.075]"
+            role="progressbar"
+          >
+            <motion.span
+              animate={{ scaleX: progress }}
+              className="block size-full origin-left rounded-full bg-[#4e8cff] shadow-[0_0_18px_rgba(78,140,255,0.2)]"
+              initial={{ scaleX: 0.04 }}
+              transition={{ duration: __reduced_motion ? 0 : 0.52, ease: __ease }}
+            />
+          </div>
+        </div>
+      </div>
+    </motion.section>
+
+  );
+
+}

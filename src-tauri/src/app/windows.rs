@@ -4,29 +4,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::System::Console::GetConsoleWindow;
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
+use crate::settings::FeatureMode;
 use crate::state::{AffinityStatus, SharedState};
 
 const __V2_DOCK_TITLE: &str = "Fatomic v2 beta";
 const __V2_FOCUS_GRACE: Duration = Duration::from_millis(150);
 const __V2_DROP_DURATION: Duration = Duration::from_millis(230);
+const __V2_CLOSE_FALLBACK: Duration = Duration::from_millis(1_600);
 const __V2_SURFACE_HEIGHT: i32 = 830;
 
 #[derive(Clone, Default)]
 pub(crate) struct V2DockState {
     boot_complete: Arc<AtomicBool>,
+    closing: Arc<AtomicBool>,
     drop_started: Arc<AtomicBool>,
+    visible: Arc<AtomicBool>,
 }
 
 pub(crate) struct SingleInstance(usize);
@@ -91,6 +96,32 @@ pub(crate) fn drop_v2_dock(window: WebviewWindow, dock_state: &V2DockState) -> R
     Ok(())
 }
 
+pub(crate) fn finish_v2_close(
+    window: WebviewWindow,
+    state: &SharedState,
+    dock_state: &V2DockState,
+) -> Result<(), String> {
+    if !is_v2_dock(&window) {
+        return Err("the active window is not the v2 dock".to_string());
+    }
+    if state.read(|current| current.menu_open) {
+        dock_state.closing.store(false, Ordering::Release);
+        return Ok(());
+    }
+
+    if let Some(notifications) = window.app_handle().get_webview_window("notifications") {
+        let _ = notifications.set_ignore_cursor_events(true);
+        let _ = notifications.hide();
+    }
+    window
+        .set_ignore_cursor_events(true)
+        .map_err(|error| error.to_string())?;
+    window.hide().map_err(|error| error.to_string())?;
+    dock_state.visible.store(false, Ordering::Release);
+    dock_state.closing.store(false, Ordering::Release);
+    Ok(())
+}
+
 pub(crate) fn start_v2_dock_visibility(
     window: WebviewWindow,
     state: SharedState,
@@ -99,9 +130,11 @@ pub(crate) fn start_v2_dock_visibility(
     let _ = thread::Builder::new()
         .name("fatomic-v2-ui".to_string())
         .spawn(move || {
-            let mut visible = false;
             let mut armed = false;
+            let mut close_deadline = None;
             let mut focus_lost_at = None;
+            let mut key_down = false;
+            let mut keybind = 0;
             let mut last_target = None;
 
             while !state.is_cancelled() {
@@ -127,46 +160,139 @@ pub(crate) fn start_v2_dock_visibility(
                     }
                 }
 
-                let capture_ready = state.read(|current| {
-                    !current.streamproof.menu.requested && current.streamproof.menu.applied
+                let (capture_ready, key_enabled, next_keybind, key_mode) = state.read(|current| {
+                    (
+                        !current.streamproof.menu.requested && current.streamproof.menu.applied,
+                        current.settings.misc.menu_key_enabled,
+                        current.settings.misc.menu_keybind,
+                        current.settings.misc.menu_key_mode,
+                    )
                 });
-                let should_show = (target_focused || armed) && capture_ready;
+                if keybind != next_keybind {
+                    keybind = next_keybind;
+                    key_down = false;
+                }
+                let down = key_enabled
+                    && keybind != 0
+                    && unsafe { GetAsyncKeyState(keybind as i32) as u16 & 0x8000 != 0 };
+                let pressed = down && !key_down;
+                key_down = down;
+                let allowed = target_focused || armed;
 
-                if should_show != visible {
-                    let result = if should_show {
-                        target
-                            .or(last_target)
-                            .map(|target| {
-                                if dock_state.boot_complete.load(Ordering::Acquire) {
-                                    position_v2_dock(&window, target)
-                                } else {
-                                    position_v2_loading(&window, target)
-                                }
-                            })
-                            .transpose()
-                            .and_then(|_| {
-                                if dock_state.boot_complete.load(Ordering::Acquire) {
-                                    window.eval(
-                                        "window.__A7MC_V2_SHOW__ = true; window.__A7MC_V2_DOCKED__ = true; window.dispatchEvent(new Event('a7mc:v2-docked'));",
-                                    )?;
-                                } else {
-                                    window.eval(
-                                        "window.__A7MC_V2_SHOW__ = true; window.dispatchEvent(new Event('a7mc:v2-show'));",
-                                    )?;
-                                }
-                                Ok(())
-                            })
-                            .and_then(|_| window.set_ignore_cursor_events(false))
-                            .and_then(|_| show_without_focus(&window))
-                    } else {
-                        window
-                            .set_ignore_cursor_events(true)
-                            .and_then(|_| window.hide())
-                    };
-
-                    if result.is_ok() {
-                        visible = should_show;
+                let next_open = match key_mode {
+                    FeatureMode::Toggle if allowed && pressed => Some(state.update(|current| {
+                        current.menu_open = !current.menu_open;
+                        current.menu_open
+                    })),
+                    FeatureMode::Hold if allowed && key_enabled => {
+                        let changed = state.update(|current| {
+                            let changed = current.menu_open != down;
+                            current.menu_open = down;
+                            changed
+                        });
+                        changed.then_some(down)
                     }
+                    FeatureMode::Hold | FeatureMode::Toggle => None,
+                };
+
+                if let Some(open) = next_open {
+                    let _ = window.emit("app://state", state.snapshot());
+                    if open && dock_state.visible.load(Ordering::Acquire) {
+                        dock_state.closing.store(false, Ordering::Release);
+                        close_deadline = None;
+                        let _ = window.eval(
+                            "window.__A7MC_V2_SHELL_OPEN__ = true; window.dispatchEvent(new Event('a7mc:v2-shell-open'));",
+                        );
+                    }
+                }
+
+                let menu_open = state.read(|current| current.menu_open);
+                let visible = dock_state.visible.load(Ordering::Acquire);
+                let closing = dock_state.closing.load(Ordering::Acquire);
+
+                if closing && !visible {
+                    dock_state.closing.store(false, Ordering::Release);
+                    close_deadline = None;
+                }
+
+                if closing
+                    && !menu_open
+                    && close_deadline.is_some_and(|deadline| now >= deadline)
+                {
+                    let _ = finish_v2_close(window.clone(), &state, &dock_state);
+                    close_deadline = None;
+                    thread::sleep(Duration::from_millis(16));
+                    continue;
+                }
+
+                if !allowed || !capture_ready {
+                    if visible {
+                        let result = window
+                            .set_ignore_cursor_events(true)
+                            .and_then(|_| window.hide());
+                        if result.is_ok() {
+                            dock_state.visible.store(false, Ordering::Release);
+                        }
+                    }
+                    dock_state.closing.store(false, Ordering::Release);
+                    close_deadline = None;
+                    thread::sleep(Duration::from_millis(16));
+                    continue;
+                }
+
+                if !menu_open {
+                    if visible && !closing {
+                        let result = window.eval(
+                            "window.__A7MC_V2_SHELL_OPEN__ = false; window.dispatchEvent(new Event('a7mc:v2-shell-close'));",
+                        );
+                        if result.is_ok() {
+                            dock_state.closing.store(true, Ordering::Release);
+                            close_deadline = Some(now + __V2_CLOSE_FALLBACK);
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(16));
+                    continue;
+                }
+
+                if visible {
+                    if closing {
+                        dock_state.closing.store(false, Ordering::Release);
+                        close_deadline = None;
+                        let _ = window.eval(
+                            "window.__A7MC_V2_SHELL_OPEN__ = true; window.dispatchEvent(new Event('a7mc:v2-shell-open'));",
+                        );
+                    }
+                    thread::sleep(Duration::from_millis(16));
+                    continue;
+                }
+
+                let result = target
+                    .or(last_target)
+                    .map(|target| {
+                        if dock_state.boot_complete.load(Ordering::Acquire) {
+                            position_v2_dock(&window, target)
+                        } else {
+                            position_v2_loading(&window, target)
+                        }
+                    })
+                    .transpose()
+                    .and_then(|_| window.set_ignore_cursor_events(false))
+                    .and_then(|_| show_without_focus(&window))
+                    .and_then(|_| {
+                        if dock_state.boot_complete.load(Ordering::Acquire) {
+                            window.eval(
+                                "window.__A7MC_V2_SHOW__ = true; window.__A7MC_V2_DOCKED__ = true; window.__A7MC_V2_SHELL_OPEN__ = true; window.dispatchEvent(new Event('a7mc:v2-docked')); window.dispatchEvent(new Event('a7mc:v2-shell-open'));",
+                            )?;
+                        } else {
+                            window.eval(
+                                "window.__A7MC_V2_SHOW__ = true; window.__A7MC_V2_SHELL_OPEN__ = true; window.dispatchEvent(new Event('a7mc:v2-show')); window.dispatchEvent(new Event('a7mc:v2-shell-open'));",
+                            )?;
+                        }
+                        Ok(())
+                    });
+
+                if result.is_ok() {
+                    dock_state.visible.store(true, Ordering::Release);
                 }
 
                 thread::sleep(Duration::from_millis(16));
