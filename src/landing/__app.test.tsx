@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { __App, __default_settings, __default_streamproof } from "./__app";
+import { __App, __default_streamproof, __get_test_settings } from "./__app";
 import { __DesignPlayground } from "./__design_playground";
 import { __WorkspaceDebugPanel } from "./__workspace_debug_panel";
 
@@ -10,6 +10,8 @@ const { __invoke, __listeners, __start_dragging } = vi.hoisted(() => ({
   __listeners: new Map<string, (event: { payload: unknown }) => void>(),
   __start_dragging: vi.fn(),
 }));
+
+const __default_settings = __get_test_settings();
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: __invoke,
@@ -42,7 +44,7 @@ async function unlock() {
 
 }
 
-function profile_app_state(profile: "blade_ball" | "universal" | null) {
+function profile_app_state(profile: "blade_ball" | "universal" | "violence_district" | null) {
 
   return {
     connection: profile ? "attached" : "searching",
@@ -59,7 +61,10 @@ function profile_app_state(profile: "blade_ball" | "universal" | null) {
 
 }
 
-function auth_state(status: "active" | "expired" | "signed_out") {
+function auth_state(
+  status: "active" | "denied" | "expired" | "signed_out" | "unavailable",
+  failure_code: string | null = status === "expired" ? "lease_expired" : null,
+) {
 
   return {
     status,
@@ -69,7 +74,7 @@ function auth_state(status: "active" | "expired" | "signed_out") {
     build_id: status === "active" ? "a7mc-test" : null,
     generation: status === "active" ? "1" : null,
     expires_at_s: status === "active" ? "1787418090" : null,
-    failure_code: status === "expired" ? "lease_expired" : null,
+    failure_code,
     retryable: false,
   };
 
@@ -79,7 +84,7 @@ const __profile_catalog = [
 
   { availability: "available", label: "Blade Ball", profile: "blade_ball", reason: null },
   { availability: "available", label: "Universal", profile: "universal", reason: null },
-  { availability: "unavailable", label: "Violence District", profile: "violence_district", reason: "runtime is not implemented yet" },
+  { availability: "available", label: "Violence District", profile: "violence_district", reason: null },
   { availability: "unavailable", label: "Hypershoot", profile: "hypershoot", reason: "runtime is not implemented yet" },
 
 ] as const;
@@ -108,11 +113,12 @@ describe("app", () => {
 
     __invoke.mockReset();
     __listeners.clear();
-    __invoke.mockImplementation((command: string, args?: { profile?: "blade_ball" | "universal" | null }) => {
+    __invoke.mockImplementation((command: string, args?: { profile?: "blade_ball" | "universal" | "violence_district" | null }) => {
 
       if (command === "select_game_profile") return Promise.resolve(profile_app_state(args?.profile ?? null));
       if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
       if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "restore_saved_login") return Promise.resolve(auth_state("signed_out"));
       if (command === "list_game_profiles") return Promise.resolve(__profile_catalog);
       if (command === "login_with_license") return Promise.resolve(auth_state("active"));
       if (command === "sign_out") return Promise.resolve(auth_state("signed_out"));
@@ -141,6 +147,25 @@ describe("app", () => {
 
   });
 
+  it("restores a remembered device login without asking for the license again", async () => {
+
+    __invoke.mockImplementation((command: string) => {
+
+      if (command === "restore_saved_login") return Promise.resolve(auth_state("active"));
+      if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
+      if (command === "list_game_profiles") return Promise.resolve(__profile_catalog);
+      return Promise.resolve(undefined);
+
+    });
+    render(<__App />);
+
+    await screen.findByLabelText("Workspace canvas");
+    expect(__invoke).toHaveBeenCalledWith("restore_saved_login");
+    expect(__invoke.mock.calls.some(([command]) => command === "login_with_license")).toBe(false);
+    expect(document.querySelector("[data-login-page]")).not.toBeInTheDocument();
+
+  });
+
   it("starts on the game selector and keeps settings available without a profile", async () => {
 
     render(<__App />);
@@ -149,9 +174,8 @@ describe("app", () => {
     expect(screen.getByRole("heading", { name: "Choose a game profile", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select Universal" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select Blade Ball" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Violence District unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Select Violence District" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hypershoot unavailable" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Violence District unavailable" }));
     expect(__invoke).not.toHaveBeenCalledWith("select_game_profile", { profile: "violence_district" });
     expect(screen.queryByRole("button", { name: "Autoparry" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Aimbot" })).not.toBeInTheDocument();
@@ -270,12 +294,28 @@ describe("app", () => {
 
   });
 
+  it("shows the exact safe reason for a denied authentication", async () => {
+
+    __invoke.mockImplementation((command: string) => {
+
+      if (command === "restore_saved_login") return Promise.resolve(auth_state("denied", "AUTH_DENIED"));
+      return Promise.resolve(undefined);
+
+    });
+    render(<__App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    expect(await screen.findByText("This license is invalid or is not assigned to this client.")).toBeInTheDocument();
+
+  });
+
   it("does not invent selectable profiles when the catalog fails", async () => {
 
     __invoke.mockImplementation((command: string) => {
 
       if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
       if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "restore_saved_login") return Promise.resolve(auth_state("signed_out"));
       if (command === "login_with_license") return Promise.resolve(auth_state("active"));
       if (command === "list_game_profiles") return Promise.reject(new Error("catalog offline"));
       return Promise.resolve(undefined);
@@ -464,15 +504,18 @@ describe("app", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
     fireEvent.click(await screen.findByRole("button", { name: "Aimbot" }));
 
-    const smoothness = screen.getByRole("slider", { name: "Smoothness" });
+    const smoothness = screen.getByRole("slider", { name: "Horizontal Smoothness" });
     expect(smoothness).toHaveAttribute("min", "0");
     expect(smoothness).toHaveAttribute("max", "0.99");
     expect(smoothness).toHaveValue("0.8");
 
-    fireEvent.click(screen.getByRole("button", { name: "Aiming Method: Mouse" }));
-    fireEvent.click(screen.getByRole("option", { name: "Memory" }));
+    expect(screen.getByRole("slider", { name: "Vertical Smoothness" })).toHaveValue("0.8");
+    expect(screen.getByRole("slider", { name: "Sensitivity" })).toHaveValue("1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Output Mode: Mouse" }));
+    fireEvent.click(screen.getByRole("option", { name: "Camera Smooth" }));
     await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
-      patch: { universal: { aimbot: { aiming_method: "memory" } } },
+      patch: { universal: { aimbot: { output_mode: "camera_smooth" } } },
     }));
 
     fireEvent.click(screen.getByRole("button", { name: "Aim Logic: Closest to FOV" }));
@@ -503,6 +546,63 @@ describe("app", () => {
 
   });
 
+  it("exposes Silent Aim as a real Universal capability", async () => {
+
+    render(<__App />);
+    await unlock();
+    fireEvent.click(await screen.findByRole("button", { name: "Select Universal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Silent Aim" }));
+
+    expect(screen.getByRole("heading", { name: "Universal Silent Aim", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Restore Hold" })).toHaveAttribute("max", "50");
+    fireEvent.click(screen.getByRole("switch", { name: "Silent Aim" }));
+
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: { universal: { silent_aim: { enabled: true } } },
+    }));
+
+  });
+
+  it("wires reachable Violence District features and keeps unavailable writes disabled", async () => {
+
+    render(<__App />);
+    await unlock();
+    fireEvent.click(await screen.findByRole("button", { name: "Select Violence District" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("select_game_profile", { profile: "violence_district" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Visuals" }));
+    expect(await screen.findByRole("heading", { name: "VD Visuals", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Velocity Arrows" }));
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: {
+        violence_district: expect.objectContaining({
+          world: expect.objectContaining({
+            object_esp: expect.objectContaining({ velocity_arrows: true }),
+          }),
+        }),
+      },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Player" }));
+    expect(await screen.findByRole("heading", { name: "VD Player", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Fullbright" }));
+    expect(screen.getByRole("switch", { name: "Hide SkillCheck UI" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Shift Lock" })).toBeDisabled();
+    await waitFor(() => expect(__invoke).toHaveBeenCalledWith("update_settings", {
+      patch: {
+        violence_district: expect.objectContaining({
+          world: expect.objectContaining({ fullbright: true }),
+        }),
+      },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "External Lab" }));
+    expect(await screen.findByRole("heading", { name: "External Lab", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Enable Verified Lab Features" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Teleport to Generator" })).toBeDisabled();
+
+  });
+
   it("keeps selector-only navigation when profile activation fails", async () => {
 
     __invoke.mockImplementation((command: string) => {
@@ -510,6 +610,7 @@ describe("app", () => {
       if (command === "select_game_profile") return Promise.reject(new Error("rollback failed"));
       if (command === "get_app_state") return Promise.resolve(profile_app_state(null));
       if (command === "get_auth_state") return Promise.resolve(auth_state("signed_out"));
+      if (command === "restore_saved_login") return Promise.resolve(auth_state("signed_out"));
       if (command === "list_game_profiles") return Promise.resolve(__profile_catalog);
       if (command === "login_with_license") return Promise.resolve(auth_state("active"));
       return Promise.resolve(undefined);
@@ -565,7 +666,7 @@ describe("app", () => {
     expect(screen.getByRole("heading", { name: "Players" })).toBeInTheDocument();
     const ability_esp = screen.getByRole("switch", { name: "Ability ESP" });
     const color_picker = screen.getByRole("button", { name: "Ability ESP color: #FFFFFF" });
-    const names_picker = screen.getByRole("button", { name: "Names color: #4E8CFF" });
+    const names_picker = screen.getByRole("button", { name: "Names color: #FFFFFF" });
     const distance_picker = screen.getByRole("button", { name: "Distance color: #2FD4B1" });
     const controls = ability_esp.closest('[data-slot="toggle-controls"]');
 

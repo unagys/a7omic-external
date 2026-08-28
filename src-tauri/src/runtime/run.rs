@@ -9,22 +9,15 @@ pub(crate) fn run(
     requests: Receiver<RuntimeRequest>,
     options: RuntimeOptions,
 ) {
-    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     let overlay = Arc::new(overlay);
     let menu = options
         .manage_menu
         .then(|| app.get_webview_window("main"))
         .flatten();
-    let mut renderer = match pollster::block_on(OverlayRenderer::new(overlay.clone())) {
-        Ok(renderer) => Some(renderer),
-        Err(error) => {
-            state.update(|current| {
-                current.error = Some(format!("overlay initialization failed: {error}"));
-            });
-            emit(&app, &state);
-            None
-        }
-    };
+    let runtime_metrics = options.runtime_metrics.clone();
+    let mut renderer =
+        start_presentation_worker(&app, &state, overlay.clone(), runtime_metrics.clone());
     let mut session: Option<EngineSession> = None;
     let mut active_game: Option<Box<dyn GameRuntime>> = None;
     let mut bounds = WindowBounds::default();
@@ -55,6 +48,7 @@ pub(crate) fn run(
     let mut last_fastflags = FastFlagStateDto::default();
     let mut last_fastflag_update = Instant::now() - Duration::from_secs(1);
     let mut last_fastflag_emit = Instant::now() - Duration::from_secs(1);
+    let mut active_fastflags = FastFlagSettings::default();
     let mut last_ranked_update = Instant::now() - Duration::from_secs(1);
     let mut emitted_combat_owner = CombatOwner::None;
     let mut emitted_combat_error = None;
@@ -63,18 +57,30 @@ pub(crate) fn run(
     let mut menu_key = MenuKey::default();
     let mut attach_enabled = false;
     let mut was_authorized = false;
+    let mut watcher_was_enabled = false;
     let mut last_recorder_sample = Instant::now();
     let mut last_recorder_emit = Instant::now() - Duration::from_secs(1);
     let high_resolution_timer = HighResolutionTimer::new();
     let mut auto_parry_trace = AutoParryTrace::new();
     let mut announced_staff = HashSet::new();
     let mut ball_events = RuntimeBallEvents::default();
+    let mut cadence = RuntimeCadence::for_system();
+    let mut last_cadence_refresh = Instant::now();
+    let mut last_performance_emit = Instant::now() - Duration::from_secs(1);
+    let mut last_game_maintenance = Instant::now() - Duration::from_secs(1);
+    let mut tick_deadline = Instant::now();
 
     while !state.is_cancelled() {
         let now = Instant::now();
         let authorized = auth.is_active();
         if authorized && !was_authorized {
-            attach_enabled = true;
+            attach_enabled = state.read(|current| {
+                let application = &current.settings.application;
+                application.client.auto_detect
+                    && application.client.watch_process
+                    && application.launch.auto_attach
+                    && application.preferences.behavior.auto_detect_roblox
+            });
         } else if !authorized && was_authorized {
             disconnect_runtime(
                 &app,
@@ -89,8 +95,28 @@ pub(crate) fn run(
             ball_events.disconnect();
         }
         was_authorized = authorized;
+        let watcher_enabled = authorized
+            && state.read(|current| {
+                let application = &current.settings.application;
+                application.client.auto_detect
+                    && application.client.watch_process
+                    && application.launch.auto_attach
+                    && application.preferences.behavior.auto_detect_roblox
+            });
+        if watcher_enabled && !watcher_was_enabled {
+            attach_enabled = true;
+        } else if !watcher_enabled && watcher_was_enabled && session.is_none() {
+            attach_enabled = false;
+        }
+        watcher_was_enabled = watcher_enabled;
         let attach_interval = state.read(|current| {
-            if current.settings.misc.fast_loading {
+            if current
+                .settings
+                .application
+                .preferences
+                .behavior
+                .fast_loading
+            {
                 Duration::from_millis(100)
             } else {
                 Duration::from_millis(500)
@@ -99,46 +125,16 @@ pub(crate) fn run(
         if attach_enabled && session.is_none() && now.duration_since(last_attach) >= attach_interval
         {
             last_attach = now;
-            match EngineSession::attach(auth_service.clone()) {
-                Ok(attached) => {
-                    let (universe_id, place_id) = attached.game_identity();
-                    let details = format!(
-                        "attached pid={} version={}",
-                        attached.process.pid, attached.process.version
-                    );
-                    auto_parry_trace.write("attached", &details, now, true);
-                    state.update(|current| {
-                        current.connection = ConnectionStatus::Attached;
-                        current.target_pid = Some(attached.process.pid);
-                        current.target_version = Some(attached.process.version.clone());
-                        current.target_universe_id = universe_id;
-                        current.target_place_id = place_id;
-                        current.error = None;
-                    });
-                    bounds = WindowBounds::default();
-                    ball_events.connect(&attached.ball_connection(), &app);
-                    session = Some(attached);
-                    emit(&app, &state);
-                }
-                Err(error) => {
-                    let details = format!("attach_error error={error}");
-                    auto_parry_trace.write("attach_error", &details, now, false);
-                    let searching =
-                        error.contains("not found") || error.contains("window was not found");
-                    state.update(|current| {
-                        current.connection = if searching {
-                            ConnectionStatus::Searching
-                        } else {
-                            ConnectionStatus::Error
-                        };
-                        current.target_pid = None;
-                        current.target_version = None;
-                        current.target_universe_id = None;
-                        current.target_place_id = None;
-                        current.error = (!searching).then_some(error);
-                    });
-                    emit(&app, &state);
-                }
+            if let Some(attached) = attach_session(
+                &app,
+                &state,
+                &auth_service,
+                &mut ball_events,
+                &mut auto_parry_trace,
+                now,
+            ) {
+                bounds = WindowBounds::default();
+                session = Some(attached);
             }
         }
         handle_requests(
@@ -154,11 +150,20 @@ pub(crate) fn run(
             &mut feature_keys,
             &mut renderer,
         );
-        tick_active_game(&mut active_game, &state);
+        let settings_snapshot = cached_settings(&state, &mut feature_keys);
+        let game_demand = tick_active_game(
+            &mut active_game,
+            &state,
+            settings_snapshot.as_ref(),
+            now,
+            &mut last_game_maintenance,
+        );
         if session.is_none() {
             ball_events.disconnect();
         }
         let Some(active) = session.as_mut() else {
+            *options.universal_state.write() = UniversalStateDto::default();
+            *options.runtime_perf.write() = RuntimePerfDto::default();
             announced_staff.clear();
             game_focus_armed = false;
             focus_lost_at = None;
@@ -168,7 +173,7 @@ pub(crate) fn run(
                 &mut emitted_combat_owner,
                 &mut emitted_combat_error,
             );
-            sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
+            sync_menu_visibility(menu.as_ref(), &state, true, false, None, &mut menu_visible);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
             continue;
@@ -181,7 +186,14 @@ pub(crate) fn run(
             }
             let cleanup_error =
                 cleanup_profile(&app, &mut session, &mut active_game, &mut renderer);
-            let auto_select_game = state.read(|current| current.settings.misc.auto_select_game);
+            let auto_select_game = state.read(|current| {
+                let application = &current.settings.application;
+                application.preferences.behavior.auto_reconnect
+                    && application.client.auto_detect
+                    && application.client.watch_process
+                    && application.launch.auto_attach
+                    && application.preferences.behavior.auto_detect_roblox
+            });
             session = None;
             ball_events.disconnect();
             attach_enabled = auto_select_game;
@@ -203,6 +215,8 @@ pub(crate) fn run(
                 };
                 current.target_pid = None;
                 current.target_version = None;
+                current.target_path = None;
+                current.target_identity_verified = false;
                 current.target_universe_id = None;
                 current.target_place_id = None;
                 current.selected_game = None;
@@ -215,6 +229,7 @@ pub(crate) fn run(
                 current.error = None;
             });
             emit(&app, &state);
+            emit_client_notice(&app, &state, false);
             continue;
         }
         if now.duration_since(last_refresh) >= Duration::from_millis(500) {
@@ -254,6 +269,10 @@ pub(crate) fn run(
             let _ = overlay.set_position(PhysicalPosition::new(bounds.x, bounds.y));
             let _ = overlay.set_size(PhysicalSize::new(bounds.width, bounds.height));
         }
+        if now.duration_since(last_cadence_refresh) >= __CADENCE_REFRESH_INTERVAL {
+            last_cadence_refresh = now;
+            cadence = RuntimeCadence::for_system();
+        }
         let target_focused = active.process.should_show_overlay();
         let capabilities = active_game
             .as_ref()
@@ -279,7 +298,9 @@ pub(crate) fn run(
             &mut game_focus_armed,
             &mut focus_lost_at,
         );
-        let focus_menu = toggle_menu(&app, &state, ui_allowed, &mut menu_key).unwrap_or(false);
+        let focus_menu = poll_runtime_menu(options.manage_menu, || {
+            toggle_menu(&app, &state, ui_allowed, &mut menu_key)
+        });
         sync_menu_visibility(
             menu.as_ref(),
             &state,
@@ -288,13 +309,13 @@ pub(crate) fn run(
             Some(active.process.hwnd),
             &mut menu_visible,
         );
+        let control_started = Instant::now();
         let GameplayFrame {
-            combat_active,
             ability_esp_active,
-            universal_activity,
             universal_player_mods,
             combat_settings,
             auto_parry_settings,
+            next_tick,
         } = update_gameplay(GameplayContext {
             app: &app,
             state: &state,
@@ -318,38 +339,25 @@ pub(crate) fn run(
             emitted_combat_error: &mut emitted_combat_error,
             emitted_combat_owner: &mut emitted_combat_owner,
             ball_pos_heartbeat: &mut ball_pos_heartbeat,
+            cadence,
+            game_demand,
         });
+        let control_elapsed = control_started.elapsed();
+        runtime_metrics.record_lane(RuntimeLane::Control, control_elapsed, next_tick);
+        *options.universal_state.write() = last_universal.clone();
 
-        if !update_modifiers(ModifierContext {
-            app: &app,
-            state: &state,
-            auth: &auth,
-            active,
-            active_game: &active_game,
-            capabilities,
-            universal_player_mods: &universal_player_mods,
-            game_active,
-            target_focused,
-            menu_focused,
-            now,
-            last_player_mods: &mut last_player_mods,
-            last_player_mods_update: &mut last_player_mods_update,
-            last_player_mods_emit: &mut last_player_mods_emit,
-            last_fastflags: &mut last_fastflags,
-            last_fastflag_update: &mut last_fastflag_update,
-            last_fastflag_emit: &mut last_fastflag_emit,
-        }) {
-            continue;
-        }
+        let maintenance_started = Instant::now();
+        let urgent = next_tick <= Duration::from_millis(1);
         update_presentation(PresentationContext {
             app: &app,
             state: &state,
             active,
             active_game: &mut active_game,
             capabilities,
-            combat_settings: &combat_settings,
+            combat_settings: combat_settings.as_ref(),
             ability_esp_active,
             game_active,
+            urgent,
             target_focused,
             now,
             last_ranked_update: &mut last_ranked_update,
@@ -367,19 +375,61 @@ pub(crate) fn run(
             last_telemetry: &last_telemetry,
             auto_parry_settings: &auto_parry_settings,
             announced_staff: &mut announced_staff,
+            cadence,
+            game_demand,
+            runtime_metrics: &runtime_metrics,
         });
-        sync_overlay_visibility(
-            overlay.as_ref(),
-            &state,
-            target_focused && game_active,
-            &mut overlay_visible,
-        );
-
-        let universal_busy = universal_activity.aimbot || universal_activity.triggerbot;
+        if !update_modifiers(ModifierContext {
+            app: &app,
+            auth: &auth,
+            active,
+            active_game: &active_game,
+            capabilities,
+            universal_player_mods: &universal_player_mods,
+            settings: combat_settings.as_ref(),
+            cadence,
+            game_active,
+            urgent,
+            target_focused,
+            menu_focused,
+            now,
+            last_player_mods: &mut last_player_mods,
+            last_player_mods_update: &mut last_player_mods_update,
+            last_player_mods_emit: &mut last_player_mods_emit,
+            last_fastflags: &mut last_fastflags,
+            last_fastflag_update: &mut last_fastflag_update,
+            last_fastflag_emit: &mut last_fastflag_emit,
+            active_fastflags: &mut active_fastflags,
+        }) {
+            record_maintenance(&runtime_metrics, maintenance_started);
+            wait_for_next_tick(
+                high_resolution_timer.as_ref(),
+                &mut tick_deadline,
+                next_tick,
+            );
+            continue;
+        }
+        record_maintenance(&runtime_metrics, maintenance_started);
+        if now.duration_since(last_performance_emit) >= __LIVE_METRIC_INTERVAL {
+            last_performance_emit = now;
+            publish_runtime_performance(
+                &app,
+                &state,
+                &options,
+                &renderer,
+                cadence,
+                &last_universal,
+                recorder.dropped_samples(),
+                active.roblox_fps,
+                active.ping_ms,
+            );
+        }
+        let show_overlay = target_focused && game_active;
+        sync_overlay_visibility(overlay.as_ref(), &state, show_overlay, &mut overlay_visible);
         wait_for_next_tick(
             high_resolution_timer.as_ref(),
-            combat_active || universal_busy,
-            recorder.is_recording(),
+            &mut tick_deadline,
+            next_tick,
         );
     }
     shutdown_runtime(ShutdownContext {

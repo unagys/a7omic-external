@@ -1,5 +1,5 @@
 #[test]
-fn close_class_spam_bridges_target_other_gap() {
+fn close_class_spam_rejects_target_other_gap() {
     let settings = AppSettings::default();
     let ball = BallTelemetryDto {
         real_ball: true,
@@ -13,7 +13,7 @@ fn close_class_spam_bridges_target_other_gap() {
     };
     let windows = auto_spam_windows(&ball, &settings);
 
-    assert!(class_spam_ready(&ball, Some(8.0), windows, true));
+    assert!(!class_spam_ready(&ball, Some(8.0), windows, true));
     assert!(class_spam_ready(
         &BallTelemetryDto {
             local_target: true,
@@ -129,6 +129,7 @@ fn source_auto_spam_requires_two_recent_parries_and_both_distances() {
     let ball = BallTelemetryDto {
         local_alive: true,
         real_ball: true,
+        local_target: true,
         snapshot_consistent: true,
         distance: Some(38.0),
         speed: Some(200.0),
@@ -140,6 +141,15 @@ fn source_auto_spam_requires_two_recent_parries_and_both_distances() {
     assert!(!source_auto_spam_ready(&ball, Some(20.0), windows, 1));
     assert!(source_auto_spam_ready(&ball, Some(20.0), windows, 2));
     assert!(!source_auto_spam_ready(&ball, Some(50.0), windows, 2));
+    assert!(!source_auto_spam_ready(
+        &BallTelemetryDto {
+            local_target: false,
+            ..ball.clone()
+        },
+        Some(20.0),
+        windows,
+        2,
+    ));
     assert!(!source_auto_spam_ready(
         &BallTelemetryDto {
             distance: Some(80.0),

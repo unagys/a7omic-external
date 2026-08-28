@@ -1,15 +1,28 @@
 use super::*;
+use crate::settings::UniversalCombatRuntimeMode;
 
 pub(crate) fn update_universal_keys(
     app: &AppHandle,
     state: &SharedState,
     keys: &mut FeatureKeys,
-) -> (UniversalActivity, PlayerModsSettings, AppSettings) {
+) -> (UniversalActivity, PlayerModsSettings, Arc<AppSettings>) {
     let mut notices = Vec::new();
     let mut state_changed = false;
-    let result = state.update(|current| {
-        let aimbot = {
-            let settings = &mut current.settings.universal.aimbot;
+    let mut settings_snapshot = take_cached_settings(state, keys);
+    let result = {
+        let current = Arc::make_mut(&mut settings_snapshot);
+        let use_v2 = current.universal.combat_v2.runtime_mode == UniversalCombatRuntimeMode::V2;
+        let aimbot = if use_v2 {
+            let settings = &mut current.universal.combat_v2.aimbot.binding;
+            bound_feature_active(
+                settings,
+                &mut keys.universal_aimbot,
+                "Universal Aimbot",
+                &mut notices,
+                &mut state_changed,
+            )
+        } else {
+            let settings = &mut current.universal.aimbot;
             keyed_feature_active(
                 &mut settings.enabled,
                 settings.keybind,
@@ -21,8 +34,16 @@ pub(crate) fn update_universal_keys(
                 &mut state_changed,
             )
         };
-        let aimbot_prediction = {
-            let settings = &mut current.settings.universal.aimbot;
+        let aimbot_prediction = if use_v2 {
+            current
+                .universal
+                .combat_v2
+                .aimbot
+                .targeting
+                .prediction
+                .enabled
+        } else {
+            let settings = &mut current.universal.aimbot;
             keyed_feature_active(
                 &mut settings.prediction_enabled,
                 settings.prediction_keybind,
@@ -34,8 +55,10 @@ pub(crate) fn update_universal_keys(
                 &mut state_changed,
             )
         };
-        let aimbot_shake = {
-            let settings = &mut current.settings.universal.aimbot;
+        let aimbot_shake = if use_v2 {
+            current.universal.combat_v2.aimbot.output.shake_enabled
+        } else {
+            let settings = &mut current.universal.aimbot;
             keyed_feature_active(
                 &mut settings.shake_enabled,
                 settings.shake_keybind,
@@ -47,8 +70,50 @@ pub(crate) fn update_universal_keys(
                 &mut state_changed,
             )
         };
-        let triggerbot = {
-            let settings = &mut current.settings.universal.triggerbot;
+        let silent_aim = if use_v2 {
+            let settings = &mut current.universal.combat_v2.silent.binding;
+            bound_feature_active(
+                settings,
+                &mut keys.universal_silent_aim,
+                "Universal Silent Aim",
+                &mut notices,
+                &mut state_changed,
+            )
+        } else {
+            let settings = &mut current.universal.silent_aim;
+            keyed_feature_active(
+                &mut settings.enabled,
+                settings.keybind,
+                settings.mode,
+                &mut keys.universal_silent_aim,
+                settings.notify,
+                "Universal Silent Aim",
+                &mut notices,
+                &mut state_changed,
+            )
+        };
+        let silent_aim_prediction = if use_v2 {
+            current
+                .universal
+                .combat_v2
+                .silent
+                .targeting
+                .prediction
+                .enabled
+        } else {
+            current.universal.silent_aim.prediction_enabled
+        };
+        let triggerbot = if use_v2 {
+            let settings = &mut current.universal.combat_v2.trigger.binding;
+            bound_feature_active(
+                settings,
+                &mut keys.universal_triggerbot,
+                "Universal Triggerbot",
+                &mut notices,
+                &mut state_changed,
+            )
+        } else {
+            let settings = &mut current.universal.triggerbot;
             keyed_feature_active(
                 &mut settings.enabled,
                 settings.keybind,
@@ -60,8 +125,16 @@ pub(crate) fn update_universal_keys(
                 &mut state_changed,
             )
         };
-        let triggerbot_prediction = {
-            let settings = &mut current.settings.universal.triggerbot;
+        let triggerbot_prediction = if use_v2 {
+            current
+                .universal
+                .combat_v2
+                .trigger
+                .targeting
+                .prediction
+                .enabled
+        } else {
+            let settings = &mut current.universal.triggerbot;
             keyed_feature_active(
                 &mut settings.prediction_enabled,
                 settings.prediction_keybind,
@@ -74,7 +147,7 @@ pub(crate) fn update_universal_keys(
             )
         };
         let (walkspeed, jump_power, camera_fov, noclip, fly, spinbot) = {
-            let settings = &mut current.settings.universal.player_mods;
+            let settings = &mut current.universal.player_mods;
             (
                 bound_feature_active(
                     &mut settings.walkspeed.binding,
@@ -120,7 +193,7 @@ pub(crate) fn update_universal_keys(
                 ),
             )
         };
-        let settings = &current.settings.universal.player_mods;
+        let settings = &current.universal.player_mods;
         let player_mods = PlayerModsSettings {
             walkspeed_enabled: walkspeed,
             walkspeed: settings.walkspeed.value,
@@ -139,23 +212,27 @@ pub(crate) fn update_universal_keys(
                 aimbot,
                 aimbot_prediction,
                 aimbot_shake,
+                silent_aim,
+                silent_aim_prediction,
                 triggerbot,
                 triggerbot_prediction,
             },
             player_mods,
-            current.settings.clone(),
         )
-    });
+    };
     if state_changed {
-        if let Err(error) = result.2.save() {
+        let revision = state.replace_settings((*settings_snapshot).clone());
+        keys.settings_revision = Some(revision);
+        if let Err(error) = settings_snapshot.save() {
             state.update(|current| {
                 current.error = Some(format!("failed to save Universal feature toggle: {error}"));
             });
         }
         emit(app, state);
     }
+    keys.settings = Some(settings_snapshot.clone());
     for notice in notices {
-        let _ = app.emit("app://feature-notice", notice);
+        emit_feature_notice(app, state, notice);
     }
-    result
+    (result.0, result.1, settings_snapshot)
 }

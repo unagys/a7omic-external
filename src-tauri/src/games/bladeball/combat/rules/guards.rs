@@ -27,6 +27,18 @@ pub(crate) fn auto_parry_guard(
     }
 }
 
+pub(crate) fn automatic_target_guard(ball: &BallTelemetryDto) -> Option<&'static str> {
+    if !ball.real_ball {
+        Some("no_real_ball")
+    } else if !ball.local_target {
+        Some("wrong_target")
+    } else if !ball.snapshot_consistent {
+        Some("replication_transition")
+    } else {
+        None
+    }
+}
+
 pub(crate) fn trigger_guard(
     ball: &BallTelemetryDto,
     guards: TriggerbotGuards,
@@ -80,14 +92,13 @@ pub(crate) fn active_special_signal(ball: &BallTelemetryDto) -> Option<&'static 
 }
 
 pub(crate) fn auto_spam_can_own(auto_parry_active: bool, ball: &BallTelemetryDto) -> bool {
+    if automatic_target_guard(ball).is_some() || !ball.local_alive || ball.block_cooldown_active {
+        return false;
+    }
     if !auto_parry_active {
         return true;
     }
-    ball.local_alive
-        && ball.real_ball
-        && ball.snapshot_consistent
-        && !ball.block_cooldown_active
-        && ball.pass_phase == "committed"
+    ball.pass_phase == "committed"
         && ball
             .closing_speed
             .is_some_and(|speed| speed.is_finite() && speed > 5.0)

@@ -1,44 +1,27 @@
 use std::ffi::c_void;
-use std::path::Path;
 
 use bytemuck::{Pod, bytes_of, bytes_of_mut};
 use thiserror::Error;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+use windows::Win32::System::Memory::{
+    MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQueryEx,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
+    GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
 };
 
 use crate::auth_services::{AuthService, CoreCapability};
 use crate::offsets::CLIENT_VERSION;
 
-use super::discovery::{find_module, find_processes, find_window, process_path};
-
-pub const TARGET_EXE: &str = "RobloxPlayerBeta.exe";
-
-pub(crate) fn target_foreground_window() -> Option<HWND> {
-    let foreground = unsafe { GetForegroundWindow() };
-    if foreground.0.is_null() {
-        return None;
-    }
-
-    let mut foreground_pid = 0;
-    unsafe {
-        GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
-    }
-    if foreground_pid == 0 {
-        return None;
-    }
-
-    find_processes(TARGET_EXE)
-        .map(|pids| pids.contains(&foreground_pid))
-        .unwrap_or(false)
-        .then_some(foreground)
-}
+use super::TARGET_EXE;
+use super::discovery::find_module;
+use super::identity::{TargetIdentityManifest, observe_process, process_identity_current};
+use super::selection::{select_authorized_target, target_foreground_window};
 
 pub(crate) fn is_target_foreground() -> bool {
     target_foreground_window().is_some()
@@ -68,6 +51,8 @@ pub enum ProcessError {
     },
     #[error("target process does not grant memory write access")]
     WriteUnavailable,
+    #[error("target identity rejected: {0}")]
+    Identity(String),
     #[error("privileged memory write was denied")]
     Authorization,
     #[error("remote string is invalid")]
@@ -96,6 +81,14 @@ pub struct TargetProcess {
     pub module_size: usize,
     pub version: String,
     pub executable_path: String,
+    identity_manifest: TargetIdentityManifest,
+    process_start_time_100ns: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MemoryRegion {
+    pub(crate) base: usize,
+    pub(crate) size: usize,
 }
 
 impl std::fmt::Debug for TargetProcess {
@@ -158,6 +151,11 @@ impl ProcessIo for TargetProcess {
 
 impl ProcessWrite for TargetProcess {
     fn write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
+        if !self.identity_current() {
+            return Err(ProcessError::Identity(
+                "target identity changed before memory write".to_string(),
+            ));
+        }
         let permit = self
             .auth
             .authorize(CoreCapability::MemoryWrite)
@@ -171,6 +169,46 @@ impl ProcessWrite for TargetProcess {
 }
 
 impl TargetProcess {
+    pub(crate) fn try_clone_reader(&self) -> Result<Self, ProcessError> {
+        let handle =
+            unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, self.pid)? };
+        Ok(Self {
+            auth: self.auth.clone(),
+            handle,
+            write_handle: None,
+            pid: self.pid,
+            hwnd: self.hwnd,
+            module_base: self.module_base,
+            module_size: self.module_size,
+            version: self.version.clone(),
+            executable_path: self.executable_path.clone(),
+            identity_manifest: self.identity_manifest.clone(),
+            process_start_time_100ns: self.process_start_time_100ns,
+        })
+    }
+
+    pub(crate) fn private_region(&self, address: usize) -> Option<MemoryRegion> {
+        let mut info = MEMORY_BASIC_INFORMATION::default();
+        let written = unsafe {
+            VirtualQueryEx(
+                self.handle,
+                Some(address as *const c_void),
+                &mut info,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        (written != 0
+            && info.RegionSize != 0
+            && info.State == MEM_COMMIT
+            && info.Type == MEM_PRIVATE
+            && !info.Protect.contains(PAGE_GUARD)
+            && !info.Protect.contains(PAGE_NOACCESS))
+        .then_some(MemoryRegion {
+            base: info.BaseAddress as usize,
+            size: info.RegionSize,
+        })
+    }
+
     fn raw_write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
         let handle = self.write_handle.ok_or(ProcessError::WriteUnavailable)?;
         let mut transferred = 0;
@@ -200,36 +238,65 @@ impl TargetProcess {
     }
 
     pub fn attach(auth: AuthService) -> Result<Self, ProcessError> {
-        let pids = find_processes(TARGET_EXE)?;
-        let candidates = pids
-            .into_iter()
-            .filter_map(|pid| find_window(pid).map(|hwnd| (pid, hwnd)))
-            .collect::<Vec<_>>();
-        let (pid, hwnd) = select_target(&candidates)?;
-
+        let selected = select_authorized_target()?;
+        let pid = selected.pid;
+        let hwnd = selected.hwnd;
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)? };
-        let write_handle =
-            unsafe { OpenProcess(PROCESS_VM_WRITE | PROCESS_VM_OPERATION, false, pid).ok() };
-        let (module_base, module_size) = find_module(pid, TARGET_EXE)?;
-        let executable_path = process_path(handle).unwrap_or_else(|| TARGET_EXE.to_string());
-        let version = Path::new(&executable_path)
-            .parent()
-            .and_then(Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "unknown".to_string());
-
+        let observed = observe_process(handle).map_err(ProcessError::Identity)?;
+        if let Err(error) = selected.verify_observed(&observed) {
+            close_handle(handle);
+            return Err(ProcessError::Identity(error));
+        }
+        if observed.start_time_100ns != selected.identity.start_time_100ns {
+            close_handle(handle);
+            return Err(ProcessError::Identity(
+                "target PID was reused during attachment".to_string(),
+            ));
+        }
+        let version = observed.build_id.clone();
         if version != CLIENT_VERSION {
-            unsafe {
-                let _ = CloseHandle(handle);
-                if let Some(handle) = write_handle {
-                    let _ = CloseHandle(handle);
-                }
-            }
+            close_handle(handle);
             return Err(ProcessError::VersionMismatch {
                 actual: version,
                 expected: CLIENT_VERSION.to_string(),
             });
+        }
+        let (module_base, module_size) = match find_module(pid, TARGET_EXE) {
+            Ok(module) => module,
+            Err(error) => {
+                close_handle(handle);
+                return Err(error);
+            }
+        };
+        if !process_identity_current(
+            handle,
+            pid,
+            hwnd,
+            &selected.manifest,
+            observed.start_time_100ns,
+        ) {
+            close_handle(handle);
+            return Err(ProcessError::Identity(
+                "target identity changed during attachment".to_string(),
+            ));
+        }
+        let write_handle = unsafe {
+            OpenProcess(
+                PROCESS_QUERY_INFORMATION | PROCESS_VM_WRITE | PROCESS_VM_OPERATION,
+                false,
+                pid,
+            )
+            .ok()
+        };
+        if let Some(write) = write_handle {
+            let write_identity =
+                observe_process(write).and_then(|identity| selected.verify_observed(&identity));
+            if let Err(error) = write_identity {
+                close_handle(write);
+                close_handle(handle);
+                return Err(ProcessError::Identity(error));
+            }
         }
 
         Ok(Self {
@@ -241,7 +308,9 @@ impl TargetProcess {
             module_base,
             module_size,
             version,
-            executable_path,
+            executable_path: observed.executable_path,
+            identity_manifest: selected.manifest,
+            process_start_time_100ns: observed.start_time_100ns,
         })
     }
 
@@ -254,11 +323,15 @@ impl TargetProcess {
     }
 
     pub fn is_alive(&self) -> bool {
-        unsafe { IsWindow(Some(self.hwnd)).as_bool() }
+        self.identity_current()
     }
 
     pub fn can_write(&self) -> bool {
-        self.write_handle.is_some()
+        self.write_handle.is_some() && self.identity_current()
+    }
+
+    pub(crate) fn identity_token(&self) -> u64 {
+        self.process_start_time_100ns
     }
 
     pub(crate) fn cleanup(&self) -> CleanupProcess<'_> {
@@ -266,6 +339,9 @@ impl TargetProcess {
     }
 
     pub fn client_bounds(&self) -> Option<WindowBounds> {
+        if !self.identity_current() {
+            return None;
+        }
         let mut rect = RECT::default();
         unsafe { GetClientRect(self.hwnd, &mut rect).ok()? };
         let mut origin = POINT {
@@ -288,12 +364,25 @@ impl TargetProcess {
     }
 
     pub fn should_show_overlay(&self) -> bool {
+        if !self.identity_current() {
+            return false;
+        }
         let foreground = unsafe { GetForegroundWindow() };
         let mut foreground_pid = 0;
         unsafe {
             GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
         }
         unsafe { !IsIconic(self.hwnd).as_bool() && foreground_pid == self.pid }
+    }
+
+    fn identity_current(&self) -> bool {
+        process_identity_current(
+            self.handle,
+            self.pid,
+            self.hwnd,
+            &self.identity_manifest,
+            self.process_start_time_100ns,
+        )
     }
 }
 
@@ -313,11 +402,9 @@ impl ProcessWrite for CleanupProcess<'_> {
     }
 }
 
-fn select_target(candidates: &[(u32, HWND)]) -> Result<(u32, HWND), ProcessError> {
-    match candidates {
-        [] => Err(ProcessError::NotFound),
-        [target] => Ok(*target),
-        _ => Err(ProcessError::Ambiguous),
+fn close_handle(handle: HANDLE) {
+    unsafe {
+        let _ = CloseHandle(handle);
     }
 }
 
@@ -341,60 +428,4 @@ pub fn write_value<T: Pod>(
     value: &T,
 ) -> Result<(), ProcessError> {
     process.write_bytes(address, bytes_of(value))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Mutex;
-
-    use super::*;
-
-    struct FakeProcess {
-        bytes: Mutex<Vec<u8>>,
-    }
-
-    impl ProcessIo for FakeProcess {
-        fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
-            buffer.copy_from_slice(&self.bytes.lock().unwrap()[address..address + buffer.len()]);
-            Ok(())
-        }
-    }
-
-    impl ProcessWrite for FakeProcess {
-        fn write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
-            self.bytes.lock().unwrap()[address..address + buffer.len()].copy_from_slice(buffer);
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn fake_process_reads_typed_values() {
-        let fake = FakeProcess {
-            bytes: Mutex::new(vec![0x78, 0x56, 0x34, 0x12]),
-        };
-        assert_eq!(read_value::<u32>(&fake, 0).unwrap(), 0x12345678);
-    }
-
-    #[test]
-    fn fake_process_writes_typed_values() {
-        let fake = FakeProcess {
-            bytes: Mutex::new(vec![0; 4]),
-        };
-
-        write_value(&fake, 0, &0x12345678_u32).unwrap();
-
-        assert_eq!(read_value::<u32>(&fake, 0).unwrap(), 0x12345678);
-    }
-
-    #[test]
-    fn rejects_ambiguous_targets() {
-        let first = HWND(42usize as *mut _);
-        let second = HWND(84usize as *mut _);
-        assert!(matches!(select_target(&[]), Err(ProcessError::NotFound)));
-        assert_eq!(select_target(&[(42, first)]).unwrap().0, 42);
-        assert!(matches!(
-            select_target(&[(42, first), (84, second)]),
-            Err(ProcessError::Ambiguous)
-        ));
-    }
 }

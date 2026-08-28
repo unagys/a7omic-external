@@ -3,24 +3,37 @@ use super::*;
 pub(super) fn tick_active_game(
     active_game: &mut Option<Box<dyn GameRuntime>>,
     state: &SharedState,
-) {
-    if let Some(game) = active_game.as_mut()
-        && let Err(error) = game.tick()
-    {
+    settings: &AppSettings,
+    now: Instant,
+    last_maintenance: &mut Instant,
+) -> GameDemand {
+    let Some(game) = active_game.as_mut() else {
+        return GameDemand::default();
+    };
+    let demand = game.demand(settings);
+    let result = game.control(settings, now).and_then(|output| {
+        let _ = output.wake_after;
+        if now.saturating_duration_since(*last_maintenance) >= demand.maintenance_interval {
+            *last_maintenance = now;
+            game.maintenance(settings, now)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
         state.update(|current| {
             current.profile_status = ProfileStatus::Error;
             current.profile_error = Some(error);
         });
     }
+    demand
 }
 
 pub(super) struct GameplayFrame {
-    pub(super) combat_active: bool,
     pub(super) ability_esp_active: bool,
-    pub(super) universal_activity: UniversalActivity,
     pub(super) universal_player_mods: PlayerModsSettings,
-    pub(super) combat_settings: AppSettings,
+    pub(super) combat_settings: Arc<AppSettings>,
     pub(super) auto_parry_settings: AutoParrySettings,
+    pub(super) next_tick: Duration,
 }
 
 pub(super) struct GameplayContext<'a> {
@@ -46,6 +59,8 @@ pub(super) struct GameplayContext<'a> {
     pub(super) emitted_combat_error: &'a mut Option<String>,
     pub(super) emitted_combat_owner: &'a mut CombatOwner,
     pub(super) ball_pos_heartbeat: &'a mut BallPosHeartbeat,
+    pub(super) cadence: RuntimeCadence,
+    pub(super) game_demand: GameDemand,
 }
 
 pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
@@ -72,7 +87,12 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         emitted_combat_error,
         emitted_combat_owner,
         ball_pos_heartbeat,
+        cadence,
+        game_demand,
     } = context;
+    if game_demand.dynamic_world {
+        active.refresh_core_positions();
+    }
     let (requested_activity, combat_guards, ability_esp_active, combat_settings) =
         if capabilities.combat {
             update_feature_keys(app, state, feature_keys)
@@ -81,7 +101,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                 CombatActivity::default(),
                 CombatGuards::default(),
                 false,
-                state.read(|current| current.settings.clone()),
+                cached_settings(state, feature_keys),
             )
         };
     let (universal_activity, universal_player_mods, universal_settings) =
@@ -95,7 +115,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
             (
                 UniversalActivity::default(),
                 PlayerModsSettings::default(),
-                state.read(|current| current.settings.clone()),
+                cached_settings(state, feature_keys),
             )
         };
     let (activity, recording_input) = if capabilities.combat {
@@ -111,10 +131,11 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         || activity.manual_spam;
     let combat_active = combat_requested && target_focused && !menu_focused;
     let combat_interval = combat_poll_interval(
+        cadence,
         combat_active,
-        recorder.is_recording(),
         last_telemetry.real_ball,
         last_telemetry.local_target,
+        last_telemetry.conservative_tti_ms,
     );
     if capabilities.combat && now.duration_since(*last_combat_update) >= combat_interval {
         *last_combat_update = now;
@@ -203,8 +224,10 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         *last_telemetry = BallTelemetryDto::default();
         reset_combat_event(app, last_combat, emitted_combat_owner, emitted_combat_error);
     }
+    let universal_interval =
+        cadence.control_interval(false, universal_activity.busy(), false, None);
     if capabilities.universal_tools
-        && now.duration_since(*last_universal_update) >= Duration::from_millis(4)
+        && now.duration_since(*last_universal_update) >= universal_interval
     {
         *last_universal_update = now;
         let input_allowed = auth.is_active() && target_focused && !menu_focused;
@@ -215,15 +238,25 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                     universal_activity,
                     input_allowed,
                     bounds,
+                    Duration::ZERO,
+                    cadence.render_interval().saturating_mul(2),
                     now,
                 )
                 .map(|(universal, _)| universal)
         } else {
             active.update_universal(
                 &universal_settings.universal,
+                feature_keys.settings_revision.unwrap_or_default(),
                 universal_activity,
                 input_allowed,
+                auth.is_active(),
+                target_focused,
+                menu_focused,
                 bounds,
+                Duration::ZERO,
+                cadence.render_interval().saturating_mul(2),
+                cadence.render_interval(),
+                universal_interval,
                 now,
             )
         };
@@ -233,6 +266,9 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
             aimbot_active: universal_activity.aimbot,
             aimbot_status: "read_error".to_string(),
             aimbot_input_result: Some(error.clone()),
+            silent_aim_active: universal_activity.silent_aim,
+            silent_aim_status: "read_error".to_string(),
+            silent_aim_restore_error: Some(error.clone()),
             triggerbot_active: universal_activity.triggerbot,
             triggerbot_status: "read_error".to_string(),
             triggerbot_input_result: Some(error),
@@ -272,11 +308,16 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         let _ = app.emit("app://ball-state", &last_telemetry);
     }
     GameplayFrame {
-        combat_active,
         ability_esp_active,
-        universal_activity,
         universal_player_mods,
         combat_settings,
         auto_parry_settings,
+        next_tick: runtime_sleep_interval(
+            cadence,
+            combat_active,
+            universal_activity.busy(),
+            recorder.is_recording(),
+            last_telemetry.conservative_tti_ms,
+        ),
     }
 }

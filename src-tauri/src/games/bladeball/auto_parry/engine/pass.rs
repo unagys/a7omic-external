@@ -63,13 +63,7 @@ impl AutoParryEngine {
         }
     }
 
-    pub(crate) fn sync_external2_latch(
-        &mut self,
-        target: &str,
-        distance: f32,
-        physical_inbound: bool,
-        now: Instant,
-    ) {
+    pub(crate) fn sync_external2_latch(&mut self, target: &str, distance: f32, now: Instant) {
         let target_changed = match self.external2_target.as_deref() {
             Some(previous) => previous != target,
             None => false,
@@ -84,7 +78,7 @@ impl AutoParryEngine {
             .last_action_at
             .and_then(|action_at| now.checked_duration_since(action_at))
             .is_some_and(|elapsed| elapsed >= __EXTERNAL2_REARM_DELAY);
-        if target_changed || (timed_out && physical_inbound) {
+        if target_changed || timed_out {
             self.arm_next_pass(distance);
         }
     }
@@ -93,13 +87,8 @@ impl AutoParryEngine {
         self.fired_generation == Some(self.pass_generation)
     }
 
-    pub(crate) fn physical_rearm_allowed(&self, external2_mode: bool, now: Instant) -> bool {
-        if !external2_mode || !self.external2_latched() {
-            return true;
-        }
-        self.last_action_at
-            .and_then(|action_at| now.checked_duration_since(action_at))
-            .is_some_and(|elapsed| elapsed >= __EXTERNAL2_PHYSICAL_REARM_DELAY)
+    pub(crate) fn physical_rearm_allowed(&self, external2_mode: bool) -> bool {
+        !external2_mode || !self.external2_latched()
     }
 
     pub(crate) fn sync_pass(&mut self, estimate: MotionEstimate, local_target: bool) {

@@ -119,9 +119,6 @@ impl AutoParryEngine {
         let current_distance = length(current_relative);
         let observation_age_ms = self.motion.observation_age_ms(now).unwrap_or(0.0);
         let generation_before = self.pass_generation;
-        let physical_speed = length(ball.reported_velocity);
-        let physical_closing = closing(observed_relative, ball.reported_velocity);
-        let physical_inbound = external2_physical_inbound(physical_speed, physical_closing);
         let contact_radius = target_contact_radius(
             player.fallback_radius,
             ball.radius,
@@ -131,9 +128,9 @@ impl AutoParryEngine {
         let contact_ready =
             target_contact_ready(telemetry.local_target, current_distance, contact_radius);
         if activity.external2_mode {
-            self.sync_external2_latch(&ball.target, current_distance, physical_inbound, now);
+            self.sync_external2_latch(&ball.target, current_distance, now);
         }
-        let physical_rearm_allowed = self.physical_rearm_allowed(activity.external2_mode, now);
+        let physical_rearm_allowed = self.physical_rearm_allowed(activity.external2_mode);
         if physical_rearm_allowed {
             self.sync_target_pass(telemetry.local_target, current_distance, now);
         }
@@ -149,7 +146,7 @@ impl AutoParryEngine {
             activity.external2_mode,
         );
         let source_speed = length(source_velocity);
-        let source_curve = self.source_curve.observe(CurveObservation {
+        let curve_observation = CurveObservation {
             ball: ball.address,
             velocity: source_velocity,
             distance: current_distance,
@@ -157,14 +154,23 @@ impl AutoParryEngine {
             player_position,
             ping_ms: ping_ms.unwrap_or_default(),
             now,
-        });
+        };
+        let source_curve = if activity.external2_mode {
+            self.source_curve.observe_external2(
+                curve_observation,
+                &ball.target,
+                settings.dot_protection,
+            )
+        } else {
+            self.source_curve.observe(curve_observation)
+        };
         let humanizer_offset = if activity.humanizer {
             self.humanizer_distance
         } else {
             0.0
         };
         let source_distance_multiplier = if activity.external2_mode && telemetry.local_target {
-            self.ensure_curve_multiplier(settings, activity.randomized_curve_multiplier)
+            self.sample_external2_curve_multiplier(settings, activity.randomized_curve_multiplier)
         } else {
             1.0
         };
@@ -178,7 +184,10 @@ impl AutoParryEngine {
             source_logic::parry_distance(source_speed, ping_ms, settings.accuracy)
         };
         let source_trigger_distance = (source_distance + humanizer_offset).max(0.0);
-        let source_ready = telemetry.local_target && current_distance <= source_trigger_distance;
+        let source_distance_ready =
+            telemetry.local_target && current_distance <= source_trigger_distance;
+        let source_ready =
+            source_distance_ready && (!activity.external2_mode || !source_curve.rejected);
         telemetry.curve_multiplier = activity
             .external2_mode
             .then_some(source_distance_multiplier);
@@ -304,7 +313,12 @@ impl AutoParryEngine {
             telemetry.pass_phase = self.pass_phase.as_str().to_string();
             telemetry.target_state =
                 effective_target_state(telemetry.local_target, self.pass_phase);
-            if hold_source_curve(settings.dot_protection, source_curve.curved, source_ready) {
+            let curve_hold = if activity.external2_mode {
+                hold_external2_curve(source_curve.rejected, source_distance_ready)
+            } else {
+                hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
+            };
+            if curve_hold {
                 telemetry.decision = "curve_hold".to_string();
                 return Ok(telemetry);
             }
@@ -335,7 +349,7 @@ impl AutoParryEngine {
             }
             telemetry.decision = if activity.external2_mode && source_ready {
                 "source_wait_timing"
-            } else if settings.dot_protection && source_curve.curved {
+            } else if !activity.external2_mode && settings.dot_protection && source_curve.curved {
                 "curve_hold"
             } else {
                 "source_tracking"
@@ -362,6 +376,7 @@ impl AutoParryEngine {
             command_changed,
             contact_ready,
             source_curve,
+            source_distance_ready,
             source_ready,
             source_trigger_distance,
             contact_radius,

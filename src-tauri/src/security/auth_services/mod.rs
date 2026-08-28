@@ -20,7 +20,11 @@ impl AuthService {
         self.flow.login(app, license)
     }
 
-    pub(crate) fn sign_out(&self, app: &AppHandle) -> AuthStateDto {
+    pub(crate) fn restore(&self, app: &AppHandle) -> Result<AuthStateDto, String> {
+        self.flow.restore(app)
+    }
+
+    pub(crate) fn sign_out(&self, app: &AppHandle) -> Result<AuthStateDto, String> {
         self.flow.sign_out(app)
     }
 

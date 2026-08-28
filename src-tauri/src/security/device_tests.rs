@@ -72,11 +72,42 @@ mod tests {
     }
 
     #[test]
+    fn hardware_id_is_stable_and_bound_to_the_ek_kind() {
+        let ek_public = b"fixture-tpm-endorsement-public-key";
+        let first = hardware_id_from_ek(__EK_KIND_RSA, ek_public).unwrap();
+        let second = hardware_id_from_ek(__EK_KIND_RSA, ek_public).unwrap();
+        let another_key = hardware_id_from_ek(__EK_KIND_RSA, b"another-ek").unwrap();
+        let another_kind = hardware_id_from_ek(__EK_KIND_ECC, ek_public).unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(
+            first,
+            [
+                0x76, 0x31, 0xe6, 0x3e, 0x7b, 0xbc, 0x96, 0xf3, 0x1d, 0x8c, 0x15, 0xd3, 0x0d, 0x28,
+                0x0a, 0x86, 0x93, 0xe4, 0x1f, 0x88, 0xac, 0x60, 0xa1, 0x49, 0x4e, 0xec, 0x3e, 0x77,
+                0xf1, 0xa0, 0x3e, 0xaa,
+            ]
+        );
+        assert_ne!(first, another_key);
+        assert_ne!(first, another_kind);
+        assert!(hardware_id_from_ek(__EK_KIND_RSA, &[]).is_err());
+    }
+
+    #[test]
     #[ignore = "requires a Windows TPM provider"]
     fn platform_provider_reports_hardware() {
-        let provider = open_platform_provider().unwrap();
+        let first_provider = open_platform_provider().unwrap();
 
-        require_hardware_provider(provider.0).unwrap();
+        require_hardware_provider(first_provider.0).unwrap();
+        let first = load_hardware_id(first_provider.0).unwrap();
+        drop(first_provider);
+
+        let second_provider = open_platform_provider().unwrap();
+        require_hardware_provider(second_provider.0).unwrap();
+        let second = load_hardware_id(second_provider.0).unwrap();
+
+        assert_eq!(first, second);
+        assert_ne!(first, [0; 32]);
     }
 
     #[test]

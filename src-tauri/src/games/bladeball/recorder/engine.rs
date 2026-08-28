@@ -4,6 +4,8 @@ impl GameplayRecorder {
     pub fn state(&mut self) -> RecorderStateDto {
         if let Some(active) = self.active.as_mut() {
             self.state.elapsed_ms = active.started.elapsed().as_millis() as u64;
+            self.state.bytes_written = active.writer.bytes_written();
+            self.state.dropped_samples = active.writer.dropped_samples();
             self.state.video_running = false;
         }
         self.state.clone()
@@ -11,6 +13,13 @@ impl GameplayRecorder {
 
     pub fn is_recording(&self) -> bool {
         self.active.is_some()
+    }
+
+    pub fn dropped_samples(&self) -> u64 {
+        self.active
+            .as_ref()
+            .map(|active| active.writer.dropped_samples())
+            .unwrap_or(self.state.dropped_samples)
     }
 
     pub fn set_error(&mut self, error: String) {
@@ -33,12 +42,11 @@ impl GameplayRecorder {
 
         let workspace = session.scan_workspace()?;
         write_workspace(&directory.join("workspace_start.json"), &workspace)?;
-        let writer = File::create(directory.join("telemetry.jsonl"))
-            .map(BufWriter::new)
-            .map_err(|error| error.to_string())?;
-        let death_writer = File::create(directory.join("deaths.jsonl"))
-            .map(BufWriter::new)
-            .map_err(|error| error.to_string())?;
+        let telemetry =
+            File::create(directory.join("telemetry.jsonl")).map_err(|error| error.to_string())?;
+        let deaths =
+            File::create(directory.join("deaths.jsonl")).map_err(|error| error.to_string())?;
+        let writer = RecorderWriter::start(telemetry, deaths)?;
 
         self.active = Some(ActiveRecording {
             id: id.clone(),
@@ -49,7 +57,6 @@ impl GameplayRecorder {
             target_path: session.target_path(),
             target_version: session.target_version(),
             writer,
-            death_writer,
             samples: VecDeque::new(),
             parry_events: Vec::new(),
             recent_events: VecDeque::new(),
@@ -57,12 +64,9 @@ impl GameplayRecorder {
             last_action_sequence: None,
             last_auto_action_ms: None,
             death: DeathTracker::default(),
-            last_flush_at_ms: 0,
-            last_sync_at_ms: 0,
             sample_count: 0,
             event_count: 0,
             death_count: 0,
-            bytes_written: 0,
         });
         self.state = RecorderStateDto {
             status: RecorderStatus::Recording,
@@ -86,6 +90,7 @@ impl GameplayRecorder {
         let Some(active) = self.active.as_mut() else {
             return Ok(());
         };
+        active.writer.poll_error()?;
         let at_ms = active.started.elapsed().as_millis() as u64;
         let sample = RecorderSample {
             at_ms,
@@ -93,11 +98,7 @@ impl GameplayRecorder {
             ball: telemetry.clone(),
             world,
         };
-        write_row(
-            &mut active.writer,
-            &RecorderRow::Sample { data: &sample },
-            &mut active.bytes_written,
-        )?;
+        active.writer.push_sample(sample.clone())?;
         active.sample_count += 1;
         if active.samples.len() == __MAX_ANALYSIS_SAMPLES {
             active.samples.pop_front();
@@ -124,11 +125,7 @@ impl GameplayRecorder {
                 ),
                 down: true,
             };
-            write_row(
-                &mut active.writer,
-                &RecorderRow::Input { data: &event },
-                &mut active.bytes_written,
-            )?;
+            active.writer.push_input(event.clone())?;
             active.event_count += 1;
             remember_event(active, event.clone(), at_ms);
             active.last_action_sequence = Some(sequence);
@@ -153,11 +150,7 @@ impl GameplayRecorder {
                     },
                     down,
                 };
-                write_row(
-                    &mut active.writer,
-                    &RecorderRow::Input { data: &event },
-                    &mut active.bytes_written,
-                )?;
+                active.writer.push_input(event.clone())?;
                 active.event_count += 1;
                 remember_event(active, event.clone(), at_ms);
                 let automatic_recent = active
@@ -169,38 +162,14 @@ impl GameplayRecorder {
             }
         }
         if let Some(death_at_ms) = active.death.update(telemetry.local_alive, at_ms) {
-            write_death_report(active, death_at_ms, at_ms)?;
-        }
-        if at_ms.saturating_sub(active.last_flush_at_ms) >= __DISK_FLUSH_MS {
-            active.writer.flush().map_err(|error| error.to_string())?;
-            active
-                .death_writer
-                .flush()
-                .map_err(|error| error.to_string())?;
-            active.last_flush_at_ms = at_ms;
-        }
-        if at_ms.saturating_sub(active.last_sync_at_ms) >= __DISK_SYNC_MS {
-            active.writer.flush().map_err(|error| error.to_string())?;
-            active
-                .death_writer
-                .flush()
-                .map_err(|error| error.to_string())?;
-            active
-                .writer
-                .get_ref()
-                .sync_data()
-                .map_err(|error| error.to_string())?;
-            active
-                .death_writer
-                .get_ref()
-                .sync_data()
-                .map_err(|error| error.to_string())?;
-            active.last_sync_at_ms = at_ms;
+            let report = build_death_report(active, death_at_ms, at_ms)?;
+            active.writer.push_death(report)?;
         }
         self.state.sample_count = active.sample_count;
         self.state.event_count = active.event_count;
         self.state.death_count = active.death_count;
-        self.state.bytes_written = active.bytes_written;
+        self.state.bytes_written = active.writer.bytes_written();
+        self.state.dropped_samples = active.writer.dropped_samples();
         self.state.elapsed_ms = at_ms;
         Ok(())
     }
@@ -213,11 +182,7 @@ impl GameplayRecorder {
             return Ok(self.state());
         };
         self.state.status = RecorderStatus::Finalizing;
-        active.writer.flush().map_err(|error| error.to_string())?;
-        active
-            .death_writer
-            .flush()
-            .map_err(|error| error.to_string())?;
+        let bytes_written = active.writer.finish()?;
 
         let mut errors = Vec::new();
         let workspace_end = session
@@ -246,6 +211,7 @@ impl GameplayRecorder {
             sample_count: active.sample_count,
             event_count: active.event_count,
             death_count: active.death_count,
+            dropped_samples: active.writer.dropped_samples(),
             recording_mode: "telemetry_only",
             video_file: None,
             telemetry_file: "telemetry.jsonl",
@@ -262,7 +228,8 @@ impl GameplayRecorder {
         self.state.sample_count = active.sample_count;
         self.state.event_count = active.event_count;
         self.state.death_count = active.death_count;
-        self.state.bytes_written = active.bytes_written;
+        self.state.bytes_written = bytes_written;
+        self.state.dropped_samples = active.writer.dropped_samples();
         self.state.video_running = false;
         self.state.error = (!errors.is_empty()).then(|| errors.join("; "));
         Ok(self.state.clone())

@@ -9,8 +9,11 @@ const __ATTRIBUTE_KEY_NAME: usize = 0x8;
 const __ATTRIBUTE_VALUE: usize = 0x18;
 const __ATTRIBUTE_SIZE: usize = 0x58;
 const __COMPONENT_STRIDE: usize = 0x10;
+const __ATTRIBUTE_LANE_OFFSETS: [usize; 4] = [0, 0x8, 0x10, 0x18];
+const __MAX_ATTRIBUTES_PER_LANE: usize = 128;
 const __MAX_ATTRIBUTE_COMPONENT_SPAN: usize = 0x100000;
-const __MAX_ATTRIBUTES: usize = 256;
+const __MIN_USER_ADDRESS: usize = 0x1000;
+const __MAX_USER_ADDRESS: usize = 0x0000_8000_0000_0000;
 
 #[derive(Clone, Copy)]
 pub struct Instance<'a> {
@@ -261,35 +264,62 @@ impl<'a> Instance<'a> {
             if entry == 0 {
                 continue;
             }
-            let Some(listing_address) = entry.checked_add(0x10) else {
-                continue;
-            };
-            let Ok(listing) = read_value::<usize>(self.process, listing_address) else {
-                continue;
-            };
-            if listing == 0 {
+            let vector_start = read_value::<usize>(self.process, entry).ok();
+            let vector_end = entry
+                .checked_add(0x8)
+                .and_then(|address| read_value::<usize>(self.process, address).ok());
+            let vector_count = vector_start.zip(vector_end).and_then(|(start, end)| {
+                let span = end.checked_sub(start)?;
+                (plausible_user_address(start)
+                    && plausible_user_address(end)
+                    && span % __ATTRIBUTE_SIZE == 0)
+                    .then_some(span / __ATTRIBUTE_SIZE)
+                    .filter(|count| (1..=__MAX_ATTRIBUTES_PER_LANE).contains(count))
+            });
+            if let (Some(listing), Some(count)) = (vector_start, vector_count) {
+                self.extend_attribute_addresses(listing, count, &mut attributes);
                 continue;
             }
-            let count = read_value::<u32>(self.process, entry)
-                .map(|value| value as usize)
-                .unwrap_or(__MAX_ATTRIBUTES)
-                .clamp(1, __MAX_ATTRIBUTES);
-            for index in 0..count {
-                let Some(address) = listing.checked_add(index * __ATTRIBUTE_SIZE) else {
-                    break;
+            for lane_offset in __ATTRIBUTE_LANE_OFFSETS {
+                let Some(lane_address) = entry.checked_add(lane_offset) else {
+                    continue;
                 };
-                let key: usize = match read_value(self.process, address) {
-                    Ok(key) => key,
-                    Err(_) => break,
+                let Ok(listing) = read_value::<usize>(self.process, lane_address) else {
+                    continue;
                 };
-                if key == 0 {
-                    break;
+                if plausible_user_address(listing) {
+                    self.extend_attribute_addresses(
+                        listing,
+                        __MAX_ATTRIBUTES_PER_LANE,
+                        &mut attributes,
+                    );
                 }
+            }
+        }
+        attributes.sort_unstable();
+        attributes.dedup();
+        Ok(attributes)
+    }
+
+    fn extend_attribute_addresses(
+        &self,
+        listing: usize,
+        count: usize,
+        attributes: &mut Vec<usize>,
+    ) {
+        for index in 0..count {
+            let Some(address) = listing.checked_add(index * __ATTRIBUTE_SIZE) else {
+                break;
+            };
+            if read_value::<usize>(self.process, address).is_ok_and(|key| key != 0) {
                 attributes.push(address);
             }
         }
-        Ok(attributes)
     }
+}
+
+fn plausible_user_address(address: usize) -> bool {
+    (__MIN_USER_ADDRESS..__MAX_USER_ADDRESS).contains(&address)
 }
 
 pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, ProcessError> {

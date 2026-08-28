@@ -42,6 +42,14 @@ impl InputSink for FakeInput {
     fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String> {
         match request {
             InputRequest::MoveMouse { .. } => Ok(InputDispatchReceipt::MouseMoved),
+            InputRequest::MouseButton { pressed } => Ok(InputDispatchReceipt::MouseButton(pressed)),
+            InputRequest::TimedClick { release_ms } => {
+                Ok(InputDispatchReceipt::TimedClick(TimedClickReceipt {
+                    sequence: 1,
+                    down_sent: true,
+                    release_ms,
+                }))
+            }
             InputRequest::Parry {
                 mode,
                 parry_type,
@@ -73,5 +81,6 @@ mod external2_state;
 use external2_state::estimate;
 mod generation;
 mod safety;
+mod source_logic;
 mod timing;
 mod trajectory;

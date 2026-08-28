@@ -14,7 +14,6 @@ pub struct ViolenceDistrictCombatSettings {
     pub attack_key: u16,
     pub parry_key: u16,
     pub skill_check_key: u16,
-    pub cancel_repair_key: u16,
 }
 
 impl Default for ViolenceDistrictCombatSettings {
@@ -31,7 +30,6 @@ impl Default for ViolenceDistrictCombatSettings {
             attack_key: 1,
             parry_key: 2,
             skill_check_key: 0x20,
-            cancel_repair_key: 0x58,
         }
     }
 }
@@ -153,8 +151,14 @@ impl ViolenceDistrictSettings {
             target_bone: UniversalAimPart::HumanoidRootPart,
             ..Default::default()
         };
+        let combat_v2 = UniversalCombatSettingsV2 {
+            runtime_mode: UniversalCombatRuntimeMode::Legacy,
+            ..Default::default()
+        };
         UniversalSettings {
+            combat_v2,
             aimbot: self.aim.clone(),
+            silent_aim: UniversalSilentAimSettings::default(),
             triggerbot,
             esp: self.player_esp.clone(),
             player_mods: self.player_mods.clone(),
@@ -163,6 +167,20 @@ impl ViolenceDistrictSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.world.hide_skill_check_ui || self.world.shift_lock {
+            return Err(
+                "VD Shift Lock and Hide SkillCheck UI are unavailable for this build".to_string(),
+            );
+        }
+        if self.lab.enabled
+            || self.lab.teleport_generator
+            || self.lab.teleport_gate
+            || self.lab.teleport_hook
+            || self.lab.auto_flee
+            || self.lab.hitbox_enabled
+        {
+            return Err("VD lab capabilities are unavailable for this build".to_string());
+        }
         validate_float("VD attack range", self.combat.attack_range, 1.0, 100.0)?;
         validate_float("VD parry range", self.combat.parry_range, 1.0, 100.0)?;
         validate_float("VD parry angle", self.combat.parry_angle, 0.0, 180.0)?;
@@ -181,9 +199,34 @@ impl ViolenceDistrictSettings {
         validate_float("VD flee distance", self.lab.flee_distance, 5.0, 200.0)?;
         validate_float("VD hitbox size", self.lab.hitbox_size, 1.0, 50.0)?;
         validate_optional_key("VD skill-check key", self.combat.skill_check_key)?;
-        validate_optional_key("VD cancel repair key", self.combat.cancel_repair_key)?;
         validate_optional_key("VD attack key", self.combat.attack_key)?;
         validate_optional_key("VD parry key", self.combat.parry_key)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn implemented_world_leases_are_reachable() {
+        let mut settings = ViolenceDistrictSettings::default();
+        settings.world.fullbright = true;
+        settings.world.no_fog = true;
+        settings.world.third_person = true;
+
+        assert_eq!(settings.validate(), Ok(()));
+    }
+
+    #[test]
+    fn unavailable_world_and_lab_toggles_fail_closed() {
+        let mut settings = ViolenceDistrictSettings::default();
+        settings.world.shift_lock = true;
+        assert!(settings.validate().is_err());
+
+        settings.world.shift_lock = false;
+        settings.lab.teleport_generator = true;
+        assert!(settings.validate().is_err());
     }
 }

@@ -1,0 +1,106 @@
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  __application_defaults,
+  create_settings_store,
+  type app_state,
+  type settings_port,
+} from "../lib/__settings_state";
+import { __Settings } from "./__settings";
+
+const { invoke_backend } = vi.hoisted(() => ({ invoke_backend: vi.fn() }));
+
+vi.mock("../lib/__bridge", () => ({
+
+  get_runtime_mode: () => "app",
+  invoke_backend,
+
+}));
+
+function state(): app_state {
+
+  const affinity = { affinity: 0, applied: false, error: null, requested: false };
+
+  return {
+
+    connection: "searching",
+    error: null,
+    menu_open: true,
+    profile_error: null,
+    profile_status: "idle",
+    selected_game: null,
+    settings: { application: structuredClone(__application_defaults) },
+    settings_revision: 7,
+    streamproof: { menu: affinity, notifications: affinity, overlay: affinity },
+    target_pid: null,
+    target_place_id: null,
+    target_universe_id: null,
+    target_version: null,
+
+  };
+
+}
+
+describe("v2 configuration center", () => {
+
+  it("loads real scoped entries, filters them, and previews before apply", async () => {
+
+    const current = state();
+    const entry = {
+
+      auto_load: false,
+      id: "bundle:night setup",
+      modified_at_ms: 1_777_000_000_000,
+      name: "night setup",
+      profile: null,
+      scope: "bundle",
+      size: 4096,
+      version: 3,
+
+    };
+
+    invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_auth_state") return Promise.resolve({ status: "active" });
+      if (command === "list_configs") return Promise.resolve([entry]);
+      if (command === "preview_config") return Promise.resolve({ affected_scopes: ["settings", "universal", "blade_ball", "violence_district"] });
+      if (command === "load_config") return Promise.resolve(current);
+      return Promise.resolve(undefined);
+
+    });
+    const port: settings_port = {
+
+      get_state: vi.fn().mockResolvedValue(current),
+      subscribe: vi.fn(async () => () => undefined),
+      update_settings: vi.fn(async () => current),
+
+    };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const view = render(
+
+      <__Settings
+        hotkey_list_visible
+        on_close={vi.fn()}
+        on_hotkey_list_change={vi.fn()}
+        on_notify={vi.fn()}
+        store={create_settings_store(port)}
+      />,
+
+    );
+    const page = within(view.container);
+
+    await page.findByText("Authentication");
+    fireEvent.click(page.getByRole("button", { name: "Configuration" }));
+    expect(await page.findByText("night setup")).toBeTruthy();
+    fireEvent.change(page.getByRole("textbox", { name: "Search configs" }), { target: { value: "missing" } });
+    expect(page.getByText("No configs match these filters.")).toBeTruthy();
+    fireEvent.change(page.getByRole("textbox", { name: "Search configs" }), { target: { value: "night" } });
+    fireEvent.click(page.getByRole("button", { name: "Load" }));
+
+    await waitFor(() => expect(invoke_backend).toHaveBeenCalledWith("preview_config", { name: "night setup", scope: "bundle" }));
+    expect(invoke_backend).toHaveBeenCalledWith("load_config", { name: "night setup", scope: "bundle" });
+
+  });
+
+});

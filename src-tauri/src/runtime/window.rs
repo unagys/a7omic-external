@@ -1,5 +1,9 @@
 use super::*;
 
+pub(crate) fn poll_runtime_menu(manage_menu: bool, poll: impl FnOnce() -> Option<bool>) -> bool {
+    manage_menu.then(poll).flatten().unwrap_or(false)
+}
+
 pub(crate) fn toggle_menu(
     app: &AppHandle,
     state: &SharedState,
@@ -8,10 +12,30 @@ pub(crate) fn toggle_menu(
 ) -> Option<bool> {
     let (enabled, keybind, mode, notify) = state.read(|current| {
         (
-            current.settings.misc.menu_key_enabled,
-            current.settings.misc.menu_keybind,
-            current.settings.misc.menu_key_mode,
-            current.settings.misc.menu_key_notify,
+            current
+                .settings
+                .application
+                .preferences
+                .keybinds
+                .menu_key_enabled,
+            current
+                .settings
+                .application
+                .preferences
+                .keybinds
+                .menu_keybind,
+            current
+                .settings
+                .application
+                .preferences
+                .keybinds
+                .menu_key_mode,
+            current
+                .settings
+                .application
+                .preferences
+                .keybinds
+                .menu_key_notify,
         )
     });
     if key.keybind != keybind {
@@ -44,8 +68,9 @@ pub(crate) fn toggle_menu(
     };
     emit(app, state);
     if notify {
-        let _ = app.emit(
-            "app://feature-notice",
+        emit_feature_notice(
+            app,
+            state,
             FeatureNoticeDto {
                 label: "Menu".to_string(),
                 enabled: open,
@@ -96,7 +121,7 @@ pub(crate) fn sync_menu_visibility(
 ) {
     let should_show = allowed
         && state.read(|current| {
-            let requested = current.settings.misc.stream_proof;
+            let requested = current.settings.application.security.stream_proof;
             current.menu_open && capture_ready(requested, &current.streamproof.menu)
         });
     let Some(window) = window else {
@@ -168,7 +193,7 @@ pub(crate) fn sync_overlay_visibility(
 ) {
     let should_show = requested_visible
         && state.read(|current| {
-            let requested = current.settings.misc.stream_proof;
+            let requested = current.settings.application.security.stream_proof;
             capture_ready(requested, &current.streamproof.overlay)
         });
     if should_show == *visible {
@@ -209,6 +234,7 @@ pub(crate) fn sample_fps(
 
 pub(crate) fn sync_staff_notices(
     app: &AppHandle,
+    state: &SharedState,
     session: &EngineSession,
     enabled: bool,
     announced: &mut HashSet<String>,
@@ -219,10 +245,21 @@ pub(crate) fn sync_staff_notices(
     }
     let current = session.staff_names().into_iter().collect::<HashSet<_>>();
     for name in current.difference(announced) {
-        let _ = app.emit(
-            "app://feature-notice",
+        let hide_identity = state.read(|current| {
+            let security = &current.settings.application.security;
+            security.streamer_mode
+                || security.hide_player_identity
+                || !security.sensitive_notification_previews
+        });
+        emit_feature_notice(
+            app,
+            state,
             FeatureNoticeDto {
-                label: format!("Staff signal detected: {name}"),
+                label: if hide_identity {
+                    "Staff signal detected".to_string()
+                } else {
+                    format!("Staff signal detected: {name}")
+                },
                 enabled: true,
             },
         );
@@ -264,4 +301,22 @@ pub(crate) fn record_runtime_result(
 
 pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
     let _ = app.emit("app://state", state.snapshot());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v2_window_does_not_compete_for_the_menu_key() {
+        let mut polls = 0;
+
+        let focused = poll_runtime_menu(false, || {
+            polls += 1;
+            Some(true)
+        });
+
+        assert!(!focused);
+        assert_eq!(polls, 0);
+    }
 }

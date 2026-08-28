@@ -43,6 +43,104 @@ fn passive_triggerbot_never_blocks_an_auto_parry_deadline() {
 }
 
 #[test]
+fn automatic_target_guard_requires_a_real_local_consistent_ball() {
+    let valid = BallTelemetryDto {
+        real_ball: true,
+        local_target: true,
+        snapshot_consistent: true,
+        ..Default::default()
+    };
+
+    assert_eq!(automatic_target_guard(&valid), None);
+    assert_eq!(
+        automatic_target_guard(&BallTelemetryDto {
+            real_ball: false,
+            ..valid.clone()
+        }),
+        Some("no_real_ball")
+    );
+    assert_eq!(
+        automatic_target_guard(&BallTelemetryDto {
+            local_target: false,
+            ..valid.clone()
+        }),
+        Some("wrong_target")
+    );
+    assert_eq!(
+        automatic_target_guard(&BallTelemetryDto {
+            snapshot_consistent: false,
+            ..valid
+        }),
+        Some("replication_transition")
+    );
+}
+
+#[test]
+fn non_target_real_ball_cannot_dispatch_any_automatic_input() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine {
+        input: InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: Arc::clone(&calls),
+            }),
+            now,
+        ),
+        ..Default::default()
+    };
+    let settings = AppSettings::default();
+    let ball = BallTelemetryDto {
+        real_ball: true,
+        local_target: false,
+        local_alive: true,
+        snapshot_consistent: true,
+        pass_generation: 3,
+        pass_phase: "armed".to_string(),
+        ..Default::default()
+    };
+    engine.auto_parry.queue_intent(ball.clone());
+
+    let parry = engine.dispatch_owner(
+        ball.clone(),
+        CombatOwner::AutoParry,
+        None,
+        false,
+        true,
+        Duration::from_millis(500),
+        &settings,
+        FeatureActivity {
+            auto_parry: true,
+            external2_mode: true,
+            ..Default::default()
+        },
+        None,
+        now,
+    );
+    let _spam = engine.dispatch_owner(
+        ball,
+        CombatOwner::AutoSpam,
+        None,
+        true,
+        true,
+        Duration::from_millis(500),
+        &settings,
+        FeatureActivity {
+            external2_mode: true,
+            ..Default::default()
+        },
+        None,
+        now,
+    );
+    let calls = calls.lock().unwrap();
+
+    assert_eq!(parry.decision, "wrong_target");
+    assert_eq!(calls.single, 0);
+    assert_eq!(calls.external2_single, 0);
+    assert!(calls.spam.is_empty());
+    assert!(calls.external2_spam.is_empty());
+}
+
+#[test]
 fn external_auto_spam_preserves_the_user_selected_rate() {
     assert_eq!(external_auto_spam_rps(30), 30);
     assert_eq!(external_auto_spam_rps(300), 300);
@@ -123,7 +221,7 @@ fn auto_parry_reserves_the_first_local_inbound_pass() {
     assert!(!auto_spam_can_own(true, &armed));
     assert!(auto_spam_can_own(true, &committed));
     assert!(!auto_spam_can_own(true, &outbound));
-    assert!(auto_spam_can_own(true, &delayed_target));
+    assert!(!auto_spam_can_own(true, &delayed_target));
     assert!(!auto_spam_can_own(true, &cooldown));
     assert!(auto_spam_can_own(false, &armed));
 }

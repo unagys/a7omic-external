@@ -13,7 +13,6 @@ pub(crate) const __COOLDOWN_CACHE_VALIDATION: Duration = Duration::from_millis(2
 pub(crate) const __EXTERNAL2_COOLDOWN_THRESHOLD: f32 = 0.4;
 pub(crate) const __EXTERNAL2_ABILITY_KEY: u16 = 0x51;
 pub(crate) const __EXTERNAL2_BOUNTY_IMAGE: &str = "rbxassetid://17676181458";
-pub(crate) const __EXTERNAL2_PHYSICAL_REARM_DELAY: Duration = Duration::from_millis(40);
 pub(crate) const __EXTERNAL2_REARM_DELAY: Duration = Duration::from_secs(1);
 pub(crate) const __EXTERNAL2_ACK_DELAY_MS: u16 = 35;
 pub(crate) const __EXTERNAL2_RECOVERY_DEADLINE_MS: f32 = 170.0;
@@ -302,7 +301,6 @@ pub(crate) struct CachedBall {
     pub(crate) address: usize,
     pub(crate) primitive: usize,
     pub(crate) real_attribute: Option<usize>,
-    pub(crate) highlighted_attribute: Option<usize>,
     pub(crate) target_attribute: Option<usize>,
     pub(crate) target_resolved_at: Instant,
     pub(crate) linear_velocity: Option<usize>,

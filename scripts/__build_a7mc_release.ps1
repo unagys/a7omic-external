@@ -423,6 +423,7 @@ $override = @{
 
 $env:A7MC_SCRIPT_ID = $ScriptId
 $env:A7MC_BUILD_ID = $BuildId
+$env:A7MC_AUTH_BODY_VERSION = '2'
 $env:A7MC_CORE_CIPHER_SHA256_B64 = [string]$manifest.core_cipher_sha256_b64url
 $env:A7MC_SERVER_SPKI_CURRENT_B64 = $CurrentServerSpkiB64
 $env:A7MC_WINDOWS_SIGNING_THUMBPRINT = $thumbprint
@@ -722,6 +723,7 @@ try {
     foreach ($name in @(
         'A7MC_SCRIPT_ID',
         'A7MC_BUILD_ID',
+        'A7MC_AUTH_BODY_VERSION',
         'A7MC_CORE_CIPHER_SHA256_B64',
         'A7MC_SERVER_SPKI_CURRENT_B64',
         'A7MC_SERVER_SPKI_NEXT_B64',

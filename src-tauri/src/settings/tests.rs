@@ -32,8 +32,8 @@ mod tests {
         assert!(settings.esp.enabled);
         assert!(settings.esp.ability_esp);
         assert_eq!(settings.esp.ability_esp_color, "#FF6B6B");
-        assert!(settings.misc.display_fps);
-        assert!(settings.misc.display_ping);
+        assert!(settings.application.preferences.behavior.display_fps);
+        assert!(settings.application.preferences.behavior.display_ping);
         assert!(settings.ball_stats.speed);
         assert!(settings.ball_stats.curve_check);
     }
@@ -55,7 +55,48 @@ mod tests {
 
     #[test]
     fn enables_streamproof_by_default() {
-        assert!(AppSettings::default().misc.stream_proof);
+        assert!(AppSettings::default().application.security.stream_proof);
+    }
+
+    #[test]
+    fn migrates_legacy_misc_into_canonical_application_settings() {
+        let settings: AppSettings = serde_json::from_str(
+            r#"{
+                "misc": {
+                    "display_fps": true,
+                    "display_ping": true,
+                    "stream_proof": false,
+                    "stealth_mode": true,
+                    "fast_loading": false,
+                    "auto_select_game": true,
+                    "menu_key_enabled": false,
+                    "menu_keybind": 46,
+                    "menu_key_mode": "hold",
+                    "menu_key_notify": true,
+                    "staff_detection": true
+                }
+            }"#,
+        )
+        .unwrap();
+
+        assert!(settings.application.preferences.behavior.display_fps);
+        assert!(settings.application.preferences.behavior.display_ping);
+        assert!(settings.application.preferences.behavior.auto_reconnect);
+        assert!(!settings.application.preferences.behavior.fast_loading);
+        assert!(settings.application.preferences.behavior.staff_detection);
+        assert!(!settings.application.preferences.keybinds.menu_key_enabled);
+        assert_eq!(settings.application.preferences.keybinds.menu_keybind, 46);
+        assert_eq!(
+            settings.application.preferences.keybinds.menu_key_mode,
+            FeatureMode::Hold
+        );
+        assert!(settings.application.preferences.keybinds.menu_key_notify);
+        assert!(!settings.application.security.stream_proof);
+        assert!(settings.application.security.stealth_mode);
+
+        let saved = serde_json::to_value(settings).unwrap();
+        assert!(saved.get("application").is_some());
+        assert!(saved.get("misc").is_none());
     }
 
     #[test]
@@ -104,7 +145,7 @@ mod tests {
         assert_eq!(settings.auto_parry.game_parry_key, 71);
         assert!(settings.esp.enabled);
         assert_eq!(settings.esp.names_color, "#123456");
-        assert!(!settings.misc.stream_proof);
+        assert!(!settings.application.security.stream_proof);
         assert_eq!(settings.triggerbot, TriggerbotSettings::default());
         assert_eq!(
             settings.ability_triggerbot,
@@ -256,7 +297,7 @@ mod tests {
         });
 
         assert!(result.is_err());
-        assert!(!settings.misc.display_fps);
+        assert!(!settings.application.preferences.behavior.display_fps);
         assert_eq!(settings.auto_parry.min_curve_multiplier, 0.61);
     }
 
@@ -334,37 +375,18 @@ mod tests {
     }
 
     #[test]
-    fn external2_names_match_the_frontend_and_accept_legacy_settings() {
-        assert_eq!(
-            serde_json::to_string(&CombatLogicMode::External2).unwrap(),
-            "\"external_2\""
-        );
-        assert_eq!(
-            serde_json::to_string(&EspLayout::External2).unwrap(),
-            "\"external_2\""
-        );
-        assert_eq!(
-            serde_json::from_str::<CombatLogicMode>("\"external2\"").unwrap(),
-            CombatLogicMode::External2
-        );
-        assert_eq!(
-            serde_json::from_str::<EspLayout>("\"external2\"").unwrap(),
-            EspLayout::External2
-        );
-    }
-
-    #[test]
-    fn applies_universal_external2_style_and_colors() {
+    fn applies_simple_universal_esp_settings() {
         let mut settings = AppSettings::default();
         settings
             .apply(SettingsPatch {
                 universal: Some(UniversalPatch {
                     esp: Some(UniversalEspPatch {
-                        style: Some(UniversalEspStyle::External2),
-                        external_2_box_color: Some("#202122".to_string()),
-                        external_2_chams_color: Some("#FF5A63".to_string()),
-                        external_2_glow_color: Some("#EE4A55".to_string()),
-                        external_2_health_bar_color: Some("#35C56B".to_string()),
+                        wallcheck: Some(true),
+                        display_name: Some(true),
+                        tracers: Some(true),
+                        visible_color: Some("#202122".to_string()),
+                        text_color: Some("#FFFFFF".to_string()),
+                        not_visible_color: Some("#F8F8F8".to_string()),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -373,32 +395,464 @@ mod tests {
             })
             .unwrap();
 
-        assert_eq!(settings.universal.esp.style, UniversalEspStyle::External2);
-        assert_eq!(settings.universal.esp.external_2_box_color, "#202122");
-        assert_eq!(settings.universal.esp.external_2_chams_color, "#FF5A63");
-        assert_eq!(settings.universal.esp.external_2_glow_color, "#EE4A55");
+        assert!(settings.universal.esp.wallcheck);
+        assert!(settings.universal.esp.display_name);
+        assert!(settings.universal.esp.tracers);
+        assert_eq!(settings.universal.esp.visible_color, "#202122");
+        assert_eq!(settings.universal.esp.text_color, "#FFFFFF");
+        assert_eq!(settings.universal.esp.not_visible_color, "#F8F8F8");
+    }
+
+    #[test]
+    fn universal_combat_defaults_and_patch_are_safe() {
+        let mut settings = AppSettings::default();
+
+        assert!(settings.universal.aimbot.health_check);
+        assert!(settings.universal.aimbot.smoothing_enabled);
+        assert_eq!(settings.universal.aimbot.smoothness_y, 0.8);
+        assert_eq!(settings.universal.aimbot.sensitivity, 1.0);
         assert_eq!(
-            settings.universal.esp.external_2_health_bar_color,
-            "#35C56B"
+            settings.universal.aimbot.output_mode,
+            UniversalOutputMode::Mouse
+        );
+        assert!(!settings.universal.silent_aim.enabled);
+        assert_eq!(settings.universal.silent_aim.keybind, 69);
+        assert!(settings.universal.silent_aim.health_check);
+        assert_eq!(settings.universal.silent_aim.redirect_hold_ms, 16);
+        assert_eq!(settings.universal.triggerbot.hitbox_multiplier, 1.0);
+        assert_eq!(settings.universal.triggerbot.release_ms, 0);
+
+        settings
+            .apply(SettingsPatch {
+                universal: Some(UniversalPatch {
+                    aimbot: Some(UniversalAimbotPatch {
+                        health_check: Some(false),
+                        smoothness_y: Some(0.35),
+                        sensitivity: Some(1.4),
+                        output_mode: Some(UniversalOutputMode::CameraSnap),
+                        ..Default::default()
+                    }),
+                    silent_aim: Some(UniversalSilentAimPatch {
+                        enabled: Some(true),
+                        redirect_hold_ms: Some(24),
+                        ..Default::default()
+                    }),
+                    triggerbot: Some(UniversalTriggerbotPatch {
+                        hitbox_multiplier: Some(1.5),
+                        release_ms: Some(30),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert!(!settings.universal.aimbot.health_check);
+        assert_eq!(settings.universal.aimbot.smoothness_y, 0.35);
+        assert_eq!(settings.universal.aimbot.sensitivity, 1.4);
+        assert_eq!(
+            settings.universal.aimbot.output_mode,
+            UniversalOutputMode::CameraSnap
+        );
+        assert!(settings.universal.silent_aim.enabled);
+        assert_eq!(settings.universal.silent_aim.redirect_hold_ms, 24);
+        assert_eq!(settings.universal.triggerbot.hitbox_multiplier, 1.5);
+        assert_eq!(settings.universal.triggerbot.release_ms, 30);
+
+        let before = settings.clone();
+        let result = settings.apply(SettingsPatch {
+            universal: Some(UniversalPatch {
+                triggerbot: Some(UniversalTriggerbotPatch {
+                    release_ms: Some(251),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        assert!(result.is_err());
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn universal_combat_migrates_legacy_aim_values() {
+        let raw = serde_json::json!({
+            "universal": {
+                "aimbot": {
+                    "aiming_method": "memory",
+                    "smoothness": 0.42,
+                    "smoothness_multiplier": 1.7
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+
+        assert_eq!(settings.universal.aimbot.smoothness_y, 0.42);
+        assert_eq!(settings.universal.aimbot.sensitivity, 1.7);
+        assert_eq!(
+            settings.universal.aimbot.output_mode,
+            UniversalOutputMode::CameraSmooth
         );
     }
 
     #[test]
-    fn universal_external2_style_accepts_legacy_missing_fields() {
-        let settings: AppSettings = serde_json::from_str(
-            r##"{
+    fn universal_combat_migration_prefers_canonical_values_and_legacy_rage() {
+        let raw = serde_json::json!({
+            "universal": {
+                "aimbot": {
+                    "output_mode": "camera_smooth",
+                    "rage_method_enabled": true,
+                    "aiming_method": "mouse",
+                    "smoothness": 0.25,
+                    "smoothness_y": 0.4,
+                    "sensitivity": 2.0,
+                    "smoothness_multiplier": 4.0
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+
+        assert_eq!(settings.universal.aimbot.smoothness_y, 0.4);
+        assert_eq!(settings.universal.aimbot.sensitivity, 2.0);
+        assert_eq!(
+            settings.universal.aimbot.output_mode,
+            UniversalOutputMode::CameraSmooth
+        );
+
+        let legacy = serde_json::json!({
+            "universal": { "aimbot": { "rage_method_enabled": true } }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(legacy.clone()).unwrap();
+        settings.universal.migrate_legacy(&legacy);
+        assert_eq!(
+            settings.universal.aimbot.output_mode,
+            UniversalOutputMode::CameraSnap
+        );
+    }
+
+    #[test]
+    fn universal_combat_v2_defaults_are_real_backend_contracts() {
+        let settings = AppSettings::default();
+        let combat = &settings.universal.combat_v2;
+
+        assert_eq!(combat.schema_version, 2);
+        assert_eq!(combat.runtime_mode, UniversalCombatRuntimeMode::Shadow);
+        assert_eq!(
+            combat.aimbot.targeting.priority,
+            UniversalTargetPriority::ClosestToCrosshair
+        );
+        assert_eq!(combat.aimbot.targeting.fov.unit, UniversalFovUnit::Pixels);
+        assert_eq!(combat.aimbot.targeting.fov.anchor, UniversalFovAnchor::Auto);
+        assert!(combat.aimbot.targeting.fov.gate_enabled);
+        assert!(combat.aimbot.targeting.fov.circle_visible);
+        assert_eq!(
+            combat.aimbot.targeting.prediction.motion_model,
+            UniversalMotionModel::ConstantVelocity
+        );
+        assert_eq!(
+            combat.aimbot.targeting.prediction.lead_mode,
+            UniversalLeadMode::AutoLatency
+        );
+        assert_eq!(
+            combat.aimbot.output.mode,
+            UniversalCombatOutputMode::MouseRelative
+        );
+        assert_eq!(
+            combat.aimbot.output.smoothing.method,
+            UniversalSmoothingMethod::Exponential
+        );
+        assert_eq!(combat.aimbot.output.smoothing.response_x_ms, 90.0);
+        assert_eq!(combat.aimbot.output.smoothing.response_y_ms, 110.0);
+        assert_eq!(
+            combat.trigger.hit_test,
+            UniversalTriggerHitTest::SelectedPart
+        );
+        assert_eq!(
+            combat.silent.method,
+            UniversalSilentMethod::PrimitiveClickRedirect
+        );
+    }
+
+    #[test]
+    fn universal_combat_v2_matches_the_shared_contract_fixture() {
+        let fixture = serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../../contracts/universal_combat_v2.json"
+        ))
+        .unwrap();
+        let encoded = serde_json::to_value(&AppSettings::default().universal.combat_v2).unwrap();
+        let decoded = serde_json::from_value::<UniversalCombatSettingsV2>(fixture.clone()).unwrap();
+        let canonical_fixture = serde_json::to_value(&decoded).unwrap();
+
+        assert_eq!(encoded, canonical_fixture);
+        assert_eq!(decoded, AppSettings::default().universal.combat_v2);
+    }
+
+    #[test]
+    fn universal_combat_v2_patch_is_atomic_and_round_trips_real_methods() {
+        let mut settings = AppSettings::default();
+
+        settings
+            .apply(SettingsPatch {
+                universal: Some(UniversalPatch {
+                    combat_v2: Some(UniversalCombatV2Patch {
+                        runtime_mode: Some(UniversalCombatRuntimeMode::V2),
+                        aimbot: Some(UniversalAimbotV2Patch {
+                            targeting: Some(UniversalTargetingPatch {
+                                priority: Some(UniversalTargetPriority::Composite),
+                                fov: Some(UniversalFovPatch {
+                                    unit: Some(UniversalFovUnit::Degrees),
+                                    radius: Some(12.0),
+                                    anchor: Some(UniversalFovAnchor::Crosshair),
+                                    ..Default::default()
+                                }),
+                                prediction: Some(UniversalPredictionPatch {
+                                    enabled: Some(true),
+                                    motion_model: Some(UniversalMotionModel::ConstantAcceleration),
+                                    lead_mode: Some(UniversalLeadMode::ManualTime),
+                                    manual_horizontal_ms: Some(200.0),
+                                    manual_vertical_ms: Some(150.0),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            }),
+                            output: Some(UniversalOutputPatch {
+                                mode: Some(UniversalCombatOutputMode::CameraSmooth),
+                                smoothing: Some(UniversalSmoothingPatch {
+                                    method: Some(UniversalSmoothingMethod::CriticalSpring),
+                                    response_x_ms: Some(120.0),
+                                    response_y_ms: Some(140.0),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let encoded = serde_json::to_value(&settings.universal.combat_v2).unwrap();
+        let decoded = serde_json::from_value::<UniversalCombatSettingsV2>(encoded).unwrap();
+
+        assert_eq!(decoded, settings.universal.combat_v2);
+        assert_eq!(decoded.runtime_mode, UniversalCombatRuntimeMode::V2);
+        assert_eq!(decoded.aimbot.targeting.fov.unit, UniversalFovUnit::Degrees);
+        assert_eq!(
+            decoded.aimbot.output.smoothing.method,
+            UniversalSmoothingMethod::CriticalSpring
+        );
+
+        let before = settings.clone();
+        let result = settings.apply(SettingsPatch {
+            universal: Some(UniversalPatch {
+                combat_v2: Some(UniversalCombatV2Patch {
+                    aimbot: Some(UniversalAimbotV2Patch {
+                        targeting: Some(UniversalTargetingPatch {
+                            prediction: Some(UniversalPredictionPatch {
+                                manual_horizontal_ms: Some(251.0),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        assert!(result.is_err());
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn universal_combat_v2_legacy_migration_is_idempotent() {
+        let raw = serde_json::json!({
+            "universal": {
+                "aimbot": {
+                    "enabled": true,
+                    "aiming_method": "memory",
+                    "rage_method_enabled": true,
+                    "show_fov_circle": false,
+                    "fov": 175.0,
+                    "resolver": true,
+                    "prediction_enabled": true,
+                    "prediction_type": "linear",
+                    "prediction_math_mode": "divide",
+                    "prediction_time_x": 10.0,
+                    "prediction_time_y": 10.0,
+                    "smoothness": 0.8,
+                    "smoothness_y": 0.75
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+        let once = serde_json::to_value(&settings.universal.combat_v2).unwrap();
+        settings.universal.migrate_legacy(&raw);
+        let twice = serde_json::to_value(&settings.universal.combat_v2).unwrap();
+
+        assert_eq!(once, twice);
+        assert_eq!(
+            settings.universal.combat_v2.runtime_mode,
+            UniversalCombatRuntimeMode::Shadow
+        );
+        assert!(settings.universal.combat_v2.aimbot.binding.enabled);
+        assert_eq!(
+            settings.universal.combat_v2.aimbot.output.mode,
+            UniversalCombatOutputMode::CameraSnap
+        );
+        assert!(
+            !settings
+                .universal
+                .combat_v2
+                .aimbot
+                .targeting
+                .fov
+                .circle_visible
+        );
+        assert_eq!(
+            settings.universal.combat_v2.aimbot.targeting.fov.radius,
+            175.0
+        );
+        assert_eq!(
+            settings.universal.combat_v2.aimbot.targeting.motion.source,
+            UniversalMotionSource::AutoResolver
+        );
+        assert_eq!(
+            settings
+                .universal
+                .combat_v2
+                .aimbot
+                .targeting
+                .prediction
+                .lead_mode,
+            UniversalLeadMode::AutoLatency
+        );
+        assert_eq!(
+            settings.universal.combat_v2.migration_notice,
+            Some(UniversalMigrationNotice::LegacyLeadOutOfRange)
+        );
+    }
+
+    #[test]
+    fn universal_combat_v2_migrates_each_legacy_prediction_formula_exactly() {
+        let cases = [
+            ("multiply", "linear", 20.0, 200.0),
+            ("divide", "linear", 500.0, 200.0),
+            ("multiply", "exponential", 20.0, 40.0),
+            ("divide", "exponential", 2_000.0, 2.5),
+        ];
+
+        for (math, prediction_type, value, expected_ms) in cases {
+            let raw = serde_json::json!({
                 "universal": {
-                    "esp": {
-                        "enabled": true,
-                        "style": "external2"
+                    "aimbot": {
+                        "prediction_enabled": true,
+                        "prediction_math_mode": math,
+                        "prediction_type": prediction_type,
+                        "prediction_time_x": value,
+                        "prediction_time_y": value
                     }
                 }
-            }"##,
-        )
-        .unwrap();
+            });
+            let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
 
-        assert!(settings.universal.esp.enabled);
-        assert_eq!(settings.universal.esp.style, UniversalEspStyle::External2);
-        assert_eq!(settings.universal.esp.external_2_box_color, "#202020");
+            settings.universal.migrate_legacy(&raw);
+
+            let prediction = &settings.universal.combat_v2.aimbot.targeting.prediction;
+            assert_eq!(prediction.lead_mode, UniversalLeadMode::ManualTime);
+            assert!((prediction.manual_horizontal_ms - expected_ms).abs() < 0.001);
+            assert!((prediction.manual_vertical_ms - expected_ms).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn universal_combat_v2_migration_separates_trigger_gate_from_circle_visibility() {
+        let raw = serde_json::json!({
+            "universal": {
+                "triggerbot": {
+                    "enabled": true,
+                    "keybind": 81,
+                    "fov_check": false,
+                    "fov": 88.0,
+                    "prediction_point_color": "#12ABEF"
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+
+        let trigger = &settings.universal.combat_v2.trigger;
+        assert!(trigger.binding.enabled);
+        assert_eq!(trigger.binding.keybind, 81);
+        assert!(!trigger.targeting.fov.gate_enabled);
+        assert!(trigger.targeting.fov.circle_visible);
+        assert_eq!(trigger.targeting.fov.radius, 88.0);
+        assert_eq!(trigger.targeting.prediction.debug_point_color, "#12ABEF");
+    }
+
+    #[test]
+    fn universal_combat_v2_migration_uses_the_exact_legacy_response_factor() {
+        let raw = serde_json::json!({
+            "universal": {
+                "aimbot": {
+                    "smoothing_enabled": true,
+                    "smoothness": 0.8,
+                    "smoothness_y": 0.6,
+                    "sensitivity": 1.5
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+
+        let smoothing = &settings.universal.combat_v2.aimbot.output.smoothing;
+        let expected_x = -4.0 / (1.0_f32 - 0.03).ln();
+        let expected_y = -4.0 / (1.0_f32 - 0.06).ln();
+        assert!((smoothing.response_x_ms - expected_x).abs() < 0.001);
+        assert!((smoothing.response_y_ms - expected_y).abs() < 0.001);
+    }
+
+    #[test]
+    fn universal_combat_v2_invalid_or_partial_legacy_lead_fails_to_auto_latency() {
+        let raw = serde_json::json!({
+            "universal": {
+                "aimbot": {
+                    "prediction_enabled": true,
+                    "prediction_math_mode": "multiply",
+                    "prediction_time_x": -1.0,
+                    "prediction_time_y": 20.0,
+                    "fall_multiplier_enabled": true
+                }
+            }
+        });
+        let mut settings = serde_json::from_value::<AppSettings>(raw.clone()).unwrap();
+
+        settings.universal.migrate_legacy(&raw);
+
+        let prediction = &settings.universal.combat_v2.aimbot.targeting.prediction;
+        assert_eq!(prediction.lead_mode, UniversalLeadMode::AutoLatency);
+        assert_eq!(prediction.manual_horizontal_ms, 0.0);
+        assert_eq!(prediction.manual_vertical_ms, 0.0);
+        assert_eq!(
+            settings.universal.combat_v2.migration_notice,
+            Some(UniversalMigrationNotice::LegacyFallModelRemoved)
+        );
     }
 }

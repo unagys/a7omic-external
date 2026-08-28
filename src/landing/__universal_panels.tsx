@@ -6,17 +6,19 @@ import { __FeatureControl } from "../components/__feature_control";
 import { __Select, type select_option } from "../components/__select";
 import { __Slider } from "../components/__slider";
 import { __Toggle } from "../components/__toggle";
-import { listen_fastflags_state, listen_player_mods_state, listen_universal_state } from "../lib/__api";
+import { get_runtime_performance, listen_fastflags_state, listen_player_mods_state, listen_runtime_performance, listen_universal_state } from "../lib/__api";
 import type {
   bound_feature_settings,
   fastflag_state_dto,
   player_mods_state_dto,
+  runtime_perf_dto,
   settings_patch,
   universal_aimbot_settings,
   universal_esp_settings,
   universal_fastflag_settings,
   universal_modifier_settings,
   universal_player_mods_settings,
+  universal_silent_aim_settings,
   universal_state_dto,
   universal_triggerbot_settings,
 } from "../lib/__types";
@@ -79,14 +81,15 @@ const __bone_names: readonly universal_aimbot_settings["target_bone"][] = [
 
 ] as const;
 
-const __aiming_methods: readonly select_option[] = [
+const __output_modes: readonly select_option[] = [
 
-  { label: "Memory", value: 0 },
-  { label: "Mouse", value: 1 },
+  { label: "Mouse", value: 0 },
+  { label: "Camera Smooth", value: 1 },
+  { label: "Camera Snap", value: 2 },
 
 ] as const;
 
-const __aiming_method_names: readonly universal_aimbot_settings["aiming_method"][] = ["memory", "mouse"] as const;
+const __output_mode_names: readonly universal_aimbot_settings["output_mode"][] = ["mouse", "camera_smooth", "camera_snap"] as const;
 
 const __aim_logics: readonly select_option[] = [
 
@@ -171,15 +174,15 @@ function bone_name(value: number): universal_aimbot_settings["target_bone"] {
 
 }
 
-function aiming_method_name(value: number): universal_aimbot_settings["aiming_method"] {
+function output_mode_name(value: number): universal_aimbot_settings["output_mode"] {
 
-  return __aiming_method_names[value] ?? "mouse";
+  return __output_mode_names[value] ?? "mouse";
 
 }
 
-function aiming_method_value(value: universal_aimbot_settings["aiming_method"]) {
+function output_mode_value(value: universal_aimbot_settings["output_mode"]) {
 
-  return Math.max(0, __aiming_method_names.indexOf(value));
+  return Math.max(0, __output_mode_names.indexOf(value));
 
 }
 
@@ -274,6 +277,42 @@ function use_universal_state() {
 
 }
 
+function use_runtime_performance() {
+
+  const [performance, set_performance] = useState<runtime_perf_dto | null>(null);
+
+  useEffect(() => {
+
+    let active = true;
+    let stop: (() => void) | undefined;
+    void get_runtime_performance().then((value) => {
+
+      if (active) set_performance(value);
+
+    }).catch(() => undefined);
+    void listen_runtime_performance((value) => {
+
+      if (active) set_performance(value);
+
+    }).then((unlisten) => {
+
+      if (active) stop = unlisten;
+      else unlisten();
+
+    });
+    return () => {
+
+      active = false;
+      stop?.();
+
+    };
+
+  }, []);
+
+  return performance;
+
+}
+
 interface __canvas_props {
   badge?: string;
   children: ReactNode;
@@ -309,6 +348,7 @@ interface __aimbot_props {
 export function __UniversalAimbotPanel({ patch, settings }: __aimbot_props) {
 
   const runtime = use_universal_state();
+  const performance = use_runtime_performance();
 
   return (
 
@@ -321,6 +361,7 @@ export function __UniversalAimbotPanel({ patch, settings }: __aimbot_props) {
           <__Toggle checked={settings.dont_reacquire} label="Do Not Reacquire" note="After a sticky target is lost, wait for activation release." on_change={(dont_reacquire) => patch({ universal: { aimbot: { dont_reacquire } } })} />
           <__Toggle checked={settings.team_check} label="Team Check" on_change={(team_check) => patch({ universal: { aimbot: { team_check } } })} />
           <__Toggle checked={settings.wallcheck} label="Wallcheck" note="Fails closed when generic visibility data is unavailable." on_change={(wallcheck) => patch({ universal: { aimbot: { wallcheck } } })} />
+          <__Toggle checked={settings.health_check} label="Health Check" on_change={(health_check) => patch({ universal: { aimbot: { health_check } } })} />
           <__Toggle checked={settings.render_bots} label="Target Bots" on_change={(render_bots) => patch({ universal: { aimbot: { render_bots } } })} />
         </div>
       </section>
@@ -328,15 +369,18 @@ export function __UniversalAimbotPanel({ patch, settings }: __aimbot_props) {
       <section className={__styles.__section}>
         <h2 className={__styles.__section_title}>Targeting</h2>
         <div className={__styles.__group}>
-          <__Select label="Aiming Method" on_change={(value) => patch({ universal: { aimbot: { aiming_method: aiming_method_name(value) } } })} options={__aiming_methods} value={aiming_method_value(settings.aiming_method)} />
+          <__Select label="Output Mode" on_change={(value) => patch({ universal: { aimbot: { output_mode: output_mode_name(value) } } })} options={__output_modes} value={output_mode_value(settings.output_mode)} />
           <__Select label="Aim Logic" on_change={(value) => patch({ universal: { aimbot: { aim_logic: aim_logic_name(value) } } })} options={__aim_logics} value={aim_logic_value(settings.aim_logic)} />
           <__Select label="Target Bone" on_change={(value) => patch({ universal: { aimbot: { target_bone: bone_name(value) } } })} options={__bones} value={bone_value(settings.target_bone)} />
           <__Toggle checked={settings.airpart_enabled} label="Air Target Part" note="Use the separate air bone when vertical target velocity indicates airtime." on_change={(airpart_enabled) => patch({ universal: { aimbot: { airpart_enabled } } })} />
           <__Select label="Air Target Bone" on_change={(value) => patch({ universal: { aimbot: { air_target_bone: bone_name(value) } } })} options={__bones} value={bone_value(settings.air_target_bone)} />
+          <__Toggle checked={settings.resolver} label="Velocity Resolver" on_change={(resolver) => patch({ universal: { aimbot: { resolver } } })} />
           <__Slider label="Field of View" max={1000} min={1} on_change={(fov) => patch({ universal: { aimbot: { fov } } })} suffix=" px" value={settings.fov} />
           <__Slider label="Range" max={10000} min={1} on_change={(range) => patch({ universal: { aimbot: { range } } })} suffix=" studs" value={settings.range} />
-          <__Slider label="Smoothness" max={0.99} min={0} on_change={(smoothness) => patch({ universal: { aimbot: { smoothness } } })} step={0.01} value={settings.smoothness} />
-          <__Slider label="Smoothness Multiplier" max={5} min={0.1} on_change={(smoothness_multiplier) => patch({ universal: { aimbot: { smoothness_multiplier } } })} step={0.1} value={settings.smoothness_multiplier} />
+          <__Toggle checked={settings.smoothing_enabled} label="Smoothing" on_change={(smoothing_enabled) => patch({ universal: { aimbot: { smoothing_enabled } } })} />
+          <__Slider label="Horizontal Smoothness" max={0.99} min={0} on_change={(smoothness) => patch({ universal: { aimbot: { smoothness } } })} step={0.01} value={settings.smoothness} />
+          <__Slider label="Vertical Smoothness" max={0.99} min={0} on_change={(smoothness_y) => patch({ universal: { aimbot: { smoothness_y } } })} step={0.01} value={settings.smoothness_y} />
+          <__Slider label="Sensitivity" max={5} min={0.1} on_change={(sensitivity) => patch({ universal: { aimbot: { sensitivity } } })} step={0.1} value={settings.sensitivity} />
         </div>
       </section>
 
@@ -374,7 +418,65 @@ export function __UniversalAimbotPanel({ patch, settings }: __aimbot_props) {
       </section>
 
       {runtime?.aimbot_target ? <p className="mt-4 text-[11px] text-[#8e9094]">Target: <span className="text-[#d8d9da]">{runtime.aimbot_target}</span>{runtime.aimbot_screen_distance === null ? null : ` · ${runtime.aimbot_screen_distance.toFixed(1)} px`}</p> : null}
+      {performance ? <p className="mt-2 text-[10px] tabular-nums text-[#777a7e]">Realtime · control p99 {(performance.control.p99_us / 1000).toFixed(2)} ms · viewport {performance.viewport_age_ms ?? 0} ms · {performance.viewport_anchor_mode}</p> : null}
       {runtime?.aimbot_input_result ? <p className="mt-2 rounded-[12px] border border-white/[0.06] bg-white/[0.025] px-3 py-2 text-[10px] text-[#96989c]">{runtime.aimbot_input_result}</p> : null}
+    </__UniversalCanvas>
+
+  );
+
+}
+
+interface __silent_aim_props {
+  patch: (patch: settings_patch) => void;
+  settings: universal_silent_aim_settings;
+}
+
+/**begin __universal_silent_aim_panel */
+export function __UniversalSilentAimPanel({ patch, settings }: __silent_aim_props) {
+
+  const runtime = use_universal_state();
+
+  return (
+
+    <__UniversalCanvas badge={runtime?.silent_aim_status || "idle"} heading="Universal Silent Aim">
+      <section className={__styles.__section}>
+        <h2 className={__styles.__section_title}>Activation</h2>
+        <div className={__styles.__group}>
+          <__FeatureControl checked={settings.enabled} description="Redirect the physical click transaction to the selected target, then restore the original part state." keybind={settings.keybind} label="Silent Aim" mode={settings.mode} notify={settings.notify} on_change={(enabled) => patch({ universal: { silent_aim: { enabled } } })} on_keybind_change={(keybind) => patch({ universal: { silent_aim: { keybind } } })} on_mode_change={(mode) => patch({ universal: { silent_aim: { mode } } })} on_notify_change={(notify) => patch({ universal: { silent_aim: { notify } } })} />
+          <__Toggle checked={settings.sticky_aim} label="Sticky Aim" on_change={(sticky_aim) => patch({ universal: { silent_aim: { sticky_aim } } })} />
+          <__Toggle checked={settings.team_check} label="Team Check" on_change={(team_check) => patch({ universal: { silent_aim: { team_check } } })} />
+          <__Toggle checked={settings.wallcheck} label="Wallcheck" note="Fails closed when visibility is unavailable or stale." on_change={(wallcheck) => patch({ universal: { silent_aim: { wallcheck } } })} />
+          <__Toggle checked={settings.health_check} label="Health Check" on_change={(health_check) => patch({ universal: { silent_aim: { health_check } } })} />
+          <__Toggle checked={settings.render_bots} label="Target Bots" on_change={(render_bots) => patch({ universal: { silent_aim: { render_bots } } })} />
+        </div>
+      </section>
+
+      <section className={__styles.__section}>
+        <h2 className={__styles.__section_title}>Targeting</h2>
+        <div className={__styles.__group}>
+          <__Select label="Target Bone" on_change={(value) => patch({ universal: { silent_aim: { target_bone: bone_name(value) } } })} options={__bones} value={bone_value(settings.target_bone)} />
+          <__Slider label="Field of View" max={1000} min={1} on_change={(fov) => patch({ universal: { silent_aim: { fov } } })} suffix=" px" value={settings.fov} />
+          <__Slider label="Range" max={10000} min={1} on_change={(range) => patch({ universal: { silent_aim: { range } } })} suffix=" studs" value={settings.range} />
+          <__Slider label="Restore Hold" max={50} min={0} on_change={(redirect_hold_ms) => patch({ universal: { silent_aim: { redirect_hold_ms } } })} step={1} suffix=" ms" value={settings.redirect_hold_ms} />
+          <__Toggle checked={settings.resolver} label="Velocity Resolver" on_change={(resolver) => patch({ universal: { silent_aim: { resolver } } })} />
+        </div>
+      </section>
+
+      <section className={__styles.__section}>
+        <h2 className={__styles.__section_title}>Prediction and FOV</h2>
+        <div className={`${__styles.__group} !overflow-visible`}>
+          <__Toggle checked={settings.prediction_enabled} label="Prediction" on_change={(prediction_enabled) => patch({ universal: { silent_aim: { prediction_enabled } } })} />
+          <__Select label="Prediction Type" on_change={(value) => patch({ universal: { silent_aim: { prediction_type: prediction_type_name(value) } } })} options={__prediction_types} value={prediction_type_value(settings.prediction_type)} />
+          <__Select label="Prediction Math" on_change={(value) => patch({ universal: { silent_aim: { prediction_math_mode: prediction_math_mode_name(value) } } })} options={__prediction_math_modes} value={prediction_math_mode_value(settings.prediction_math_mode)} />
+          <__Slider label="Horizontal Prediction" max={100} min={0} on_change={(prediction_time_x) => patch({ universal: { silent_aim: { prediction_time_x } } })} step={0.1} suffix="%" value={settings.prediction_time_x} />
+          <__Slider label="Vertical Prediction" max={100} min={0} on_change={(prediction_time_y) => patch({ universal: { silent_aim: { prediction_time_y } } })} step={0.1} suffix="%" value={settings.prediction_time_y} />
+          <__Toggle accessory={<__ColorPicker compact label="FOV color" on_change={(fov_color) => patch({ universal: { silent_aim: { fov_color } } })} value={settings.fov_color} />} checked={settings.show_fov_circle} label="FOV Circle" on_change={(show_fov_circle) => patch({ universal: { silent_aim: { show_fov_circle } } })} />
+          <__Toggle accessory={<__ColorPicker compact label="FOV glow color" on_change={(fov_glow_color) => patch({ universal: { silent_aim: { fov_glow_color } } })} value={settings.fov_glow_color} />} checked={settings.fov_glow} label="FOV Glow" on_change={(fov_glow) => patch({ universal: { silent_aim: { fov_glow } } })} />
+        </div>
+      </section>
+
+      {runtime?.silent_aim_target ? <p className="mt-4 text-[11px] text-[#8e9094]">Target: <span className="text-[#d8d9da]">{runtime.silent_aim_target}</span> · {runtime.silent_aim_transaction_phase}</p> : null}
+      {runtime?.silent_aim_restore_error ? <p className="mt-2 rounded-[12px] border border-[#ff5a63]/20 bg-[#ff5a63]/[0.06] px-3 py-2 text-[10px] text-[#d98a90]">{runtime.silent_aim_restore_error}</p> : null}
     </__UniversalCanvas>
 
   );

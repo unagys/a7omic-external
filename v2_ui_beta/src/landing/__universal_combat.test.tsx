@@ -1,0 +1,352 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { __universal_defaults, type universal_app_state, type universal_state } from "../lib/__universal";
+import { __UniversalCombat } from "./__universal_combat";
+
+const __bridge = vi.hoisted(() => ({
+
+  invoke: vi.fn(),
+  mode: "native" as "app" | "native" | "template",
+
+}));
+
+const __events = vi.hoisted(() => ({
+
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
+
+}));
+
+vi.mock("../lib/__bridge", () => ({
+
+  get_runtime_mode: () => __bridge.mode,
+  invoke_backend: __bridge.invoke,
+
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+
+  listen: vi.fn(async (name: string, callback: (event: { payload: unknown }) => void) => {
+
+    __events.listeners.set(name, callback);
+
+    return () => __events.listeners.delete(name);
+
+  }),
+
+}));
+
+const __runtime_ready: universal_state = {
+
+  active: true,
+  combat_v2_capabilities: {
+
+    camera_read: true,
+    camera_write: true,
+    precise_parts: true,
+    primitive_read: true,
+    primitive_write: true,
+    relative_mouse: true,
+    trajectory: true,
+    visibility: true,
+
+  },
+  combat_v2_dispatch: null,
+  combat_v2_drop_reason: null,
+  combat_v2_mode: "shadow",
+  combat_v2_shadow: null,
+  combat_v2_telemetry: null,
+  input_allowed: true,
+  silent_aim_restore_error: null,
+  silent_aim_status: "armed",
+  triggerbot_status: "armed",
+  visibility_capability: "ready",
+  wallcheck_supported: true,
+
+};
+
+function app_state(): universal_app_state {
+
+  return structuredClone({ settings: { universal: __universal_defaults } });
+
+}
+
+describe("Universal Combat state wiring", () => {
+
+  afterEach(() => {
+
+    cleanup();
+    vi.useRealTimers();
+
+  });
+
+  beforeEach(() => {
+
+    __bridge.invoke.mockReset();
+    __bridge.mode = "native";
+    __events.listeners.clear();
+
+  });
+
+  it("keeps every Combat control editable before activation", async () => {
+
+    const __state = app_state();
+
+    __state.settings.universal.combat_v2.aimbot.targeting.prediction.lead_mode = "manual_time";
+    __state.settings.universal.combat_v2.aimbot.targeting.prediction.projectile.available = true;
+    __state.settings.universal.combat_v2.silent.hold_mode = "manual";
+
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    const { container, rerender } = render(<__UniversalCombat page="universal_aimbot" />);
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("get_app_state"));
+
+    expect((screen.getByRole("button", { name: /Aimbot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("switch", { name: "Aimbot team check" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Aimbot sensitivity") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Aimbot horizontal lead") as HTMLInputElement).disabled).toBe(false);
+
+    rerender(<__UniversalCombat page="universal_silent_aim" />);
+
+    expect((screen.getByRole("button", { name: /Silent Aim keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("switch", { name: "Silent Aim team check" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Silent Aim redirect hold") as HTMLInputElement).disabled).toBe(false);
+
+    rerender(<__UniversalCombat page="universal_trigger_bot" />);
+
+    expect((screen.getByRole("button", { name: /Trigger Bot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Trigger Bot world scale") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Trigger Bot FOV radius") as HTMLInputElement).disabled).toBe(false);
+
+    const __locked = Array.from(container.querySelectorAll<HTMLElement>("[disabled], [aria-disabled='true']"))
+      .map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim() ?? control.tagName);
+
+    expect(__locked).toEqual([]);
+
+  });
+
+  it("flushes a pending slider together with the next immediate patch", async () => {
+
+    const __state = app_state();
+
+    __state.settings.universal.combat_v2.aimbot.binding.enabled = true;
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Aimbot enabled" }).getAttribute("aria-checked")).toBe("true"));
+
+    fireEvent.change(screen.getByLabelText("Aimbot sensitivity"), { target: { value: "1.8" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Aimbot team check" }));
+
+    await waitFor(() => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(1));
+    const __update = __bridge.invoke.mock.calls.find(([command]) => command === "update_settings");
+
+    expect(__update?.[1]).toEqual({
+
+      patch: {
+
+        universal: {
+
+          combat_v2: {
+
+            aimbot: {
+
+              output: { sensitivity: 1.8 },
+              targeting: { team_check: false },
+
+            },
+
+          },
+
+        },
+
+      },
+
+    });
+
+  });
+
+  it("applies native state events only after the optimistic save is clean", async () => {
+
+    const __state = app_state();
+
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      if (command === "update_settings") return structuredClone(__state);
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await waitFor(() => expect(__events.listeners.has("app://state")).toBe(true));
+
+    const __next = app_state();
+
+    __next.settings.universal.combat_v2.aimbot.binding.enabled = true;
+    act(() => __events.listeners.get("app://state")?.({ payload: __next }));
+
+    expect(screen.getByRole("switch", { name: "Aimbot enabled" }).getAttribute("aria-checked")).toBe("true");
+
+  });
+
+  it("reloads the backend snapshot and shows a notice after the latest save fails", async () => {
+
+    const __state = app_state();
+
+    __state.settings.universal.combat_v2.aimbot.binding.enabled = true;
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      if (command === "update_settings") throw new Error("disk is read-only");
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Aimbot team check" }).getAttribute("aria-checked")).toBe("true"));
+
+    fireEvent.click(screen.getByRole("switch", { name: "Aimbot team check" }));
+
+    await waitFor(() => expect(screen.getByText("Combat settings were not saved")).not.toBeNull());
+    expect(screen.getByRole("switch", { name: "Aimbot team check" }).getAttribute("aria-checked")).toBe("true");
+
+  });
+
+  it("polls settings and runtime state in browser app mode", async () => {
+
+    vi.useFakeTimers();
+    __bridge.mode = "app";
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state") return app_state();
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await act(async () => undefined);
+    const __initial_settings = __bridge.invoke.mock.calls.filter(([command]) => command === "get_app_state").length;
+    const __initial_runtime = __bridge.invoke.mock.calls.filter(([command]) => command === "get_universal_state").length;
+
+    await act(async () => {
+
+      vi.advanceTimersByTime(750);
+      await Promise.resolve();
+
+    });
+
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_app_state").length).toBeGreaterThan(__initial_settings);
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_universal_state").length).toBeGreaterThan(__initial_runtime);
+
+  });
+
+  it("sends each preset as one atomic backend patch", async () => {
+
+    const __state = app_state();
+
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Legit Mouse" })).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Legit Mouse" }));
+
+    await waitFor(() => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(1));
+    const __update = __bridge.invoke.mock.calls.find(([command]) => command === "update_settings");
+
+    expect(__update?.[1]).toEqual({
+
+      patch: {
+
+        universal: {
+
+          combat_v2: {
+
+            aimbot: {
+
+              output: {
+
+                mode: "mouse_relative",
+                smoothing: {
+
+                  max_angular_acceleration_degrees_per_second_squared: 6000,
+                  max_angular_rate_degrees_per_second: 720,
+                  method: "exponential",
+                  response_x_ms: 90,
+                  response_y_ms: 110,
+
+                },
+
+              },
+              targeting: {
+
+                prediction: {
+
+                  enabled: true,
+                  lead_mode: "auto_latency",
+                  motion_model: "constant_velocity",
+                  network_model: "unknown",
+                  network_ratio: 0,
+                  user_bias_ms: 0,
+
+                },
+
+              },
+
+            },
+
+          },
+
+        },
+
+      },
+
+    });
+
+  });
+
+  it("keeps advanced backend fields behind an accessible disclosure", async () => {
+
+    const __state = app_state();
+
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Show Targeting Details" })).not.toBeNull());
+    expect(screen.queryByLabelText("Aimbot switch margin")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show Targeting Details" }));
+
+    expect(screen.getByLabelText("Aimbot switch margin")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Hide Targeting Details" })).not.toBeNull();
+
+  });
+
+});

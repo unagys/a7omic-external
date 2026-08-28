@@ -9,23 +9,29 @@ impl UniversalEngine {
         matrix: Mat4,
         bounds: WindowBounds,
         crosshair: Vec2,
+        process: Option<&TargetProcess>,
         camera: Option<CameraAccess<'_>>,
         settings: &UniversalAimbotSettings,
         active: bool,
         prediction_active: bool,
         shake_active: bool,
         input_allowed: bool,
+        intent_max_age: Duration,
         now: Instant,
         part_seed: u64,
     ) {
         if !active {
-            self.sticky_target = None;
+            self.clear_aim_lock();
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
             self.reacquire_blocked = false;
             self.state.aimbot_status = "disabled".to_string();
             return;
         }
-        if settings.wallcheck {
-            self.sticky_target = None;
+        if settings.wallcheck && !self.state.wallcheck_supported {
+            self.clear_aim_lock();
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
             self.state.aimbot_status = "wallcheck_unavailable".to_string();
             return;
         }
@@ -33,72 +39,50 @@ impl UniversalEngine {
         let mut effective = settings.clone();
         effective.prediction_enabled = prediction_active;
         effective.shake_enabled = shake_active;
-        let sticky = settings
-            .sticky_aim
-            .then_some(self.sticky_target)
-            .flatten()
-            .and_then(|id| {
-                players
-                    .iter()
-                    .find(|player| player.address == id)
-                    .and_then(|player| {
-                        project_target(
-                            player,
-                            local_position,
-                            matrix,
-                            bounds,
-                            &effective,
-                            crosshair,
-                            false,
-                            part_seed,
-                        )
-                    })
-            });
-        let selected = sticky.or_else(|| {
-            if settings.dont_reacquire && self.reacquire_blocked {
-                None
-            } else {
-                players
-                    .iter()
-                    .filter_map(|player| {
-                        project_target(
-                            player,
-                            local_position,
-                            matrix,
-                            bounds,
-                            &effective,
-                            crosshair,
-                            true,
-                            part_seed,
-                        )
-                    })
-                    .min_by(|left, right| {
-                        aim_metric(left, settings.aim_logic)
-                            .total_cmp(&aim_metric(right, settings.aim_logic))
-                            .then_with(|| left.player.address.cmp(&right.player.address))
-                    })
-            }
-        });
+        let previous_lock = self.aim_lock;
+        let selected = self.select_aimbot_target(
+            players,
+            local_position,
+            matrix,
+            bounds,
+            crosshair,
+            &effective,
+            now,
+            part_seed,
+        );
 
         let Some(selected) = selected else {
-            if self.sticky_target.take().is_some() && settings.dont_reacquire {
-                self.reacquire_blocked = true;
-            }
             self.state.aimbot_status = if self.reacquire_blocked {
                 "reacquire_blocked"
             } else {
                 "no_target"
             }
             .to_string();
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
             return;
         };
 
-        self.sticky_target = Some(selected.player.address);
+        if previous_lock != self.aim_lock {
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
+        }
         self.state.aimbot_target = Some(selected.player.name.clone());
+        self.state.aimbot_target_bone = Some(selected.bone);
         self.state.aimbot_screen_distance = Some(selected.screen_distance);
         self.state.aimbot_prediction_point = Some(selected.predicted_screen);
         if !input_allowed {
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
             self.state.aimbot_status = "input_blocked".to_string();
+            return;
+        }
+        if !pointer_intent_ready(process, now, intent_max_age) {
+            self.last_aim_update = None;
+            self.mouse_remainder = Vec2::default();
+            self.state.aimbot_status = "stale_or_unfocused".to_string();
+            self.state.aimbot_input_result =
+                Some("pointer intent dropped before dispatch".to_string());
             return;
         }
         if self.aimbot_backoff_until.is_some_and(|until| now < until) {
@@ -106,30 +90,55 @@ impl UniversalEngine {
             return;
         }
 
-        match effective.aiming_method {
-            UniversalAimingMethod::Memory => {
+        let elapsed = self
+            .last_aim_update
+            .map(|last| now.saturating_duration_since(last))
+            .unwrap_or(Duration::from_millis(4));
+        self.last_aim_update = Some(now);
+
+        match effective.output_mode {
+            UniversalOutputMode::CameraSnap | UniversalOutputMode::CameraSmooth => {
                 let Some(camera) = camera else {
                     self.state.aimbot_status = "camera_unavailable".to_string();
                     self.state.aimbot_input_result =
                         Some("current camera could not be resolved".to_string());
                     return;
                 };
-                match aim_camera(camera, selected.predicted_world, effective.smoothness) {
+                match aim_camera(
+                    camera,
+                    selected.predicted_world,
+                    if effective.output_mode == UniversalOutputMode::CameraSnap {
+                        0.0
+                    } else {
+                        effective.smoothness
+                    },
+                    elapsed,
+                ) {
                     Ok(()) => {
                         self.aimbot_backoff_until = None;
-                        self.state.aimbot_status = "memory_aimed".to_string();
+                        self.state.aimbot_status = match effective.output_mode {
+                            UniversalOutputMode::CameraSnap => "camera_snapped",
+                            _ => "camera_smoothed",
+                        }
+                        .to_string();
                         self.state.aimbot_input_result =
                             Some("camera rotation written".to_string());
                     }
                     Err(error) => {
                         self.aimbot_backoff_until = Some(now + __INPUT_BACKOFF);
-                        self.state.aimbot_status = "memory_error".to_string();
+                        self.state.aimbot_status = "camera_error".to_string();
                         self.state.aimbot_input_result = Some(error);
                     }
                 }
             }
-            UniversalAimingMethod::Mouse => {
-                self.move_mouse_aim(selected.predicted_screen, crosshair, &effective, now);
+            UniversalOutputMode::Mouse => {
+                self.move_mouse_aim(
+                    selected.predicted_screen,
+                    crosshair,
+                    &effective,
+                    now,
+                    elapsed,
+                );
             }
         }
     }
@@ -140,6 +149,7 @@ impl UniversalEngine {
         crosshair: Vec2,
         settings: &UniversalAimbotSettings,
         now: Instant,
+        elapsed: Duration,
     ) {
         let mut target = target;
         if settings.shake_enabled {
@@ -148,17 +158,30 @@ impl UniversalEngine {
                 phase.sin() * settings.shake_x + (phase * 1.3).cos() * settings.shake_x * 0.5;
             let target_y = (phase * 0.8).cos() * settings.shake_y
                 + (phase * 1.7).sin() * settings.shake_y * 0.3;
-            let blend = (settings.shake_smoothness / 100.0).clamp(0.0, 1.0);
+            let blend = time_normalized_factor(
+                (settings.shake_smoothness / 100.0).clamp(0.0, 1.0),
+                elapsed,
+            );
             self.shake_offset.x += (target_x - self.shake_offset.x) * blend;
             self.shake_offset.y += (target_y - self.shake_offset.y) * blend;
             target.x += self.shake_offset.x;
             target.y += self.shake_offset.y;
         }
 
-        let smoothness = settings.smoothness.clamp(0.0, 0.8);
-        let factor = (1.0 - smoothness) * settings.smoothness_multiplier * 0.1;
-        let movement_x = (target.x - crosshair.x) * factor + self.mouse_remainder.x;
-        let movement_y = (target.y - crosshair.y) * factor + self.mouse_remainder.y;
+        let factor_x = smooth_axis_factor_dt(
+            settings.smoothing_enabled,
+            settings.smoothness,
+            settings.sensitivity,
+            elapsed,
+        );
+        let factor_y = smooth_axis_factor_dt(
+            settings.smoothing_enabled,
+            settings.smoothness_y,
+            settings.sensitivity,
+            elapsed,
+        );
+        let movement_x = (target.x - crosshair.x) * factor_x + self.mouse_remainder.x;
+        let movement_y = (target.y - crosshair.y) * factor_y + self.mouse_remainder.y;
         if (target.x - crosshair.x).abs() < 1.0 && (target.y - crosshair.y).abs() < 1.0 {
             self.mouse_remainder = Vec2::default();
             self.state.aimbot_status = "aligned".to_string();
@@ -196,5 +219,26 @@ impl UniversalEngine {
                 self.state.aimbot_input_result = Some(error);
             }
         }
+    }
+}
+
+pub(crate) fn smooth_axis_factor(enabled: bool, smoothness: f32, sensitivity: f32) -> f32 {
+    if !enabled {
+        return sensitivity.clamp(0.1, 5.0);
+    }
+    (1.0 - smoothness.clamp(0.0, 0.99)) * sensitivity.clamp(0.1, 5.0) * 0.1
+}
+
+pub(crate) fn smooth_axis_factor_dt(
+    enabled: bool,
+    smoothness: f32,
+    sensitivity: f32,
+    elapsed: Duration,
+) -> f32 {
+    let factor = smooth_axis_factor(enabled, smoothness, sensitivity);
+    if enabled {
+        time_normalized_factor(factor, elapsed)
+    } else {
+        factor
     }
 }

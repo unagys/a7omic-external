@@ -52,6 +52,7 @@ mod engine;
 #[cfg(test)]
 mod tests;
 mod types;
+mod writer;
 
 use analysis::*;
 use death::*;
@@ -61,3 +62,4 @@ pub use types::{
     SpeedBandDto,
 };
 pub(crate) use types::{RecorderPlayerDto, RecorderWorldDto};
+use writer::*;

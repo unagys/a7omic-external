@@ -2,7 +2,7 @@ use super::*;
 
 impl CombatEngine {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn dispatch_owner(
+    pub(crate) fn dispatch_owner(
         &mut self,
         mut ball: BallTelemetryDto,
         owner: CombatOwner,
@@ -16,12 +16,14 @@ impl CombatEngine {
         now: Instant,
     ) -> BallTelemetryDto {
         let auto_parry_ready = self.auto_parry.has_intent();
+        let automatic_target_valid = automatic_target_guard(&ball).is_none();
         let manual_pulses = self.manual_spam.tick(
             owner == CombatOwner::ManualSpam && !self.input.blocked(),
             settings.manual_spam.target_cps,
             now,
         );
         let auto_pulses = if owner == CombatOwner::AutoSpam
+            && automatic_target_valid
             && contact_rescue
             && self.clash_rescue.completed_generation != Some(ball.pass_generation)
             && !self.input.blocked()
@@ -30,7 +32,7 @@ impl CombatEngine {
             1
         } else {
             self.auto_spam.tick(
-                owner == CombatOwner::AutoSpam && !self.input.blocked(),
+                owner == CombatOwner::AutoSpam && automatic_target_valid && !self.input.blocked(),
                 external_auto_spam_rps(settings.auto_spam.rps),
                 now,
             )
@@ -92,7 +94,10 @@ impl CombatEngine {
                 {
                     self.state.last_input_result = Some(error);
                 }
-                if auto_parry_ready {
+                if let Some(decision) = automatic_target_guard(&ball) {
+                    self.auto_parry.cancel_pending();
+                    ball.decision = decision.to_string();
+                } else if auto_parry_ready {
                     self.input.sync_config(
                         settings.auto_parry.parry_type,
                         settings.auto_parry.game_parry_key,

@@ -98,10 +98,12 @@ pub(crate) fn scan_ball(
             continue;
         }
         let real_attribute = child.attribute_address("realBall").ok().flatten();
-        let highlighted_attribute = child.attribute_address("highlighted").ok().flatten();
         let marked_real = real_attribute
             .and_then(|address| child.attribute_bool_at(address).ok())
             .unwrap_or(false);
+        if !valid_real_ball_marker(real_attribute, marked_real) {
+            continue;
+        }
         let Some(primitive) = child.primitive().ok().flatten() else {
             continue;
         };
@@ -113,19 +115,8 @@ pub(crate) fn scan_ball(
             continue;
         }
         let linear_velocity = find_linear_velocity(process, child);
-        if !marked_real
-            && !fallback_ball_marker(real_attribute, highlighted_attribute, linear_velocity)
-        {
-            continue;
-        }
         let target_attribute = child.attribute_address("target").ok().flatten();
-        let target = read_ball_target(
-            child,
-            target_attribute,
-            highlighted_attribute,
-            local_name,
-            allow_highlight_target(real_attribute),
-        );
+        let target = read_ball_target(child, target_attribute);
         let speed = read_primitive_vec(
             process,
             primitive,
@@ -147,7 +138,6 @@ pub(crate) fn scan_ball(
             address: child.address,
             primitive,
             real_attribute,
-            highlighted_attribute,
             target_attribute,
             target_resolved_at: now,
             linear_velocity,
@@ -176,10 +166,16 @@ pub(crate) fn scan_ball(
 pub(crate) fn read_cached_ball(
     process: &dyn ProcessIo,
     cached: &mut CachedBall,
-    local_name: Option<&str>,
     now: Instant,
 ) -> Result<Option<BallState>, String> {
     let instance = Instance::new(process, cached.address);
+    let marked_real = cached
+        .real_attribute
+        .and_then(|address| instance.attribute_bool_at(address).ok())
+        .unwrap_or(false);
+    if !valid_real_ball_marker(cached.real_attribute, marked_real) {
+        return Ok(None);
+    }
     if now
         .checked_duration_since(cached.validated_at)
         .is_some_and(|elapsed| elapsed >= __CACHE_VALIDATION)
@@ -188,9 +184,6 @@ pub(crate) fn read_cached_ball(
         let real_attribute = instance
             .attribute_address("realBall")
             .map_err(|error| error.to_string())?;
-        let highlighted_attribute = instance
-            .attribute_address("highlighted")
-            .map_err(|error| error.to_string())?;
         let marked_real = real_attribute
             .and_then(|address| instance.attribute_bool_at(address).ok())
             .unwrap_or(false);
@@ -198,19 +191,13 @@ pub(crate) fn read_cached_ball(
             .parent()
             .map_err(|error| error.to_string())?
             .map(|parent| parent.address);
-        if (!marked_real
-            && !fallback_ball_marker(
-                real_attribute,
-                highlighted_attribute,
-                cached.linear_velocity,
-            ))
+        if !valid_real_ball_marker(real_attribute, marked_real)
             || parent != Some(cached.folder)
             || !matches!(class.as_str(), "Part" | "MeshPart" | "UnionOperation")
         {
             return Ok(None);
         }
         cached.real_attribute = real_attribute;
-        cached.highlighted_attribute = highlighted_attribute;
         cached.target_attribute = instance
             .attribute_address("target")
             .map_err(|error| error.to_string())?;
@@ -232,7 +219,7 @@ pub(crate) fn read_cached_ball(
         cached.linear_velocity_scanned_at = now;
     }
     let target_address_changed = refresh_cached_target(instance, cached, now, false);
-    let target_before = read_cached_target_value(instance, cached, local_name);
+    let target_before = read_cached_target_value(instance, cached);
     let reported_velocity = read_primitive_vec(
         process,
         cached.primitive,
@@ -251,7 +238,7 @@ pub(crate) fn read_cached_ball(
     if !valid_vec(position) {
         return Ok(None);
     }
-    let mut target_after = read_cached_target_value(instance, cached, local_name);
+    let mut target_after = read_cached_target_value(instance, cached);
     let mut snapshot_consistent = target_before
         .as_deref()
         .zip(target_after.as_deref())
@@ -259,9 +246,9 @@ pub(crate) fn read_cached_ball(
     if target_address_changed || !snapshot_consistent {
         if !snapshot_consistent {
             refresh_cached_target(instance, cached, now, true);
-            target_after = read_cached_target_value(instance, cached, local_name);
+            target_after = read_cached_target_value(instance, cached);
         }
-        let confirmed = read_cached_target_value(instance, cached, local_name);
+        let confirmed = read_cached_target_value(instance, cached);
         snapshot_consistent = target_after
             .as_deref()
             .zip(confirmed.as_deref())
@@ -350,38 +337,15 @@ pub(crate) fn target_refresh_due(
 pub(crate) fn read_cached_target_value(
     instance: Instance<'_>,
     cached: &CachedBall,
-    local_name: Option<&str>,
 ) -> Option<String> {
-    Some(read_ball_target(
-        instance,
-        cached.target_attribute,
-        cached.highlighted_attribute,
-        local_name,
-        allow_highlight_target(cached.real_attribute),
-    ))
+    Some(read_ball_target(instance, cached.target_attribute))
 }
 
-pub(crate) fn read_ball_target(
-    instance: Instance<'_>,
-    target_attribute: Option<usize>,
-    highlighted_attribute: Option<usize>,
-    local_name: Option<&str>,
-    allow_highlight_fallback: bool,
-) -> String {
-    if let Some(target) = target_attribute
+pub(crate) fn read_ball_target(instance: Instance<'_>, target_attribute: Option<usize>) -> String {
+    target_attribute
         .and_then(|address| instance.attribute_string_at(address).ok())
         .filter(|target| !target.is_empty())
-    {
-        return target;
-    }
-    let local_highlight = allow_highlight_fallback
-        && highlighted_attribute
-            .and_then(|address| instance.attribute_bool_at(address).ok())
-            .unwrap_or(false);
-    if local_highlight {
-        return local_name.unwrap_or_default().to_string();
-    }
-    String::new()
+        .unwrap_or_default()
 }
 
 #[path = "validation.rs"]

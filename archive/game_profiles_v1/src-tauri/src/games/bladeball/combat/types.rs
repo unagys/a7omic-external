@@ -1,0 +1,153 @@
+pub(super) const __MAX_BATCH_PULSES: u32 = 8;
+pub(super) const __INPUT_BACKOFF: Duration = Duration::from_millis(100);
+pub(super) const __RATE_WINDOW: Duration = Duration::from_secs(1);
+pub(super) const __MANUAL_CPS_REFRESH: Duration = Duration::from_millis(500);
+#[cfg(test)]
+pub(super) const __CONTACT_RESCUE_DELAY: Duration = Duration::from_millis(14);
+#[cfg(test)]
+pub(super) const __CONTACT_RESCUE_WINDOW: Duration = Duration::from_millis(48);
+#[cfg(test)]
+pub(super) const __SOURCE_PARRY_WINDOW: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombatOwner {
+    #[default]
+    None,
+    ManualSpam,
+    AutoSpam,
+    AbilityTriggerbot,
+    Triggerbot,
+    AutoParry,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CombatActivity {
+    pub auto_parry: bool,
+    pub triggerbot: bool,
+    pub ability_triggerbot: bool,
+    pub auto_spam: bool,
+    pub manual_spam: bool,
+    pub humanizer: bool,
+    pub auto_curve: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AutoParryGuards {
+    pub singularity_check: bool,
+    pub cooldown_protection: bool,
+    pub randomized_curve_multiplier: bool,
+    pub dribble_detection: bool,
+    pub bounty_detection: bool,
+    pub aerodynamic_slash_detection: bool,
+    pub telekinesis_detection: bool,
+    pub freeze_detection: bool,
+    pub martyrdom_detection: bool,
+    pub anti_phantom: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TriggerbotGuards {
+    pub singularity_detection: bool,
+    pub dribble_detection: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AutoSpamGuards {
+    pub singularity_check: bool,
+    pub dribble_detection: bool,
+    pub pulse_detection: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CombatGuards {
+    pub auto_parry: AutoParryGuards,
+    pub triggerbot: TriggerbotGuards,
+    pub ability_triggerbot: TriggerbotGuards,
+    pub auto_spam: AutoSpamGuards,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct CombatStateDto {
+    pub owner: CombatOwner,
+    pub activity: CombatActivity,
+    pub detector_state: String,
+    pub triggerbot_armed: bool,
+    pub ability_triggerbot_armed: bool,
+    pub auto_spam_armed: bool,
+    pub auto_parry_armed: bool,
+    pub triggerbot_pending_ms: Option<u64>,
+    pub ability_triggerbot_pending_ms: Option<u64>,
+    pub auto_spam_ball_window: Option<f32>,
+    pub auto_spam_target_window: Option<f32>,
+    pub combat_logic_mode: CombatLogicMode,
+    pub source_targeted_ball_counter: i32,
+    pub source_auto_spam_reason: String,
+    pub source_auto_spam_dynamic_distance: Option<f32>,
+    pub source_auto_spam_ping_scale: Option<f32>,
+    pub closest_player_distance: Option<f32>,
+    pub active_special_signal: Option<String>,
+    pub manual_spam_actual_rps: f32,
+    pub auto_spam_actual_rps: f32,
+    pub manual_spam_dropped_pulses: u64,
+    pub auto_spam_dropped_pulses: u64,
+    pub last_action_source: Option<CombatOwner>,
+    pub last_input_result: Option<String>,
+    pub updated_at_ms: u64,
+}
+
+impl Default for CombatStateDto {
+    fn default() -> Self {
+        Self {
+            owner: CombatOwner::None,
+            activity: CombatActivity::default(),
+            detector_state: "idle".to_string(),
+            triggerbot_armed: false,
+            ability_triggerbot_armed: false,
+            auto_spam_armed: false,
+            auto_parry_armed: false,
+            triggerbot_pending_ms: None,
+            ability_triggerbot_pending_ms: None,
+            auto_spam_ball_window: None,
+            auto_spam_target_window: None,
+            combat_logic_mode: CombatLogicMode::Modern,
+            source_targeted_ball_counter: 0,
+            source_auto_spam_reason: "inactive".to_string(),
+            source_auto_spam_dynamic_distance: None,
+            source_auto_spam_ping_scale: None,
+            closest_player_distance: None,
+            active_special_signal: None,
+            manual_spam_actual_rps: 0.0,
+            auto_spam_actual_rps: 0.0,
+            manual_spam_dropped_pulses: 0,
+            auto_spam_dropped_pulses: 0,
+            last_action_source: None,
+            last_input_result: None,
+            updated_at_ms: unix_ms(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CombatUpdate {
+    pub ball: BallTelemetryDto,
+    pub combat: CombatStateDto,
+}
+
+#[derive(Default)]
+pub(super) struct TriggerLatch {
+    pub(super) active: bool,
+    pub(super) gate_open: bool,
+    pub(super) ball_id: Option<String>,
+    pub(super) fired: bool,
+    pub(super) armed: bool,
+    pub(super) pending_at: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct TriggerResult {
+    pub(super) fire: bool,
+    pub(super) armed: bool,
+    pub(super) pending_ms: Option<u64>,
+}
+use super::*;

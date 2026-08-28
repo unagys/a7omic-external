@@ -4,11 +4,13 @@ pub(crate) fn update_violence_district_keys(
     app: &AppHandle,
     state: &SharedState,
     keys: &mut FeatureKeys,
-) -> (UniversalActivity, PlayerModsSettings, AppSettings) {
+) -> (UniversalActivity, PlayerModsSettings, Arc<AppSettings>) {
     let mut notices = Vec::new();
     let mut state_changed = false;
-    let result = state.update(|current| {
-        let settings = &mut current.settings.violence_district;
+    let mut settings_snapshot = take_cached_settings(state, keys);
+    let result = {
+        let current = Arc::make_mut(&mut settings_snapshot);
+        let settings = &mut current.violence_district;
         let aimbot = keyed_feature_active(
             &mut settings.aim.enabled,
             settings.aim.keybind,
@@ -95,23 +97,27 @@ pub(crate) fn update_violence_district_keys(
                 aimbot,
                 aimbot_prediction: prediction,
                 aimbot_shake: false,
+                silent_aim: false,
+                silent_aim_prediction: false,
                 triggerbot: false,
                 triggerbot_prediction: false,
             },
             mods,
-            current.settings.clone(),
         )
-    });
+    };
     if state_changed {
-        if let Err(error) = result.2.save() {
+        let revision = state.replace_settings((*settings_snapshot).clone());
+        keys.settings_revision = Some(revision);
+        if let Err(error) = settings_snapshot.save() {
             state.update(|current| {
                 current.error = Some(format!("failed to save Violence District toggle: {error}"));
             });
         }
         emit(app, state);
     }
+    keys.settings = Some(settings_snapshot.clone());
     for notice in notices {
-        let _ = app.emit("app://feature-notice", notice);
+        emit_feature_notice(app, state, notice);
     }
-    result
+    (result.0, result.1, settings_snapshot)
 }

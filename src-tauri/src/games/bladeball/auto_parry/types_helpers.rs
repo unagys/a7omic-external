@@ -38,6 +38,10 @@ pub(crate) fn hold_source_curve(dot_protection: bool, curved: bool, source_ready
     dot_protection && curved && !source_ready
 }
 
+pub(crate) fn hold_external2_curve(rejected: bool, source_distance_ready: bool) -> bool {
+    rejected && source_distance_ready
+}
+
 pub(crate) fn external2_q_rescue_allowed(image: Option<&str>) -> bool {
     image.is_some_and(|image| !image.is_empty() && image != __EXTERNAL2_BOUNTY_IMAGE)
 }

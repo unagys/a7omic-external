@@ -9,6 +9,7 @@ const __MIN_SPEED: f32 = 0.001;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CurveResult {
     pub curved: bool,
+    pub rejected: bool,
     pub dot: f32,
     pub score: f32,
 }
@@ -31,6 +32,11 @@ pub struct CurveTracker {
     last_warping: Option<Instant>,
     lerp_radians: f32,
     velocity_history: VecDeque<Vec3>,
+    external2_ball: Option<usize>,
+    external2_target: Option<String>,
+    external2_last_low_angle: Option<Instant>,
+    external2_other_warp_event: Option<Instant>,
+    external2_smoothed_angle: f32,
 }
 
 impl CurveTracker {
@@ -67,6 +73,7 @@ impl CurveTracker {
         if speed < __MIN_SPEED {
             return CurveResult {
                 curved: false,
+                rejected: false,
                 dot: 0.0,
                 score: 0.0,
             };
@@ -102,6 +109,7 @@ impl CurveTracker {
         if distance < distance_threshold {
             return CurveResult {
                 curved: false,
+                rejected: false,
                 dot: approach_dot,
                 score: (dot_threshold - approach_dot).max(0.0),
             };
@@ -120,6 +128,7 @@ impl CurveTracker {
         if elapsed(self.started_at, now) < adjusted_reach / curve_divisor {
             return CurveResult {
                 curved: true,
+                rejected: false,
                 dot: approach_dot,
                 score: 1.0,
             };
@@ -131,6 +140,7 @@ impl CurveTracker {
         if dot_difference < dot_threshold {
             return CurveResult {
                 curved: true,
+                rejected: false,
                 dot: approach_dot,
                 score: dot_threshold - dot_difference,
             };
@@ -146,6 +156,7 @@ impl CurveTracker {
         if elapsed(self.last_warping, now) < adjusted_reach / warp_divisor {
             return CurveResult {
                 curved: true,
+                rejected: false,
                 dot: approach_dot,
                 score: 1.0,
             };
@@ -158,6 +169,7 @@ impl CurveTracker {
                 if approach_dot - intended_dot < dot_threshold {
                     return CurveResult {
                         curved: true,
+                        rejected: false,
                         dot: approach_dot,
                         score: dot_threshold - (approach_dot - intended_dot),
                     };
@@ -185,6 +197,7 @@ impl CurveTracker {
         let curved = approach_dot < dot_threshold || backwards;
         CurveResult {
             curved,
+            rejected: false,
             dot: approach_dot,
             score: if curved {
                 (dot_threshold - approach_dot).max((60.0 - backwards_angle) / 60.0)
@@ -192,6 +205,91 @@ impl CurveTracker {
                 0.0
             },
         }
+    }
+
+    pub fn observe_external2(
+        &mut self,
+        observation: CurveObservation,
+        target: &str,
+        dot_protection: bool,
+    ) -> CurveResult {
+        let CurveObservation {
+            ball,
+            velocity,
+            distance,
+            ball_position,
+            player_position,
+            ping_ms,
+            now,
+        } = observation;
+        if self.external2_ball != Some(ball) || self.external2_target.as_deref() != Some(target) {
+            self.external2_ball = Some(ball);
+            self.external2_target = Some(target.to_string());
+            self.external2_last_low_angle = Some(now);
+            self.external2_other_warp_event = Some(now);
+            self.external2_smoothed_angle = 0.0;
+        }
+        if !valid_vec(velocity)
+            || !valid_vec(ball_position)
+            || !valid_vec(player_position)
+            || !distance.is_finite()
+            || !ping_ms.is_finite()
+        {
+            return CurveResult::default();
+        }
+
+        let speed = length(velocity);
+        let velocity_direction = normalized(velocity);
+        let direction_to_player = normalized(sub(player_position, ball_position));
+        let ball_dot = dot(velocity_direction, direction_to_player);
+        if dot_protection && speed > 100.0 && ball_dot > 0.82 && distance < 30.0 {
+            return external2_curve_result(false, ball_dot, 0.0);
+        }
+
+        let ping_seconds = ping_ms / 1_000.0;
+        let time_to_reach = if speed == 0.0 {
+            f32::INFINITY
+        } else {
+            distance / speed - ping_seconds
+        };
+        let mut distance_gate = 15.0 - (distance / 1_000.0).min(15.0)
+            + ball_dot.max(0.0) * 7.0
+            + (speed / 100.0).min(40.0);
+        let velocity_delta_direction = normalized(sub(velocity_direction, velocity));
+        let dot_delta = ball_dot - dot(velocity_delta_direction, direction_to_player);
+        let dot_threshold = 0.5 - ping_seconds;
+        if speed > 0.0 && ping_ms / 10.0 < time_to_reach {
+            distance_gate = (distance_gate - 15.0).max(15.0);
+        }
+        if distance < distance_gate {
+            return external2_curve_result(false, ball_dot, dot_delta);
+        }
+
+        if dot_delta >= dot_threshold {
+            let angle = ball_dot.clamp(-1.0, 1.0).asin();
+            self.external2_smoothed_angle += (angle - self.external2_smoothed_angle) * 0.8;
+            if self.external2_smoothed_angle < 0.018 {
+                self.external2_last_low_angle = Some(now);
+            }
+            let warp_window = time_to_reach / 1.5;
+            let since_low_angle = elapsed(self.external2_last_low_angle, now);
+            let since_other = elapsed(self.external2_other_warp_event, now);
+            if warp_window <= since_low_angle && warp_window <= since_other {
+                return external2_curve_result(ball_dot < dot_threshold, ball_dot, dot_delta);
+            }
+        }
+
+        external2_curve_result(true, ball_dot, dot_delta)
+    }
+}
+
+fn external2_curve_result(curved: bool, ball_dot: f32, dot_delta: f32) -> CurveResult {
+    let rejected = curved && ball_dot < dot_delta;
+    CurveResult {
+        curved,
+        rejected,
+        dot: ball_dot,
+        score: if rejected { dot_delta - ball_dot } else { 0.0 },
     }
 }
 
@@ -288,63 +386,5 @@ fn normalized(value: Vec3) -> Vec3 {
         x: value.x / magnitude,
         y: value.y / magnitude,
         z: value.z / magnitude,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accuracy_matches_the_lua_slider_mapping() {
-        assert!((speed_divisor_multiplier(0) - 0.697_171_7).abs() < 0.000_1);
-        assert!((speed_divisor_multiplier(80) - 0.98).abs() < 0.001);
-        assert!((speed_divisor_multiplier(100) - 1.050_707).abs() < 0.000_1);
-        assert!(parry_distance(400.0, Some(50.0), 0) > parry_distance(400.0, Some(50.0), 100));
-    }
-
-    #[test]
-    fn stationary_target_keeps_the_source_close_range() {
-        assert!((parry_distance(0.0, Some(50.0), 100) - 14.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn external2_distance_matches_the_decompiled_speed_band() {
-        let expected = 400.0 / (2.4 + 390.5 * 0.002) + 5.0;
-
-        assert!((external2_parry_distance(400.0, Some(50.0), 1.0) - expected).abs() < 0.001);
-        assert_eq!(external2_parry_distance(0.0, Some(50.0), 1.0), 20.0);
-        assert_eq!(external2_parry_distance(100.0, Some(50.0), 0.0), 25.0);
-    }
-
-    #[test]
-    fn common_ping_uses_the_source_speed_band() {
-        assert_eq!(auto_spam_target_check(100.0, Some(50.0)), 26.0);
-        assert_eq!(auto_spam_target_check(400.0, Some(50.0)), 70.0);
-        assert_eq!(auto_spam_target_check(100.0, None), 30.3);
-    }
-
-    #[test]
-    fn close_ball_overrides_curve_hold() {
-        let now = Instant::now();
-        let mut tracker = CurveTracker::default();
-        let result = tracker.observe(CurveObservation {
-            ball: 1,
-            velocity: Vec3 {
-                x: -100.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            distance: 5.0,
-            ball_position: Vec3 {
-                x: 5.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            player_position: Vec3::default(),
-            ping_ms: 50.0,
-            now,
-        });
-        assert!(!result.curved);
     }
 }

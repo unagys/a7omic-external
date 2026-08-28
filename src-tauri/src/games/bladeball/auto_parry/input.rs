@@ -1,59 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug)]
-pub struct InputReceipt {
-    pub sequence: u64,
-    pub requested: u32,
-    pub sent: u32,
-    pub started_at_ms: u64,
-    pub completed_at_ms: u64,
-    pub dispatch_ms: f32,
-    pub partial: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct SpamReceipt {
-    pub sequence: u64,
-    pub requested_pulses: u32,
-    pub completed_pulses: u32,
-    pub requested_events: u32,
-    pub sent_events: u32,
-    pub dispatch_ms: f32,
-    pub emergency_release: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputMode {
-    Normal,
-    External2,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum InputRequest {
-    MoveMouse {
-        x: i32,
-        y: i32,
-    },
-    Parry {
-        mode: InputMode,
-        parry_type: ParryType,
-        key: u16,
-    },
-    Spam {
-        mode: InputMode,
-        parry_type: ParryType,
-        key: u16,
-        pulses: u32,
-    },
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum InputDispatchReceipt {
-    MouseMoved,
-    Parry(InputReceipt),
-    Spam(SpamReceipt),
-}
-
 pub trait InputSink {
     fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String>;
 
@@ -66,6 +12,7 @@ pub trait InputSink {
 
 enum ReleaseCommand {
     Keyboard { scan: u16, generation: u64 },
+    Mouse { hold: Duration, generation: u64 },
     Stop,
 }
 
@@ -96,6 +43,7 @@ impl WindowsInput {
         let keyboard_pressed = Arc::new(AtomicBool::new(false));
         let mouse_pressed = Arc::new(AtomicBool::new(false));
         let worker_keyboard_pressed = keyboard_pressed.clone();
+        let worker_mouse_pressed = mouse_pressed.clone();
         let release_worker = thread::Builder::new()
             .name("auto-parry-release".to_string())
             .spawn(move || {
@@ -107,6 +55,17 @@ impl WindowsInput {
                             if worker_generation.load(Ordering::Acquire) == generation {
                                 release_input(keyboard_input(scan, true), &worker_error);
                                 worker_keyboard_pressed.store(false, Ordering::Release);
+                            }
+                        }
+                        ReleaseCommand::Mouse { hold, generation } => {
+                            if let Some(timer) = high_resolution_timer.as_ref() {
+                                timer.wait(hold);
+                            } else {
+                                thread::sleep(hold);
+                            }
+                            if worker_generation.load(Ordering::Acquire) == generation {
+                                release_input(mouse_button_input(true), &worker_error);
+                                worker_mouse_pressed.store(false, Ordering::Release);
                             }
                         }
                         ReleaseCommand::Stop => break,
@@ -151,6 +110,59 @@ impl WindowsInput {
         (sent == 1)
             .then_some(())
             .ok_or_else(|| "SendInput transferred 0/1 mouse events".to_string())
+    }
+
+    fn dispatch_mouse_button(&mut self, pressed: bool) -> Result<(), String> {
+        let permit = self.permit()?;
+        let sent = send_count_authorized(&[mouse_button_input(!pressed)], &permit)?;
+        if sent != 1 {
+            return Err(format!(
+                "SendInput transferred {sent}/1 mouse button events"
+            ));
+        }
+        self.mouse_pressed.store(pressed, Ordering::Release);
+        Ok(())
+    }
+
+    fn dispatch_timed_click(&mut self, release_ms: u16) -> Result<TimedClickReceipt, String> {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        if self.mouse_pressed.swap(true, Ordering::AcqRel) {
+            return Ok(TimedClickReceipt {
+                sequence: self.sequence,
+                down_sent: false,
+                release_ms,
+            });
+        }
+        let permit = match self.permit() {
+            Ok(permit) => permit,
+            Err(error) => {
+                self.mouse_pressed.store(false, Ordering::Release);
+                return Err(error);
+            }
+        };
+        let sent = send_count_authorized(&[mouse_button_input(false)], &permit)?;
+        if sent != 1 {
+            self.mouse_pressed.store(false, Ordering::Release);
+            return Err("SendInput transferred 0/1 timed mouse down events".to_string());
+        }
+        let generation = self.release_generation.load(Ordering::Acquire);
+        if self
+            .release_sender
+            .send(ReleaseCommand::Mouse {
+                hold: Duration::from_millis(u64::from(release_ms)),
+                generation,
+            })
+            .is_err()
+        {
+            release_input(mouse_button_input(true), &self.release_error);
+            self.mouse_pressed.store(false, Ordering::Release);
+            return Err("input release worker is unavailable".to_string());
+        }
+        Ok(TimedClickReceipt {
+            sequence: self.sequence,
+            down_sent: true,
+            release_ms,
+        })
     }
 
     fn dispatch_parry(

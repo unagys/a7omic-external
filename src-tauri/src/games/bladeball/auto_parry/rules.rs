@@ -31,13 +31,6 @@ pub(crate) fn source_relative(
     }
 }
 
-pub(crate) fn external2_physical_inbound(physical_speed: f32, physical_closing: f32) -> bool {
-    physical_speed.is_finite()
-        && physical_closing.is_finite()
-        && physical_speed >= 5.0
-        && physical_closing >= (physical_speed * 0.1).max(5.0)
-}
-
 pub(crate) fn effective_target_state(local_target: bool, pass_phase: PassPhase) -> String {
     if !local_target {
         return "other".to_string();

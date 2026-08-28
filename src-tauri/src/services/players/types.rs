@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::shared::math::Vec3;
+use crate::shared::math::{Mat3, Vec3};
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct PlayerKey {
@@ -26,6 +26,7 @@ pub(crate) struct PlayerHealth {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PlayerSnapshot {
     pub key: PlayerKey,
+    pub user_id: Option<u64>,
     pub address: usize,
     pub character_address: usize,
     pub name: String,
@@ -35,15 +36,21 @@ pub(crate) struct PlayerSnapshot {
     pub health: f32,
     pub max_health: f32,
     pub forcefield: bool,
+    pub grounded: Option<bool>,
     pub visible: Option<bool>,
+    pub part_visibility: HashMap<String, bool>,
     pub staff_signal: bool,
     pub equipped_ability: Option<String>,
+    pub ability_ready: bool,
+    pub parry_ready: bool,
     pub equipped_tool: Option<String>,
     pub distance: f32,
     pub position: Option<Vec3>,
     pub root_velocity: Option<Vec3>,
     pub parts: HashMap<String, Vec3>,
     pub part_addresses: HashMap<String, usize>,
+    pub part_rotations: HashMap<String, Mat3>,
+    pub part_sizes: HashMap<String, Vec3>,
     pub updated_at_ms: u64,
     pub sequence: u64,
 }
@@ -58,7 +65,9 @@ pub(crate) struct PlayerMotionSample {
     pub health: f32,
     pub max_health: f32,
     pub forcefield: bool,
+    pub grounded: Option<bool>,
     pub parts: HashMap<String, Vec3>,
+    pub part_rotations: HashMap<String, Mat3>,
 }
 
 #[derive(Clone, Debug, Default)]

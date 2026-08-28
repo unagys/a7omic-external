@@ -175,7 +175,7 @@ fn external2_outbound_proof_cancels_unconfirmed_recovery() {
 }
 
 #[test]
-fn external2_latch_only_rearms_the_timeout_on_inbound_motion() {
+fn external2_latch_rearms_after_the_source_timeout_without_motion() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -186,26 +186,21 @@ fn external2_latch_only_rearms_the_timeout_on_inbound_motion() {
         ..Default::default()
     };
 
-    engine.sync_external2_latch("x28bian", 20.0, true, now + Duration::from_millis(999));
+    engine.sync_external2_latch("x28bian", 20.0, now + Duration::from_millis(999));
     assert_eq!(engine.pass_generation, 7);
     assert_eq!(engine.pass_phase, PassPhase::Committed);
-    assert!(!engine.physical_rearm_allowed(true, now + Duration::from_millis(39)));
-    assert!(engine.physical_rearm_allowed(true, now + Duration::from_millis(40)));
-    assert!(engine.physical_rearm_allowed(false, now));
+    assert!(!engine.physical_rearm_allowed(true));
+    assert!(engine.physical_rearm_allowed(false));
 
-    engine.sync_external2_latch("x28bian", 18.0, false, now + Duration::from_secs(1));
-    assert_eq!(engine.pass_generation, 7);
-    assert_eq!(engine.pass_phase, PassPhase::Committed);
-
-    engine.sync_external2_latch("x28bian", 16.0, true, now + Duration::from_millis(1_001));
+    engine.sync_external2_latch("x28bian", 18.0, now + Duration::from_secs(1));
     assert_eq!(engine.pass_generation, 8);
     assert_eq!(engine.pass_phase, PassPhase::Armed);
     assert_eq!(engine.fired_generation, None);
-    assert!(engine.physical_rearm_allowed(true, now + Duration::from_secs(1)));
+    assert!(engine.physical_rearm_allowed(true));
 }
 
 #[test]
-fn external2_rearms_a_proven_round_trip_before_the_timer() {
+fn external2_ignores_a_proven_round_trip_before_the_timer() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -249,14 +244,14 @@ fn external2_rearms_a_proven_round_trip_before_the_timer() {
         z: 0.0,
     });
 
-    assert!(engine.physical_rearm_allowed(true, now + Duration::from_millis(40)));
-    engine.sync_pass(outbound, true);
-    assert_eq!(engine.pass_phase, PassPhase::OutboundProof);
-    engine.sync_pass(inbound, true);
+    if engine.physical_rearm_allowed(true) {
+        engine.sync_pass(outbound, true);
+        engine.sync_pass(inbound, true);
+    }
 
-    assert_eq!(engine.pass_generation, 8);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 7);
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(engine.fired_generation, Some(7));
 }
 
 #[test]
@@ -271,7 +266,7 @@ fn external2_latch_rearms_on_the_source_target_change() {
         ..Default::default()
     };
 
-    engine.sync_external2_latch("BOT 24f05d34", 30.0, false, now + Duration::from_millis(50));
+    engine.sync_external2_latch("BOT 24f05d34", 30.0, now + Duration::from_millis(50));
     assert_eq!(engine.pass_generation, 13);
     assert_eq!(engine.pass_phase, PassPhase::Armed);
     assert_eq!(engine.fired_generation, None);

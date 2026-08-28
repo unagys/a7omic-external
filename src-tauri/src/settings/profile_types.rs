@@ -46,6 +46,24 @@ impl Default for UniversalPlayerModsSettings {
     }
 }
 
+impl UniversalPlayerModsSettings {
+    pub(crate) fn as_player_mods(&self) -> PlayerModsSettings {
+        PlayerModsSettings {
+            walkspeed_enabled: self.walkspeed.binding.enabled,
+            walkspeed: self.walkspeed.value,
+            jump_power_enabled: self.jump_power.binding.enabled,
+            jump_power: self.jump_power.value,
+            camera_fov_enabled: self.camera_fov.binding.enabled,
+            camera_fov_degrees: self.camera_fov.value,
+            noclip_enabled: self.noclip.enabled,
+            fly_enabled: self.fly.binding.enabled,
+            fly_speed: self.fly.value,
+            spinbot_enabled: self.spinbot.binding.enabled,
+            spinbot_speed: self.spinbot.value,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct UniversalFastFlagSettings {
@@ -105,7 +123,9 @@ impl UniversalFastFlagSettings {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct UniversalSettings {
+    pub combat_v2: UniversalCombatSettingsV2,
     pub aimbot: UniversalAimbotSettings,
+    pub silent_aim: UniversalSilentAimSettings,
     pub triggerbot: UniversalTriggerbotSettings,
     pub esp: UniversalEspSettings,
     pub player_mods: UniversalPlayerModsSettings,

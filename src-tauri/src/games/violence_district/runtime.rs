@@ -3,6 +3,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::auth_services::AuthService;
 use crate::games::violence_district::combat::{aim, attack, parry, skill_check};
 use crate::games::violence_district::input::ViolenceDistrictInput;
+use crate::games::violence_district::player::WorldLeaseEngine;
 use crate::games::violence_district::reader::{ReaderCache, equipped_tool};
 use crate::games::violence_district::types::{ObjectSnapshot, ViolenceDistrictRole};
 use crate::games::violence_district::{PLACE_ID, UNIVERSE_ID, ViolenceDistrictStateDto};
@@ -16,6 +17,7 @@ use crate::shared::math::Vec3;
 pub(crate) struct RuntimeEngine {
     reader: ReaderCache,
     input: ViolenceDistrictInput,
+    world: WorldLeaseEngine,
     state: ViolenceDistrictStateDto,
     last_attack: Option<Instant>,
     attack_generation: Option<(usize, u64)>,
@@ -28,6 +30,7 @@ impl RuntimeEngine {
         Self {
             reader: ReaderCache::default(),
             input: ViolenceDistrictInput::new(auth),
+            world: WorldLeaseEngine::default(),
             state: ViolenceDistrictStateDto::default(),
             last_attack: None,
             attack_generation: None,
@@ -61,6 +64,7 @@ impl RuntimeEngine {
         let offset_compatible = process.version == offsets::CLIENT_VERSION;
         let compatible_game = place_id == PLACE_ID && universe_id == UNIVERSE_ID;
         self.reader.refresh_map(process, workspace, now);
+        self.reader.refresh_motion(process, now);
         let role = self.reader.role(process, local_team);
         let item = equipped_tool(process, local_player);
         let animation = self.reader.active_animation(process, local_player);
@@ -117,6 +121,8 @@ impl RuntimeEngine {
             runtime_status: "idle".to_string(),
             input_dispatched,
             game_state_observed,
+            world_status: "idle".to_string(),
+            world_error: None,
             unavailable_reason: if !offset_compatible {
                 Some(format!(
                     "offset build mismatch: expected {}, got {}",
@@ -132,6 +138,21 @@ impl RuntimeEngine {
             },
             updated_at_ms: unix_ms(),
         };
+        match self.world.update(
+            process,
+            data_model,
+            local_player,
+            &settings.world,
+            role,
+            offset_compatible && compatible_game && input_allowed,
+            now,
+        ) {
+            Ok(status) => self.state.world_status = status.to_string(),
+            Err(error) => {
+                self.state.world_status = "restore_or_write_error".to_string();
+                self.state.world_error = Some(error);
+            }
+        }
         if !offset_compatible || !compatible_game {
             self.state.runtime_status = if offset_compatible {
                 "wrong_game"
@@ -240,6 +261,13 @@ impl RuntimeEngine {
         self.attack_generation = None;
         self.last_parry = None;
         self.qte_fired = false;
+    }
+
+    pub(crate) fn restore(
+        &mut self,
+        process: &dyn crate::process::ProcessMemory,
+    ) -> Result<(), String> {
+        self.world.restore(process)
     }
 
     fn dispatch_key(&mut self, action: &str, key: u16) {

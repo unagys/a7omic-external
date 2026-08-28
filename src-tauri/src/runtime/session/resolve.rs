@@ -17,9 +17,13 @@ pub(super) fn resolve_addresses(
         return Err(ProcessError::InvalidString);
     }
     let data = Instance::new(process, data_model);
-    let ping_item = data
-        .find_class("Stats")?
-        .and_then(|stats| find_descendant(stats, "Data Ping", 4).ok().flatten())
+    let stats = data.find_class("Stats")?;
+    let ping_item = stats
+        .and_then(|stats| {
+            find_path(stats, &["Network", "ServerStatsItem", "Data Ping"])
+                .ok()
+                .flatten()
+        })
         .map(|item| item.address)
         .unwrap_or(0);
     let workspace = data
@@ -90,23 +94,24 @@ pub(super) fn read_ranked_elo(process: &dyn ProcessIo, player: Instance<'_>) -> 
     None
 }
 
-fn find_descendant<'a>(
-    instance: Instance<'a>,
-    name: &str,
-    depth: u8,
+fn find_path<'a>(
+    mut instance: Instance<'a>,
+    path: &[&str],
 ) -> Result<Option<Instance<'a>>, ProcessError> {
-    if depth == 0 {
-        return Ok(None);
-    }
-    for child in instance.children()? {
-        if child.name()? == name {
-            return Ok(Some(child));
+    for name in path {
+        let mut next = None;
+        for child in instance.children()? {
+            if child.name()? == *name {
+                next = Some(child);
+                break;
+            }
         }
-        if let Some(found) = find_descendant(child, name, depth - 1)? {
-            return Ok(Some(found));
-        }
+        let Some(found) = next else {
+            return Ok(None);
+        };
+        instance = found;
     }
-    Ok(None)
+    Ok(Some(instance))
 }
 
 pub(super) fn read_metric(process: &dyn ProcessIo, item: usize) -> Option<f32> {
@@ -124,6 +129,14 @@ pub(super) fn read_metric(process: &dyn ProcessIo, item: usize) -> Option<f32> {
     }
     let single = read_value::<f32>(process, address).ok()?;
     (single.is_finite() && (0.01..=100_000.0).contains(&single)).then_some(single)
+}
+
+pub(super) fn normalize_ping_ms(value: f32) -> Option<f32> {
+    if !value.is_finite() || value <= 0.0 {
+        return None;
+    }
+    let ping_ms = if value < 1.0 { value * 1_000.0 } else { value };
+    (ping_ms.is_finite() && ping_ms <= 2_000.0).then_some(ping_ms)
 }
 
 pub(crate) fn string_error(error: ProcessError) -> String {

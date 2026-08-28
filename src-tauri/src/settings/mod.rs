@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+mod application_types;
 mod apply;
 mod combat_apply;
 mod patches;
@@ -18,6 +19,7 @@ mod universal_visual_apply;
 mod validate;
 mod violence_district_types;
 
+pub(crate) use application_types::*;
 use combat_apply::*;
 pub(crate) use patches::*;
 pub(crate) use profile_types::*;

@@ -1,5 +1,56 @@
 use super::*;
 
+const __FPS_MAX_COUNTER_STEP: u32 = 4_000;
+const __FPS_MIN_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
+
+#[derive(Clone, Copy)]
+struct FrameCounterSample {
+    counter: u32,
+    sampled_at: std::time::Instant,
+}
+
+#[derive(Default)]
+pub(super) struct FrameRateTracker {
+    samples: std::collections::VecDeque<FrameCounterSample>,
+}
+
+impl FrameRateTracker {
+    /**BEGIN update */
+    pub(super) fn update(&mut self, counter: u32, sampled_at: std::time::Instant) -> Option<f32> {
+        if self
+            .samples
+            .back()
+            .is_some_and(|sample| counter.wrapping_sub(sample.counter) > __FPS_MAX_COUNTER_STEP)
+        {
+            self.samples.clear();
+        }
+        self.samples.push_back(FrameCounterSample {
+            counter,
+            sampled_at,
+        });
+        while self.samples.len() > 2
+            && self.samples.get(1).is_some_and(|sample| {
+                sampled_at.saturating_duration_since(sample.sampled_at) >= __FPS_MIN_WINDOW
+            })
+        {
+            self.samples.pop_front();
+        }
+        let first = self.samples.front()?;
+        let elapsed = sampled_at.saturating_duration_since(first.sampled_at);
+        if elapsed < __FPS_MIN_WINDOW || elapsed.is_zero() {
+            return None;
+        }
+        let frames = counter.wrapping_sub(first.counter);
+        let fps = frames as f32 / elapsed.as_secs_f32();
+        (fps.is_finite() && (0.0..=2_000.0).contains(&fps)).then_some(fps)
+    }
+
+    /**BEGIN reset */
+    fn reset(&mut self) {
+        self.samples.clear();
+    }
+}
+
 pub(crate) struct EngineSession {
     pub(crate) process_session: ProcessSession,
     pub(crate) services: ServiceHub,
@@ -7,7 +58,10 @@ pub(crate) struct EngineSession {
     pub(crate) local_root_address: usize,
     pub(crate) local_team: usize,
     pub(crate) render_fps: Option<f32>,
+    pub(crate) roblox_fps: Option<f32>,
+    fps_tracker: FrameRateTracker,
     pub(crate) ping_ms: Option<f32>,
+    pub(crate) ping_sampled_at: Option<std::time::Instant>,
     pub(crate) ball_telemetry: BallTelemetryDto,
     ball_peak_id: Option<String>,
     pub(crate) ball_peak_speed: Option<f32>,
@@ -15,8 +69,11 @@ pub(crate) struct EngineSession {
     player_mods: PlayerModsEngine,
     fastflags: FastFlagEngine,
     ranked_tracker: RankedTrackerEngine,
+    pub(super) home_player_actions: super::home::HomePlayerActions,
     pub(crate) universal: UniversalEngine,
     pub(crate) violence_district: ViolenceDistrictEngine,
+    pub(super) motion_worker: super::player_cache::MotionWorker,
+    pub(super) roster_worker: super::player_cache::RosterWorker,
 }
 
 impl EngineSession {
@@ -43,6 +100,16 @@ impl EngineSession {
         let process = TargetProcess::attach(auth.clone()).map_err(|error| error.to_string())?;
         let addresses =
             resolve_addresses(&process, process.module_base).map_err(|error| error.to_string())?;
+        let roster_worker = super::player_cache::RosterWorker::spawn(
+            process
+                .try_clone_reader()
+                .map_err(|error| error.to_string())?,
+        )?;
+        let motion_worker = super::player_cache::MotionWorker::spawn(
+            process
+                .try_clone_reader()
+                .map_err(|error| error.to_string())?,
+        )?;
         let fastflags = FastFlagEngine::new(&process);
         Ok(Self {
             process_session: ProcessSession { process, addresses },
@@ -51,7 +118,10 @@ impl EngineSession {
             local_root_address: 0,
             local_team: 0,
             render_fps: None,
+            roblox_fps: None,
+            fps_tracker: FrameRateTracker::default(),
             ping_ms: None,
+            ping_sampled_at: None,
             ball_telemetry: BallTelemetryDto::default(),
             ball_peak_id: None,
             ball_peak_speed: None,
@@ -59,15 +129,28 @@ impl EngineSession {
             player_mods: PlayerModsEngine::default(),
             fastflags,
             ranked_tracker: RankedTrackerEngine::default(),
+            home_player_actions: super::home::HomePlayerActions::default(),
             universal: UniversalEngine::with_auth(auth.clone()),
             violence_district: ViolenceDistrictEngine::new(auth),
+            motion_worker,
+            roster_worker,
         })
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
         self.process_session.addresses = resolve_addresses(&self.process, self.process.module_base)
             .map_err(|error| error.to_string())?;
+        self.fps_tracker.reset();
+        self.roblox_fps = None;
         Ok(())
+    }
+
+    pub(crate) fn explorer_state(&self, request: &ExplorerRequestDto) -> ExplorerStateDto {
+        crate::diagnostics::scan_explorer(&self.process, self.addresses.data_model, request)
+            .unwrap_or_else(|error| ExplorerStateDto {
+                errors: vec![error],
+                ..Default::default()
+            })
     }
 
     pub fn set_render_fps(&mut self, fps: f32) {
@@ -75,13 +158,16 @@ impl EngineSession {
     }
 
     pub fn update_metrics(&mut self) {
-        self.ping_ms = read_metric(&self.process, self.addresses.ping_item).map(|value| {
-            if value > 0.0 && value < 1.0 {
-                value * 1000.0
-            } else {
-                value
-            }
-        });
+        let sampled_at = std::time::Instant::now();
+        self.ping_ms =
+            read_metric(&self.process, self.addresses.ping_item).and_then(normalize_ping_ms);
+        self.ping_sampled_at = self.ping_ms.map(|_| sampled_at);
+        self.roblox_fps = read_value::<u32>(
+            &self.process,
+            self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
+        )
+        .ok()
+        .and_then(|counter| self.fps_tracker.update(counter, sampled_at));
     }
 
     pub fn update_combat(
@@ -134,6 +220,8 @@ impl EngineSession {
     }
 
     pub fn reset_profile_state(&mut self) {
+        self.motion_worker.clear();
+        self.clear_universal_input();
         self.combat.reset_profile();
         self.universal.reset_profile();
         self.violence_district.reset();
@@ -145,6 +233,11 @@ impl EngineSession {
         self.ball_telemetry = BallTelemetryDto::default();
         self.ball_peak_id = None;
         self.ball_peak_speed = None;
+    }
+
+    pub fn restore_violence_district(&mut self) -> Result<(), String> {
+        let cleanup = self.process_session.process.cleanup();
+        self.violence_district.restore(&cleanup)
     }
 
     pub fn update_player_mods_profile(

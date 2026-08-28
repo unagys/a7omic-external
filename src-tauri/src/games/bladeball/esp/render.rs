@@ -8,10 +8,11 @@ use crate::settings::{AppSettings, CombatLogicMode};
   -- STREAMPROOF
 */
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont, TextSegment};
-use crate::shared::math::{Mat4, Vec2, Vec3, world_to_screen};
+use crate::shared::math::{Mat4, Vec2};
 
 use crate::games::bladeball::ability_esp::{draw_labels, parse_color};
 use crate::games::bladeball::auto_parry::BallTelemetryDto;
+use crate::games::esp_geometry::{point_on_screen, project_player_core};
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_frame(
@@ -28,6 +29,7 @@ pub fn build_frame(
         width: bounds.width,
         height: bounds.height,
         commands: Vec::new(),
+        exact_scene: None,
     };
     draw_metrics(
         &mut frame,
@@ -41,7 +43,7 @@ pub fn build_frame(
         return frame;
     }
     for player in players {
-        draw_player(&mut frame, player, matrix, settings);
+        draw_player(&mut frame, player, matrix, bounds, settings);
     }
     frame
 }
@@ -55,7 +57,7 @@ fn draw_metrics(
     settings: &AppSettings,
 ) {
     let mut y = 28.0;
-    if settings.misc.display_fps {
+    if settings.application.preferences.behavior.display_fps {
         push_metric(
             &mut frame.commands,
             Vec2 { x: 16.0, y },
@@ -64,7 +66,7 @@ fn draw_metrics(
         );
         y += 21.0;
     }
-    if settings.misc.display_ping {
+    if settings.application.preferences.behavior.display_ping {
         push_metric(
             &mut frame.commands,
             Vec2 { x: 16.0, y },
@@ -170,64 +172,25 @@ fn draw_metrics(
     }
 }
 
-fn draw_player(frame: &mut RenderFrame, player: &PlayerData, matrix: Mat4, settings: &AppSettings) {
+fn draw_player(
+    frame: &mut RenderFrame,
+    player: &PlayerData,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &AppSettings,
+) {
     if settings.team_check && player.teammate {
         return;
     }
-    let Some(head) = player.parts.get("Head") else {
+    let Some(projection) = project_player_core(player, matrix, bounds) else {
         return;
     };
-    let Some(root) = player.parts.get("HumanoidRootPart") else {
-        return;
-    };
-    let top = Vec3 {
-        x: head.x,
-        y: head.y + 0.5,
-        z: head.z,
-    };
-    let bottom = Vec3 {
-        x: root.x,
-        y: root.y - 2.5,
-        z: root.z,
-    };
-    let Some(top) = world_to_screen(top, matrix, frame.width as f32, frame.height as f32) else {
-        return;
-    };
-    let Some(bottom) = world_to_screen(bottom, matrix, frame.width as f32, frame.height as f32)
-    else {
-        return;
-    };
-    let height = bottom.y - top.y;
-    if height <= 0.0 {
-        return;
-    }
-    let width = height * 0.4;
-    let min = Vec2 {
-        x: top.x - width * 0.5,
-        y: top.y,
-    };
-    let max = Vec2 {
-        x: top.x + width * 0.5,
-        y: bottom.y,
-    };
-    if min.x < -500.0
-        || min.y < -500.0
-        || max.x > frame.width as f32 + 500.0
-        || max.y > frame.height as f32 + 500.0
-    {
+    if !point_on_screen(projection.center, bounds) {
         return;
     }
 
-    if settings.esp.names || settings.esp.ability_esp || settings.esp.distance {
-        draw_labels(
-            &mut frame.commands,
-            player,
-            Vec2 {
-                x: top.x,
-                y: min.y - 4.0,
-            },
-            &settings.esp,
-        );
+    if settings.esp.names || settings.esp.ability_esp {
+        draw_labels(frame, player, projection.min, projection.max, &settings.esp);
     }
 }
 
@@ -302,11 +265,18 @@ fn format_curve(telemetry: &BallTelemetryDto) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::{
-        format_ball_number, format_curve, format_fps, format_ping, format_source_curve,
-        format_source_number,
+        build_frame, format_ball_number, format_curve, format_fps, format_ping,
+        format_source_curve, format_source_number,
     };
     use crate::games::bladeball::auto_parry::BallTelemetryDto;
+    use crate::process::WindowBounds;
+    use crate::services::players::PlayerSnapshot;
+    use crate::settings::AppSettings;
+    use crate::shared::frame::DrawCommand;
+    use crate::shared::math::{Mat4, Vec3};
 
     #[test]
     fn formats_runtime_metrics() {
@@ -358,5 +328,79 @@ mod tests {
             format_source_curve(&BallTelemetryDto::default()),
             "Ball Curved: N/A"
         );
+    }
+
+    #[test]
+    fn bladeball_uses_the_shared_universal_projection_contract() {
+        let source = include_str!("render.rs");
+
+        assert!(source.contains("project_player_core(player, matrix, bounds)"));
+    }
+
+    #[test]
+    fn bladeball_labels_follow_the_live_head_instead_of_stale_avatar_parts() {
+        let mut matrix = Mat4::default();
+        matrix.data[0] = 0.1;
+        matrix.data[5] = 0.1;
+        matrix.data[15] = 1.0;
+        let player = PlayerSnapshot {
+            name: "Blue_Khezu".to_string(),
+            equipped_ability: Some("Rapture".to_string()),
+            parts: HashMap::from([
+                (
+                    "Head".to_string(),
+                    Vec3 {
+                        x: 0.0,
+                        y: 2.0,
+                        z: 0.0,
+                    },
+                ),
+                (
+                    "HumanoidRootPart".to_string(),
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                ),
+                (
+                    "@mesh_stale".to_string(),
+                    Vec3 {
+                        x: 20.0,
+                        y: 100.0,
+                        z: 0.0,
+                    },
+                ),
+            ]),
+            ..Default::default()
+        };
+        let mut settings = AppSettings::default();
+        settings.esp.enabled = true;
+        settings.esp.names = true;
+        settings.esp.ability_esp = true;
+
+        let frame = build_frame(
+            &[player],
+            None,
+            None,
+            &BallTelemetryDto::default(),
+            None,
+            matrix,
+            &settings,
+            WindowBounds {
+                x: 0,
+                y: 0,
+                width: 1_000,
+                height: 1_000,
+            },
+        );
+        let pill_top = frame.commands.iter().find_map(|command| match command {
+            DrawCommand::FilledRoundedRect { min, color, .. } if *color == [17, 17, 17, 246] => {
+                Some(min.y)
+            }
+            _ => None,
+        });
+
+        assert!(pill_top.is_some_and(|top| top > 200.0));
     }
 }

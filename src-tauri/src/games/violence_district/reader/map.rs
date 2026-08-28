@@ -38,23 +38,34 @@ pub(crate) fn scan(
         let Some(kind) = kind else {
             continue;
         };
-        let position = instance.position().ok().flatten().or_else(|| {
-            instance
-                .children()
-                .ok()?
-                .into_iter()
-                .find_map(|child| child.position().ok().flatten())
-        });
-        if let Some(position) = position
+        let motion = instance
+            .position()
+            .ok()
+            .flatten()
+            .map(|position| (instance.address, position))
+            .or_else(|| {
+                instance.children().ok()?.into_iter().find_map(|child| {
+                    child
+                        .position()
+                        .ok()
+                        .flatten()
+                        .map(|position| (child.address, position))
+                })
+            });
+        if let Some((motion_address, position)) = motion
             && !objects
                 .iter()
                 .any(|object: &ObjectSnapshot| object.address == instance.address)
         {
             objects.push(ObjectSnapshot {
                 address: instance.address,
+                motion_address,
                 name,
                 kind,
                 position,
+                velocity: Default::default(),
+                motion_generation: 1,
+                updated_at_ms: 0,
             });
         }
     }

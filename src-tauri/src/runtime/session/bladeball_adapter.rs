@@ -13,7 +13,6 @@ impl EngineSession {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-        self.refresh_positions();
         let players = self.services.players.snapshot();
         let matrix: Mat4 = self
             .process

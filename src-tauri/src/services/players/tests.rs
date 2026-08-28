@@ -5,9 +5,8 @@ use parking_lot::Mutex;
 use super::*;
 
 #[test]
-fn polling_cadence_stays_at_twenty_and_sixty_hertz() {
+fn roster_polling_stays_at_twenty_hertz() {
     assert_eq!(ROSTER_POLL_INTERVAL, std::time::Duration::from_millis(50));
-    assert_eq!(MOTION_POLL_INTERVAL, std::time::Duration::from_millis(16));
 }
 use crate::shared::math::Vec3;
 

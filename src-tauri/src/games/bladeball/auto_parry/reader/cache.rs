@@ -203,11 +203,10 @@ impl ReadCache {
             }
         };
 
-        let mut current = self.ball.as_mut().and_then(|cached| {
-            read_cached_ball(process, cached, local_name, now)
-                .ok()
-                .flatten()
-        });
+        let mut current = self
+            .ball
+            .as_mut()
+            .and_then(|cached| read_cached_ball(process, cached, now).ok().flatten());
         if current.is_none() {
             self.ball = None;
         }
@@ -223,11 +222,10 @@ impl ReadCache {
         if should_scan {
             self.last_ball_scan = Some(now);
             self.ball = scan_ball(process, folder, local_name, now)?;
-            current = self.ball.as_mut().and_then(|cached| {
-                read_cached_ball(process, cached, local_name, now)
-                    .ok()
-                    .flatten()
-            });
+            current = self
+                .ball
+                .as_mut()
+                .and_then(|cached| read_cached_ball(process, cached, now).ok().flatten());
         }
         Ok(current)
     }

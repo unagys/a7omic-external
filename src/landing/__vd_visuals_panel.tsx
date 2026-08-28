@@ -37,6 +37,8 @@ export function __VdVisualsPanel({ on_change, settings }: __vd_panel_props) {
           <__Toggle accessory={<__ColorPicker compact label="Pallet color" on_change={(pallet_color) => patch_objects({ pallet_color })} value={objects.pallet_color} />} checked={objects.pallets} label="Pallets" on_change={(pallets) => patch_objects({ pallets })} />
           <__Toggle accessory={<__ColorPicker compact label="Window color" on_change={(window_color) => patch_objects({ window_color })} value={objects.window_color} />} checked={objects.windows} label="Windows" on_change={(windows) => patch_objects({ windows })} />
           <__Toggle checked={objects.closest_hook} label="Closest Hook" on_change={(closest_hook) => patch_objects({ closest_hook })} />
+          <__Toggle checked={objects.velocity_arrows} label="Velocity Arrows" note="Uses the latest stamped object-motion sample." on_change={(velocity_arrows) => patch_objects({ velocity_arrows })} />
+          <__Toggle checked={objects.offscreen_arrows} label="Offscreen Arrows" note="Pins out-of-view objects to the current viewport edge." on_change={(offscreen_arrows) => patch_objects({ offscreen_arrows })} />
         </div>
       </section>
     </__VdCanvas>

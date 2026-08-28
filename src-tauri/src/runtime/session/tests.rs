@@ -58,6 +58,67 @@ fn reads_stats_item_metric_value() {
 
     fake.set(item + offsets::stats_item::VALUE, 15_u64);
     assert_eq!(read_metric(&fake, item), Some(15.0));
+
+    fake.set(item + offsets::stats_item::VALUE, 239.75_f32);
+    assert_eq!(read_metric(&fake, item), Some(239.75));
+}
+
+#[test]
+fn normalizes_local_player_ping_to_milliseconds() {
+    assert!((normalize_ping_ms(0.081).unwrap() - 81.0).abs() < 0.001);
+    assert!((normalize_ping_ms(81.0).unwrap() - 81.0).abs() < 0.001);
+    assert_eq!(normalize_ping_ms(0.0), None);
+}
+
+#[test]
+fn frame_counter_tracks_a_drop_within_half_a_second() {
+    let started = std::time::Instant::now();
+    let mut tracker = engine::FrameRateTracker::default();
+
+    assert_eq!(tracker.update(1_000, started), None);
+    for sample in 1..=4 {
+        let fps = tracker.update(
+            1_000 + sample * 12,
+            started + std::time::Duration::from_millis(sample as u64 * 100),
+        );
+        if sample < 4 {
+            assert_eq!(fps, None);
+        } else {
+            assert!((fps.unwrap() - 120.0).abs() < 0.01);
+        }
+    }
+
+    for sample in 5..=9 {
+        let counter = 1_048 + (sample - 4) * 6;
+        let fps = tracker
+            .update(
+                counter,
+                started + std::time::Duration::from_millis(sample as u64 * 100),
+            )
+            .unwrap();
+        if sample == 9 {
+            assert!((fps - 60.0).abs() < 0.01);
+        }
+    }
+}
+
+#[test]
+fn frame_counter_stays_available_when_sampling_jitters() {
+    let started = std::time::Instant::now();
+    let mut tracker = engine::FrameRateTracker::default();
+
+    assert_eq!(tracker.update(10_000, started), None);
+    for (millis, counter) in [(125, 10_015), (250, 10_030), (375, 10_045)] {
+        assert_eq!(
+            tracker.update(counter, started + std::time::Duration::from_millis(millis)),
+            None,
+        );
+    }
+    assert!(
+        tracker
+            .update(10_061, started + std::time::Duration::from_millis(510))
+            .is_some()
+    );
 }
 
 #[test]

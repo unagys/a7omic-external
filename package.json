@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "app:build": "tauri build",
-    "app:dev": "tauri dev",
+    "app:dev": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_a7mc.ps1",
+    "atom": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_atom.ps1",
+    "release:e2e": "pwsh.exe -NoLogo -NoProfile -File scripts/__run_a7mc_update_e2e.ps1 -Mode full",
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

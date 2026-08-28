@@ -19,6 +19,7 @@ pub(super) struct EstimateTickContext<'a> {
     pub(super) command_changed: bool,
     pub(super) contact_ready: bool,
     pub(super) source_curve: source_logic::CurveResult,
+    pub(super) source_distance_ready: bool,
     pub(super) source_ready: bool,
     pub(super) source_trigger_distance: f32,
     pub(super) contact_radius: f32,
@@ -49,6 +50,7 @@ impl AutoParryEngine {
             command_changed,
             contact_ready,
             source_curve,
+            source_distance_ready,
             source_ready,
             source_trigger_distance,
             contact_radius,
@@ -349,7 +351,12 @@ impl AutoParryEngine {
         telemetry.hard_trigger_distance = telemetry.trigger_distance;
         telemetry.stationary_fallback =
             contact_ready && !estimate.incoming() && command_tti.is_none();
-        if hold_source_curve(settings.dot_protection, source_curve.curved, source_ready) {
+        let curve_hold = if activity.external2_mode {
+            hold_external2_curve(source_curve.rejected, source_distance_ready)
+        } else {
+            hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
+        };
+        if curve_hold {
             telemetry.decision = "curve_hold".to_string();
             return Ok(telemetry);
         }

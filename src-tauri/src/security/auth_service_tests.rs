@@ -20,6 +20,21 @@ mod tests {
     }
 
     #[test]
+    fn auth_body_version_defaults_to_legacy_and_accepts_only_locked_versions() {
+        assert_eq!(parse_auth_body_version(None).unwrap(), AuthBodyVersion::V1);
+        assert_eq!(
+            parse_auth_body_version(Some("2")).unwrap(),
+            AuthBodyVersion::V2
+        );
+        assert_eq!(
+            parse_auth_body_version(Some("3")).unwrap(),
+            AuthBodyVersion::V3
+        );
+        assert!(parse_auth_body_version(Some("0")).is_err());
+        assert!(parse_auth_body_version(Some("02")).is_err());
+    }
+
+    #[test]
     fn refresh_wait_requires_the_same_live_auth_epoch() {
         let auth = AuthControl::default();
         let attempt_epoch = auth.begin_auth();
@@ -46,5 +61,30 @@ mod tests {
         assert!(flow.wait_active_generation(0, active_epoch, Duration::ZERO));
         auth.sign_out();
         assert!(!flow.wait_active_generation(0, active_epoch, Duration::ZERO));
+    }
+
+    #[test]
+    fn only_credential_rejections_forget_the_remembered_login() {
+        for code in [
+            "AUTH_DENIED",
+            "ENTITLEMENT_BANNED",
+            "ENTITLEMENT_EXPIRED",
+            "ENTITLEMENT_FROZEN",
+            "DEVICE_ALREADY_BOUND",
+            "DEVICE_MISMATCH",
+            "DEVICE_REVOKED",
+        ] {
+            assert!(should_forget_saved_login(code), "{code}");
+        }
+        for code in [
+            "AUTH_UNAVAILABLE",
+            "CLIENT_OUTDATED",
+            "RATE_LIMITED",
+            "RELEASE_REVOKED",
+            "SCRIPT_DISABLED",
+            "SESSION_EXPIRED",
+        ] {
+            assert!(!should_forget_saved_login(code), "{code}");
+        }
     }
 }

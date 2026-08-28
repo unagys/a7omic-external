@@ -166,6 +166,16 @@ impl AutoParryEngine {
         .clamp(0.1, 5.0)
     }
 
+    pub(crate) fn sample_external2_curve_multiplier(
+        &mut self,
+        settings: &AutoParrySettings,
+        randomized: bool,
+    ) -> f32 {
+        let multiplier = self.sample_curve_multiplier(settings, randomized);
+        self.generation_curve_multiplier = Some(multiplier);
+        multiplier
+    }
+
     pub(crate) fn reset_generation(&mut self) {
         self.fired_generation = None;
         self.suppressed_generation = None;

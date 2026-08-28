@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type FormEvent, type MouseEvent as react_mouse_event } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent as react_mouse_event } from "react";
 
 import __card_background from "../../../assets/__login_intro_background.png";
 import __logo from "../../../assets/__logo.svg";
@@ -30,6 +30,7 @@ const __styles = {
 type __login_stage = "intro" | "license";
 
 interface __login_page_props {
+  auth_error: string | null;
   on_login: (license: string) => Promise<void>;
 }
 
@@ -43,12 +44,18 @@ async function start_dragging(event: react_mouse_event<HTMLElement>) {
 }
 
 /**begin __login_page */
-export function __LoginPage({ on_login }: __login_page_props) {
+export function __LoginPage({ auth_error, on_login }: __login_page_props) {
 
   const [stage, set_stage]             = useState<__login_stage>("intro");
   const [license_key, set_license_key] = useState("");
   const [error, set_error]             = useState<string | null>(null);
   const [submitting, set_submitting]   = useState(false);
+
+  useEffect(() => {
+
+    set_error(auth_error);
+
+  }, [auth_error]);
 
   const handle_begin = () => {
 

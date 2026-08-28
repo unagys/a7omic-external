@@ -18,6 +18,7 @@ pub(crate) fn build_object_frame(
         width: bounds.width,
         height: bounds.height,
         commands: Vec::new(),
+        exact_scene: None,
     };
 
     if !settings.enabled {
@@ -52,14 +53,33 @@ pub(crate) fn build_object_frame(
             continue;
         }
 
-        let Some(screen) = world_to_screen(
+        let screen = world_to_screen(
             object.position,
             matrix,
             bounds.width as f32,
             bounds.height as f32,
-        ) else {
+        );
+        let on_screen = screen.is_some_and(|screen| {
+            screen.x >= 0.0
+                && screen.y >= 0.0
+                && screen.x <= bounds.width as f32
+                && screen.y <= bounds.height as f32
+        });
+        if !on_screen {
+            if settings.offscreen_arrows
+                && let Some((tip, direction)) = offscreen_point(object.position, matrix, bounds)
+            {
+                draw_arrow(
+                    &mut frame,
+                    tip,
+                    direction,
+                    kind_color(settings, object.kind),
+                    true,
+                );
+            }
             continue;
-        };
+        }
+        let screen = screen.unwrap_or_default();
 
         // mark the nearest hook only when that setting is enabled.
         let prefix = if settings.closest_hook && closest_hook == Some(object.address) {
@@ -87,9 +107,133 @@ pub(crate) fn build_object_frame(
             font: TextFont::InterMedium,
             centered: true,
         });
+        if settings.velocity_arrows {
+            draw_velocity_arrow(&mut frame, object, matrix, bounds, settings);
+        }
     }
 
     Ok(frame)
+}
+
+fn draw_velocity_arrow(
+    frame: &mut RenderFrame,
+    object: &ObjectSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &ViolenceDistrictObjectEspSettings,
+) {
+    let speed = (object.velocity.x * object.velocity.x
+        + object.velocity.y * object.velocity.y
+        + object.velocity.z * object.velocity.z)
+        .sqrt();
+    if !speed.is_finite() || speed < 0.05 {
+        return;
+    }
+    let scale = (12.0 / speed).min(0.2);
+    let future = Vec3 {
+        x: object.position.x + object.velocity.x * scale,
+        y: object.position.y + object.velocity.y * scale,
+        z: object.position.z + object.velocity.z * scale,
+    };
+    let Some(start) = world_to_screen(
+        object.position,
+        matrix,
+        bounds.width as f32,
+        bounds.height as f32,
+    ) else {
+        return;
+    };
+    let Some(end) = world_to_screen(future, matrix, bounds.width as f32, bounds.height as f32)
+    else {
+        return;
+    };
+    let Some(direction) = normalize_2d(Vec2 {
+        x: end.x - start.x,
+        y: end.y - start.y,
+    }) else {
+        return;
+    };
+    let color = kind_color(settings, object.kind);
+    frame.commands.push(DrawCommand::Line {
+        start,
+        end,
+        color,
+        thickness: 1.5,
+    });
+    draw_arrow(frame, end, direction, color, false);
+}
+
+fn offscreen_point(position: Vec3, matrix: Mat4, bounds: WindowBounds) -> Option<(Vec2, Vec2)> {
+    let clip_x = position.x * matrix.data[0]
+        + position.y * matrix.data[1]
+        + position.z * matrix.data[2]
+        + matrix.data[3];
+    let clip_y = position.x * matrix.data[4]
+        + position.y * matrix.data[5]
+        + position.z * matrix.data[6]
+        + matrix.data[7];
+    let clip_w = position.x * matrix.data[12]
+        + position.y * matrix.data[13]
+        + position.z * matrix.data[14]
+        + matrix.data[15];
+    let sign = if clip_w < 0.0 { -1.0 } else { 1.0 };
+    let direction = normalize_2d(Vec2 {
+        x: clip_x * sign,
+        y: -clip_y * sign,
+    })?;
+    let center = Vec2 {
+        x: bounds.width as f32 * 0.5,
+        y: bounds.height as f32 * 0.5,
+    };
+    let inset = 24.0;
+    let scale_x = (center.x - inset).max(1.0) / direction.x.abs().max(0.000_1);
+    let scale_y = (center.y - inset).max(1.0) / direction.y.abs().max(0.000_1);
+    let scale = scale_x.min(scale_y);
+    Some((
+        Vec2 {
+            x: center.x + direction.x * scale,
+            y: center.y + direction.y * scale,
+        },
+        direction,
+    ))
+}
+
+fn draw_arrow(frame: &mut RenderFrame, tip: Vec2, direction: Vec2, color: [u8; 4], filled: bool) {
+    let base = Vec2 {
+        x: tip.x - direction.x * 12.0,
+        y: tip.y - direction.y * 12.0,
+    };
+    let perpendicular = Vec2 {
+        x: -direction.y * 5.0,
+        y: direction.x * 5.0,
+    };
+    frame.commands.push(DrawCommand::Polygon {
+        points: vec![
+            tip,
+            Vec2 {
+                x: base.x + perpendicular.x,
+                y: base.y + perpendicular.y,
+            },
+            Vec2 {
+                x: base.x - perpendicular.x,
+                y: base.y - perpendicular.y,
+            },
+        ],
+        color,
+        filled,
+        thickness: 1.5,
+    });
+}
+
+fn normalize_2d(value: Vec2) -> Option<Vec2> {
+    let length = (value.x * value.x + value.y * value.y).sqrt();
+    if !length.is_finite() || length <= 0.000_1 {
+        return None;
+    }
+    Some(Vec2 {
+        x: value.x / length,
+        y: value.y / length,
+    })
 }
 
 fn kind_enabled(settings: &ViolenceDistrictObjectEspSettings, kind: ObjectKind) -> bool {
@@ -136,5 +280,91 @@ fn parse_color(value: &str) -> [u8; 4] {
     match (red, green, blue) {
         (Ok(red), Ok(green), Ok(blue)) => [red, green, blue, 255],
         _ => [255, 255, 255, 255],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn matrix() -> Mat4 {
+        let mut matrix = Mat4::default();
+        matrix.data[0] = 0.1;
+        matrix.data[5] = 0.1;
+        matrix.data[10] = 1.0;
+        matrix.data[15] = 1.0;
+        matrix
+    }
+
+    fn object(position: Vec3, velocity: Vec3) -> ObjectSnapshot {
+        ObjectSnapshot {
+            address: 1,
+            motion_address: 2,
+            name: "Generator".to_string(),
+            kind: ObjectKind::Generator,
+            position,
+            velocity,
+            motion_generation: 1,
+            updated_at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn offscreen_objects_get_an_edge_arrow() {
+        let bounds = WindowBounds {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
+        let (tip, direction) = offscreen_point(
+            Vec3 {
+                x: 20.0,
+                ..Default::default()
+            },
+            matrix(),
+            bounds,
+        )
+        .unwrap();
+        let mut frame = RenderFrame::default();
+        draw_arrow(&mut frame, tip, direction, [255; 4], true);
+
+        assert!(tip.x > 700.0);
+        assert!(matches!(
+            frame.commands[0],
+            DrawCommand::Polygon { filled: true, .. }
+        ));
+    }
+
+    #[test]
+    fn stamped_object_velocity_draws_a_direction_arrow() {
+        let bounds = WindowBounds {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
+        let settings = ViolenceDistrictObjectEspSettings {
+            velocity_arrows: true,
+            ..Default::default()
+        };
+        let mut frame = RenderFrame::default();
+        draw_velocity_arrow(
+            &mut frame,
+            &object(
+                Vec3::default(),
+                Vec3 {
+                    x: 10.0,
+                    ..Default::default()
+                },
+            ),
+            matrix(),
+            bounds,
+            &settings,
+        );
+
+        assert!(matches!(frame.commands[0], DrawCommand::Line { .. }));
+        assert!(matches!(
+            frame.commands[1],
+            DrawCommand::Polygon { filled: false, .. }
+        ));
     }
 }

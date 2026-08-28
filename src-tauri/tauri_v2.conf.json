@@ -1,7 +1,9 @@
 {
+  "productName": "Atomic External",
+  "identifier": "com.atomic.external",
   "build": {
-    "beforeDevCommand": "bun run --cwd v2_ui_beta dev",
-    "devUrl": "http://localhost:1422",
+    "beforeDevCommand": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_v2.ps1",
+    "devUrl": "http://localhost:1111/app",
     "beforeBuildCommand": "bun run --cwd v2_ui_beta build",
     "frontendDist": "../v2_ui_beta/dist"
   },
@@ -9,20 +11,28 @@
     "windows": [
       {
         "label": "main",
-        "title": "Fatomic v2 beta",
-        "width": 500,
-        "height": 176,
-        "minWidth": 500,
-        "minHeight": 176,
+        "title": "Atomic External",
+        "width": 776,
+        "height": 496,
+        "center": true,
         "decorations": false,
         "resizable": false,
         "transparent": true,
         "backgroundColor": "#00000000",
         "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
+        "alwaysOnTop": false,
+        "skipTaskbar": false,
         "visible": false
       }
+    ]
+  },
+  "bundle": {
+    "icon": [
+      "icons_v2/32x32.png",
+      "icons_v2/128x128.png",
+      "icons_v2/128x128@2x.png",
+      "icons_v2/icon.icns",
+      "icons_v2/icon.ico"
     ]
   }
 }

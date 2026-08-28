@@ -1,8 +1,9 @@
 use super::*;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
+#[serde(default, from = "AppSettingsWire")]
 pub struct AppSettings {
+    pub application: ApplicationSettings,
     pub universal: UniversalSettings,
     pub violence_district: ViolenceDistrictSettings,
     pub team_check: bool,
@@ -17,7 +18,54 @@ pub struct AppSettings {
     pub player_mods: PlayerModsSettings,
     pub fastflags: FastFlagSettings,
     pub ranked_tracker: RankedTrackerSettings,
-    pub misc: MiscSettings,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct AppSettingsWire {
+    application: Option<ApplicationSettings>,
+    universal: UniversalSettings,
+    violence_district: ViolenceDistrictSettings,
+    team_check: bool,
+    combat_logic_mode: CombatLogicMode,
+    auto_parry: AutoParrySettings,
+    triggerbot: TriggerbotSettings,
+    ability_triggerbot: AbilityTriggerbotSettings,
+    auto_spam: AutoSpamSettings,
+    manual_spam: ManualSpamSettings,
+    ball_stats: BallStatsSettings,
+    esp: EspSettings,
+    player_mods: PlayerModsSettings,
+    fastflags: FastFlagSettings,
+    ranked_tracker: RankedTrackerSettings,
+    misc: Option<MiscSettings>,
+}
+
+impl From<AppSettingsWire> for AppSettings {
+    fn from(value: AppSettingsWire) -> Self {
+        Self {
+            application: value.application.unwrap_or_else(|| {
+                value
+                    .misc
+                    .map(ApplicationSettings::from_legacy)
+                    .unwrap_or_default()
+            }),
+            universal: value.universal,
+            violence_district: value.violence_district,
+            team_check: value.team_check,
+            combat_logic_mode: value.combat_logic_mode,
+            auto_parry: value.auto_parry,
+            triggerbot: value.triggerbot,
+            ability_triggerbot: value.ability_triggerbot,
+            auto_spam: value.auto_spam,
+            manual_spam: value.manual_spam,
+            ball_stats: value.ball_stats,
+            esp: value.esp,
+            player_mods: value.player_mods,
+            fastflags: value.fastflags,
+            ranked_tracker: value.ranked_tracker,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

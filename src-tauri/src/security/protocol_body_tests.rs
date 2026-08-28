@@ -3,6 +3,22 @@ use super::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::engine::general_purpose::STANDARD;
+
+    #[test]
+    fn request_spkis_use_canonical_standard_base64() {
+        let sign_spki = [0xfb; 91];
+        let wrap_spki = [0xff; 91];
+        let body = init_request(&release(), &sign_spki, &wrap_spki).unwrap();
+        let fields: Value = serde_json::from_slice(&body).unwrap();
+        let fields = fields.as_array().unwrap();
+
+        assert_eq!(fields[8], STANDARD.encode(sign_spki));
+        assert_eq!(fields[10], STANDARD.encode(wrap_spki));
+        assert!(fields[8].as_str().unwrap().contains('+'));
+        assert!(fields[10].as_str().unwrap().contains('/'));
+    }
+
     use ed25519_dalek::pkcs8::EncodePublicKey;
     use ed25519_dalek::{Signer, SigningKey};
 
@@ -50,12 +66,54 @@ mod tests {
     }
 
     #[test]
-    fn request_bodies_use_fixed_canonical_arrays() {
+    fn request_bodies_match_deployed_v1_contract() {
         let body = init_request(&release(), &[1; 91], &[2; 91]).unwrap();
         let fields: Value = serde_json::from_slice(&body).unwrap();
+        let fields = fields.as_array().unwrap();
 
-        assert_eq!(fields.as_array().unwrap().len(), 12);
-        assert_eq!(serde_json::to_vec(&fields).unwrap(), body);
+        assert_eq!(fields.len(), 12);
+        assert_eq!(fields[0], 1);
+        assert_eq!(fields[7], "ecdsa-p256-sha256");
+        assert_eq!(fields[8], STANDARD.encode([1; 91]));
+        assert_eq!(fields[10], STANDARD.encode([2; 91]));
+        assert_eq!(serde_json::to_vec(fields).unwrap(), body);
+
+        let start = start_request(&[4; 32], &[1; 91], &[2; 91], &release()).unwrap();
+        let start_fields: Value = serde_json::from_slice(&start).unwrap();
+        let start_fields = start_fields.as_array().unwrap();
+
+        assert_eq!(start_fields.len(), 7);
+        assert_eq!(start_fields[0], 1);
+        assert_eq!(start_fields[2], STANDARD.encode([1; 91]));
+        assert_eq!(start_fields[3], STANDARD.encode([2; 91]));
+    }
+
+    #[test]
+    fn v2_request_bodies_bind_the_stable_hardware_id() {
+        let hardware_id = [3; 32];
+        let body = init_request_v2(&release(), &hardware_id, &[1; 91], &[2; 91]).unwrap();
+        let fields: Value = serde_json::from_slice(&body).unwrap();
+        let fields = fields.as_array().unwrap();
+
+        assert_eq!(fields.len(), 14);
+        assert_eq!(fields[0], 2);
+        assert_eq!(fields[7], "tpm-ek-sha256-v1");
+        assert_eq!(fields[8], URL_SAFE_NO_PAD.encode(hardware_id));
+        assert_eq!(fields[10], STANDARD.encode([1; 91]));
+        assert_eq!(fields[12], STANDARD.encode([2; 91]));
+        assert_eq!(serde_json::to_vec(fields).unwrap(), body);
+
+        let start =
+            start_request_v2(&[4; 32], &hardware_id, &[1; 91], &[2; 91], &release()).unwrap();
+        let start_fields: Value = serde_json::from_slice(&start).unwrap();
+        let start_fields = start_fields.as_array().unwrap();
+
+        assert_eq!(start_fields.len(), 9);
+        assert_eq!(start_fields[0], 2);
+        assert_eq!(start_fields[2], "tpm-ek-sha256-v1");
+        assert_eq!(start_fields[3], URL_SAFE_NO_PAD.encode(hardware_id));
+        assert_eq!(start_fields[4], STANDARD.encode([1; 91]));
+        assert_eq!(start_fields[5], STANDARD.encode([2; 91]));
     }
 
     #[test]

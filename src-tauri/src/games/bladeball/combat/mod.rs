@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 mod source_parity;
 
 use crate::auth_services::{AuthControl, AuthService};
+#[cfg(test)]
+use crate::games::bladeball::auto_parry::input_types::TimedClickReceipt;
 use crate::games::bladeball::auto_parry::source_logic;
 use crate::games::bladeball::auto_parry::{
     AutoParryEngine, BallTelemetryDto, FeatureActivity, InputDispatchReceipt, InputMode,

@@ -44,6 +44,14 @@ impl InputSink for FakeInput {
         let mut calls = self.calls.lock().unwrap();
         match request {
             InputRequest::MoveMouse { .. } => Ok(InputDispatchReceipt::MouseMoved),
+            InputRequest::MouseButton { pressed } => Ok(InputDispatchReceipt::MouseButton(pressed)),
+            InputRequest::TimedClick { release_ms } => {
+                Ok(InputDispatchReceipt::TimedClick(TimedClickReceipt {
+                    sequence: 1,
+                    down_sent: true,
+                    release_ms,
+                }))
+            }
             InputRequest::Parry {
                 mode: InputMode::Normal,
                 ..

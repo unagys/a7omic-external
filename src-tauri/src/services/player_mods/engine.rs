@@ -14,6 +14,8 @@ impl PlayerModsEngine {
         keys: MovementKeys,
         now: Instant,
     ) -> PlayerModsStateDto {
+        let previous_state = self.state.clone();
+        let demand = mod_demand(settings, &self.last_settings, self.last_verify, now);
         self.state = PlayerModsStateDto {
             status: if foreground {
                 "ready".to_string()
@@ -25,12 +27,8 @@ impl PlayerModsEngine {
             ..Default::default()
         };
         if !foreground {
-            self.restore_disabled(process, settings);
-            if self.state.last_error.is_some() {
-                self.state.status = "restore_error".to_string();
-            } else if self.state.writes > 0 {
-                self.state.status = "restored".to_string();
-            }
+            self.restore(process);
+            self.state.foreground = false;
             return self.state();
         }
         let needs_update = settings.walkspeed_enabled
@@ -42,19 +40,47 @@ impl PlayerModsEngine {
             || self.previous_walkspeed
             || self.previous_jump_power
             || self.previous_fov
+            || self.previous_fly
             || self.previous_noclip
             || self.previous_spinbot;
         if !needs_update {
             self.state.status = "idle".to_string();
+            self.last_settings = settings.clone();
             return self.state();
         }
 
-        let resolved = resolve(process, workspace, local_player);
-        let Ok(addresses) = resolved else {
-            self.state.status = "unavailable".to_string();
-            self.state.last_error = resolved.err();
+        if !demand.static_due && !demand.noclip_due && !demand.dynamic {
+            self.state = previous_state;
+            self.state.foreground = true;
+            self.state.updated_at_ms = unix_ms();
             return self.state();
+        }
+
+        let refresh_addresses = demand.static_due
+            || self.last_character == 0
+            || self.last_humanoid == 0
+            || self.last_camera == 0
+            || self.last_root_primitive == 0;
+        let addresses = if refresh_addresses {
+            let resolved = resolve(process, workspace, local_player);
+            let Ok(addresses) = resolved else {
+                self.state.status = "unavailable".to_string();
+                self.state.last_error = resolved.err();
+                return self.state();
+            };
+            self.last_verify = Some(now);
+            addresses
+        } else {
+            PlayerAddresses {
+                character: self.last_character,
+                humanoid: self.last_humanoid,
+                root_primitive: self.last_root_primitive,
+                camera: self.last_camera,
+            }
         };
+        let character_changed =
+            self.last_character != 0 && self.last_character != addresses.character;
+        self.last_character = addresses.character;
         self.last_humanoid = addresses.humanoid;
         self.last_camera = addresses.camera;
         if self.last_root_primitive != 0 && self.last_root_primitive != addresses.root_primitive {
@@ -63,57 +89,13 @@ impl PlayerModsEngine {
         }
         self.last_root_primitive = addresses.root_primitive;
 
-        if settings.walkspeed_enabled || self.previous_walkspeed {
-            let value = if settings.walkspeed_enabled {
-                settings.walkspeed.round()
-            } else {
-                __DEFAULT_WALKSPEED
-            };
-            let primary = self.write(
-                process,
-                addresses.humanoid + offsets::humanoid::WALKSPEED,
-                &value,
-            );
-            let check = self.write(
-                process,
-                addresses.humanoid + offsets::humanoid::WALKSPEED_CHECK,
-                &value,
-            );
-            self.state.walkspeed_applied = settings.walkspeed_enabled && primary && check;
-            self.previous_walkspeed = settings.walkspeed_enabled || !primary || !check;
-        }
-        if settings.jump_power_enabled || self.previous_jump_power {
-            let value = if settings.jump_power_enabled {
-                settings.jump_power.round()
-            } else {
-                __DEFAULT_JUMP_POWER
-            };
-            let applied = self.write(
-                process,
-                addresses.humanoid + offsets::humanoid::JUMP_POWER,
-                &value,
-            );
-            self.state.jump_power_applied = settings.jump_power_enabled && applied;
-            self.previous_jump_power = settings.jump_power_enabled || !applied;
-        }
-        if settings.camera_fov_enabled || self.previous_fov {
-            let degrees = if settings.camera_fov_enabled {
-                settings.camera_fov_degrees.round()
-            } else {
-                __DEFAULT_FOV_DEGREES
-            };
-            let applied = self.write(
-                process,
-                addresses.camera + offsets::camera::FIELD_OF_VIEW,
-                &degrees.to_radians(),
-            );
-            self.state.camera_fov_applied = settings.camera_fov_enabled && applied;
-            self.previous_fov = settings.camera_fov_enabled || !applied;
-        }
+        self.update_static(process, &addresses, settings, demand.static_due);
 
-        if settings.noclip_enabled {
+        if settings.noclip_enabled && (demand.noclip_due || character_changed) {
             self.state.noclip_applied = self.apply_noclip(process, addresses.character);
             self.previous_noclip = true;
+        } else if settings.noclip_enabled {
+            self.state.noclip_applied = self.previous_noclip;
         } else if self.previous_noclip {
             self.previous_noclip = !self.restore_collision(process);
         }
@@ -122,14 +104,20 @@ impl PlayerModsEngine {
             match process.read::<Mat3>(addresses.camera + offsets::camera::ROTATION) {
                 Ok(camera) => {
                     let velocity = calculate_fly_velocity(camera, keys, settings.fly_speed);
-                    self.state.fly_applied = self.write(
+                    let result = self.fly_velocity.apply(
                         process,
                         addresses.root_primitive + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
-                        &velocity,
+                        velocity,
                     );
+                    self.state.fly_applied = self.record(result);
+                    self.previous_fly = self.fly_velocity.active();
                 }
                 Err(error) => self.fail(error.to_string()),
             }
+        } else if self.previous_fly {
+            let result = self.fly_velocity.restore(process);
+            self.record(result);
+            self.previous_fly = self.fly_velocity.active();
         }
 
         if settings.spinbot_enabled {
@@ -147,17 +135,20 @@ impl PlayerModsEngine {
                 let angle =
                     now.saturating_duration_since(started).as_secs_f32() * settings.spinbot_speed;
                 let next = rotate_yaw(initial, angle);
-                self.state.spinbot_applied = self.write(
+                let result = self.spin_rotation.apply(
                     process,
                     addresses.root_primitive + offsets::primitive::ROTATION,
-                    &next,
+                    next,
                 );
+                self.state.spinbot_applied = self.record(result);
             }
-            self.previous_spinbot = true;
+            self.previous_spinbot = self.spin_rotation.active();
         } else {
+            let result = self.spin_rotation.restore(process);
+            self.record(result);
             self.spin_initial = None;
             self.spin_started = None;
-            self.previous_spinbot = false;
+            self.previous_spinbot = self.spin_rotation.active();
         }
 
         if self.state.last_error.is_some() {
@@ -171,47 +162,8 @@ impl PlayerModsEngine {
         {
             self.state.status = "applied".to_string();
         }
+        self.last_settings = settings.clone();
         self.state()
-    }
-
-    fn restore_disabled(&mut self, process: &TargetProcess, settings: &PlayerModsSettings) {
-        if !settings.walkspeed_enabled && self.previous_walkspeed && self.last_humanoid != 0 {
-            let primary = self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::WALKSPEED,
-                &__DEFAULT_WALKSPEED,
-            );
-            let check = self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::WALKSPEED_CHECK,
-                &__DEFAULT_WALKSPEED,
-            );
-            self.previous_walkspeed = !primary || !check;
-        }
-        if !settings.jump_power_enabled && self.previous_jump_power && self.last_humanoid != 0 {
-            let restored = self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::JUMP_POWER,
-                &__DEFAULT_JUMP_POWER,
-            );
-            self.previous_jump_power = !restored;
-        }
-        if !settings.camera_fov_enabled && self.previous_fov && self.last_camera != 0 {
-            let restored = self.write(
-                process,
-                self.last_camera + offsets::camera::FIELD_OF_VIEW,
-                &__DEFAULT_FOV_DEGREES.to_radians(),
-            );
-            self.previous_fov = !restored;
-        }
-        if !settings.noclip_enabled && self.previous_noclip {
-            self.previous_noclip = !self.restore_collision(process);
-        }
-        if !settings.spinbot_enabled {
-            self.spin_initial = None;
-            self.spin_started = None;
-            self.previous_spinbot = false;
-        }
     }
 
     pub fn restore(&mut self, process: &dyn ProcessMemory) -> PlayerModsStateDto {
@@ -221,36 +173,17 @@ impl PlayerModsEngine {
             updated_at_ms: unix_ms(),
             ..Default::default()
         };
-        if self.last_humanoid != 0 && self.previous_walkspeed {
-            self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::WALKSPEED,
-                &__DEFAULT_WALKSPEED,
-            );
-            self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::WALKSPEED_CHECK,
-                &__DEFAULT_WALKSPEED,
-            );
-        }
-        if self.last_humanoid != 0 && self.previous_jump_power {
-            self.write(
-                process,
-                self.last_humanoid + offsets::humanoid::JUMP_POWER,
-                &__DEFAULT_JUMP_POWER,
-            );
-        }
-        if self.last_camera != 0 && self.previous_fov {
-            self.write(
-                process,
-                self.last_camera + offsets::camera::FIELD_OF_VIEW,
-                &__DEFAULT_FOV_DEGREES.to_radians(),
-            );
-        }
-        self.restore_collision(process);
+        let mut restored = self.restore_static(process);
+        let fly = self.fly_velocity.restore(process);
+        restored &= self.record(fly);
+        let spin = self.spin_rotation.restore(process);
+        restored &= self.record(spin);
+        restored &= self.restore_collision(process);
         let writes = self.state.writes;
         let last_error = self.state.last_error.clone();
-        *self = Self::default();
+        if restored {
+            *self = Self::default();
+        }
         self.state.status = if last_error.is_some() {
             "restore_error".to_string()
         } else {
@@ -329,10 +262,33 @@ impl PlayerModsEngine {
         }
     }
 
-    fn fail(&mut self, error: String) {
+    pub(super) fn fail(&mut self, error: String) {
         if self.state.last_error.is_none() {
             self.state.last_error = Some(error);
         }
     }
 }
 use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ModDemand {
+    pub(super) static_due: bool,
+    pub(super) noclip_due: bool,
+    pub(super) dynamic: bool,
+}
+
+pub(super) fn mod_demand(
+    settings: &PlayerModsSettings,
+    previous: &PlayerModsSettings,
+    last_verify: Option<Instant>,
+    now: Instant,
+) -> ModDemand {
+    let changed = settings != previous;
+    let verify =
+        last_verify.is_none_or(|last| now.saturating_duration_since(last) >= __VERIFY_INTERVAL);
+    ModDemand {
+        static_due: changed || verify,
+        noclip_due: (settings.noclip_enabled || previous.noclip_enabled) && (changed || verify),
+        dynamic: settings.fly_enabled || settings.spinbot_enabled,
+    }
+}

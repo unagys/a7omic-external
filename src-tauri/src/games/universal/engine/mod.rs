@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -7,16 +8,20 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::auth_services::AuthService;
 use crate::games::bladeball::auto_parry::{
-    InputDispatchReceipt, InputMode, InputRequest, InputSink, WindowsInput,
+    InputDispatchReceipt, InputRequest, InputSink, WindowsInput,
+};
+use crate::games::esp_geometry::{
+    hitbox_points, point_on_screen, project_player_core, projected_avatar_bounds,
 };
 use crate::offsets;
 use crate::process::{ProcessError, TargetProcess, WindowBounds};
-use crate::services::players::PlayerSnapshot as PlayerData;
+use crate::sdk::Instance;
+use crate::services::players::{PlayerKey, PlayerSnapshot as PlayerData};
 use crate::settings::{
-    ParryType, UniversalAimLogic, UniversalAimPart, UniversalAimbotSettings, UniversalAimingMethod,
-    UniversalBoxType, UniversalEspPosition, UniversalEspSettings, UniversalPredictionMathMode,
-    UniversalPredictionType, UniversalSettings, UniversalTracerOrigin, UniversalTriggerbotSettings,
-    UniversalWallcheckAction,
+    ParryType, UniversalAimLogic, UniversalAimPart, UniversalAimbotSettings,
+    UniversalCombatRuntimeMode, UniversalEspSettings, UniversalOutputMode,
+    UniversalPredictionMathMode, UniversalPredictionType, UniversalSettings,
+    UniversalSilentAimSettings, UniversalTriggerbotSettings,
 };
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont, TextSegment};
 use crate::shared::math::{Mat3, Mat4, Vec2, Vec3, world_to_screen};
@@ -48,22 +53,62 @@ const __AIM_PARTS: [UniversalAimPart; 16] = [
 ];
 
 mod camera;
+mod central_icons;
+mod combat_dispatcher;
+mod combat_v2;
 mod control;
 mod esp;
 mod esp_shapes;
-mod external2_shapes;
+mod exact_scene;
+mod hitbox;
 mod labels;
+mod mesh_asset;
+mod mouse_hook;
+mod prediction;
+mod resolver;
 mod target;
+mod target_lock;
 #[cfg(test)]
 mod tests;
+mod viewport;
+mod visibility;
+mod visibility_geometry;
 
-use camera::*;
-use control::CameraAccess;
-pub use control::{UniversalActivity, UniversalEngine, UniversalStateDto};
 #[cfg(test)]
-use esp::build_frame;
+use crate::games::bladeball::auto_parry::__SYNTHETIC_MOUSE_MARKER;
+use camera::*;
+pub use combat_dispatcher::DispatchReceipt;
+pub(crate) use combat_dispatcher::{CombatDispatcher, RuntimeDispatchBackend};
+pub(crate) use combat_v2::{
+    ActivationState, CombatCapabilities, CombatProcessIdentity, CombatTargetChannel,
+    PhysicalButtonEvent, ResetReason, TargetingEngine, combat_fov_radius_pixels, has_precise_parts,
+    resolve_fov_anchor,
+};
+pub use combat_v2::{
+    CombatCapabilitiesDto, CombatDecision, CombatDropReason, CombatFrame, CombatInputOwner,
+    TargetingTelemetryDto,
+};
+use control::CameraAccess;
+#[cfg(test)]
+pub use control::CombatShadowDiffDto;
+pub use control::{CombatShadowReason, UniversalActivity, UniversalEngine, UniversalStateDto};
+#[cfg(test)]
+use control::{
+    redirect_point, restore_retry_allowed, silent_identity_matches, smooth_axis_factor,
+    smooth_axis_factor_dt,
+};
+#[cfg(test)]
+use esp::{build_frame, draw_combat_v2_overlay};
 pub(crate) use esp::{build_runtime_frame, update_runtime};
 use esp_shapes::*;
-use external2_shapes::*;
+use exact_scene::*;
+use hitbox::*;
 use labels::*;
+use mouse_hook::*;
+use prediction::*;
+use resolver::*;
 use target::*;
+use target_lock::*;
+pub use viewport::ViewportAnchorMode;
+use viewport::{ViewportSample, ViewportTracker};
+use visibility::*;

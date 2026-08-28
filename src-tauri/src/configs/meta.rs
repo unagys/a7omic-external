@@ -21,5 +21,5 @@ pub(super) fn write_meta(meta: &ConfigMeta) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let bytes = serde_json::to_vec_pretty(meta).map_err(|error| error.to_string())?;
-    fs::write(path, bytes).map_err(|error| error.to_string())
+    write_atomic(&path, &bytes)
 }

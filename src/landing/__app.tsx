@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent as react_mouse_event } fro
 import __logo from "../assets/__logo.svg";
 import { __BoardSidebar, type board_sidebar_item } from "../components/__board_sidebar";
 import { __Icon } from "../components/__icon";
-import { get_app_state, get_auth_state, list_game_profiles, listen_auth_state, listen_state, login_with_license, select_game_profile, set_menu_open, sign_out, update_settings } from "../lib/__api";
+import { get_app_state, get_auth_state, list_game_profiles, listen_auth_state, listen_state, login_with_license, restore_saved_login, select_game_profile, set_menu_open, sign_out, update_settings } from "../lib/__api";
 import { get_navigation, type panel_key } from "../lib/__navigation";
 import type { app_settings, game_profile, game_profile_descriptor_dto, profile_status, settings_patch, streamproof_status, violence_district_settings } from "../lib/__types";
 import { __AutoParryPanel } from "./__auto_parry_panel";
@@ -25,7 +25,7 @@ import { __DesignPlayground } from "./__design_playground";
 import { __SettingsCanvas } from "./__settings_canvas";
 import { __WorkspaceDebugPanel } from "./__workspace_debug_panel";
 import { __GameSelectorPanel } from "./__game_selector_panel";
-import { __UniversalAimbotPanel, __UniversalEspPanel, __UniversalFastFlagsPanel, __UniversalPlayerModsPanel, __UniversalTriggerbotPanel } from "./__universal_panels";
+import { __UniversalAimbotPanel, __UniversalEspPanel, __UniversalFastFlagsPanel, __UniversalPlayerModsPanel, __UniversalSilentAimPanel, __UniversalTriggerbotPanel } from "./__universal_panels";
 import { __VdOverviewPanel } from "./__vd_overview_panel";
 import { __VdSurvivorPanel } from "./__vd_survivor_panel";
 import { __VdKillerPanel } from "./__vd_killer_panel";
@@ -34,7 +34,10 @@ import { __VdVisualsPanel } from "./__vd_visuals_panel";
 import { __VdPlayerPanel } from "./__vd_player_panel";
 import { __VdLabPanel } from "./__vd_lab_panel";
 
-export const __default_settings: app_settings = {
+/**begin __get_test_settings */
+export function __get_test_settings(): app_settings {
+
+const settings: app_settings = {
 
   violence_district: null as unknown as violence_district_settings,
   universal: {
@@ -43,17 +46,21 @@ export const __default_settings: app_settings = {
       keybind: 2,
       mode: "hold",
       notify: false,
-      aiming_method: "mouse",
+      output_mode: "mouse",
       aim_logic: "closest_to_fov",
       sticky_aim: true,
       dont_reacquire: false,
       team_check: true,
       wallcheck: false,
+      health_check: true,
       render_bots: true,
       fov: 150,
       range: 1000,
+      smoothing_enabled: true,
       smoothness: 0.8,
-      smoothness_multiplier: 1,
+      smoothness_y: 0.8,
+      sensitivity: 1,
+      resolver: false,
       target_bone: "head",
       airpart_enabled: true,
       air_target_bone: "upper_torso",
@@ -83,10 +90,37 @@ export const __default_settings: app_settings = {
       shake_x: 0,
       shake_y: 0,
       show_fov_circle: true,
+      fov_filled: false,
       fov_color: "#FFFFFF",
       fov_glow: false,
       fov_glow_color: "#4E8CFF",
       fov_glow_thickness: 2,
+    },
+    silent_aim: {
+      enabled: false,
+      keybind: 69,
+      mode: "hold",
+      notify: false,
+      team_check: true,
+      wallcheck: false,
+      health_check: true,
+      sticky_aim: true,
+      render_bots: true,
+      range: 1000,
+      target_bone: "head",
+      resolver: false,
+      prediction_enabled: false,
+      prediction_type: "linear",
+      prediction_math_mode: "divide",
+      prediction_time_x: 0,
+      prediction_time_y: 0,
+      show_fov_circle: true,
+      fov: 150,
+      fov_filled: false,
+      fov_color: "#FFFFFF",
+      fov_glow: false,
+      fov_glow_color: "#4E8CFF",
+      redirect_hold_ms: 16,
     },
     triggerbot: {
       enabled: false,
@@ -94,6 +128,8 @@ export const __default_settings: app_settings = {
       mode: "hold",
       notify: false,
       delay_ms: 0,
+      release_ms: 0,
+      hitbox_multiplier: 1,
       fov: 120,
       fov_check: true,
       threshold: 12,
@@ -351,7 +387,7 @@ export const __default_settings: app_settings = {
   esp: {
     enabled: false,
     names: false,
-    names_color: "#4E8CFF",
+    names_color: "#FFFFFF",
     ability_esp: false,
     ability_esp_keybind: 0,
     ability_esp_mode: "toggle",
@@ -408,18 +444,18 @@ export const __default_settings: app_settings = {
   },
 
 };
-__default_settings.violence_district = {
+settings.violence_district = {
 
-  aim: { ...__default_settings.universal.aimbot },
-  player_esp: { ...__default_settings.universal.esp, max_distance: 2000, weapons: true },
+  aim: { ...settings.universal.aimbot },
+  player_esp: { ...settings.universal.esp, max_distance: 2000, weapons: true },
   player_mods: {
-    ...__default_settings.universal.player_mods,
-    walkspeed: { ...__default_settings.universal.player_mods.walkspeed, binding: { ...__default_settings.universal.player_mods.walkspeed.binding } },
-    jump_power: { ...__default_settings.universal.player_mods.jump_power, binding: { ...__default_settings.universal.player_mods.jump_power.binding } },
-    camera_fov: { ...__default_settings.universal.player_mods.camera_fov, binding: { ...__default_settings.universal.player_mods.camera_fov.binding } },
-    noclip: { ...__default_settings.universal.player_mods.noclip },
-    fly: { ...__default_settings.universal.player_mods.fly, binding: { ...__default_settings.universal.player_mods.fly.binding } },
-    spinbot: { ...__default_settings.universal.player_mods.spinbot, binding: { ...__default_settings.universal.player_mods.spinbot.binding } },
+    ...settings.universal.player_mods,
+    walkspeed: { ...settings.universal.player_mods.walkspeed, binding: { ...settings.universal.player_mods.walkspeed.binding } },
+    jump_power: { ...settings.universal.player_mods.jump_power, binding: { ...settings.universal.player_mods.jump_power.binding } },
+    camera_fov: { ...settings.universal.player_mods.camera_fov, binding: { ...settings.universal.player_mods.camera_fov.binding } },
+    noclip: { ...settings.universal.player_mods.noclip },
+    fly: { ...settings.universal.player_mods.fly, binding: { ...settings.universal.player_mods.fly.binding } },
+    spinbot: { ...settings.universal.player_mods.spinbot, binding: { ...settings.universal.player_mods.spinbot.binding } },
   },
   combat: {
     auto_attack: false,
@@ -433,7 +469,6 @@ __default_settings.violence_district = {
     attack_key: 1,
     parry_key: 2,
     skill_check_key: 32,
-    cancel_repair_key: 88,
   },
   world: {
     object_esp: {
@@ -473,6 +508,10 @@ __default_settings.violence_district = {
   },
 
 };
+return settings;
+
+}
+
 export const __default_streamproof: streamproof_status = {
 
   menu: {
@@ -538,7 +577,7 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
   const [profile_catalog, set_profile_catalog] = useState<readonly game_profile_descriptor_dto[]>([]);
   const [catalog_error, set_catalog_error]   = useState<string | null>(null);
   const [sidebar_open, set_sidebar_open]     = useState(true);
-  const [settings, set_settings]             = useState<app_settings>(__default_settings);
+  const [settings, set_settings]             = useState<app_settings | null>(null);
   const [streamproof, set_streamproof]       = useState<streamproof_status>(__default_streamproof);
   const [target_version, set_target_version] = useState<string | null>(null);
   const patch_queue                         = useRef(Promise.resolve());
@@ -687,7 +726,8 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
   const patch_settings = (patch: settings_patch) => {
 
-    set_settings((current) => merge_settings(current, patch));
+    if (!settings) return;
+    set_settings((current) => current ? merge_settings(current, patch) : current);
     patch_queue.current = patch_queue.current
       .then(() => update_settings(patch))
       .then((state) => {
@@ -714,6 +754,14 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
       });
 
   };
+
+  if (!settings) return (
+
+    <main className={`dark ${__styles.__app_shell}`} data-app-shell>
+      <div className="grid size-full place-items-center text-[11px] text-[#7f8286]">Loading runtime state…</div>
+    </main>
+
+  );
 
   return (
 
@@ -769,6 +817,7 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
         <section aria-label="Workspace canvas" className={__styles.__content}>
           {active_panel === "game_selector" ? <__GameSelectorPanel catalog_error={catalog_error} error={profile_error} games={profile_catalog} on_select={handle_profile_select} selected={selected_game} status={profile_state} /> : null}
           {active_panel === "universal_aimbot" ? <__UniversalAimbotPanel patch={patch_settings} settings={settings.universal.aimbot} /> : null}
+          {active_panel === "universal_silent_aim" ? <__UniversalSilentAimPanel patch={patch_settings} settings={settings.universal.silent_aim} /> : null}
           {active_panel === "universal_triggerbot" ? <__UniversalTriggerbotPanel patch={patch_settings} settings={settings.universal.triggerbot} /> : null}
           {active_panel === "universal_esp" ? <__UniversalEspPanel patch={patch_settings} settings={settings.universal.esp} /> : null}
           {active_panel === "universal_player_mods" ? <__UniversalPlayerModsPanel patch={patch_settings} settings={settings.universal.player_mods} /> : null}
@@ -828,6 +877,10 @@ function merge_settings(settings: app_settings, patch: settings_patch): app_sett
       aimbot: {
         ...settings.universal.aimbot,
         ...patch.universal?.aimbot,
+      },
+      silent_aim: {
+        ...settings.universal.silent_aim,
+        ...patch.universal?.silent_aim,
       },
       triggerbot: {
         ...settings.universal.triggerbot,
@@ -938,19 +991,49 @@ function merge_settings(settings: app_settings, patch: settings_patch): app_sett
 
 }
 
+function auth_failure_message(code: string | null) {
+
+  switch (code) {
+    case null: return null;
+    case "AUTH_DENIED": return "This license is invalid or is not assigned to this client.";
+    case "ENTITLEMENT_BANNED": return "This license is banned.";
+    case "ENTITLEMENT_EXPIRED": return "This license has expired.";
+    case "ENTITLEMENT_FROZEN": return "This license is frozen.";
+    case "DEVICE_ALREADY_BOUND":
+    case "DEVICE_MISMATCH": return "This license is bound to another device.";
+    case "DEVICE_REVOKED": return "This device has been revoked.";
+    case "SCRIPT_DISABLED": return "This client is disabled on the authentication server.";
+    case "RELEASE_REVOKED": return "This client release has been revoked.";
+    case "CLIENT_OUTDATED": return "This client must be updated.";
+    case "CLIENT_NOT_CONFIGURED": return "This client release is not configured.";
+    case "RATE_LIMITED": return "Too many authentication attempts. Try again shortly.";
+    case "AUTH_UNAVAILABLE": return "Authentication service is unavailable.";
+    case "SESSION_EXPIRED":
+    case "lease_expired": return "Your session expired. Sign in again.";
+    default: return `Authentication failed (${code}).`;
+  }
+
+}
+
 /**begin __app */
 export function __App() {
 
+  const [auth_error, set_auth_error]        = useState<string | null>(null);
   const [authenticated, set_authenticated] = useState(false);
+  const restore_request                     = useRef<ReturnType<typeof restore_saved_login> | null>(null);
 
   useEffect(() => {
 
     let disposed = false;
     let unlisten: (() => void) | null = null;
-    void get_auth_state()
+    restore_request.current ??= restore_saved_login();
+    void restore_request.current
       .then((state) => {
 
-        if (!disposed) set_authenticated(state.status === "active");
+        if (!disposed) {
+          set_authenticated(state.status === "active");
+          set_auth_error(auth_failure_message(state.failure_code));
+        }
 
       })
       .catch(() => {
@@ -960,7 +1043,10 @@ export function __App() {
       });
     void listen_auth_state((state) => {
 
-      if (!disposed) set_authenticated(state.status === "active");
+        if (!disposed) {
+          set_authenticated(state.status === "active");
+          set_auth_error(auth_failure_message(state.failure_code));
+        }
 
     }).then((stop) => {
 
@@ -979,9 +1065,18 @@ export function __App() {
 
   const handle_login = async (license: string) => {
 
-    const state = await login_with_license(license);
-    if (state.status !== "active") throw new Error("Authentication did not activate this client.");
-    set_authenticated(true);
+    set_auth_error(null);
+    try {
+      const state = await login_with_license(license);
+      if (state.status !== "active") throw new Error("Authentication did not activate this client.");
+      set_authenticated(true);
+    } catch (failure) {
+      const state   = await get_auth_state().catch(() => null);
+      const message = auth_failure_message(state?.failure_code ?? null);
+      set_auth_error(message);
+      if (message) throw new Error(message);
+      throw failure;
+    }
 
   };
 
@@ -998,7 +1093,7 @@ export function __App() {
         <__ControlPanel on_sign_out={handle_sign_out} />
       </motion.div>
     ) : (
-      <__LoginPage on_login={handle_login} />
+      <__LoginPage auth_error={auth_error} on_login={handle_login} />
     )
 
   );

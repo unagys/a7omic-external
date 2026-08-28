@@ -29,7 +29,6 @@ export function __VdSurvivorPanel({ on_change, settings }: __vd_panel_props) {
           <__Toggle checked={settings.combat.auto_skill_check} disabled={!role_ready} label="Auto SkillCheck" note={role_ready ? "Press Space once only after the external GUI mapping is valid." : "Unavailable until the runtime resolves the local role as survivor."} on_change={(auto_skill_check) => patch_combat({ auto_skill_check })} />
           <__Slider label="Success Tolerance" max={30} min={1} on_change={(skill_check_tolerance) => patch_combat({ skill_check_tolerance })} step={0.5} suffix="°" value={settings.combat.skill_check_tolerance} />
           <__Keybind label="SkillCheck Input" on_change={(skill_check_key) => patch_combat({ skill_check_key })} value={settings.combat.skill_check_key} />
-          <__Keybind label="Cancel / Leave Generator" on_change={(cancel_repair_key) => patch_combat({ cancel_repair_key })} value={settings.combat.cancel_repair_key} />
           <p className="px-4 py-3 text-[11px] text-[#94969a]">QTE: {state?.qte_mapping ?? "idle"}{state?.qte_delta_degrees === null || state?.qte_delta_degrees === undefined ? "" : ` · ${state.qte_delta_degrees.toFixed(1)}°`}</p>
         </div>
       </section>

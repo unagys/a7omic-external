@@ -1,15 +1,31 @@
+use crate::runtime::session::{
+    HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
+};
+
 pub struct RuntimeControl {
     auth: AuthControl,
     state: SharedState,
     thread: Mutex<Option<JoinHandle<()>>>,
+    telemetry_thread: Mutex<Option<JoinHandle<()>>>,
     requests: Sender<RuntimeRequest>,
     workspace: Arc<RwLock<Option<WorkspaceSnapshot>>>,
+    universal_state: Arc<RwLock<UniversalStateDto>>,
+    runtime_perf: Arc<RwLock<RuntimePerfDto>>,
+    runtime_metrics: RuntimeMetrics,
 }
 
 pub(crate) enum RuntimeRequest {
     SelectProfile(Option<GameProfile>, Sender<Result<AppStateDto, String>>),
     Rescan(Sender<Result<(), String>>),
     Eject(Sender<Result<(), String>>),
+    HomeSnapshot(Sender<Result<HomeSnapshot, String>>),
+    HomePlayerAction(
+        HomePlayerAction,
+        HomePlayerSelector,
+        bool,
+        Sender<Result<HomePlayerActions, String>>,
+    ),
+    ExplorerState(ExplorerRequestDto, Sender<Result<ExplorerStateDto, String>>),
     ScanWorkspace(Sender<Result<WorkspaceScanDto, String>>),
     StartRecording(Sender<Result<RecorderStateDto, String>>),
     StopRecording(Sender<Result<RecorderStateDto, String>>),
@@ -18,9 +34,12 @@ pub(crate) enum RuntimeRequest {
 
 #[derive(Default)]
 pub(crate) struct FeatureKeys {
+    pub(crate) settings_revision: Option<u64>,
+    pub(crate) settings: Option<Arc<AppSettings>>,
     pub(crate) universal_aimbot: bool,
     pub(crate) universal_aimbot_prediction: bool,
     pub(crate) universal_aimbot_shake: bool,
+    pub(crate) universal_silent_aim: bool,
     pub(crate) universal_triggerbot: bool,
     pub(crate) universal_triggerbot_prediction: bool,
     pub(crate) universal_walkspeed: bool,
@@ -66,65 +85,6 @@ pub(crate) struct MenuKey {
     pub(crate) keybind: u16,
 }
 
-#[derive(Default)]
-pub(crate) struct AutoParryTrace {
-    file: Option<File>,
-    last_state: String,
-    last_write: Option<Instant>,
-}
-
-impl AutoParryTrace {
-    pub(crate) fn new() -> Self {
-        if std::env::var_os("FATOMIC_TRACE_AUTO_PARRY").is_none() {
-            return Self::default();
-        }
-
-        let Some(root) = std::env::var_os("LOCALAPPDATA") else {
-            return Self::default();
-        };
-        let directory = std::path::PathBuf::from(root)
-            .join("Fatomic")
-            .join("diagnostics");
-        if fs::create_dir_all(&directory).is_err() {
-            return Self::default();
-        }
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(directory.join("auto_parry_runtime.log"))
-            .ok();
-        let mut trace = Self {
-            file,
-            last_state: String::new(),
-            last_write: None,
-        };
-        trace.write("runtime_started", "runtime_started", Instant::now(), true);
-        trace
-    }
-
-    pub(crate) fn enabled(&self) -> bool {
-        self.file.is_some()
-    }
-
-    pub(crate) fn write(&mut self, state: &str, details: &str, now: Instant, force: bool) {
-        let heartbeat_due = self
-            .last_write
-            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(1));
-        if !force && state == self.last_state && !heartbeat_due {
-            return;
-        }
-        let Some(file) = self.file.as_mut() else {
-            return;
-        };
-        let _ = writeln!(file, "{} {details}", unix_ms());
-        let _ = file.flush();
-        self.last_state.clear();
-        self.last_state.push_str(state);
-        self.last_write = Some(now);
-    }
-}
-
 #[derive(Clone, Serialize)]
 pub(crate) struct FeatureNoticeDto {
     pub(crate) label: String,
@@ -133,6 +93,11 @@ pub(crate) struct FeatureNoticeDto {
 
 pub(crate) struct RuntimeOptions {
     pub(crate) workspace: Arc<RwLock<Option<WorkspaceSnapshot>>>,
+    pub(crate) universal_state: Arc<RwLock<UniversalStateDto>>,
+    pub(crate) runtime_perf: Arc<RwLock<RuntimePerfDto>>,
+    pub(crate) runtime_metrics: RuntimeMetrics,
+    pub(crate) system_telemetry: Arc<RwLock<super::system_telemetry::SystemTelemetryDto>>,
+    pub(crate) alert_engine: Arc<Mutex<super::alerts::PerformanceAlertEngine>>,
     pub(crate) manage_menu: bool,
 }
 
@@ -149,36 +114,73 @@ impl RuntimeControl {
         let worker_auth = auth.clone();
         let (requests, request_rx) = mpsc::channel();
         let workspace = Arc::new(RwLock::new(None));
+        let universal_state = Arc::new(RwLock::new(UniversalStateDto::default()));
+        let runtime_perf = Arc::new(RwLock::new(RuntimePerfDto::default()));
+        let runtime_metrics = RuntimeMetrics::new();
+        let system_telemetry = Arc::new(RwLock::new(
+            super::system_telemetry::SystemTelemetryDto::default(),
+        ));
+        let telemetry_thread =
+            super::system_telemetry::start(worker_state.clone(), system_telemetry.clone());
+        let alert_engine = Arc::new(Mutex::new(super::alerts::PerformanceAlertEngine::default()));
         let worker_workspace = workspace.clone();
+        let worker_universal_state = universal_state.clone();
+        let worker_runtime_perf = runtime_perf.clone();
+        let worker_runtime_metrics = runtime_metrics.clone();
+        let panic_app = app.clone();
+        let panic_state = worker_state.clone();
+        let panic_universal_state = worker_universal_state.clone();
         let thread = thread::Builder::new()
             .name("fatomic-runtime".to_string())
             .spawn(move || {
-                run(
-                    app,
-                    worker_state,
-                    worker_auth,
-                    auth_service,
-                    overlay,
-                    request_rx,
-                    RuntimeOptions {
-                        workspace: worker_workspace,
-                        manage_menu,
-                    },
-                )
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run(
+                        app,
+                        worker_state,
+                        worker_auth,
+                        auth_service,
+                        overlay,
+                        request_rx,
+                        RuntimeOptions {
+                            workspace: worker_workspace,
+                            universal_state: worker_universal_state,
+                            runtime_perf: worker_runtime_perf,
+                            runtime_metrics: worker_runtime_metrics,
+                            system_telemetry,
+                            alert_engine,
+                            manage_menu,
+                        },
+                    )
+                }));
+                if let Err(payload) = result {
+                    report_worker_panic(
+                        &panic_app,
+                        &panic_state,
+                        &panic_universal_state,
+                        payload.as_ref(),
+                    );
+                }
             })
             .expect("failed to start runtime worker");
         Self {
             auth,
             state,
             thread: Mutex::new(Some(thread)),
+            telemetry_thread: Mutex::new(Some(telemetry_thread)),
             requests,
             workspace,
+            universal_state,
+            runtime_perf,
+            runtime_metrics,
         }
     }
 
     pub fn stop(&self) {
         self.state.cancel();
         if let Some(thread) = self.thread.lock().take() {
+            let _ = thread.join();
+        }
+        if let Some(thread) = self.telemetry_thread.lock().take() {
             let _ = thread.join();
         }
     }
@@ -227,6 +229,64 @@ impl RuntimeControl {
         reply_rx
             .recv_timeout(Duration::from_secs(2))
             .map_err(|_| "game eject timed out".to_string())?
+    }
+
+    pub fn get_universal_state(&self) -> Result<UniversalStateDto, String> {
+        self.auth.require_active()?;
+        Ok(self.universal_state.read().clone())
+    }
+
+    pub fn get_runtime_performance(&self) -> Result<RuntimePerfDto, String> {
+        self.auth.require_active()?;
+        Ok(self.runtime_perf.read().clone())
+    }
+
+    pub fn get_runtime_trace(&self) -> Result<Vec<RuntimeTraceEventDto>, String> {
+        self.auth.require_active()?;
+        Ok(self.runtime_metrics.trace_snapshot())
+    }
+
+    pub(crate) fn home_snapshot(&self) -> Result<HomeSnapshot, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::HomeSnapshot(reply_tx))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "home state timed out".to_string())?
+    }
+
+    pub(crate) fn set_home_player_action(
+        &self,
+        action: HomePlayerAction,
+        player: HomePlayerSelector,
+        enabled: bool,
+    ) -> Result<HomePlayerActions, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::HomePlayerAction(
+                action, player, enabled, reply_tx,
+            ))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "player action timed out".to_string())?
+    }
+
+    pub(crate) fn explorer_state(
+        &self,
+        request: ExplorerRequestDto,
+    ) -> Result<ExplorerStateDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::ExplorerState(request, reply_tx))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(3))
+            .map_err(|_| "explorer refresh timed out".to_string())?
     }
 
     pub fn get_workspace_nodes(

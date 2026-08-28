@@ -92,6 +92,62 @@ mod tests {
     }
 
     #[test]
+    fn scans_attributes_past_invalid_component_counts() {
+        let fake = FakeProcess::default();
+        let instance = 0x1000;
+        let component = 0x2000;
+        let entry = 0x3000;
+        let listing = 0x4000;
+        let filler_key = 0x5000;
+        let ability_key = 0x6000;
+        let ability_name = 0x7000;
+        let ability = listing + __ATTRIBUTE_SIZE * 4;
+        fake.set(instance + __ATTRIBUTE_COMPONENT_MAP, component);
+        fake.set(component, 0x2100_usize);
+        fake.set(component + 0x8, 0x2110_usize);
+        fake.set(0x2100, entry);
+        fake.set(entry, 0_u32);
+        fake.set(entry + 0x10, listing);
+        for index in 0..4 {
+            fake.set(listing + __ATTRIBUTE_SIZE * index, filler_key);
+        }
+        fake.set_bytes(filler_key + __ATTRIBUTE_KEY_NAME, b"Other");
+        fake.set(
+            filler_key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            5_u64,
+        );
+        fake.set(ability, ability_key);
+        fake.set(ability_key + __ATTRIBUTE_KEY_NAME, ability_name);
+        fake.set_bytes(ability_name, b"CurrentlyEquippedAbility");
+        fake.set(
+            ability_key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            24_u64,
+        );
+        fake.set_bytes(ability + __ATTRIBUTE_VALUE, b"Rapture");
+        fake.set(
+            ability + __ATTRIBUTE_VALUE + offsets::misc::STRING_LENGTH,
+            7_u64,
+        );
+
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .attribute_string("CurrentlyEquippedAbility")
+                .unwrap()
+                .as_deref(),
+            Some("Rapture")
+        );
+
+        fake.set(entry, 1_u32);
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .attribute_string("CurrentlyEquippedAbility")
+                .unwrap()
+                .as_deref(),
+            Some("Rapture")
+        );
+    }
+
+    #[test]
     fn rejects_overflowing_instance_addresses() {
         let fake = FakeProcess::default();
         let instance = Instance::new(&fake, usize::MAX);

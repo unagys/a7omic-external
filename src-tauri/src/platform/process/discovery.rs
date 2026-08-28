@@ -1,5 +1,4 @@
 use std::mem::size_of;
-
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W,
@@ -76,7 +75,7 @@ unsafe extern "system" fn enum_window(hwnd: HWND, parameter: LPARAM) -> windows:
 
     let mut title = [0u16; 256];
     let length = unsafe { GetWindowTextW(hwnd, &mut title) };
-    if length > 0 && wide(&title).eq_ignore_ascii_case("Roblox") {
+    if length > 0 && wide(&title) == state.title {
         state.hwnd = Some(hwnd);
         return false.into();
     }
@@ -86,11 +85,16 @@ unsafe extern "system" fn enum_window(hwnd: HWND, parameter: LPARAM) -> windows:
 
 struct WindowSearch {
     pid: u32,
+    title: String,
     hwnd: Option<HWND>,
 }
 
-pub(super) fn find_window(pid: u32) -> Option<HWND> {
-    let mut state = WindowSearch { pid, hwnd: None };
+pub(super) fn find_window(pid: u32, title: &str) -> Option<HWND> {
+    let mut state = WindowSearch {
+        pid,
+        title: title.to_string(),
+        hwnd: None,
+    };
     unsafe {
         let _ = EnumWindows(
             Some(enum_window),

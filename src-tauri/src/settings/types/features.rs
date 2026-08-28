@@ -160,7 +160,7 @@ impl Default for EspSettings {
         Self {
             enabled: false,
             names: false,
-            names_color: "#4E8CFF".to_string(),
+            names_color: "#FFFFFF".to_string(),
             ability_esp: false,
             ability_esp_keybind: 0,
             ability_esp_mode: FeatureMode::Toggle,

@@ -12,15 +12,17 @@ use crate::shared::math::Vec2;
 use super::EngineSession;
 
 impl EngineSession {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn update_violence_district(
         &mut self,
         settings: &ViolenceDistrictSettings,
         activity: UniversalActivity,
         input_allowed: bool,
         bounds: WindowBounds,
+        visibility_interval: std::time::Duration,
+        intent_max_age: std::time::Duration,
         now: Instant,
     ) -> Result<(UniversalStateDto, ViolenceDistrictStateDto), String> {
-        self.refresh_positions();
         let players = self.services.players.snapshot();
         let universal_settings = settings.universal();
         let universal = update_runtime(
@@ -28,12 +30,25 @@ impl EngineSession {
             &self.process_session.process,
             self.process_session.addresses.workspace,
             self.process_session.addresses.render_engine,
+            self.local_root_address,
             &players.players,
+            players.sequence,
+            players.updated_at_ms,
             self.local_position,
             &universal_settings,
+            0,
             activity,
             input_allowed,
+            input_allowed,
+            input_allowed,
+            false,
+            self.ping_ms,
+            self.ping_sampled_at,
             bounds,
+            visibility_interval,
+            intent_max_age,
+            intent_max_age / 2,
+            intent_max_age,
             now,
         )?;
         let state = self.violence_district.update(
@@ -62,11 +77,10 @@ impl EngineSession {
         settings: &ViolenceDistrictSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-        self.refresh_positions();
         let players = self.services.players.snapshot();
         let universal_settings = settings.universal();
         let mut frame = build_runtime_frame(
-            &self.universal,
+            &mut self.universal,
             &self.process_session.process,
             self.process_session.addresses.render_engine,
             &players.players,

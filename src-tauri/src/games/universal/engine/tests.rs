@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-
-use crate::settings::UniversalEspStyle;
+use std::sync::Arc;
 
 use super::*;
 
@@ -31,6 +30,10 @@ fn test_player() -> PlayerData {
         max_health: 100.0,
         distance: 25.0,
         visible: Some(true),
+        part_visibility: HashMap::from([
+            ("Head".to_string(), true),
+            ("HumanoidRootPart".to_string(), true),
+        ]),
         parts: HashMap::from([
             (
                 "Head".to_string(),
@@ -42,11 +45,15 @@ fn test_player() -> PlayerData {
             ),
             ("HumanoidRootPart".to_string(), Vec3::default()),
         ]),
+        part_addresses: HashMap::from([
+            ("Head".to_string(), 0x2000),
+            ("HumanoidRootPart".to_string(), 0x3000),
+        ]),
         ..Default::default()
     }
 }
 
-fn external_2_player() -> PlayerData {
+fn rig_player() -> PlayerData {
     let mut player = test_player();
     player.parts.extend(HashMap::from([
         (
@@ -160,36 +167,50 @@ fn external_2_player() -> PlayerData {
             },
         ),
     ]));
+    for name in player.parts.keys().cloned().collect::<Vec<_>>() {
+        let size = match name.as_str() {
+            "Head" => Vec3 {
+                x: 1.0,
+                y: 1.0,
+                z: 1.0,
+            },
+            "UpperTorso" => Vec3 {
+                x: 1.2,
+                y: 0.8,
+                z: 0.6,
+            },
+            "LowerTorso" => Vec3 {
+                x: 1.0,
+                y: 0.6,
+                z: 0.5,
+            },
+            "HumanoidRootPart" => Vec3 {
+                x: 1.0,
+                y: 1.0,
+                z: 0.5,
+            },
+            _ => Vec3 {
+                x: 0.35,
+                y: 0.55,
+                z: 0.35,
+            },
+        };
+        player.part_sizes.insert(name, size);
+    }
     player
 }
 
 #[test]
-fn external2_draws_part_silhouette_and_ignores_standard_decorations() {
-    let settings = UniversalSettings {
-        esp: UniversalEspSettings {
-            enabled: true,
-            style: UniversalEspStyle::External2,
-            box_enabled: false,
-            box_fill: true,
-            box_glow: true,
-            chams: true,
-            glow: true,
-            health_bar: false,
-            skeleton: true,
-            tracers: true,
-            sonar: true,
-            indicator: true,
-            name: false,
-            health_text: false,
-            distance: false,
-            weapons: false,
-            flags: false,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+fn aimbot_fov_renders_before_aimbot_activation() {
+    let mut settings = UniversalSettings::default();
+
+    settings.aimbot.enabled = false;
+    settings.aimbot.show_fov_circle = true;
+    settings.aimbot.fov = 175.0;
+    settings.silent_aim.show_fov_circle = false;
+
     let frame = build_frame(
-        &[external_2_player()],
+        &[],
         test_matrix(),
         test_bounds(),
         &settings,
@@ -197,48 +218,108 @@ fn external2_draws_part_silhouette_and_ignores_standard_decorations() {
         None,
     );
 
-    assert!(
-        frame
-            .commands
-            .iter()
-            .any(|command| matches!(command, DrawCommand::Line { .. }))
-    );
     assert!(frame.commands.iter().any(|command| matches!(
         command,
-        DrawCommand::FilledCircle { color, .. } if *color == [255, 90, 99, 176]
-    )));
-    assert!(frame.commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::Rect { color, thickness, .. }
-            if *color == [32, 32, 32, 232] && (*thickness - 1.0).abs() < 0.001
-    )));
-    assert!(frame.commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::FilledRect { color, .. } if *color == [53, 197, 107, 255]
-    )));
-    assert!(!frame.commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::Polygon { .. } | DrawCommand::Polyline { .. } | DrawCommand::Circle { .. }
+        DrawCommand::Circle { radius, .. } if (*radius - 175.0).abs() < 0.001
     )));
 }
 
 #[test]
-fn external2_does_not_fallback_to_a_red_box_when_limbs_are_missing() {
-    let settings = UniversalSettings {
+fn silent_aim_fov_renders_before_silent_aim_activation() {
+    let mut settings = UniversalSettings::default();
+
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.enabled = false;
+    settings.silent_aim.show_fov_circle = true;
+    settings.silent_aim.fov = 190.0;
+
+    let frame = build_frame(
+        &[],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Circle { radius, .. } if (*radius - 190.0).abs() < 0.001
+    )));
+}
+
+#[test]
+fn wallcheck_never_falls_back_to_white_rectangles() {
+    let mut settings = UniversalSettings {
         esp: UniversalEspSettings {
             enabled: true,
-            style: UniversalEspStyle::External2,
+            box_enabled: true,
+            wallcheck: true,
+            visible_color: "#202020".to_string(),
+            not_visible_color: "#FFFFFF".to_string(),
+            health_bar: false,
             name: false,
             health_text: false,
             distance: false,
             weapons: false,
-            flags: false,
             ..Default::default()
         },
         ..Default::default()
     };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let mut player = rig_player();
+    player.visible = Some(false);
+    player.part_visibility.extend(HashMap::from([
+        ("Head".to_string(), false),
+        ("UpperTorso".to_string(), false),
+        ("LowerTorso".to_string(), false),
+        ("HumanoidRootPart".to_string(), false),
+    ]));
+
     let frame = build_frame(
-        &[test_player()],
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(!frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Rect { .. } | DrawCommand::FilledRoundedRect { .. }
+    )));
+}
+
+#[test]
+fn wallcheck_does_not_glow_a_visible_player() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            wallcheck: true,
+            box_enabled: true,
+            skeleton: true,
+            health_bar: false,
+            name: false,
+            display_name: false,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            tracers: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[PlayerData {
+            visible: Some(true),
+            ..rig_player()
+        }],
         test_matrix(),
         test_bounds(),
         &settings,
@@ -247,14 +328,54 @@ fn external2_does_not_fallback_to_a_red_box_when_limbs_are_missing() {
     );
 
     assert!(
-        frame
-            .commands
-            .iter()
-            .any(|command| matches!(command, DrawCommand::FilledCircle { .. }))
+        frame.commands.is_empty(),
+        "visible wallcheck target leaked ESP commands: {:?}",
+        frame.commands
     );
+}
+
+#[test]
+fn wallcheck_does_not_glow_when_core_body_parts_are_visible() {
+    let mut player = rig_player();
+    player.visible = Some(false);
+    player.part_visibility.extend(HashMap::from([
+        ("Head".to_string(), false),
+        ("UpperTorso".to_string(), true),
+        ("LowerTorso".to_string(), true),
+        ("HumanoidRootPart".to_string(), true),
+    ]));
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            wallcheck: true,
+            box_enabled: true,
+            health_bar: false,
+            name: false,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
     assert!(!frame.commands.iter().any(|command| matches!(
         command,
-        DrawCommand::FilledRect { color, .. } if *color == [255, 90, 99, 176]
+        DrawCommand::FilledCircle { color, .. }
+            | DrawCommand::FilledRoundedRect { color, .. }
+            | DrawCommand::Polygon { color, .. }
+            if color[3] == 48 || color[3] == 176
     )));
 }
 
@@ -278,6 +399,7 @@ fn prediction_matches_the_recovered_axis_split() {
             z: 10.0,
         }),
         &settings,
+        0,
     );
 
     assert_eq!(
@@ -286,6 +408,397 @@ fn prediction_matches_the_recovered_axis_split() {
             x: 11.0,
             y: 19.2,
             z: 32.0,
+        }
+    );
+}
+
+#[test]
+fn username_and_display_name_share_one_clean_row() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            name: true,
+            display_name: true,
+            health_bar: false,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let labels = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::TextLine { segments, size, .. } => {
+                Some((segments[0].text.as_str(), *size))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(labels, vec![("Target · Target Display", 10.0)]);
+}
+
+#[test]
+fn esp_info_pills_share_one_aligned_row() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: true,
+            display_name: false,
+            health_bar: false,
+            health_text: true,
+            distance: true,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let labels = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::TextLine {
+                position,
+                segments,
+                size,
+                ..
+            } => Some((segments[0].text.as_str(), *position, *size)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        labels.iter().map(|label| label.0).collect::<Vec<_>>(),
+        vec!["80", "Target", "7m"]
+    );
+    assert!(labels.iter().all(|label| (label.2 - 10.0).abs() < 0.001));
+    assert!(labels.iter().all(|label| label.1.y == labels[0].1.y));
+    assert!(labels[0].1.x < labels[1].1.x && labels[1].1.x < labels[2].1.x);
+}
+
+#[test]
+fn esp_info_pills_keep_spacing_and_user_colors() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: true,
+            display_name: false,
+            health_bar: false,
+            health_text: true,
+            health_bar_color: "#2FD4B1".to_string(),
+            distance: true,
+            visible_color: "#FF3344".to_string(),
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let pills = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FilledRoundedRect {
+                min,
+                max,
+                radius,
+                color: [8, 9, 10, 232],
+            } => Some((*min, *max, *radius)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(pills.len(), 3);
+    assert!(
+        pills
+            .iter()
+            .all(|(min, max, radius)| (max.y - min.y - 18.0).abs() < 0.001
+                && (*radius - 9.0).abs() < 0.001
+                && min.y == pills[0].0.y
+                && max.y == pills[0].1.y)
+    );
+    assert!((pills[1].0.x - pills[0].1.x - 4.0).abs() < 0.001);
+    assert!((pills[2].0.x - pills[1].1.x - 4.0).abs() < 0.001);
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::FilledMesh {
+            color: [47, 212, 177, 255],
+            ..
+        }
+    )));
+    assert!(
+        frame
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                DrawCommand::TextLine { segments, .. } => Some(&segments[0].color),
+                _ => None,
+            })
+            .all(|color| *color == [255, 255, 255, 255])
+    );
+}
+
+#[test]
+fn username_pill_uses_the_cached_roblox_avatar() {
+    let user_id = 9_001;
+    crate::shared::avatar_cache::insert_test(crate::shared::frame::AvatarImage {
+        key: user_id,
+        width: 1,
+        height: 1,
+        pixels: std::sync::Arc::from([255, 255, 255, 255]),
+    });
+    let mut player = test_player();
+    player.user_id = Some(user_id);
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: true,
+            display_name: false,
+            health_bar: false,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::AvatarCircle {
+            image: Some(image),
+            ..
+        } if image.key == user_id
+    )));
+}
+
+#[test]
+fn weapon_keeps_own_pill_below_distance_row() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: false,
+            display_name: false,
+            health_bar: false,
+            health_text: false,
+            distance: true,
+            weapons: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let labels = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::TextLine { segments, size, .. } => {
+                Some((segments[0].text.as_str(), *size))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(labels, vec![("7m", 10.0), ("Unarmed", 10.0)]);
+}
+
+#[test]
+fn box_and_health_bar_have_crisp_outlines() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: true,
+            name: false,
+            display_name: false,
+            health_bar: true,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let box_outlines = frame
+        .commands
+        .iter()
+        .filter(|command| matches!(command, DrawCommand::Rect { .. }))
+        .count();
+    let health_layers = frame
+        .commands
+        .iter()
+        .filter(|command| matches!(command, DrawCommand::FilledRoundedRect { .. }))
+        .count();
+
+    assert_eq!(box_outlines, 2);
+    assert_eq!(health_layers, 3);
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Rect { color: [0, 0, 0, _], thickness, .. } if *thickness >= 2.5
+    )));
+}
+
+#[test]
+fn health_bar_hugs_the_leftmost_avatar_edge() {
+    let mut player = rig_player();
+    for name in ["LeftUpperArm", "LeftLowerArm", "LeftHand"] {
+        player.parts.get_mut(name).unwrap().x = -2.0;
+    }
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: false,
+            display_name: false,
+            health_bar: true,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let health_right = frame
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            DrawCommand::FilledRoundedRect {
+                max,
+                color: [0, 0, 0, 220],
+                ..
+            } => Some(max.x),
+            _ => None,
+        })
+        .unwrap();
+
+    assert!((health_right - 310.0).abs() < 0.001);
+}
+
+#[test]
+fn prediction_compensates_snapshot_age_but_caps_extrapolation() {
+    let settings = UniversalAimbotSettings {
+        prediction_enabled: true,
+        ..Default::default()
+    };
+    let velocity = Some(Vec3 {
+        x: 100.0,
+        ..Default::default()
+    });
+
+    assert_eq!(prediction_age_ms(1_000, 1_015), 15);
+    assert_eq!(prediction_age_ms(1_000, 2_000), 20);
+    assert_eq!(prediction_age_ms(0, 2_000), 0);
+    assert_eq!(
+        predict_aim_position(Vec3::default(), velocity, &settings, 50).x,
+        2.0
+    );
+}
+
+#[test]
+fn prediction_rejects_non_finite_velocity() {
+    let settings = UniversalAimbotSettings {
+        prediction_enabled: true,
+        prediction_time_x: 100.0,
+        ..Default::default()
+    };
+
+    assert_eq!(
+        predict_aim_position(
+            Vec3 {
+                x: 4.0,
+                ..Default::default()
+            },
+            Some(Vec3 {
+                x: f32::INFINITY,
+                ..Default::default()
+            }),
+            &settings,
+            10,
+        ),
+        Vec3 {
+            x: 4.0,
+            ..Default::default()
         }
     );
 }
@@ -309,6 +822,7 @@ fn fall_controls_have_real_prediction_effects() {
             dampen_fall_multiplier: 0.5,
             ..base.clone()
         },
+        0,
     );
     assert_eq!(dampened.y, -12.0);
 
@@ -320,6 +834,7 @@ fn fall_controls_have_real_prediction_effects() {
             fall_multiplier_value: 2.0,
             ..base.clone()
         },
+        0,
     );
     assert_eq!(multiplied.y, -12.0);
 
@@ -331,6 +846,7 @@ fn fall_controls_have_real_prediction_effects() {
             invert_fall_multiplier: 2.0,
             ..base.clone()
         },
+        0,
     );
     assert_eq!(inverted.y, -8.0);
 
@@ -346,12 +862,13 @@ fn fall_controls_have_real_prediction_effects() {
             invert_fall_multiplier: 2.0,
             ..base
         },
+        0,
     );
     assert_eq!(stacked.y, -12.0);
 }
 
 #[test]
-fn prediction_modes_match_recovered_percent_math() {
+fn legacy_prediction_math_stays_frozen_for_rollback_only() {
     assert_eq!(
         prediction_factors(
             20.0,
@@ -388,17 +905,6 @@ fn prediction_modes_match_recovered_percent_math() {
         ),
         (0.0, 0.0)
     );
-}
-
-#[test]
-fn bezier_tracer_keeps_exact_endpoints() {
-    let start = Vec2 { x: 10.0, y: 20.0 };
-    let end = Vec2 { x: 80.0, y: 120.0 };
-    let points = bezier_points(start, end, 0.7);
-
-    assert_eq!(points.len(), 17);
-    assert_eq!(points.first().copied(), Some(start));
-    assert_eq!(points.last().copied(), Some(end));
 }
 
 #[test]
@@ -447,10 +953,13 @@ fn blocked_triggerbot_does_not_consume_the_target_latch() {
         test_matrix(),
         test_bounds(),
         screen_center(test_bounds()),
+        None,
         &settings,
         true,
         false,
         false,
+        false,
+        Duration::from_millis(8),
         Instant::now(),
         1,
     );
@@ -466,6 +975,7 @@ fn aim_logic_switches_between_world_and_cursor_distance() {
     closest_cursor.address = 0x5678;
     let closest_player = ProjectedTarget {
         player: &closest_player,
+        bone: UniversalAimPart::Head,
         predicted_world: Vec3::default(),
         predicted_screen: Vec2::default(),
         screen_distance: 80.0,
@@ -473,6 +983,7 @@ fn aim_logic_switches_between_world_and_cursor_distance() {
     };
     let closest_cursor = ProjectedTarget {
         player: &closest_cursor,
+        bone: UniversalAimPart::Head,
         predicted_world: Vec3::default(),
         predicted_screen: Vec2::default(),
         screen_distance: 5.0,
@@ -540,7 +1051,7 @@ fn recovered_part_modes_support_r6_random_and_closest_part() {
 fn airpart_uses_vertical_velocity_threshold() {
     let mut player = test_player();
     player.root_velocity = Some(Vec3 {
-        y: 6.0,
+        y: 6.1,
         ..Default::default()
     });
     let target = project_target(
@@ -584,56 +1095,35 @@ fn camera_rotation_math_keeps_recovered_look_at_basis() {
 }
 
 #[test]
-fn esp_numeric_controls_change_the_generated_primitives() {
-    let settings = UniversalSettings {
+fn esp_line_uses_the_simple_fixed_origin_and_width() {
+    let mut settings = UniversalSettings {
         esp: UniversalEspSettings {
             enabled: true,
-            box_type: UniversalBoxType::Corner,
+            box_enabled: false,
             name: false,
             health_bar: false,
             distance: false,
             tracers: true,
-            tracer_origin: UniversalTracerOrigin::Custom,
-            tracer_thickness: 2.5,
-            origin_x: 0.25,
-            origin_y: 0.75,
-            sonar: true,
-            sonar_base_radius: 10.0,
-            sonar_pulse_multiplier: 2.0,
-            sonar_thickness: 3.0,
             ..Default::default()
         },
         ..Default::default()
     };
-    let state = UniversalStateDto {
-        updated_at_ms: 500,
-        ..Default::default()
-    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
 
     let frame = build_frame(
         &[test_player()],
         test_matrix(),
         test_bounds(),
         &settings,
-        &state,
+        &UniversalStateDto::default(),
         None,
     );
 
-    assert!(
-        !frame
-            .commands
-            .iter()
-            .any(|command| matches!(command, DrawCommand::Rect { .. }))
-    );
     assert!(frame.commands.iter().any(|command| matches!(
         command,
         DrawCommand::Line { start, thickness, .. }
-            if *start == Vec2 { x: 200.0, y: 450.0 } && (*thickness - 2.5).abs() < 0.001
-    )));
-    assert!(frame.commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::Circle { radius, thickness, .. }
-            if (*radius - 20.0).abs() < 0.001 && (*thickness - 3.0).abs() < 0.001
+            if *start == Vec2 { x: 400.0, y: 600.0 } && (*thickness - 1.0).abs() < 0.001
     )));
 }
 
@@ -643,7 +1133,7 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
     for position in player.parts.values_mut() {
         position.x = 20.0;
     }
-    let settings = UniversalSettings {
+    let mut settings = UniversalSettings {
         esp: UniversalEspSettings {
             enabled: true,
             indicator: true,
@@ -651,6 +1141,8 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
         },
         ..Default::default()
     };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
 
     let frame = build_frame(
         &[player],
@@ -663,4 +1155,506 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
 
     assert_eq!(frame.commands.len(), 1);
     assert!(matches!(frame.commands[0], DrawCommand::Polygon { .. }));
+}
+
+#[test]
+fn runtime_frame_keeps_the_visibility_enriched_snapshot() {
+    let mut raw = test_player();
+    raw.visible = None;
+    raw.part_visibility.clear();
+
+    let mut enriched = raw.clone();
+    enriched.visible = Some(false);
+    enriched.part_visibility.insert("Head".to_string(), false);
+
+    let engine = UniversalEngine {
+        render_players: Some(vec![enriched].into()),
+        ..Default::default()
+    };
+
+    let players = engine
+        .render_players
+        .as_deref()
+        .unwrap_or(std::slice::from_ref(&raw));
+
+    assert_eq!(players[0].visible, Some(false));
+    assert_eq!(players[0].part_visibility.get("Head"), Some(&false));
+}
+
+#[test]
+fn esp_waits_for_confirmed_occlusion() {
+    let mut player = test_player();
+    player.visible = None;
+    player.part_visibility.clear();
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            wallcheck: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert_eq!(count_esp_players(&[player], &settings.esp), 1);
+    assert!(frame.commands.is_empty());
+}
+
+#[test]
+fn combat_filters_make_health_optional_but_visibility_fail_closed() {
+    let mut player = test_player();
+    player.health = 0.0;
+    player.visible = None;
+    player.part_visibility.clear();
+
+    assert!(allowed(
+        &player,
+        Vec3::default(),
+        true,
+        true,
+        100.0,
+        false,
+        false,
+    ));
+    assert!(!allowed(
+        &player,
+        Vec3::default(),
+        true,
+        true,
+        100.0,
+        true,
+        false,
+    ));
+    assert!(!part_is_visible(&player, UniversalAimPart::Head));
+}
+
+#[test]
+fn visibility_segment_uses_oriented_box_geometry() {
+    let identity = Mat3 {
+        data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
+    let obstacle = VisibilityObb::fixture(
+        1,
+        1,
+        true,
+        Vec3 {
+            z: 5.0,
+            ..Default::default()
+        },
+        identity,
+        Vec3 {
+            x: 2.0,
+            y: 2.0,
+            z: 2.0,
+        },
+    );
+
+    assert!(segment_intersects_obb(
+        Vec3::default(),
+        Vec3 {
+            z: 10.0,
+            ..Default::default()
+        },
+        obstacle,
+    ));
+    assert!(!segment_intersects_obb(
+        Vec3 {
+            x: 3.0,
+            ..Default::default()
+        },
+        Vec3 {
+            x: 3.0,
+            z: 10.0,
+            ..Default::default()
+        },
+        obstacle,
+    ));
+}
+
+#[test]
+fn resolver_uses_five_sample_median_and_flags_spikes() {
+    let samples = VecDeque::from([
+        Vec3 {
+            x: 9.0,
+            y: 1.0,
+            z: 2.0,
+        },
+        Vec3 {
+            x: 10.0,
+            y: 1.0,
+            z: 2.0,
+        },
+        Vec3 {
+            x: 11.0,
+            y: 1.0,
+            z: 2.0,
+        },
+        Vec3 {
+            x: 12.0,
+            y: 1.0,
+            z: 2.0,
+        },
+        Vec3 {
+            x: 200.0,
+            y: 1.0,
+            z: 2.0,
+        },
+    ]);
+    let median = median_velocity(&samples);
+
+    assert_eq!(
+        median,
+        Vec3 {
+            x: 11.0,
+            y: 1.0,
+            z: 2.0
+        }
+    );
+    assert!(velocity_is_spike(
+        Vec3 {
+            x: 200.0,
+            ..Default::default()
+        },
+        median,
+    ));
+
+    let mut resolver = VelocityResolver::default();
+    let mut player = test_player();
+    for x in [9.0, 10.0, 11.0] {
+        player.root_velocity = Some(Vec3 {
+            x,
+            ..Default::default()
+        });
+        resolver.sample(std::slice::from_ref(&player));
+    }
+    player.root_velocity = Some(Vec3 {
+        x: 200.0,
+        ..Default::default()
+    });
+    resolver.sample(std::slice::from_ref(&player));
+    let resolved = resolver.resolved_players(&[player]);
+
+    assert_eq!(resolved[0].root_velocity.unwrap().x, 10.0);
+}
+
+#[test]
+fn aimbot_smoothness_is_independent_per_axis() {
+    let horizontal = smooth_axis_factor(true, 0.2, 1.0);
+    let vertical = smooth_axis_factor(true, 0.8, 1.0);
+
+    assert!(horizontal > vertical);
+    assert_eq!(smooth_axis_factor(false, 0.99, 1.5), 1.5);
+}
+
+#[test]
+fn aimbot_smoothing_keeps_the_same_trajectory_across_control_rates() {
+    let full = smooth_axis_factor_dt(true, 0.35, 1.0, Duration::from_millis(4));
+    let half = smooth_axis_factor_dt(true, 0.35, 1.0, Duration::from_millis(2));
+    let full_remaining = 1.0 - full;
+    let two_half_remaining = (1.0 - half).powi(2);
+
+    assert!((full - smooth_axis_factor(true, 0.35, 1.0)).abs() < 0.000_001);
+    assert!((full_remaining - two_half_remaining).abs() < 0.000_001);
+}
+
+#[test]
+fn visibility_work_only_runs_when_a_wallcheck_consumer_needs_it() {
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.wallcheck = false;
+    settings.silent_aim.wallcheck = false;
+    settings.triggerbot.wallcheck = false;
+    settings.esp.enabled = false;
+    settings.esp.wallcheck = false;
+
+    assert!(!visibility_required(
+        &settings,
+        UniversalActivity::default()
+    ));
+
+    settings.triggerbot.wallcheck = true;
+    assert!(!visibility_required(
+        &settings,
+        UniversalActivity::default()
+    ));
+    assert!(visibility_required(
+        &settings,
+        UniversalActivity {
+            triggerbot: true,
+            ..Default::default()
+        }
+    ));
+
+    settings.combat_v2.runtime_mode = UniversalCombatRuntimeMode::V2;
+    settings.triggerbot.wallcheck = false;
+    settings.combat_v2.trigger.targeting.wallcheck = true;
+    assert!(visibility_required(
+        &settings,
+        UniversalActivity {
+            triggerbot: true,
+            ..Default::default()
+        }
+    ));
+
+    settings.combat_v2.runtime_mode = UniversalCombatRuntimeMode::Shadow;
+    settings.combat_v2.trigger.targeting.wallcheck = false;
+    settings.triggerbot.wallcheck = true;
+    assert!(visibility_required(
+        &settings,
+        UniversalActivity {
+            triggerbot: true,
+            ..Default::default()
+        }
+    ));
+}
+
+#[test]
+fn trigger_hitbox_multiplier_expands_projected_bounds() {
+    let mut player = test_player();
+    player.parts.insert(
+        "LeftHand".to_string(),
+        Vec3 {
+            x: -1.0,
+            ..Default::default()
+        },
+    );
+    player.parts.insert(
+        "RightHand".to_string(),
+        Vec3 {
+            x: 1.0,
+            ..Default::default()
+        },
+    );
+    let crosshair = Vec2 { x: 470.0, y: 300.0 };
+
+    assert!(!trigger_hitbox_contains(
+        &player,
+        test_matrix(),
+        test_bounds(),
+        crosshair,
+        1.0,
+        0.0,
+    ));
+    assert!(trigger_hitbox_contains(
+        &player,
+        test_matrix(),
+        test_bounds(),
+        crosshair,
+        2.0,
+        0.0,
+    ));
+}
+
+#[test]
+fn silent_redirect_keeps_camera_rotation_unchanged() {
+    let rotation = Mat3 {
+        data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
+    let point = redirect_point(
+        Vec3::default(),
+        rotation,
+        Vec3 {
+            x: 3.0,
+            z: -4.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        point,
+        Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: -5.0
+        }
+    );
+    assert_eq!(rotation.data, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn mouse_hook_recursion_marker_is_ignored() {
+    assert!(hook_ignores(1, 0));
+    assert!(hook_ignores(0, __SYNTHETIC_MOUSE_MARKER));
+    assert!(!hook_ignores(0, 0));
+}
+
+#[test]
+fn silent_restore_rejects_reused_part_addresses_from_a_new_generation() {
+    let mut player = test_player();
+    player.key = PlayerKey {
+        player_address: player.address,
+        generation: 7,
+    };
+    player.character_address = 0x4000;
+
+    assert!(silent_identity_matches(
+        &[player.clone()],
+        player.key,
+        player.character_address,
+        0x2000,
+    ));
+    assert!(!silent_identity_matches(
+        &[PlayerData {
+            key: PlayerKey {
+                generation: 8,
+                ..player.key
+            },
+            ..player.clone()
+        }],
+        player.key,
+        player.character_address,
+        0x2000,
+    ));
+}
+
+#[test]
+fn silent_restore_stops_after_three_attempts_or_deadline() {
+    let now = Instant::now();
+
+    assert!(restore_retry_allowed(
+        1,
+        now,
+        now + Duration::from_millis(25)
+    ));
+    assert!(!restore_retry_allowed(
+        3,
+        now,
+        now + Duration::from_millis(25)
+    ));
+    assert!(!restore_retry_allowed(
+        1,
+        now,
+        now - Duration::from_millis(1)
+    ));
+}
+
+#[test]
+fn exact_scene_build_only_runs_in_the_present_path() {
+    let source = include_str!("esp.rs");
+    let update_start = source.find("pub(crate) fn update_runtime(").unwrap();
+    let frame_start = source.find("pub(crate) fn build_runtime_frame(").unwrap();
+    let frame_end = source.find("fn apply_exact_build(").unwrap();
+    let update = &source[update_start..frame_start];
+    let frame = &source[frame_start..frame_end];
+
+    assert!(!update.contains("exact_scene.build("));
+    assert_eq!(frame.matches("exact_scene.build(").count(), 1);
+}
+
+#[test]
+fn v2_overlay_draws_fov_prediction_and_selected_shape_from_real_telemetry() {
+    let mut settings = UniversalSettings::default();
+    settings.combat_v2.runtime_mode = UniversalCombatRuntimeMode::V2;
+    settings.combat_v2.aimbot.binding.enabled = true;
+    settings.combat_v2.aimbot.targeting.fov.circle_visible = true;
+    settings.combat_v2.aimbot.targeting.fov.unit = crate::settings::UniversalFovUnit::Pixels;
+    settings.combat_v2.aimbot.targeting.fov.radius = 123.0;
+    settings.combat_v2.aimbot.targeting.prediction.debug_point = true;
+    settings.combat_v2.trigger.binding.enabled = false;
+    settings.combat_v2.silent.binding.enabled = false;
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            frame_id: 41,
+            channel: Some(CombatTargetChannel::Aimbot),
+            current_screen_point: Some(Vec2 { x: 390.0, y: 300.0 }),
+            predicted_screen_point: Some(Vec2 { x: 420.0, y: 305.0 }),
+            trajectory_screen_points: vec![
+                Vec2 { x: 400.0, y: 300.0 },
+                Vec2 { x: 410.0, y: 290.0 },
+                Vec2 { x: 420.0, y: 305.0 },
+            ],
+            selected_shape_min: Some(Vec2 { x: 380.0, y: 270.0 }),
+            selected_shape_max: Some(Vec2 { x: 430.0, y: 340.0 }),
+            selected_shape_points: vec![
+                Vec2 { x: 400.0, y: 270.0 },
+                Vec2 { x: 430.0, y: 300.0 },
+                Vec2 { x: 400.0, y: 340.0 },
+                Vec2 { x: 380.0, y: 300.0 },
+            ],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let combat_frame = CombatFrame {
+        frame_id: 41,
+        timestamp_qpc: Duration::from_millis(1_000),
+        process: CombatProcessIdentity {
+            pid: 77,
+            generation: 4,
+            image_identity: 9,
+        },
+        settings_revision: 3,
+        world_sequence: 9,
+        world_timestamp_qpc: Duration::from_millis(1_000),
+        viewport_generation: 2,
+        viewport_anchor_mode: ViewportAnchorMode::Free,
+        viewport_timestamp_qpc: Duration::from_millis(1_000),
+        visibility_generation: 5,
+        visibility_timestamp_qpc: Duration::from_millis(1_000),
+        render_interval: Duration::from_millis(4),
+        control_interval: Duration::from_millis(4),
+        matrix: Mat4::default(),
+        bounds: test_bounds(),
+        anchor: Vec2 { x: 400.0, y: 300.0 },
+        crosshair_anchor: Vec2 { x: 400.0, y: 300.0 },
+        cursor_anchor: Some(Vec2 { x: 410.0, y: 310.0 }),
+        camera_position: Vec3::default(),
+        camera_forward: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        },
+        camera_address: 500,
+        camera_rotation: Mat3::default(),
+        local_position: Vec3::default(),
+        ping_ms: Some(40.0),
+        ping_timestamp_qpc: Some(Duration::from_millis(1_000)),
+        physical_mouse_down: false,
+        physical_events: Arc::from([]),
+        capabilities: CombatCapabilities::all(),
+        players: Arc::from([]),
+    };
+    let mut render = RenderFrame {
+        width: 800,
+        height: 600,
+        commands: Vec::new(),
+        exact_scene: None,
+    };
+
+    draw_combat_v2_overlay(&mut render, &combat_frame, &settings, &state);
+
+    assert!(render.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Circle { radius, .. } if (*radius - 123.0).abs() < 0.001
+    )));
+    assert_eq!(
+        render
+            .commands
+            .iter()
+            .filter(|command| matches!(command, DrawCommand::Line { .. }))
+            .count(),
+        7
+    );
+    assert!(
+        !render
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Rect { .. }))
+    );
+    assert!(
+        render
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::FilledCircle { .. }))
+    );
 }

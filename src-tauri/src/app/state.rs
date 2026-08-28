@@ -46,6 +46,7 @@ pub struct AffinityStatus {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct StreamproofStatus {
     pub menu: AffinityStatus,
+    pub notifications: AffinityStatus,
     pub overlay: AffinityStatus,
 }
 
@@ -54,6 +55,8 @@ pub struct AppStateDto {
     pub connection: ConnectionStatus,
     pub target_pid: Option<u32>,
     pub target_version: Option<String>,
+    pub target_path: Option<String>,
+    pub target_identity_verified: bool,
     pub target_universe_id: Option<u64>,
     pub target_place_id: Option<u64>,
     pub selected_game: Option<GameProfile>,
@@ -62,6 +65,7 @@ pub struct AppStateDto {
     pub menu_open: bool,
     pub error: Option<String>,
     pub settings: AppSettings,
+    pub(crate) settings_revision: u64,
     pub streamproof: StreamproofStatus,
 }
 
@@ -71,14 +75,17 @@ impl Default for AppStateDto {
             connection: ConnectionStatus::Searching,
             target_pid: None,
             target_version: None,
+            target_path: None,
+            target_identity_verified: false,
             target_universe_id: None,
             target_place_id: None,
             selected_game: None,
             profile_status: ProfileStatus::Idle,
             profile_error: None,
-            menu_open: true,
+            menu_open: false,
             error: None,
             settings: AppSettings::default(),
+            settings_revision: 0,
             streamproof: StreamproofStatus::default(),
         }
     }
@@ -114,6 +121,14 @@ impl SharedState {
         update(&mut self.inner.write())
     }
 
+    pub(crate) fn replace_settings(&self, settings: AppSettings) -> u64 {
+        self.update(|current| {
+            current.settings = settings;
+            current.settings_revision = current.settings_revision.wrapping_add(1).max(1);
+            current.settings_revision
+        })
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -143,5 +158,19 @@ mod tests {
 
         assert_eq!(state.selected_game, None);
         assert_eq!(state.profile_status, ProfileStatus::Idle);
+    }
+
+    #[test]
+    fn settings_revision_increments_monotonically() {
+        let state = SharedState::default();
+
+        assert_eq!(state.replace_settings(AppSettings::default()), 1);
+        assert_eq!(state.replace_settings(AppSettings::default()), 2);
+        assert_eq!(state.snapshot().settings_revision, 2);
+    }
+
+    #[test]
+    fn app_starts_with_the_menu_closed() {
+        assert!(!AppStateDto::default().menu_open);
     }
 }

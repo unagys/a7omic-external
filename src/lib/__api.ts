@@ -15,6 +15,8 @@ import type {
   player_mods_state_dto,
   ranked_tracker_state_dto,
   recorder_state_dto,
+  runtime_perf_dto,
+  runtime_trace_event_dto,
   settings_patch,
   universal_state_dto,
   violence_district_state_dto,
@@ -31,6 +33,24 @@ export async function get_app_state(): Promise<app_state_dto> {
 export async function get_auth_state(): Promise<auth_state_dto> {
 
   return invoke<auth_state_dto>("get_auth_state");
+
+}
+
+export async function get_runtime_performance(): Promise<runtime_perf_dto> {
+
+  return invoke<runtime_perf_dto>("get_runtime_performance");
+
+}
+
+export async function get_runtime_trace(): Promise<runtime_trace_event_dto[]> {
+
+  return invoke<runtime_trace_event_dto[]>("get_runtime_trace");
+
+}
+
+export async function restore_saved_login(): Promise<auth_state_dto> {
+
+  return invoke<auth_state_dto>("restore_saved_login");
 
 }
 
@@ -217,6 +237,12 @@ export async function listen_player_mods_state(callback: (state: player_mods_sta
 export async function listen_universal_state(callback: (state: universal_state_dto) => void): Promise<UnlistenFn> {
 
   return listen<universal_state_dto>("app://universal-state", ({ payload }) => callback(payload));
+
+}
+
+export async function listen_runtime_performance(callback: (state: runtime_perf_dto) => void): Promise<UnlistenFn> {
+
+  return listen<runtime_perf_dto>("app://runtime-performance", ({ payload }) => callback(payload));
 
 }
 

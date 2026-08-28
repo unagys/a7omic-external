@@ -9,7 +9,7 @@ export type anti_phantom_mode = "delay" | "suppress";
 export type combat_logic_mode = "modern" | "external_2";
 export type esp_layout = "combined" | "external_2";
 export type universal_aim_part = "head" | "humanoid_root_part" | "upper_torso" | "lower_torso" | "left_upper_arm" | "left_lower_arm" | "left_hand" | "right_upper_arm" | "right_lower_arm" | "right_hand" | "left_upper_leg" | "left_lower_leg" | "left_foot" | "right_upper_leg" | "right_lower_leg" | "right_foot" | "random" | "closest_part";
-export type universal_aiming_method = "memory" | "mouse";
+export type universal_output_mode = "mouse" | "camera_smooth" | "camera_snap";
 export type universal_aim_logic = "closest_player" | "closest_to_fov";
 export type universal_prediction_type = "linear" | "exponential";
 export type universal_prediction_math_mode = "multiply" | "divide";
@@ -245,17 +245,21 @@ export interface universal_aimbot_settings {
   keybind: number;
   mode: feature_mode;
   notify: boolean;
-  aiming_method: universal_aiming_method;
+  output_mode: universal_output_mode;
   aim_logic: universal_aim_logic;
   sticky_aim: boolean;
   dont_reacquire: boolean;
   team_check: boolean;
   wallcheck: boolean;
+  health_check: boolean;
   render_bots: boolean;
   fov: number;
   range: number;
+  smoothing_enabled: boolean;
   smoothness: number;
-  smoothness_multiplier: number;
+  smoothness_y: number;
+  sensitivity: number;
+  resolver: boolean;
   target_bone: universal_aim_part;
   airpart_enabled: boolean;
   air_target_bone: universal_aim_part;
@@ -285,10 +289,38 @@ export interface universal_aimbot_settings {
   shake_x: number;
   shake_y: number;
   show_fov_circle: boolean;
+  fov_filled: boolean;
   fov_color: string;
   fov_glow: boolean;
   fov_glow_color: string;
   fov_glow_thickness: number;
+}
+
+export interface universal_silent_aim_settings {
+  enabled: boolean;
+  keybind: number;
+  mode: feature_mode;
+  notify: boolean;
+  team_check: boolean;
+  wallcheck: boolean;
+  health_check: boolean;
+  sticky_aim: boolean;
+  render_bots: boolean;
+  range: number;
+  target_bone: universal_aim_part;
+  resolver: boolean;
+  prediction_enabled: boolean;
+  prediction_type: universal_prediction_type;
+  prediction_math_mode: universal_prediction_math_mode;
+  prediction_time_x: number;
+  prediction_time_y: number;
+  show_fov_circle: boolean;
+  fov: number;
+  fov_filled: boolean;
+  fov_color: string;
+  fov_glow: boolean;
+  fov_glow_color: string;
+  redirect_hold_ms: number;
 }
 
 export interface universal_triggerbot_settings {
@@ -297,6 +329,8 @@ export interface universal_triggerbot_settings {
   mode: feature_mode;
   notify: boolean;
   delay_ms: number;
+  release_ms: number;
+  hitbox_multiplier: number;
   fov: number;
   fov_check: boolean;
   threshold: number;
@@ -415,6 +449,7 @@ export interface universal_fastflag_settings {
 
 export interface universal_settings {
   aimbot: universal_aimbot_settings;
+  silent_aim: universal_silent_aim_settings;
   triggerbot: universal_triggerbot_settings;
   esp: universal_esp_settings;
   player_mods: universal_player_mods_settings;
@@ -433,7 +468,6 @@ export interface violence_district_combat_settings {
   attack_key: number;
   parry_key: number;
   skill_check_key: number;
-  cancel_repair_key: number;
 }
 
 export interface violence_district_object_esp_settings {
@@ -552,6 +586,8 @@ export interface streamproof_status {
 export interface app_state_dto {
   connection: connection_status;
   target_pid: number | null;
+  target_path?: string | null;
+  target_identity_verified?: boolean;
   target_version: string | null;
   selected_game: game_profile | null;
   profile_status: profile_status;
@@ -708,16 +744,65 @@ export interface player_mods_state_dto {
   updated_at_ms: number;
 }
 
+export interface viewport_sample_dto {
+  generation: number;
+  age_ms: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  anchor: vec2;
+  anchor_mode: "captured" | "free";
+}
+
+export interface world_snapshot_dto {
+  generation: number;
+  sampled_at_ms: number;
+  age_ms: number;
+  player_count: number;
+}
+
+export interface control_intent_dto {
+  generation: number;
+  channel: string;
+  viewport_generation: number;
+  world_generation: number;
+  age_ms: number;
+  dropped: boolean;
+}
+
 export interface universal_state_dto {
   active: boolean;
   input_allowed: boolean;
   wallcheck_supported: boolean;
+  visibility_capability: "scanning" | "ready" | "stale" | "overflow" | "unsupported";
+  visibility_generation: number;
+  visibility_age_ms: number | null;
+  viewport_generation: number;
+  viewport_age_ms: number | null;
+  world_generation: number;
+  world_age_ms: number | null;
+  output_intent_age_ms: number | null;
+  viewport_anchor_mode: "captured" | "free";
+  viewport_sample: viewport_sample_dto | null;
+  world_snapshot: world_snapshot_dto;
+  control_intent: control_intent_dto | null;
   aimbot_active: boolean;
   aimbot_status: string;
   aimbot_target: string | null;
+  aimbot_target_bone: universal_aim_part | null;
   aimbot_screen_distance: number | null;
   aimbot_prediction_point: vec2 | null;
   aimbot_input_result: string | null;
+  silent_aim_active: boolean;
+  silent_aim_status: string;
+  silent_aim_target: string | null;
+  silent_aim_redirect_point: vec3 | null;
+  silent_aim_transaction_phase: string;
+  silent_aim_input_replayed: boolean;
+  silent_aim_part_redirected: boolean;
+  silent_aim_restored: boolean;
+  silent_aim_restore_error: string | null;
   triggerbot_active: boolean;
   triggerbot_status: string;
   triggerbot_target: string | null;
@@ -728,6 +813,85 @@ export interface universal_state_dto {
   esp_status: string;
   esp_players: number;
   updated_at_ms: number;
+}
+
+export interface runtime_lane_dto {
+  samples: number;
+  p50_us: number;
+  p95_us: number;
+  p99_us: number;
+  deadline_misses: number;
+}
+
+export interface runtime_perf_dto {
+  refresh_hz: number;
+  control: runtime_lane_dto;
+  render: runtime_lane_dto;
+  maintenance: runtime_lane_dto;
+  present_interval: runtime_lane_dto;
+  present_fps: number;
+  dropped_frames: number;
+  coalesced_events: number;
+  viewport_anchor_mode: string;
+  viewport_generation: number;
+  viewport_age_ms: number | null;
+  trace_enabled: boolean;
+  trace_events_buffered: number;
+  updated_at_ms: number;
+}
+
+export type combat_v2_runtime_mode = "legacy" | "shadow" | "v2";
+
+export type combat_v2_drop_reason =
+  | "authentication_lost"
+  | "focus_lost"
+  | "frame_skew"
+  | "inactive"
+  | "input_blocked"
+  | "invalid_prediction"
+  | "invalid_process"
+  | "invalid_viewport"
+  | "menu_open"
+  | "missing_capability"
+  | "no_target"
+  | "projectile_no_solution"
+  | "projectile_unavailable"
+  | "trajectory_unverified"
+  | "viewport_stale"
+  | "visibility_stale"
+  | "world_stale";
+
+export type combat_v2_shadow_reason =
+  | "both_idle"
+  | "legacy_only"
+  | "match"
+  | "part_mismatch"
+  | "target_mismatch"
+  | "v2_dropped"
+  | "v2_only";
+
+export interface runtime_trace_event_dto {
+  sequence: number;
+  lane: string;
+  generation: number;
+  elapsed_us: number;
+  deadline_us: number;
+  viewport_generation: number;
+  viewport_age_ms: number | null;
+  world_generation: number;
+  world_age_ms: number | null;
+  anchor_mode: string | null;
+  target_locked: boolean | null;
+  target_bone: string | null;
+  aim_error_px: number | null;
+  intent_age_ms: number | null;
+  dropped: number;
+  coalesced: number;
+  combat_v2_mode: combat_v2_runtime_mode | null;
+  combat_v2_drop_reason: combat_v2_drop_reason | null;
+  shadow_aimbot: combat_v2_shadow_reason | null;
+  shadow_trigger: combat_v2_shadow_reason | null;
+  shadow_silent: combat_v2_shadow_reason | null;
 }
 
 export type violence_district_role = "lobby" | "survivor" | "killer" | "unknown";
@@ -757,6 +921,8 @@ export interface violence_district_state_dto {
   runtime_status: string;
   input_dispatched: boolean;
   game_state_observed: boolean;
+  world_status: string;
+  world_error: string | null;
   unavailable_reason: string | null;
   updated_at_ms: number;
 }
@@ -867,14 +1033,18 @@ export interface recorder_state_dto {
   event_count: number;
   death_count: number;
   bytes_written: number;
+  dropped_samples: number;
   video_running: boolean;
   error: string | null;
 }
 
 export interface config_entry_dto {
+  id: string;
   name: string;
-  profile: game_profile;
+  scope: "settings" | "universal" | "blade_ball" | "violence_district" | "bundle";
+  profile: game_profile | null;
   modified_at_ms: number;
   size: number;
+  version: number;
   auto_load: boolean;
 }

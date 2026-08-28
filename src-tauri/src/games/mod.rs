@@ -1,4 +1,5 @@
 pub(crate) mod bladeball;
+pub(crate) mod esp_geometry;
 pub(crate) mod hypershoot;
 pub(crate) mod registry;
 pub(crate) mod runtime;

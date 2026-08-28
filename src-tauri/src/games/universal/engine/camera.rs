@@ -12,6 +12,7 @@ pub(super) fn aim_camera(
     camera: CameraAccess<'_>,
     target: Vec3,
     smoothness: f32,
+    elapsed: Duration,
 ) -> Result<(), String> {
     if camera.address == 0 {
         return Err("current camera is unavailable".to_string());
@@ -32,16 +33,26 @@ pub(super) fn aim_camera(
         .ok_or_else(|| "target camera rotation is invalid".to_string())?;
     let smoothness = smoothness.clamp(0.0, 0.99);
     let raw_blend = (1.0 - smoothness).powi(4);
-    let blend = if smoothness > 0.0 {
+    let nominal_blend = if smoothness > 0.0 {
         raw_blend.max(0.01)
     } else {
         raw_blend
     };
+    let blend = time_normalized_factor(nominal_blend, elapsed);
     let rotation = matrix_from_quaternion(slerp(current, desired, blend));
     camera
         .process
         .write(camera.address + offsets::camera::ROTATION, &rotation)
         .map_err(string_error)
+}
+
+pub(super) fn time_normalized_factor(nominal_factor: f32, elapsed: Duration) -> f32 {
+    let nominal_factor = nominal_factor.clamp(0.0, 1.0);
+    if nominal_factor <= f32::EPSILON || nominal_factor >= 1.0 {
+        return nominal_factor;
+    }
+    let frames = (elapsed.as_secs_f32() / 0.004).clamp(0.0625, 12.5);
+    1.0 - (1.0 - nominal_factor).powf(frames)
 }
 
 pub(super) fn look_at_rotation(position: Vec3, target: Vec3) -> Option<Mat3> {
@@ -226,9 +237,6 @@ pub(super) fn count_esp_players(players: &[PlayerData], settings: &UniversalEspS
                 && (!settings.team_check || !player.teammate)
                 && (settings.render_bots || !player.bot)
                 && player.distance <= settings.max_distance
-                && (!settings.wallcheck
-                    || settings.wallcheck_action == UniversalWallcheckAction::Color
-                    || player.visible == Some(true))
         })
         .count()
 }

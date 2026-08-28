@@ -5,7 +5,14 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::AppSettings;
+use crate::shared::atomic_file::write_atomic;
 use crate::state::GameProfile;
+
+const __CONFIG_VERSION: u8 = 2;
+
+#[path = "v3.rs"]
+mod v3;
+pub use v3::*;
 
 #[path = "payload.rs"]
 mod payload;
@@ -13,10 +20,13 @@ use payload::*;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ConfigEntryDto {
+    pub id: String,
     pub name: String,
-    pub profile: GameProfile,
+    pub scope: ConfigScope,
+    pub profile: Option<GameProfile>,
     pub modified_at_ms: u64,
     pub size: u64,
+    pub version: u8,
     pub auto_load: bool,
 }
 
@@ -48,6 +58,7 @@ pub fn load_startup() -> AppSettings {
     }) {
         loaded.apply_to(&mut settings);
     }
+    let _ = load_v3_auto(&mut settings);
     settings
 }
 
@@ -83,6 +94,13 @@ pub fn list() -> Result<Vec<ConfigEntryDto>, String> {
             )?;
         }
     }
+    entries.sort_by(|left, right| {
+        right
+            .modified_at_ms
+            .cmp(&left.modified_at_ms)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    entries.extend(list_v3()?);
     entries.sort_by(|left, right| {
         right
             .modified_at_ms
@@ -130,10 +148,13 @@ fn collect_directory(
             .map(|value| value.as_millis() as u64)
             .unwrap_or_default();
         entries.push(ConfigEntryDto {
+            id: format!("{profile:?}:{name}"),
             name: name.to_string(),
-            profile,
+            scope: ConfigScope::from_profile(profile),
+            profile: Some(profile),
             modified_at_ms,
             size: metadata.len(),
+            version: __CONFIG_VERSION,
             auto_load: auto_profile == profile && auto_load.as_deref() == Some(name),
         });
     }
@@ -158,12 +179,12 @@ pub fn save(name: &str, profile: GameProfile, settings: &AppSettings) -> Result<
         }
     };
     let bytes = serde_json::to_vec_pretty(&ScopedConfigFile {
-        version: 1,
+        version: __CONFIG_VERSION,
         profile,
         payload,
     })
     .map_err(|error| error.to_string())?;
-    fs::write(path, bytes).map_err(|error| error.to_string())
+    write_atomic(&path, &bytes)
 }
 
 pub fn load(name: &str, profile: GameProfile) -> Result<LoadedConfig, String> {
@@ -186,6 +207,7 @@ pub fn load(name: &str, profile: GameProfile) -> Result<LoadedConfig, String> {
 fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfig, String> {
     crate::games::require_available(fallback_profile)?;
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let raw = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
     if let Ok(file) = serde_json::from_slice::<ScopedConfigFile>(&bytes) {
         let payload_matches = matches!(
             (&file.profile, &file.payload),
@@ -196,13 +218,20 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
                     ConfigPayload::ViolenceDistrict(_)
                 )
         );
-        if file.version != 1 || !payload_matches {
+        if !matches!(file.version, 1 | __CONFIG_VERSION) || !payload_matches {
             return Err("config profile payload is invalid".to_string());
         }
-        return Ok(LoadedConfig {
+        let mut loaded = LoadedConfig {
             profile: file.profile,
             payload: file.payload,
-        });
+        };
+        loaded.migrate_runtime_v2(
+            raw.as_ref()
+                .and_then(|value| value.pointer("/payload/settings/aimbot")),
+            raw.as_ref()
+                .and_then(|value| value.pointer("/payload/settings/aim")),
+        );
+        return Ok(loaded);
     }
     if let Ok(file) = serde_json::from_slice::<LegacyConfigFile>(&bytes) {
         let payload = match file.profile {
@@ -217,10 +246,17 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
                 return Err("game profile is unavailable".to_string());
             }
         };
-        return Ok(LoadedConfig {
+        let mut loaded = LoadedConfig {
             profile: file.profile,
             payload,
-        });
+        };
+        loaded.migrate_runtime_v2(
+            raw.as_ref()
+                .and_then(|value| value.pointer("/settings/universal/aimbot")),
+            raw.as_ref()
+                .and_then(|value| value.pointer("/settings/violence_district/aim")),
+        );
+        return Ok(loaded);
     }
     serde_json::from_slice::<AppSettings>(&bytes)
         .map(|settings| {
@@ -236,10 +272,17 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
                     unreachable!("unavailable profiles cannot be config fallbacks")
                 }
             };
-            LoadedConfig {
+            let mut loaded = LoadedConfig {
                 profile: fallback_profile,
                 payload,
-            }
+            };
+            loaded.migrate_runtime_v2(
+                raw.as_ref()
+                    .and_then(|value| value.pointer("/universal/aimbot")),
+                raw.as_ref()
+                    .and_then(|value| value.pointer("/violence_district/aim")),
+            );
+            loaded
         })
         .map_err(|error| format!("invalid config: {error}"))
 }

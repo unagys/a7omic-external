@@ -14,35 +14,18 @@ pub(crate) fn cursor_position(hwnd: HWND) -> Option<Vec2> {
     })
 }
 
-pub(crate) fn bezier_points(start: Vec2, end: Vec2, tension: f32) -> Vec<Vec2> {
-    let tension = tension.clamp(0.0, 1.0);
-    let control = Vec2 {
-        x: start.x + (end.x - start.x) * tension,
-        y: start.y + (end.y - start.y) * (1.0 - tension),
-    };
-    (0..=16)
-        .map(|index| {
-            let t = index as f32 / 16.0;
-            let inverse = 1.0 - t;
-            Vec2 {
-                x: inverse * inverse * start.x + 2.0 * inverse * t * control.x + t * t * end.x,
-                y: inverse * inverse * start.y + 2.0 * inverse * t * control.y + t * t * end.y,
-            }
-        })
-        .collect()
-}
-
 pub(crate) fn push_text(
     commands: &mut Vec<DrawCommand>,
     position: Vec2,
     text: String,
     color: [u8; 4],
     centered: bool,
+    size: f32,
 ) {
     commands.push(DrawCommand::TextLine {
         position,
         segments: vec![TextSegment { text, color }],
-        size: 13.0,
+        size,
         font: TextFont::InterMedium,
         centered,
     });

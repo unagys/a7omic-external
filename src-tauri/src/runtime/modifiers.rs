@@ -2,13 +2,15 @@ use super::*;
 
 pub(super) struct ModifierContext<'a> {
     pub(super) app: &'a AppHandle,
-    pub(super) state: &'a SharedState,
     pub(super) auth: &'a AuthControl,
     pub(super) active: &'a mut EngineSession,
     pub(super) active_game: &'a Option<Box<dyn GameRuntime>>,
     pub(super) capabilities: GameCapabilities,
     pub(super) universal_player_mods: &'a PlayerModsSettings,
+    pub(super) settings: &'a AppSettings,
+    pub(super) cadence: RuntimeCadence,
     pub(super) game_active: bool,
+    pub(super) urgent: bool,
     pub(super) target_focused: bool,
     pub(super) menu_focused: bool,
     pub(super) now: Instant,
@@ -18,18 +20,21 @@ pub(super) struct ModifierContext<'a> {
     pub(super) last_fastflags: &'a mut FastFlagStateDto,
     pub(super) last_fastflag_update: &'a mut Instant,
     pub(super) last_fastflag_emit: &'a mut Instant,
+    pub(super) active_fastflags: &'a mut FastFlagSettings,
 }
 
 pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     let ModifierContext {
         app,
-        state,
         auth,
         active,
         active_game,
         capabilities,
         universal_player_mods,
+        settings,
+        cadence,
         game_active,
+        urgent,
         target_focused,
         menu_focused,
         now,
@@ -39,18 +44,37 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         last_fastflags,
         last_fastflag_update,
         last_fastflag_emit,
+        active_fastflags,
     } = context;
     if !auth.is_active() {
         active.clear_combat_input();
         active.clear_universal_input();
         *last_player_mods = active.restore_player_mods();
         *last_fastflags = active.restore_fastflags();
+        *active_fastflags = FastFlagSettings::default();
         let _ = app.emit("app://player-mods-state", &last_player_mods);
         let _ = app.emit("app://fastflags-state", &last_fastflags);
         return false;
     }
+    if urgent {
+        return true;
+    }
 
-    if now.duration_since(*last_player_mods_update) >= Duration::from_millis(16) {
+    let profile_player_mods = if capabilities.universal_tools {
+        universal_player_mods.clone()
+    } else {
+        active_game
+            .as_ref()
+            .map(|game| game.player_mods(settings))
+            .unwrap_or_default()
+    };
+    let player_mods_interval =
+        if profile_player_mods.fly_enabled || profile_player_mods.spinbot_enabled {
+            cadence.control_interval(false, true, false, None)
+        } else {
+            Duration::from_millis(50)
+        };
+    if now.duration_since(*last_player_mods_update) >= player_mods_interval {
         *last_player_mods_update = now;
         let movement_keys = MovementKeys {
             forward: target_focused && key_down(0x57),
@@ -59,15 +83,6 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             right: target_focused && key_down(0x44),
             up: target_focused && key_down(0x20),
             down: target_focused && key_down(0x10),
-        };
-        let current_settings = state.read(|current| current.settings.clone());
-        let profile_player_mods = if capabilities.universal_tools {
-            universal_player_mods.clone()
-        } else {
-            active_game
-                .as_ref()
-                .map(|game| game.player_mods(&current_settings))
-                .unwrap_or_default()
         };
         let next_player_mods = active.update_player_mods_profile(
             &profile_player_mods,
@@ -84,23 +99,41 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             let _ = app.emit("app://player-mods-state", &last_player_mods);
         }
     }
-    if now.duration_since(*last_fastflag_update) >= Duration::from_millis(100) {
+    let profile_fastflags = active_game
+        .as_ref()
+        .map(|game| game.fastflags(settings))
+        .unwrap_or_default();
+    let fastflags_changed = profile_fastflags != *active_fastflags;
+    if fastflags_changed || now.duration_since(*last_fastflag_update) >= Duration::from_secs(5) {
         if !auth.is_active() {
             active.clear_combat_input();
             active.clear_universal_input();
             *last_player_mods = active.restore_player_mods();
             *last_fastflags = active.restore_fastflags();
+            *active_fastflags = FastFlagSettings::default();
             let _ = app.emit("app://player-mods-state", &last_player_mods);
             let _ = app.emit("app://fastflags-state", &last_fastflags);
             return false;
         }
         *last_fastflag_update = now;
-        let current_settings = state.read(|current| current.settings.clone());
-        let profile_fastflags = active_game
-            .as_ref()
-            .map(|game| game.fastflags(&current_settings))
-            .unwrap_or_default();
         *last_fastflags = active.update_fastflags_profile(&profile_fastflags, now);
+        *active_fastflags = profile_fastflags;
+        if fastflags_changed
+            && settings.application.notifications.enabled
+            && settings.application.notifications.fflags_applied
+        {
+            let _ = crate::app::notifications::show_notice(
+                app,
+                crate::app::notifications::TestNotificationDto {
+                    title: "FFlags updated".to_string(),
+                    description: if last_fastflags.last_error.is_some() {
+                        "Apply failed; check the FFlags status page".to_string()
+                    } else {
+                        "Active preset state was applied".to_string()
+                    },
+                },
+            );
+        }
     }
     if now.duration_since(*last_fastflag_emit) >= Duration::from_millis(500) {
         *last_fastflag_emit = now;

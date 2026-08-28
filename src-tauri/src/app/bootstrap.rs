@@ -1,17 +1,23 @@
 use tauri::webview::Color;
-use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
 
+use super::bootstrap_health::BootstrapHealth;
 use super::commands::*;
 use super::notifications::{NotificationQueue, start_notification_test_server};
+use super::single_instance::SingleInstance;
+use super::v2_home::*;
+use super::web_bridge::start_web_bridge;
 use super::windows::{
-    SingleInstance, V2DockState, apply_stealth, apply_streamproof, is_v2_dock,
-    start_v2_dock_visibility,
+    V2DockState, apply_stealth, apply_streamproof, is_v2_dock, start_v2_dock_visibility,
 };
 use crate::auth_services::{AuthControl, AuthService};
 use crate::runtime::RuntimeControl;
 use crate::state::SharedState;
 
 pub(crate) fn run() {
+    let Ok(bootstrap_health) = BootstrapHealth::from_env() else {
+        return;
+    };
     let Some(single_instance) = SingleInstance::acquire() else {
         return;
     };
@@ -25,12 +31,13 @@ pub(crate) fn run() {
         .manage(state.clone())
         .manage(auth.clone())
         .manage(auth_service.clone())
+        .manage(bootstrap_health)
         .manage(notification_queue.clone())
         .manage(v2_dock_state.clone())
         .setup(move |app| {
             let notification_width = 275.0;
             let notification_height = 62.0;
-            let (notification_x, notification_y, notification_scale) = app
+            let (notification_x, notification_y) = app
                 .primary_monitor()?
                 .map(|monitor| {
                     let work_area = monitor.work_area();
@@ -40,10 +47,9 @@ pub(crate) fn run() {
                             - notification_width
                             - 20.0,
                         work_area.position.y as f64 / scale + 20.0,
-                        scale,
                     )
                 })
-                .unwrap_or((20.0, 20.0, 1.0));
+                .unwrap_or((20.0, 20.0));
             let notifications = WebviewWindowBuilder::new(
                 app,
                 "notifications",
@@ -62,7 +68,7 @@ pub(crate) fn run() {
             .visible(false)
             .build()?;
             notifications
-                .set_ignore_cursor_events(true)
+                .set_ignore_cursor_events(false)
                 .map_err(|error| format!("notification cursor setup failed: {error}"))?;
             let notification_affinity = crate::platform::streamproof::apply(&notifications, true);
             if !notification_affinity.applied {
@@ -74,16 +80,8 @@ pub(crate) fn run() {
                 )
                 .into());
             }
-            let notification_position = PhysicalPosition::new(
-                (notification_x * notification_scale).round() as i32,
-                (notification_y * notification_scale).round() as i32,
-            );
             #[cfg(debug_assertions)]
-            start_notification_test_server(
-                app.handle().clone(),
-                notification_queue.clone(),
-                notification_position,
-            );
+            start_notification_test_server(app.handle().clone(), notification_queue.clone());
             let overlay = WindowBuilder::new(app, "overlay")
                 .title("Fatomic Overlay")
                 .inner_size(1.0, 1.0)
@@ -102,6 +100,8 @@ pub(crate) fn run() {
             apply_streamproof(app.handle(), &state);
             apply_stealth(&state);
             if v2_dock && let Some(menu) = menu {
+                menu.set_ignore_cursor_events(true)
+                    .map_err(|error| format!("v2 cursor setup failed: {error}"))?;
                 start_v2_dock_visibility(menu, state.clone(), v2_dock_state.clone());
             }
             app.manage(RuntimeControl::start(
@@ -112,15 +112,30 @@ pub(crate) fn run() {
                 overlay,
                 !v2_dock,
             ));
+            start_web_bridge(app.handle().clone())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            get_esp_preview_avatar,
+            get_esp_preview_scene,
+            get_universal_state,
+            get_runtime_performance,
+            get_runtime_trace,
+            get_v2_boot_state,
             get_v2_home_state,
+            get_v2_explorer_state,
+            set_v2_player_action,
+            update_v2_home_mods,
             get_auth_state,
+            report_launch_ready,
+            restore_saved_login,
             login_with_license,
             sign_out,
+            clear_saved_login,
+            clear_private_data,
             update_settings,
+            reset_settings,
             set_menu_open,
             list_game_profiles,
             select_game_profile,
@@ -128,9 +143,12 @@ pub(crate) fn run() {
             eject_game,
             list_configs,
             save_config,
+            preview_config,
             load_config,
             delete_config,
             set_config_auto_load,
+            import_config,
+            export_config,
             scan_workspace,
             get_workspace_nodes,
             export_workspace_dump,
@@ -138,7 +156,11 @@ pub(crate) fn run() {
             stop_gameplay_recording,
             get_gameplay_recorder_state,
             take_test_notifications,
+            show_notification_window,
+            hide_notification_window,
             finish_v2_loading,
+            sync_v2_window,
+            sync_v2_hit_regions,
             shutdown,
         ])
         .on_window_event(|window, event| {

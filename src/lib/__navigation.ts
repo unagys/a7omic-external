@@ -1,7 +1,7 @@
 import type { icon_name } from "../components/__icon";
 import type { game_profile } from "./__types";
 
-export type panel_key = "game_selector" | "universal_aimbot" | "universal_triggerbot" | "universal_esp" | "universal_player_mods" | "universal_fastflags" | "vd_overview" | "vd_survivor" | "vd_killer" | "vd_aim" | "vd_visuals" | "vd_player" | "vd_lab" | "autoparry" | "source_parity" | "triggerbot" | "ability_triggerbot" | "auto_spam" | "manual_spam" | "ball_stats" | "esp" | "player_mods" | "fastflags" | "ranked_tracker" | "settings" | "configs" | "workspace_debug" | "design_playground";
+export type panel_key = "game_selector" | "universal_aimbot" | "universal_silent_aim" | "universal_triggerbot" | "universal_esp" | "universal_player_mods" | "universal_fastflags" | "vd_overview" | "vd_survivor" | "vd_killer" | "vd_aim" | "vd_visuals" | "vd_player" | "vd_lab" | "autoparry" | "source_parity" | "triggerbot" | "ability_triggerbot" | "auto_spam" | "manual_spam" | "ball_stats" | "esp" | "player_mods" | "fastflags" | "ranked_tracker" | "settings" | "configs" | "workspace_debug" | "design_playground";
 
 export interface navigation_item {
   description: string;
@@ -26,6 +26,7 @@ export const __universal_navigation: readonly navigation_item[] = [
 
   __selector,
   { description: "Crosshair targeting, prediction, smoothing, and FOV", group: "Combat", icon: "target", id: "universal_aimbot", label: "Aimbot" },
+  { description: "Transactional click redirection with guaranteed restoration", group: "Combat", icon: "mouse_click", id: "universal_silent_aim", label: "Silent Aim" },
   { description: "One-shot crosshair trigger with delay and hitchance", group: "Combat", icon: "mouse_click", id: "universal_triggerbot", label: "Triggerbot" },
   { description: "Generic player boxes, labels, skeletons, and tracers", group: "Visual", icon: "visuals", id: "universal_esp", label: "ESP" },
   { description: "Bound movement, FOV, noclip, fly, and spin controls", group: "Modifications", icon: "user", id: "universal_player_mods", label: "Player Mods" },

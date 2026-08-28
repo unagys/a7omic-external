@@ -2,6 +2,8 @@ use super::*;
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -37,5 +39,44 @@ mod tests {
 
         assert!(rotated.data[0].abs() < 0.001);
         assert!((rotated.data[2] - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn static_mods_verify_periodically_instead_of_rewriting_every_frame() {
+        let now = Instant::now();
+        let settings = PlayerModsSettings {
+            walkspeed_enabled: true,
+            noclip_enabled: true,
+            ..Default::default()
+        };
+
+        let steady = mod_demand(
+            &settings,
+            &settings,
+            Some(now),
+            now + Duration::from_millis(16),
+        );
+        let verify = mod_demand(
+            &settings,
+            &settings,
+            Some(now),
+            now + Duration::from_millis(500),
+        );
+
+        assert!(!steady.static_due);
+        assert!(!steady.noclip_due);
+        assert!(verify.static_due);
+        assert!(verify.noclip_due);
+    }
+
+    #[test]
+    fn fly_and_spin_keep_the_dynamic_lane_active() {
+        let now = Instant::now();
+        let settings = PlayerModsSettings {
+            fly_enabled: true,
+            ..Default::default()
+        };
+
+        assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
     }
 }

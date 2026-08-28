@@ -148,11 +148,18 @@ fn external2_cooldown_repeats_q_until_clear_then_parries() {
 }
 
 #[test]
-fn external2_source_distance_wins_over_curve_hold() {
+fn modern_source_distance_still_wins_over_legacy_curve_hold() {
     assert!(!hold_source_curve(true, true, true));
     assert!(hold_source_curve(true, true, false));
     assert!(!hold_source_curve(false, true, false));
     assert!(!hold_source_curve(true, false, false));
+}
+
+#[test]
+fn external2_curve_rejection_holds_inside_source_distance() {
+    assert!(hold_external2_curve(true, true));
+    assert!(!hold_external2_curve(true, false));
+    assert!(!hold_external2_curve(false, true));
 }
 
 #[test]
@@ -292,7 +299,7 @@ fn external2_source_motion_uses_the_physical_sample() {
 }
 
 #[test]
-fn external2_random_multiplier_stays_stable_for_one_generation() {
+fn curve_multiplier_sampling_matches_each_source_mode() {
     let mut engine = AutoParryEngine {
         rng_state: 1,
         ..Default::default()
@@ -305,13 +312,15 @@ fn external2_random_multiplier_stays_stable_for_one_generation() {
 
     let first = engine.ensure_curve_multiplier(&settings, true);
     let repeated = engine.ensure_curve_multiplier(&settings, true);
-    engine.arm_next_pass(30.0);
-    let second = engine.ensure_curve_multiplier(&settings, true);
+    engine.reset_generation();
+    let external2_first = engine.sample_external2_curve_multiplier(&settings, true);
+    let external2_second = engine.sample_external2_curve_multiplier(&settings, true);
 
     assert_eq!(first, repeated);
-    assert_ne!(first, second);
+    assert_ne!(external2_first, external2_second);
     assert!((0.61..=1.46).contains(&first));
-    assert!((0.61..=1.46).contains(&second));
+    assert!((0.61..=1.46).contains(&external2_first));
+    assert!((0.61..=1.46).contains(&external2_second));
     engine.reset_generation();
     assert_eq!(
         engine.ensure_curve_multiplier(&settings, false),
@@ -411,17 +420,11 @@ fn target_attribute_is_re_resolved_within_one_hundred_microseconds() {
 }
 
 #[test]
-fn highlighted_zoomies_fallback_never_overrides_a_real_ball_marker() {
-    assert!(fallback_ball_marker(None, Some(0x1000), Some(0x2000)));
-    assert!(!fallback_ball_marker(
-        Some(0x3000),
-        Some(0x1000),
-        Some(0x2000)
-    ));
-    assert!(!fallback_ball_marker(None, None, Some(0x2000)));
-    assert!(!fallback_ball_marker(None, Some(0x1000), None));
-    assert!(!allow_highlight_target(Some(0x3000)));
-    assert!(allow_highlight_target(None));
+fn real_ball_marker_requires_a_true_real_ball_attribute() {
+    assert!(valid_real_ball_marker(Some(0x3000), true));
+    assert!(!valid_real_ball_marker(Some(0x3000), false));
+    assert!(!valid_real_ball_marker(None, true));
+    assert!(!valid_real_ball_marker(None, false));
 }
 
 #[test]

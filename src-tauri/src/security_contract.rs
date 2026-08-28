@@ -12,6 +12,8 @@ fn tauri_commands_keep_server_side_auth_gates() {
     let source = include_str!("app/commands.rs");
     for command in [
         "get_app_state",
+        "get_esp_preview_avatar",
+        "get_esp_preview_scene",
         "update_settings",
         "set_menu_open",
         "list_game_profiles",
@@ -127,8 +129,9 @@ fn game_services_have_direct_domain_ownership() {
     let root = include_str!("lib.rs");
     assert!(bladeball_esp.contains("pub fn build_frame("));
     assert!(universal_esp.contains("pub(crate) fn build_runtime_frame("));
-    assert!(runtime.contains("active.update_players(&settings)"));
-    assert!(runtime.contains("game.render(active, &settings, bounds)"));
+    assert!(runtime.contains("active.request_player_scan(settings.as_ref())"));
+    assert!(!runtime.contains("active.update_players(settings.as_ref())"));
+    assert!(runtime.contains(".scene(active, settings.as_ref(), bounds)"));
     assert!(!runtime.contains("GameProfile::"));
     assert!(!root.contains("external_services"));
 }
@@ -174,6 +177,7 @@ fn runtime_and_shared_boundaries_remain_fail_closed() {
     let runtime = include_str!("runtime/run.rs");
     let gameplay = include_str!("runtime/gameplay.rs");
     let requests = include_str!("runtime/requests.rs");
+    let cadence = include_str!("runtime/cadence.rs");
     let input_gate = section(
         gameplay,
         "let input_allowed = auth.is_active()",
@@ -189,7 +193,10 @@ fn runtime_and_shared_boundaries_remain_fail_closed() {
         "fn runtime_sleep_interval(",
     );
     assert!(poll.contains("local_target: bool"));
-    assert!(poll.contains("combat_active && local_target"));
+    assert!(poll.contains("ball_tti_ms: Option<f32>"));
+    assert!(poll.contains("real_ball || local_target"));
+    assert!(cadence.contains("tti < 40.0"));
+    assert!(cadence.contains("tti <= 150.0"));
 
     let heartbeat = include_str!("shared/ball_pos_heartbeat.rs");
     assert!(runtime.contains("BallPosHeartbeat::new"));
@@ -404,6 +411,7 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     );
     assert!(build.contains("[string]$NextServerSpkiB64"));
     assert!(build.contains("[string]$ReleaseTagSignerFingerprint"));
+    assert!(build.contains("$env:A7MC_AUTH_BODY_VERSION = '2'"));
     assert!(!build.contains("[string]$NextServerSpkiB64 = ''"));
     assert!(build.contains("assets/a7mc/releases/$BuildId/core.bin"));
     assert!(!build.contains("$bun x tauri"));
@@ -443,7 +451,20 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(archive.contains("archive contains missing, nested, or unexpected files"));
 
     let build_rs = include_str!("../build/support.rs");
-    assert!(build_rs.contains("const REQUIRED: [&str; 7]"));
+    assert!(build_rs.contains("const RUNTIME_REQUIRED: [&str; 9]"));
+    assert!(build_rs.contains("const RELEASE_REQUIRED: [&str; 2]"));
+    assert!(build_rs.contains("A7MC_AUTH_BODY_VERSION must be 1, 2, or 3"));
+    assert!(build_rs.contains("release builds require A7MC auth body version 3"));
+    assert!(build_rs.contains("release builds require an explicit A7MC Windows publisher policy"));
+    assert!(build_rs.contains("free publisher mode cannot use an Authenticode signing identity"));
+    assert!(
+        build_rs.contains("trusted publisher mode requires the signing identity and timestamp URL")
+    );
+    assert!(build_rs.contains("Fatomic builds require runtime auth purpose"));
+    assert!(build_rs.contains("release builds require an explicit A7MC auth body version"));
+    assert!(build_rs.contains("A7MC_AUTH_RELEASE_ID"));
+    assert!(build_rs.contains("A7MC_CLIENT_RELEASE_ID"));
+    assert!(build_rs.contains("A7MC_AUTH_BINDING_HASH_B64"));
     assert!(build_rs.contains("\"A7MC_SERVER_SPKI_NEXT_B64\""));
     assert!(build_rs.contains(".join(\"releases\")"));
 

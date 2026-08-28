@@ -97,6 +97,7 @@ impl PlayerService {
         self.sequence = self.sequence.wrapping_add(1);
         let sequence = self.sequence;
         let mut changed = false;
+        let mut sampled = false;
 
         for sample in samples {
             let Some(player) = self.players.get_mut(&sample.player_address) else {
@@ -105,6 +106,7 @@ impl PlayerService {
             if player.character_address != sample.character_address {
                 continue;
             }
+            sampled = true;
 
             let key = player.key;
             changed |= emit_change(
@@ -151,19 +153,35 @@ impl PlayerService {
                 updated_at_ms,
                 sequence,
             );
+            if player.grounded != sample.grounded {
+                player.grounded = sample.grounded;
+                changed = true;
+            }
             if player.distance != sample.distance {
                 player.distance = sample.distance;
                 changed = true;
             }
             if player.parts != sample.parts {
-                player.parts = sample.parts.clone();
-                changed = true;
+                for (name, position) in &sample.parts {
+                    if player.parts.get(name) != Some(position) {
+                        player.parts.insert(name.clone(), *position);
+                        changed = true;
+                    }
+                }
+            }
+            if player.part_rotations != sample.part_rotations {
+                for (name, rotation) in &sample.part_rotations {
+                    if player.part_rotations.get(name) != Some(rotation) {
+                        player.part_rotations.insert(name.clone(), *rotation);
+                        changed = true;
+                    }
+                }
             }
             player.updated_at_ms = updated_at_ms;
             player.sequence = sequence;
         }
 
-        if changed {
+        if changed || sampled {
             self.publish(updated_at_ms);
         }
     }

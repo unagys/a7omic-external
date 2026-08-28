@@ -35,6 +35,7 @@ const __default_recorder: recorder_state_dto = {
   event_count: 0,
   death_count: 0,
   bytes_written: 0,
+  dropped_samples: 0,
   video_running: false,
   error: null,
 

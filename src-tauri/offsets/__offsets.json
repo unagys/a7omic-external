@@ -13,6 +13,7 @@
     },
     "VisualEngine": {
       "Pointer": 135488040,
+      "FrameCounter": 16,
       "Dimensions": 2784,
       "ViewMatrix": 384,
       "RenderView": 3072,
@@ -276,7 +277,7 @@
       "TurnSpeed": 568
     },
     "StatsItem": {
-      "Value": 200
+      "Value": 176
     },
     "Tool": {
       "Tooltip": 1128,

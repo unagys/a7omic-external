@@ -30,15 +30,18 @@ use timing::{TimingContext, TimingEnvelope};
 
 mod engine;
 mod input;
+pub(crate) mod input_types;
 mod latency;
 mod reader;
 mod rules;
 mod types;
 
 pub use engine::AutoParryEngine;
-pub use input::{
-    InputDispatchReceipt, InputMode, InputReceipt, InputRequest, InputSink, SpamReceipt,
-    WindowsInput,
+pub use input::{InputSink, WindowsInput};
+use input_types::TimedClickReceipt;
+pub use input_types::{
+    __SYNTHETIC_MOUSE_MARKER, InputDispatchReceipt, InputMode, InputReceipt, InputRequest,
+    SpamReceipt,
 };
 use latency::*;
 #[cfg(test)]

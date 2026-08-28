@@ -287,7 +287,10 @@ impl CombatEngine {
                 auto_block.is_none() && modern_source_spam && post_ready && !same_generation_parry
             };
         if self.auto_parry.has_intent() {
-            if let Some((decision, suppress)) = auto_parry_guard(
+            if let Some(decision) = automatic_target_guard(&ball) {
+                self.auto_parry.cancel_pending();
+                ball.decision = decision.to_string();
+            } else if let Some((decision, suppress)) = auto_parry_guard(
                 &ball,
                 guards.auto_parry,
                 settings.auto_parry.anti_phantom_mode,

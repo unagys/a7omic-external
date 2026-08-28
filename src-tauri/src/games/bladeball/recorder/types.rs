@@ -37,6 +37,7 @@ pub struct RecorderStateDto {
     pub event_count: u64,
     pub death_count: u64,
     pub bytes_written: u64,
+    pub dropped_samples: u64,
     pub video_running: bool,
     pub error: Option<String>,
 }
@@ -53,6 +54,7 @@ impl Default for RecorderStateDto {
             event_count: 0,
             death_count: 0,
             bytes_written: 0,
+            dropped_samples: 0,
             video_running: false,
             error: None,
         }
@@ -180,6 +182,7 @@ pub(super) struct RecorderManifest<'a> {
     pub(super) sample_count: u64,
     pub(super) event_count: u64,
     pub(super) death_count: u64,
+    pub(super) dropped_samples: u64,
     pub(super) recording_mode: &'static str,
     pub(super) video_file: Option<&'static str>,
     pub(super) telemetry_file: &'static str,
@@ -198,8 +201,7 @@ pub(super) struct ActiveRecording {
     pub(super) target_pid: u32,
     pub(super) target_path: String,
     pub(super) target_version: String,
-    pub(super) writer: BufWriter<File>,
-    pub(super) death_writer: BufWriter<File>,
+    pub(super) writer: RecorderWriter,
     pub(super) samples: VecDeque<RecorderSample>,
     pub(super) parry_events: Vec<InputEvent>,
     pub(super) recent_events: VecDeque<InputEvent>,
@@ -207,12 +209,9 @@ pub(super) struct ActiveRecording {
     pub(super) last_action_sequence: Option<u64>,
     pub(super) last_auto_action_ms: Option<u64>,
     pub(super) death: DeathTracker,
-    pub(super) last_flush_at_ms: u64,
-    pub(super) last_sync_at_ms: u64,
     pub(super) sample_count: u64,
     pub(super) event_count: u64,
     pub(super) death_count: u64,
-    pub(super) bytes_written: u64,
 }
 
 #[derive(Default)]

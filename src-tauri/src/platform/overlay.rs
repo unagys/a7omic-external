@@ -1,16 +1,25 @@
 #![allow(non_upper_case_globals)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{
     Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2, RawInput, Rect, Stroke,
-    StrokeKind,
+    StrokeKind, TextureHandle, TextureOptions,
 };
 use egui_wgpu::{Renderer, ScreenDescriptor};
 
+use super::exact_overlay::ExactRenderer;
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont};
 
 const __inter: &str = "inter";
+
+fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
+        .into_iter()
+        .find(|mode| available.contains(mode))
+        .unwrap_or(wgpu::PresentMode::Fifo)
+}
 
 pub struct OverlayRenderer {
     _window: Arc<tauri::Window>,
@@ -20,6 +29,8 @@ pub struct OverlayRenderer {
     config: wgpu::SurfaceConfiguration,
     context: Context,
     renderer: Renderer,
+    exact_renderer: ExactRenderer,
+    avatars: HashMap<u64, TextureHandle>,
 }
 
 impl OverlayRenderer {
@@ -61,10 +72,10 @@ impl OverlayRenderer {
             format,
             width: 1,
             height: 1,
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: preferred_present_mode(&capabilities.present_modes),
             alpha_mode,
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: 1,
         };
         surface.configure(&device, &config);
         let context = Context::default();
@@ -80,6 +91,7 @@ impl OverlayRenderer {
             .insert(FontFamily::Name(__inter.into()), vec![__inter.to_owned()]);
         context.set_fonts(fonts);
         let renderer = Renderer::new(&device, format, None, 1, false);
+        let exact_renderer = ExactRenderer::new(&device, format);
 
         Ok(Self {
             _window: window,
@@ -89,6 +101,8 @@ impl OverlayRenderer {
             config,
             context,
             renderer,
+            exact_renderer,
+            avatars: HashMap::new(),
         })
     }
 
@@ -109,10 +123,12 @@ impl OverlayRenderer {
             )),
             ..Default::default()
         };
+        self.cache_images(frame);
+        let avatars = &self.avatars;
         let output = self.context.run(input, |context| {
             let painter = context.layer_painter(egui::LayerId::background());
             for command in &frame.commands {
-                paint(&painter, command);
+                paint(&painter, command, avatars);
             }
         });
         let paint_jobs = self
@@ -145,6 +161,16 @@ impl OverlayRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("fatomic overlay encoder"),
             });
+        let exact_rendered = frame.exact_scene.as_ref().is_some_and(|scene| {
+            self.exact_renderer.render(
+                &self.device,
+                &mut encoder,
+                &view,
+                scene,
+                frame.width,
+                frame.height,
+            )
+        });
         let command_buffers = self.renderer.update_buffers(
             &self.device,
             &self.queue,
@@ -159,7 +185,11 @@ impl OverlayRenderer {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        load: if exact_rendered {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -179,9 +209,37 @@ impl OverlayRenderer {
         }
         Ok(())
     }
+
+    fn cache_images(&mut self, frame: &RenderFrame) {
+        for command in &frame.commands {
+            let image = match command {
+                DrawCommand::AvatarCircle {
+                    image: Some(image), ..
+                }
+                | DrawCommand::TextureRect { image, .. } => image,
+                _ => continue,
+            };
+            if self.avatars.contains_key(&image.key)
+                || image.width == 0
+                || image.height == 0
+                || image.pixels.len() != image.width as usize * image.height as usize * 4
+            {
+                continue;
+            }
+            let texture = self.context.load_texture(
+                format!("avatar-{}", image.key),
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [image.width as usize, image.height as usize],
+                    &image.pixels,
+                ),
+                TextureOptions::LINEAR,
+            );
+            self.avatars.insert(image.key, texture);
+        }
+    }
 }
 
-fn paint(painter: &egui::Painter, command: &DrawCommand) {
+fn paint(painter: &egui::Painter, command: &DrawCommand, avatars: &HashMap<u64, TextureHandle>) {
     match command {
         DrawCommand::TextLine {
             position,
@@ -261,16 +319,6 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
                 Stroke::new(*thickness, color32(*color)),
             );
         }
-        DrawCommand::Polyline {
-            points,
-            color,
-            thickness,
-        } => {
-            painter.add(egui::Shape::line(
-                points.iter().copied().map(pos).collect(),
-                Stroke::new(*thickness, color32(*color)),
-            ));
-        }
         DrawCommand::Rect {
             min,
             max,
@@ -284,12 +332,58 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
                 StrokeKind::Inside,
             );
         }
-        DrawCommand::FilledRect { min, max, color } => {
+        DrawCommand::FilledRoundedRect {
+            min,
+            max,
+            radius,
+            color,
+        } => {
             painter.rect_filled(
                 Rect::from_two_pos(pos(*min), pos(*max)),
-                0.0,
+                *radius,
                 color32(*color),
             );
+        }
+        DrawCommand::FilledMesh {
+            points,
+            indices,
+            color,
+        } => {
+            let mut mesh = egui::Mesh::default();
+            mesh.vertices
+                .extend(points.iter().map(|point| egui::epaint::Vertex {
+                    pos: pos(*point),
+                    uv: egui::epaint::WHITE_UV,
+                    color: color32(*color),
+                }));
+            mesh.indices.extend(indices);
+            painter.add(egui::Shape::mesh(mesh));
+        }
+        DrawCommand::AvatarCircle {
+            center,
+            radius,
+            image,
+            fallback_color,
+        } => {
+            let texture = image
+                .as_ref()
+                .and_then(|image| avatars.get(&image.key))
+                .map(TextureHandle::id);
+            if let Some(texture) = texture {
+                paint_avatar(painter, *center, *radius, texture);
+            } else {
+                painter.circle_filled(pos(*center), *radius, color32(*fallback_color));
+            }
+        }
+        DrawCommand::TextureRect { min, max, image } => {
+            if let Some(texture) = avatars.get(&image.key).map(TextureHandle::id) {
+                painter.image(
+                    texture,
+                    Rect::from_two_pos(pos(*min), pos(*max)),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
         }
         DrawCommand::Circle {
             center,
@@ -327,10 +421,68 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
     }
 }
 
+fn paint_avatar(
+    painter: &egui::Painter,
+    center: crate::shared::math::Vec2,
+    radius: f32,
+    texture: egui::TextureId,
+) {
+    const SEGMENTS: u32 = 24;
+    let mut mesh = egui::Mesh::with_texture(texture);
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos(center),
+        uv: Pos2::new(0.5, 0.5),
+        color: Color32::WHITE,
+    });
+    for index in 0..=SEGMENTS {
+        let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+        let x = angle.cos();
+        let y = angle.sin();
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: Pos2::new(center.x + x * radius, center.y + y * radius),
+            uv: Pos2::new((x + 1.0) * 0.5, (y + 1.0) * 0.5),
+            color: Color32::WHITE,
+        });
+    }
+    for index in 0..SEGMENTS {
+        mesh.indices.extend([0, index + 1, index + 2]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 fn pos(value: crate::shared::math::Vec2) -> Pos2 {
     Pos2::new(value.x, value.y)
 }
 
 fn color32(color: [u8; 4]) -> Color32 {
     Color32::from_rgba_premultiplied(color[0], color[1], color[2], color[3])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preferred_present_mode;
+
+    #[test]
+    fn overlay_prefers_immediate_present_without_fifo_backpressure() {
+        let available = [
+            wgpu::PresentMode::Fifo,
+            wgpu::PresentMode::Immediate,
+            wgpu::PresentMode::Mailbox,
+        ];
+
+        assert_eq!(
+            preferred_present_mode(&available),
+            wgpu::PresentMode::Immediate
+        );
+    }
+
+    #[test]
+    fn overlay_uses_immediate_when_mailbox_is_unavailable() {
+        let available = [wgpu::PresentMode::Fifo, wgpu::PresentMode::Immediate];
+
+        assert_eq!(
+            preferred_present_mode(&available),
+            wgpu::PresentMode::Immediate
+        );
+    }
 }

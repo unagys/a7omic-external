@@ -2,6 +2,10 @@ use super::*;
 
 impl Drop for WindowsInput {
     fn drop(&mut self) {
+        self.release_generation.fetch_add(1, Ordering::AcqRel);
+        if self.mouse_pressed.swap(false, Ordering::AcqRel) {
+            release_input(mouse_button_input(true), &self.release_error);
+        }
         let _ = self.release_sender.send(ReleaseCommand::Stop);
         if let Some(worker) = self.release_worker.take() {
             let _ = worker.join();
@@ -15,6 +19,12 @@ impl InputSink for WindowsInput {
             InputRequest::MoveMouse { x, y } => self
                 .dispatch_mouse_move(x, y)
                 .map(|_| InputDispatchReceipt::MouseMoved),
+            InputRequest::MouseButton { pressed } => self
+                .dispatch_mouse_button(pressed)
+                .map(|_| InputDispatchReceipt::MouseButton(pressed)),
+            InputRequest::TimedClick { release_ms } => self
+                .dispatch_timed_click(release_ms)
+                .map(InputDispatchReceipt::TimedClick),
             InputRequest::Parry {
                 mode,
                 parry_type,
@@ -82,6 +92,7 @@ pub(super) fn mouse_button_input(released: bool) -> INPUT {
                 } else {
                     MOUSEEVENTF_LEFTDOWN
                 },
+                dwExtraInfo: __SYNTHETIC_MOUSE_MARKER,
                 ..Default::default()
             },
         },

@@ -1,5 +1,29 @@
 use super::*;
 
+pub(crate) fn cached_settings(state: &SharedState, keys: &mut FeatureKeys) -> Arc<AppSettings> {
+    if let Some((revision, settings)) = state.read(|current| {
+        (keys.settings_revision != Some(current.settings_revision)).then(|| {
+            (
+                current.settings_revision,
+                Arc::new(current.settings.clone()),
+            )
+        })
+    }) {
+        keys.settings_revision = Some(revision);
+        keys.settings = Some(settings);
+    }
+    keys.settings
+        .get_or_insert_with(|| Arc::new(AppSettings::default()))
+        .clone()
+}
+
+fn take_cached_settings(state: &SharedState, keys: &mut FeatureKeys) -> Arc<AppSettings> {
+    drop(cached_settings(state, keys));
+    keys.settings
+        .take()
+        .unwrap_or_else(|| Arc::new(AppSettings::default()))
+}
+
 pub(crate) fn update_recorder_key(
     app: &AppHandle,
     session: &EngineSession,
@@ -34,19 +58,21 @@ pub(crate) fn update_feature_keys(
     app: &AppHandle,
     state: &SharedState,
     keys: &mut FeatureKeys,
-) -> (CombatActivity, CombatGuards, bool, AppSettings) {
+) -> (CombatActivity, CombatGuards, bool, Arc<AppSettings>) {
     let mut notices = Vec::new();
     let mut state_changed = false;
-    let activity = state.update(|current| {
-        let auto_parry_down = key_down(current.settings.auto_parry.keybind);
-        let humanizer_down = key_down(current.settings.auto_parry.humanizer_keybind);
-        let auto_curve_down = key_down(current.settings.auto_parry.auto_curve_keybind);
-        let triggerbot_down = key_down(current.settings.triggerbot.keybind);
-        let ability_triggerbot_down = key_down(current.settings.ability_triggerbot.keybind);
-        let auto_spam_down = key_down(current.settings.auto_spam.keybind);
-        let manual_spam_down = key_down(current.settings.manual_spam.keybind);
+    let mut settings_snapshot = take_cached_settings(state, keys);
+    let activity = {
+        let current = Arc::make_mut(&mut settings_snapshot);
+        let auto_parry_down = key_down(current.auto_parry.keybind);
+        let humanizer_down = key_down(current.auto_parry.humanizer_keybind);
+        let auto_curve_down = key_down(current.auto_parry.auto_curve_keybind);
+        let triggerbot_down = key_down(current.triggerbot.keybind);
+        let ability_triggerbot_down = key_down(current.ability_triggerbot.keybind);
+        let auto_spam_down = key_down(current.auto_spam.keybind);
+        let manual_spam_down = key_down(current.manual_spam.keybind);
         let auto_parry = {
-            let settings = &mut current.settings.auto_parry;
+            let settings = &mut current.auto_parry;
             feature_active(
                 &mut settings.enabled,
                 settings.mode,
@@ -59,7 +85,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let humanizer = {
-            let settings = &mut current.settings.auto_parry;
+            let settings = &mut current.auto_parry;
             feature_active(
                 &mut settings.humanizer_enabled,
                 settings.humanizer_mode,
@@ -72,7 +98,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let auto_curve = {
-            let settings = &mut current.settings.auto_parry;
+            let settings = &mut current.auto_parry;
             if settings.hotkey_mode {
                 feature_active(
                     &mut settings.auto_curve_enabled,
@@ -90,7 +116,7 @@ pub(crate) fn update_feature_keys(
             }
         };
         let triggerbot = {
-            let settings = &mut current.settings.triggerbot;
+            let settings = &mut current.triggerbot;
             feature_active(
                 &mut settings.enabled,
                 settings.mode,
@@ -103,7 +129,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let ability_triggerbot = {
-            let settings = &mut current.settings.ability_triggerbot;
+            let settings = &mut current.ability_triggerbot;
             feature_active(
                 &mut settings.enabled,
                 settings.mode,
@@ -116,7 +142,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let auto_spam = {
-            let settings = &mut current.settings.auto_spam;
+            let settings = &mut current.auto_spam;
             feature_active(
                 &mut settings.enabled,
                 settings.mode,
@@ -129,7 +155,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let manual_spam = {
-            let settings = &mut current.settings.manual_spam;
+            let settings = &mut current.manual_spam;
             feature_active(
                 &mut settings.enabled,
                 settings.mode,
@@ -142,7 +168,7 @@ pub(crate) fn update_feature_keys(
             )
         };
         let auto_parry_guards = {
-            let settings = &mut current.settings.auto_parry;
+            let settings = &mut current.auto_parry;
             AutoParryGuards {
                 singularity_check: bound_feature_active(
                     &mut settings.singularity_check,
@@ -217,7 +243,7 @@ pub(crate) fn update_feature_keys(
             }
         };
         let triggerbot_guards = {
-            let settings = &mut current.settings.triggerbot;
+            let settings = &mut current.triggerbot;
             TriggerbotGuards {
                 singularity_detection: bound_feature_active(
                     &mut settings.singularity_detection,
@@ -236,7 +262,7 @@ pub(crate) fn update_feature_keys(
             }
         };
         let ability_triggerbot_guards = {
-            let settings = &mut current.settings.ability_triggerbot;
+            let settings = &mut current.ability_triggerbot;
             TriggerbotGuards {
                 singularity_detection: bound_feature_active(
                     &mut settings.singularity_detection,
@@ -249,7 +275,7 @@ pub(crate) fn update_feature_keys(
             }
         };
         let auto_spam_guards = {
-            let settings = &mut current.settings.auto_spam;
+            let settings = &mut current.auto_spam;
             AutoSpamGuards {
                 singularity_check: bound_feature_active(
                     &mut settings.singularity_check,
@@ -274,19 +300,7 @@ pub(crate) fn update_feature_keys(
                 ),
             }
         };
-        let ability_esp = {
-            let settings = &mut current.settings.esp;
-            keyed_feature_active(
-                &mut settings.ability_esp,
-                settings.ability_esp_keybind,
-                settings.ability_esp_mode,
-                &mut keys.ability_esp,
-                settings.ability_esp_notify,
-                "Ability ESP",
-                &mut notices,
-                &mut state_changed,
-            )
-        };
+        let ability_esp = ui_toggle_active(current.esp.ability_esp, &mut keys.ability_esp);
         let activity = (
             CombatActivity {
                 auto_parry,
@@ -305,18 +319,21 @@ pub(crate) fn update_feature_keys(
             },
             ability_esp,
         );
-        (activity.0, activity.1, activity.2, current.settings.clone())
-    });
+        (activity.0, activity.1, activity.2)
+    };
     if state_changed {
-        if let Err(error) = activity.3.save() {
+        let revision = state.replace_settings((*settings_snapshot).clone());
+        keys.settings_revision = Some(revision);
+        if let Err(error) = settings_snapshot.save() {
             state.update(|current| {
                 current.error = Some(format!("failed to save feature toggle: {error}"));
             });
         }
         emit(app, state);
     }
+    keys.settings = Some(settings_snapshot.clone());
     for notice in notices {
-        let _ = app.emit("app://feature-notice", notice);
+        emit_feature_notice(app, state, notice);
     }
-    activity
+    (activity.0, activity.1, activity.2, settings_snapshot)
 }

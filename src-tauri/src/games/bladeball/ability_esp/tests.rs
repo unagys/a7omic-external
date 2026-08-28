@@ -3,17 +3,83 @@ use super::*;
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::sync::Arc;
     use std::sync::Mutex;
 
     use bytemuck::{Pod, bytes_of};
 
     use crate::offsets;
-    use crate::process::ProcessError;
+    use crate::process::{ProcessError, ProcessIo};
 
     use super::*;
 
+    const __test_component_map: usize = 0x38;
+    const __test_attribute_key_name: usize = 0x8;
+    const __test_attribute_value: usize = 0x18;
+    const __test_attribute_size: usize = 0x58;
+    const __test_component_stride: usize = 0x10;
+
     struct FakeProcess {
         bytes: Mutex<HashMap<usize, u8>>,
+    }
+
+    fn set_string_attribute(
+        process: &FakeProcess,
+        player: usize,
+        name: &str,
+        value: &str,
+        index: usize,
+    ) {
+        let component = player + 0x1000;
+        let components = player + 0x2000;
+        let bucket = index / 128;
+        let slot = index % 128;
+        let entry = player + 0x3000 + bucket * 0x100;
+        let listing = player + 0x4000 + bucket * 0x1000;
+        let name_address = player + 0x8000 + index * 0x100;
+
+        process.set(player + __test_component_map, component);
+        process.set(component, components);
+        process.set(
+            component + 0x8,
+            components + (bucket + 1) * __test_component_stride,
+        );
+        process.set(components + bucket * __test_component_stride, entry);
+        process.set(entry, (slot + 1) as u32);
+        process.set(entry + 0x10, listing);
+        process.set(listing + slot * __test_attribute_size, name_address);
+        process.set_string(name_address + __test_attribute_key_name, name);
+        process.set_string(
+            listing + slot * __test_attribute_size + __test_attribute_value,
+            value,
+        );
+    }
+
+    fn set_bool_attribute(
+        process: &FakeProcess,
+        instance: usize,
+        name: &str,
+        value: bool,
+        index: usize,
+    ) {
+        let component = instance + 0x1000;
+        let components = instance + 0x2000;
+        let entry = instance + 0x3000;
+        let listing = instance + 0x4000;
+        let name_address = instance + 0x8000 + index * 0x100;
+
+        process.set(instance + __test_component_map, component);
+        process.set(component, components);
+        process.set(component + 0x8, components + __test_component_stride);
+        process.set(components, entry);
+        process.set(entry, (index + 1) as u32);
+        process.set(entry + 0x10, listing);
+        process.set(listing + index * __test_attribute_size, name_address);
+        process.set_string(name_address + __test_attribute_key_name, name);
+        process.set(
+            listing + index * __test_attribute_size + __test_attribute_value,
+            u8::from(value),
+        );
     }
 
     impl FakeProcess {
@@ -55,28 +121,10 @@ mod tests {
     fn reads_equipped_ability_from_player_attributes() {
         let process = FakeProcess::new();
         let player = 0x1000;
-        let component = 0x2000;
-        let components = 0x3000;
-        let entry = 0x4000;
-        let listing = 0x5000;
-        let name = 0x6000;
-        let type_descriptor = 0x7000;
-        let type_name = 0x8000;
-
-        process.set(player + __component_map, component);
-        process.set(component, components);
-        process.set(component + 0x8, components + __component_stride);
-        process.set(components, entry);
-        process.set(entry + 0x10, listing);
-        process.set(listing + __attribute_key, name);
-        process.set(listing + 0x8, type_descriptor);
-        process.set(type_descriptor + 0x8, type_name);
-        process.set_string(name + __attribute_key_name, "EquippedAbility");
-        process.set_string(type_name, "string");
-        process.set_string(listing + __attribute_value, "Continuity Zero");
+        set_string_attribute(&process, player, "EquippedAbility", "Continuity Zero", 0);
 
         assert_eq!(
-            read_equipped_ability(&process, player).as_deref(),
+            read_target_ability(Instance::new(&process, player), 0x9000).as_deref(),
             Some("Continuity Zero")
         );
     }
@@ -85,47 +133,157 @@ mod tests {
     fn ignores_players_without_equipped_ability() {
         let process = FakeProcess::new();
 
-        assert_eq!(read_equipped_ability(&process, 0x1000), None);
+        assert_eq!(
+            read_target_ability(Instance::new(&process, 0x1000), 0x9000),
+            None
+        );
     }
 
     #[test]
-    fn reads_equipped_ability_after_first_32_attributes() {
+    fn reads_equipped_ability_after_sparse_attribute_slots() {
         let process = FakeProcess::new();
         let player = 0x1000;
-        let component = 0x2000;
-        let components = 0x3000;
-        let entry = 0x4000;
-        let listing = 0x5000;
-        let attribute = listing + 40 * __attribute_size;
-        let name = 0x7000;
-        let other_name = 0x8000;
-
-        process.set(player + __component_map, component);
-        process.set(component, components);
-        process.set(component + 0x8, components + __component_stride);
-        process.set(components, entry);
-        process.set(entry, 41_u32);
-        process.set(entry + 0x10, listing);
-        process.set_string(other_name + __attribute_key_name, "Other");
-        for index in 0..40 {
-            process.set(listing + index * __attribute_size, other_name);
-        }
-        process.set(attribute + __attribute_key, name);
-        process.set_string(name + __attribute_key_name, __equipped_ability);
-        process.set_string(attribute + __attribute_value, "Pull");
+        set_string_attribute(&process, player, __equipped_ability, "Pull", 40);
 
         assert_eq!(
-            read_equipped_ability(&process, player).as_deref(),
+            read_target_ability(Instance::new(&process, player), 0x9000).as_deref(),
             Some("Pull")
         );
     }
 
     #[test]
-    fn draws_selected_labels_as_one_centered_line() {
+    fn never_uses_the_local_players_ability_for_a_target() {
+        let process = FakeProcess::new();
+        let local_player = 0x1000;
+        let target_player = 0x20_000;
+        set_string_attribute(
+            &process,
+            local_player,
+            __equipped_ability,
+            "Guardian Angel",
+            0,
+        );
+        set_string_attribute(&process, target_player, __equipped_ability, "Rapture", 0);
+
+        assert_eq!(
+            read_target_ability(Instance::new(&process, local_player), local_player),
+            None
+        );
+        assert_eq!(
+            read_target_ability(Instance::new(&process, target_player), local_player).as_deref(),
+            Some("Rapture")
+        );
+    }
+
+    #[test]
+    fn reads_ability_and_parry_cooldowns_from_the_target_only() {
+        let process = FakeProcess::new();
+        let local_player = 0x1000;
+        let target_player = 0x20_000;
+        let target_character = 0x40_000;
+        set_bool_attribute(&process, target_player, "AbilityCooldown", true, 0);
+        set_bool_attribute(&process, target_player, "ParryCooldown", true, 1);
+        set_bool_attribute(&process, local_player, "AbilityCooldown", false, 0);
+        set_bool_attribute(&process, local_player, "ParryCooldown", false, 1);
+
+        assert_eq!(
+            read_target_readiness(
+                Instance::new(&process, target_player),
+                Instance::new(&process, target_character),
+                local_player,
+                true,
+                true,
+            ),
+            AbilityReadiness {
+                ability: false,
+                parry: false,
+            }
+        );
+    }
+
+    #[test]
+    fn local_cooldowns_never_hide_a_targets_ready_icons() {
+        let process = FakeProcess::new();
+        let local_player = 0x1000;
+        let target_player = 0x20_000;
+        let target_character = 0x40_000;
+        set_bool_attribute(&process, local_player, "AbilityCooldown", true, 0);
+        set_bool_attribute(&process, local_player, "ParryCooldown", true, 1);
+
+        assert_eq!(
+            read_target_readiness(
+                Instance::new(&process, target_player),
+                Instance::new(&process, target_character),
+                local_player,
+                true,
+                true,
+            ),
+            AbilityReadiness {
+                ability: true,
+                parry: true,
+            }
+        );
+    }
+
+    #[test]
+    fn local_player_never_gets_target_readiness() {
+        let process = FakeProcess::new();
+        let local_player = 0x1000;
+        let local_character = 0x20_000;
+
+        assert_eq!(
+            read_target_readiness(
+                Instance::new(&process, local_player),
+                Instance::new(&process, local_character),
+                local_player,
+                true,
+                true,
+            ),
+            AbilityReadiness::default()
+        );
+    }
+
+    #[test]
+    fn explicit_target_ready_flags_hide_unavailable_icons() {
+        let process = FakeProcess::new();
+        let local_player = 0x1000;
+        let target_player = 0x20_000;
+        let target_character = 0x40_000;
+        set_bool_attribute(&process, target_player, "CanUseAbility", false, 0);
+        set_bool_attribute(&process, target_player, "CanParry", false, 1);
+
+        assert_eq!(
+            read_target_readiness(
+                Instance::new(&process, target_player),
+                Instance::new(&process, target_character),
+                local_player,
+                true,
+                true,
+            ),
+            AbilityReadiness {
+                ability: false,
+                parry: false,
+            }
+        );
+    }
+
+    #[test]
+    fn draws_reference_pills_with_only_username_and_ability() {
+        icon_cache::insert_test_ability(
+            "Rapture",
+            crate::shared::frame::AvatarImage {
+                key: 0,
+                width: 1,
+                height: 1,
+                pixels: Arc::from([255_u8, 255, 255, 255]),
+            },
+        );
         let player = PlayerData {
-            name: "Za_yed155".to_string(),
+            name: "Blue_Khezu".to_string(),
             staff_signal: false,
-            equipped_ability: Some("Continuity Zero".to_string()),
+            equipped_ability: Some("Rapture".to_string()),
+            ability_ready: true,
+            parry_ready: true,
             equipped_tool: None,
             distance: 10.0,
             parts: HashMap::new(),
@@ -133,44 +291,80 @@ mod tests {
             root_velocity: None,
             ..Default::default()
         };
-        let mut commands = Vec::new();
+        let mut frame = RenderFrame {
+            width: 798,
+            height: 932,
+            ..Default::default()
+        };
         let settings = EspSettings {
             names: true,
-            names_color: "#4E8CFF".to_string(),
+            names_color: "#FFFFFF".to_string(),
             ability_esp: true,
-            ability_esp_color: "#FF6B6B".to_string(),
+            ability_esp_color: "#FFFFFF".to_string(),
             distance: true,
-            distance_color: "#2FD4B1".to_string(),
             ..Default::default()
         };
 
-        draw_labels(&mut commands, &player, Vec2 { x: 20.0, y: 30.0 }, &settings);
-
-        assert_eq!(commands.len(), 1);
-        let DrawCommand::TextLine {
-            position,
-            segments,
-            size,
-            font,
-            centered,
-        } = commands.last().unwrap()
-        else {
-            panic!("expected text line");
-        };
-        assert_eq!(*position, Vec2 { x: 20.0, y: 30.0 });
-        assert_eq!(
-            segments
-                .iter()
-                .map(|segment| segment.text.as_str())
-                .collect::<Vec<_>>(),
-            ["Za_yed155", " - ", "Continuity Zero", " - ", "10m"]
+        draw_labels(
+            &mut frame,
+            &player,
+            Vec2 { x: 320.0, y: 200.0 },
+            Vec2 { x: 478.0, y: 840.0 },
+            &settings,
         );
-        assert_eq!(segments[0].color, [78, 140, 255, 255]);
-        assert_eq!(segments[2].color, [255, 107, 107, 255]);
-        assert_eq!(segments[4].color, [47, 212, 177, 255]);
-        assert_eq!(*size, __LABEL_FONT_SIZE);
-        assert_eq!(*font, TextFont::InterMedium);
-        assert!(*centered);
+
+        let backgrounds = frame
+            .commands
+            .iter()
+            .filter_map(|command| {
+                let DrawCommand::FilledRoundedRect {
+                    min, max, color, ..
+                } = command
+                else {
+                    return None;
+                };
+                (*color == __PILL_BACKGROUND).then_some((*min, *max))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(backgrounds.len(), 2);
+
+        let expected_height = 640.0 * 0.13;
+        let expected_gap = expected_height * 0.19;
+        let expected_top = 200.0 - 640.0 * 0.12 - expected_height;
+        for (min, max) in &backgrounds {
+            assert!(((max.y - min.y) - expected_height).abs() < 0.25);
+            assert!((min.y - expected_top).abs() < 0.25);
+        }
+        for pair in backgrounds.windows(2) {
+            assert!((pair[1].0.x - pair[0].1.x - expected_gap).abs() < 0.25);
+        }
+        assert!(((backgrounds[0].1.x - backgrounds[0].0.x) / expected_height - 4.0).abs() < 0.05);
+        assert!(((backgrounds[1].1.x - backgrounds[1].0.x) / expected_height - 2.63).abs() < 0.05);
+        assert!(
+            frame
+                .commands
+                .iter()
+                .any(|command| matches!(command, DrawCommand::AvatarCircle { .. }))
+        );
+        assert!(
+            frame
+                .commands
+                .iter()
+                .any(|command| matches!(command, DrawCommand::TextureRect { .. }))
+        );
+        let labels = frame
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                DrawCommand::TextLine { segments, .. } => Some(segments[0].text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["Blue_Khezu", "Rapture"]);
+        assert!(!frame.commands.iter().any(|command| matches!(
+            command,
+            DrawCommand::Polygon { .. } | DrawCommand::FilledCircle { .. }
+        )));
     }
 
     #[test]
@@ -186,19 +380,78 @@ mod tests {
             root_velocity: None,
             ..Default::default()
         };
-        let mut commands = Vec::new();
+        let mut frame = RenderFrame {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
         let settings = EspSettings {
             ability_esp: true,
             ..Default::default()
         };
 
-        draw_labels(&mut commands, &player, Vec2 { x: 20.0, y: 30.0 }, &settings);
+        draw_labels(
+            &mut frame,
+            &player,
+            Vec2 { x: 180.0, y: 200.0 },
+            Vec2 { x: 220.0, y: 500.0 },
+            &settings,
+        );
 
-        let DrawCommand::TextLine { segments, .. } = commands.last().unwrap() else {
-            panic!("expected text line");
+        let labels = frame
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                DrawCommand::TextLine { segments, .. } => Some(segments[0].text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["Continuity Zero"]);
+    }
+
+    #[test]
+    fn readiness_never_adds_a_status_pill() {
+        let player = PlayerData {
+            name: "Blue_Khezu".to_string(),
+            equipped_ability: Some("Rapture".to_string()),
+            ability_ready: false,
+            parry_ready: true,
+            ..Default::default()
         };
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].text, "Continuity Zero");
+        let mut frame = RenderFrame {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
+        let settings = EspSettings {
+            ability_esp: true,
+            ..Default::default()
+        };
+
+        draw_labels(
+            &mut frame,
+            &player,
+            Vec2 { x: 180.0, y: 200.0 },
+            Vec2 { x: 220.0, y: 500.0 },
+            &settings,
+        );
+
+        assert!(!frame.commands.iter().any(|command| matches!(
+            command,
+            DrawCommand::Polygon { .. } | DrawCommand::FilledCircle { .. }
+        )));
+        assert_eq!(
+            frame
+                .commands
+                .iter()
+                .filter(|command| matches!(
+                    command,
+                    DrawCommand::FilledRoundedRect { color, .. }
+                        if *color == __PILL_BACKGROUND
+                ))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -214,7 +467,11 @@ mod tests {
             root_velocity: None,
             ..Default::default()
         };
-        let mut commands = Vec::new();
+        let mut frame = RenderFrame {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
         let settings = EspSettings {
             ability_esp: true,
             ability_esp_color: "#FF6B6B".to_string(),
@@ -222,16 +479,22 @@ mod tests {
             ..Default::default()
         };
 
-        draw_labels(&mut commands, &player, Vec2 { x: 20.0, y: 30.0 }, &settings);
+        draw_labels(
+            &mut frame,
+            &player,
+            Vec2 { x: 15.0, y: 34.0 },
+            Vec2 { x: 25.0, y: 134.0 },
+            &settings,
+        );
 
-        assert_eq!(commands.len(), 5);
+        assert_eq!(frame.commands.len(), 5);
         let DrawCommand::TextLine {
             position,
             segments,
             size,
             centered,
             ..
-        } = commands.last().unwrap()
+        } = frame.commands.last().unwrap()
         else {
             panic!("expected text line");
         };
@@ -240,7 +503,7 @@ mod tests {
         assert_eq!(segments[0].color, [255, 107, 107, 255]);
         assert_eq!(*size, 15.0);
         assert!(*centered);
-        let DrawCommand::TextLine { segments, .. } = &commands[0] else {
+        let DrawCommand::TextLine { segments, .. } = &frame.commands[0] else {
             panic!("expected text line");
         };
         assert_eq!(segments[0].color, [0, 0, 0, 255]);
@@ -259,16 +522,26 @@ mod tests {
             root_velocity: None,
             ..Default::default()
         };
-        let mut commands = Vec::new();
+        let mut frame = RenderFrame {
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
         let settings = EspSettings {
             ability_esp: true,
             layout: EspLayout::External2,
             ..Default::default()
         };
 
-        draw_labels(&mut commands, &player, Vec2 { x: 20.0, y: 30.0 }, &settings);
+        draw_labels(
+            &mut frame,
+            &player,
+            Vec2 { x: 15.0, y: 34.0 },
+            Vec2 { x: 25.0, y: 134.0 },
+            &settings,
+        );
 
-        let DrawCommand::TextLine { segments, .. } = commands.last().unwrap() else {
+        let DrawCommand::TextLine { segments, .. } = frame.commands.last().unwrap() else {
             panic!("expected text line");
         };
         assert_eq!(segments[0].text, "[DEAD]");

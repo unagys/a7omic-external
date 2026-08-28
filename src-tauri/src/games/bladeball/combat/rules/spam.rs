@@ -37,6 +37,7 @@ pub(crate) fn source_auto_spam_ready(
 ) -> bool {
     ball.local_alive
         && ball.real_ball
+        && ball.local_target
         && ball.snapshot_consistent
         && recent_parries > 1
         && windows.is_some_and(|(ball_window, target_window)| {
@@ -190,6 +191,7 @@ pub(crate) fn class_spam_ready(
     clash_recent
         && ball.local_alive
         && ball.real_ball
+        && ball.local_target
         && ball.snapshot_consistent
         && matches!(ball.pass_phase.as_str(), "committed" | "outbound_proof")
         && windows.is_some_and(|(ball_window, target_window)| {

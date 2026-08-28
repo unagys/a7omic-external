@@ -8,7 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use semver::Version;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
+use uuid::{Uuid, Variant, Version as UuidVersion};
 
 pub(crate) fn run() {
     validate_a7mc_release();
@@ -22,29 +22,79 @@ fn validate_a7mc_release() {
     const ED25519_SPKI_PREFIX: &[u8] = &[
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
     ];
-    const REQUIRED: [&str; 7] = [
+    const RUNTIME_REQUIRED: [&str; 9] = [
         "A7MC_SCRIPT_ID",
-        "A7MC_BUILD_ID",
-        "A7MC_CORE_CIPHER_SHA256_B64",
+        "A7MC_AUTH_RELEASE_ID",
+        "A7MC_AUTH_BUILD_ID",
+        "A7MC_AUTH_BINDING_HASH_B64",
+        "A7MC_CLIENT_RELEASE_ID",
+        "A7MC_CLIENT_BUILD_ID",
+        "A7MC_AUTH_PURPOSE",
         "A7MC_SERVER_SPKI_CURRENT_B64",
         "A7MC_SERVER_SPKI_NEXT_B64",
+    ];
+    const RELEASE_REQUIRED: [&str; 2] = [
         "A7MC_WINDOWS_SIGNING_THUMBPRINT",
         "A7MC_WINDOWS_TIMESTAMP_URL",
     ];
-    for name in REQUIRED {
+    const AUTH_BODY_VERSION: &str = "A7MC_AUTH_BODY_VERSION";
+    const APP_RELEASE_ID: &str = "A7MC_APP_RELEASE_ID";
+    const PUBLISHER_POLICY: &str = "A7MC_WINDOWS_PUBLISHER_POLICY";
+    for name in RUNTIME_REQUIRED.into_iter().chain(RELEASE_REQUIRED) {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let present = REQUIRED.map(|name| env::var_os(name).is_some());
-    if !present.iter().any(|value| *value) {
-        assert_ne!(
-            env::var("PROFILE").as_deref(),
-            Ok("release"),
+    println!("cargo:rerun-if-env-changed={AUTH_BODY_VERSION}");
+    println!("cargo:rerun-if-env-changed={APP_RELEASE_ID}");
+    println!("cargo:rerun-if-env-changed={PUBLISHER_POLICY}");
+    let runtime_present = RUNTIME_REQUIRED.map(|name| env::var_os(name).is_some());
+    let release_present = RELEASE_REQUIRED.map(|name| env::var_os(name).is_some());
+    let auth_body_version = env::var(AUTH_BODY_VERSION).ok();
+    if let Some(value) = auth_body_version.as_deref() {
+        assert!(
+            matches!(value, "1" | "2" | "3"),
+            "A7MC_AUTH_BODY_VERSION must be 1, 2, or 3"
+        );
+    }
+    let is_release = env::var("PROFILE").as_deref() == Ok("release");
+    if !runtime_present.iter().any(|value| *value) && !release_present.iter().any(|value| *value) {
+        assert!(
+            !is_release,
             "release builds require the complete A7MC identity, artifact hash, and server pin"
         );
         return;
     }
-    if present.iter().any(|value| !*value) {
-        panic!("configured A7MC builds require every release identity and server pin");
+    if runtime_present.iter().any(|value| !*value) {
+        panic!("configured A7MC builds require every runtime identity and server pin");
+    }
+    if release_present.iter().any(|value| *value) && release_present.iter().any(|value| !*value) {
+        panic!("A7MC Windows signing identity and timestamp URL must be configured together");
+    }
+    if is_release && auth_body_version.is_none() {
+        panic!("release builds require an explicit A7MC auth body version");
+    }
+    if is_release && auth_body_version.as_deref() != Some("3") {
+        panic!("release builds require A7MC auth body version 3");
+    }
+    let app_release_id = env::var(APP_RELEASE_ID).ok();
+    if is_release && app_release_id.is_none() {
+        panic!("release builds require an A7MC app release id");
+    }
+    let publisher_policy = env::var(PUBLISHER_POLICY).ok();
+    if is_release
+        && !matches!(
+            publisher_policy.as_deref(),
+            Some("free" | "trusted_publisher")
+        )
+    {
+        panic!("release builds require an explicit A7MC Windows publisher policy");
+    }
+    if publisher_policy.as_deref() == Some("free") && release_present.iter().any(|value| *value) {
+        panic!("free publisher mode cannot use an Authenticode signing identity");
+    }
+    if publisher_policy.as_deref() == Some("trusted_publisher")
+        && release_present.iter().any(|value| !*value)
+    {
+        panic!("trusted publisher mode requires the signing identity and timestamp URL");
     }
     let script_id = env::var("A7MC_SCRIPT_ID").unwrap();
     let parsed_script = Uuid::parse_str(&script_id).expect("A7MC_SCRIPT_ID must be a UUID");
@@ -58,23 +108,52 @@ fn validate_a7mc_release() {
         script_id, FIXTURE_SCRIPT,
         "the public A7MC fixture script cannot be compiled into a release"
     );
-    let build_id = env::var("A7MC_BUILD_ID").unwrap();
+    for name in ["A7MC_AUTH_RELEASE_ID", "A7MC_CLIENT_RELEASE_ID"] {
+        let value = env::var(name).unwrap();
+        let parsed = Uuid::parse_str(&value).unwrap_or_else(|_| panic!("{name} must be a UUID"));
+        assert_eq!(
+            parsed.to_string(),
+            value,
+            "{name} must be a canonical lowercase UUID"
+        );
+        assert!(
+            parsed.get_variant() == Variant::RFC4122
+                && parsed.get_version() == Some(UuidVersion::Random),
+            "{name} must be an RFC 4122 version 4 UUID"
+        );
+    }
+    if let Some(app_release_id) = app_release_id {
+        assert_eq!(
+            app_release_id,
+            env::var("A7MC_CLIENT_RELEASE_ID").unwrap(),
+            "A7MC app release id must match the client release id"
+        );
+    }
+    assert_eq!(
+        env::var("A7MC_AUTH_PURPOSE").unwrap(),
+        "runtime",
+        "Fatomic builds require runtime auth purpose"
+    );
+    let build_id = env::var("A7MC_AUTH_BUILD_ID").unwrap();
     validate_build_id(&build_id);
-    let signing_thumbprint = env::var("A7MC_WINDOWS_SIGNING_THUMBPRINT").unwrap();
-    assert!(
-        signing_thumbprint.len() == 40
-            && signing_thumbprint
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'A'..=b'F')),
-        "A7MC Windows signing thumbprint must be 40 uppercase hexadecimal characters"
-    );
-    let timestamp_url = env::var("A7MC_WINDOWS_TIMESTAMP_URL").unwrap();
-    assert!(
-        timestamp_url.starts_with("https://")
-            && timestamp_url.len() <= 2_048
-            && timestamp_url.bytes().all(|byte| byte.is_ascii_graphic()),
-        "A7MC Windows timestamp URL must be an HTTPS URL without whitespace"
-    );
+    validate_build_id(&env::var("A7MC_CLIENT_BUILD_ID").unwrap());
+    if release_present.iter().all(|value| *value) {
+        let signing_thumbprint = env::var("A7MC_WINDOWS_SIGNING_THUMBPRINT").unwrap();
+        assert!(
+            signing_thumbprint.len() == 40
+                && signing_thumbprint
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'A'..=b'F')),
+            "A7MC Windows signing thumbprint must be 40 uppercase hexadecimal characters"
+        );
+        let timestamp_url = env::var("A7MC_WINDOWS_TIMESTAMP_URL").unwrap();
+        assert!(
+            timestamp_url.starts_with("https://")
+                && timestamp_url.len() <= 2_048
+                && timestamp_url.bytes().all(|byte| byte.is_ascii_graphic()),
+            "A7MC Windows timestamp URL must be an HTTPS URL without whitespace"
+        );
+    }
     let current_pin = env::var("A7MC_SERVER_SPKI_CURRENT_B64").unwrap();
     assert_ne!(
         current_pin, FIXTURE_PIN,
@@ -108,8 +187,8 @@ fn validate_a7mc_release() {
         "configured A7MC core is plaintext WebAssembly"
     );
     let expected_hash = decode_b64(
-        &env::var("A7MC_CORE_CIPHER_SHA256_B64").unwrap(),
-        "A7MC_CORE_CIPHER_SHA256_B64",
+        &env::var("A7MC_AUTH_BINDING_HASH_B64").unwrap(),
+        "A7MC_AUTH_BINDING_HASH_B64",
     );
     assert_eq!(expected_hash.len(), 32, "A7MC core hash must be 32 bytes");
     let actual_hash: [u8; 32] = Sha256::digest(&core_bytes).into();
@@ -290,6 +369,7 @@ fn generate_offsets() {
         "visual_engine",
         &[
             ("POINTER", "VisualEngine", "Pointer"),
+            ("FRAME_COUNTER", "VisualEngine", "FrameCounter"),
             ("VIEW_MATRIX", "VisualEngine", "ViewMatrix"),
         ],
     );
@@ -323,6 +403,9 @@ fn generate_offsets() {
             ("USER_ID", "Player", "UserId"),
             ("MODEL_INSTANCE", "Player", "ModelInstance"),
             ("TEAM", "Player", "Team"),
+            ("MIN_ZOOM_DISTANCE", "Player", "MinZoomDistance"),
+            ("MAX_ZOOM_DISTANCE", "Player", "MaxZoomDistance"),
+            ("CAMERA_MODE", "Player", "CameraMode"),
         ],
     );
     add_module(
@@ -330,6 +413,53 @@ fn generate_offsets() {
         &data,
         "base_part",
         &[("PRIMITIVE", "BasePart", "Primitive")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "mesh_part",
+        &[("MESH_ID", "MeshPart", "MeshId")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "mesh_content_provider",
+        &[
+            ("CACHE", "MeshContentProvider", "Cache"),
+            ("LRU_CACHE", "MeshContentProvider", "LRUCache"),
+            ("MESH_DATA", "MeshContentProvider", "MeshData"),
+            ("TO_MESH_DATA", "MeshContentProvider", "ToMeshData"),
+            ("ASSET_ID", "MeshContentProvider", "AssetID"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "mesh_data",
+        &[
+            ("VERTEX_START", "MeshData", "VertexStart"),
+            ("VERTEX_END", "MeshData", "VertexEnd"),
+            ("FACE_START", "MeshData", "FaceStart"),
+            ("FACE_END", "MeshData", "FaceEnd"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "special_mesh",
+        &[
+            ("MESH_ID", "SpecialMesh", "MeshId"),
+            ("SCALE", "SpecialMesh", "Scale"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "character_mesh",
+        &[
+            ("MESH_ID", "CharacterMesh", "MeshId"),
+            ("BODY_PART", "CharacterMesh", "BodyPart"),
+        ],
     );
     add_module(
         &mut output,
@@ -377,6 +507,7 @@ fn generate_offsets() {
             ("ROTATION", "Camera", "Rotation"),
             ("FIELD_OF_VIEW", "Camera", "FieldOfView"),
             ("CAMERA_TYPE", "Camera", "CameraType"),
+            ("CAMERA_SUBJECT", "Camera", "CameraSubject"),
         ],
     );
     add_module(

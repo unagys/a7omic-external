@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::settings::{
     AbilityTriggerbotSettings, AppSettings, AutoParrySettings, AutoSpamSettings, BallStatsSettings,
@@ -50,7 +51,7 @@ impl BladeBallConfig {
         }
     }
 
-    fn apply_to(self, settings: &mut AppSettings) {
+    pub(super) fn apply_to(self, settings: &mut AppSettings) {
         settings.team_check = self.team_check;
         settings.combat_logic_mode = self.combat_logic_mode;
         settings.auto_parry = self.auto_parry;
@@ -72,6 +73,27 @@ pub struct LoadedConfig {
 }
 
 impl LoadedConfig {
+    #[cfg(test)]
+    pub(super) fn migrate_universal(&mut self, aimbot: Option<&Value>) {
+        if let ConfigPayload::Universal(universal) = &mut self.payload {
+            universal.migrate_legacy_aimbot(aimbot);
+        }
+    }
+
+    pub(super) fn migrate_runtime_v2(
+        &mut self,
+        universal_aimbot: Option<&Value>,
+        violence_aim: Option<&Value>,
+    ) {
+        match &mut self.payload {
+            ConfigPayload::Universal(universal) => {
+                universal.migrate_legacy_aimbot(universal_aimbot)
+            }
+            ConfigPayload::ViolenceDistrict(violence) => violence.aim.migrate_legacy(violence_aim),
+            ConfigPayload::BladeBall(_) => {}
+        }
+    }
+
     pub fn apply_to(self, settings: &mut AppSettings) {
         match self.payload {
             ConfigPayload::Universal(universal) => settings.universal = *universal,

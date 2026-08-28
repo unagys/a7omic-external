@@ -12,11 +12,11 @@ pub(super) fn remember_event(active: &mut ActiveRecording, event: InputEvent, at
     }
 }
 
-pub(super) fn write_death_report(
+pub(super) fn build_death_report(
     active: &mut ActiveRecording,
     death_at_ms: u64,
     confirmed_at_ms: u64,
-) -> Result<(), String> {
+) -> Result<DeathReport, String> {
     let context_start_ms = death_at_ms.saturating_sub(__DEATH_CONTEXT_MS);
     let samples = active
         .samples
@@ -55,7 +55,7 @@ pub(super) fn write_death_report(
     let last_parry_ms_ago = last_parry_at.map(|parry| death_at_ms.saturating_sub(parry));
     let (classification, explanation) = classify_death(last_alive.as_ref(), last_parry_ms_ago);
     active.death_count += 1;
-    let report = DeathReport {
+    Ok(DeathReport {
         death_id: active.death_count,
         at_ms: death_at_ms,
         confirmed_at_ms,
@@ -67,13 +67,7 @@ pub(super) fn write_death_report(
         trigger,
         samples,
         inputs,
-    };
-    write_row(&mut active.death_writer, &report, &mut active.bytes_written)?;
-    active.writer.flush().map_err(|error| error.to_string())?;
-    active
-        .death_writer
-        .flush()
-        .map_err(|error| error.to_string())
+    })
 }
 
 pub(super) fn classify_death(

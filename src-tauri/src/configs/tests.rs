@@ -46,9 +46,9 @@ mod tests {
     fn universal_config_only_replaces_universal_settings() {
         let mut current = AppSettings::default();
         current.auto_parry.enabled = true;
-        current.misc.display_fps = true;
+        current.application.preferences.behavior.display_fps = true;
         let original_auto_parry = current.auto_parry.clone();
-        let original_misc = current.misc.clone();
+        let original_application = current.application.clone();
         let mut universal = UniversalSettings::default();
         universal.aimbot.enabled = true;
 
@@ -60,7 +60,7 @@ mod tests {
 
         assert_eq!(current.universal, universal);
         assert_eq!(current.auto_parry, original_auto_parry);
-        assert_eq!(current.misc, original_misc);
+        assert_eq!(current.application, original_application);
     }
 
     #[test]
@@ -71,9 +71,9 @@ mod tests {
         let blade_ball = BladeBallConfig::from_settings(&source);
         let mut current = AppSettings::default();
         current.universal.aimbot.enabled = true;
-        current.misc.display_ping = true;
+        current.application.preferences.behavior.display_ping = true;
         let original_universal = current.universal.clone();
-        let original_misc = current.misc.clone();
+        let original_application = current.application.clone();
 
         LoadedConfig {
             profile: GameProfile::BladeBall,
@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(current.auto_parry.accuracy, 37);
         assert_eq!(current.fastflags.low_quality_value, 61);
         assert_eq!(current.universal, original_universal);
-        assert_eq!(current.misc, original_misc);
+        assert_eq!(current.application, original_application);
     }
 
     #[test]
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn scoped_config_round_trip_keeps_the_profile_and_payload_kind() {
         let file = ScopedConfigFile {
-            version: 1,
+            version: __CONFIG_VERSION,
             profile: GameProfile::Universal,
             payload: ConfigPayload::Universal(Box::default()),
         };
@@ -117,6 +117,34 @@ mod tests {
         let decoded: ScopedConfigFile = serde_json::from_slice(&encoded).unwrap();
 
         assert_eq!(decoded.profile, GameProfile::Universal);
+        assert_eq!(decoded.version, __CONFIG_VERSION);
         assert!(matches!(decoded.payload, ConfigPayload::Universal(_)));
+    }
+
+    #[test]
+    fn legacy_universal_config_migrates_combat_values_before_apply() {
+        let raw = serde_json::json!({
+            "aiming_method": "memory",
+            "smoothness": 0.35,
+            "smoothness_multiplier": 1.6
+        });
+        let mut universal = UniversalSettings::default();
+        universal.aimbot.smoothness = 0.35;
+        let mut loaded = LoadedConfig {
+            profile: GameProfile::Universal,
+            payload: ConfigPayload::Universal(Box::new(universal)),
+        };
+
+        loaded.migrate_universal(Some(&raw));
+
+        let ConfigPayload::Universal(universal) = loaded.payload else {
+            panic!("Universal config payload changed type");
+        };
+        assert_eq!(universal.aimbot.smoothness_y, 0.35);
+        assert_eq!(universal.aimbot.sensitivity, 1.6);
+        assert_eq!(
+            universal.aimbot.output_mode,
+            crate::settings::UniversalOutputMode::CameraSmooth
+        );
     }
 }

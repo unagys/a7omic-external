@@ -24,9 +24,13 @@ pub(crate) enum ObjectKind {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObjectSnapshot {
     pub(crate) address: usize,
+    pub(crate) motion_address: usize,
     pub(crate) name: String,
     pub(crate) kind: ObjectKind,
     pub(crate) position: Vec3,
+    pub(crate) velocity: Vec3,
+    pub(crate) motion_generation: u64,
+    pub(crate) updated_at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -55,6 +59,8 @@ pub(crate) struct ViolenceDistrictStateDto {
     pub(crate) runtime_status: String,
     pub(crate) input_dispatched: bool,
     pub(crate) game_state_observed: bool,
+    pub(crate) world_status: String,
+    pub(crate) world_error: Option<String>,
     pub(crate) unavailable_reason: Option<String>,
     pub(crate) updated_at_ms: u64,
 }

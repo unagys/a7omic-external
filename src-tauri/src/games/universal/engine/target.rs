@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) struct ProjectedTarget<'a> {
     pub(super) player: &'a PlayerData,
+    pub(super) bone: UniversalAimPart,
     pub(super) predicted_world: Vec3,
     pub(super) predicted_screen: Vec2,
     pub(super) screen_distance: f32,
@@ -9,6 +10,7 @@ pub(super) struct ProjectedTarget<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn project_target<'a>(
     player: &'a PlayerData,
     local_position: Vec3,
@@ -19,32 +21,67 @@ pub(super) fn project_target<'a>(
     require_fov: bool,
     part_seed: u64,
 ) -> Option<ProjectedTarget<'a>> {
+    let airborne = settings.airpart_enabled
+        && player
+            .root_velocity
+            .is_some_and(|velocity| velocity.y.abs() > 6.0);
+    let requested = if airborne {
+        settings.air_target_bone
+    } else {
+        settings.target_bone
+    };
+    let bone = select_part_kind(player, requested, matrix, bounds, center, part_seed)?;
+    project_target_bone(
+        player,
+        local_position,
+        matrix,
+        bounds,
+        settings,
+        center,
+        require_fov,
+        bone,
+        player.updated_at_ms,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn project_target_bone<'a>(
+    player: &'a PlayerData,
+    local_position: Vec3,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &UniversalAimbotSettings,
+    center: Vec2,
+    require_fov: bool,
+    bone: UniversalAimPart,
+    observed_at_ms: u64,
+) -> Option<ProjectedTarget<'a>> {
     if !allowed(
         player,
         local_position,
         settings.team_check,
         settings.render_bots,
         settings.range,
+        settings.health_check,
         false,
     ) {
         return None;
     }
-    let airborne = settings.airpart_enabled
-        && player
-            .root_velocity
-            .is_some_and(|velocity| velocity.y.abs() > 5.0);
-    let selected_part = if airborne {
-        settings.air_target_bone
-    } else {
-        settings.target_bone
-    };
-    let base = select_part(player, selected_part, matrix, bounds, center, part_seed)?;
+    let base = fixed_part(player, bone)?;
+    if settings.wallcheck && !part_is_visible(player, bone) {
+        return None;
+    }
     let base_screen = world_to_screen(base, matrix, bounds.width as f32, bounds.height as f32)?;
     let base_distance = screen_distance(center, base_screen);
     let predicted = if settings.prediction_enabled
         && (!settings.prediction_only_fov || base_distance <= settings.fov)
     {
-        predict_aim_position(base, player.root_velocity, settings)
+        predict_aim_position(
+            base,
+            player.root_velocity,
+            settings,
+            prediction_age_ms(player.updated_at_ms, observed_at_ms),
+        )
     } else {
         base
     };
@@ -56,6 +93,7 @@ pub(super) fn project_target<'a>(
     }
     Some(ProjectedTarget {
         player,
+        bone,
         predicted_world: predicted,
         predicted_screen,
         screen_distance: distance,
@@ -72,6 +110,7 @@ pub(super) fn project_trigger_target<'a>(
     settings: &UniversalTriggerbotSettings,
     center: Vec2,
     part_seed: u64,
+    observed_at_ms: u64,
 ) -> Option<ProjectedTarget<'a>> {
     if !allowed(
         player,
@@ -79,6 +118,7 @@ pub(super) fn project_trigger_target<'a>(
         settings.team_check,
         settings.render_bots,
         f32::MAX,
+        true,
         settings.forcefield_check,
     ) {
         return None;
@@ -91,6 +131,9 @@ pub(super) fn project_trigger_target<'a>(
         center,
         part_seed,
     )?;
+    if settings.wallcheck && !part_is_visible(player, settings.target_bone) {
+        return None;
+    }
     let base_screen = world_to_screen(base, matrix, bounds.width as f32, bounds.height as f32)?;
     let base_distance = screen_distance(center, base_screen);
     if settings.fov_check && base_distance > settings.fov {
@@ -99,7 +142,12 @@ pub(super) fn project_trigger_target<'a>(
     let predicted = if settings.prediction_enabled
         && (!settings.prediction_only_fov || base_distance <= settings.fov)
     {
-        predict_trigger_position(base, player.root_velocity, settings)
+        predict_trigger_position(
+            base,
+            player.root_velocity,
+            settings,
+            prediction_age_ms(player.updated_at_ms, observed_at_ms),
+        )
     } else {
         base
     };
@@ -111,6 +159,7 @@ pub(super) fn project_trigger_target<'a>(
     }
     Some(ProjectedTarget {
         player,
+        bone: settings.target_bone,
         predicted_world: predicted,
         predicted_screen,
         screen_distance: distance,
@@ -155,8 +204,58 @@ pub(super) fn select_part(
     }
 }
 
+pub(super) fn select_part_kind(
+    player: &PlayerData,
+    part: UniversalAimPart,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    center: Vec2,
+    seed: u64,
+) -> Option<UniversalAimPart> {
+    match part {
+        UniversalAimPart::Random => {
+            let available = __AIM_PARTS
+                .iter()
+                .copied()
+                .filter(|part| fixed_part(player, *part).is_some())
+                .collect::<Vec<_>>();
+            let index = random_part_index(seed, player.address, available.len())?;
+            available.get(index).copied()
+        }
+        UniversalAimPart::ClosestPart => __AIM_PARTS
+            .iter()
+            .copied()
+            .filter_map(|part| {
+                let position = fixed_part(player, part)?;
+                let screen =
+                    world_to_screen(position, matrix, bounds.width as f32, bounds.height as f32)?;
+                Some((part, screen_distance(center, screen)))
+            })
+            .min_by(|left, right| left.1.total_cmp(&right.1))
+            .map(|entry| entry.0),
+        fixed => fixed_part(player, fixed).map(|_| fixed),
+    }
+}
+
 pub(super) fn fixed_part(player: &PlayerData, part: UniversalAimPart) -> Option<Vec3> {
-    let names: &[&str] = match part {
+    part_names(part)?
+        .iter()
+        .find_map(|name| player.parts.get(*name).copied())
+}
+
+pub(super) fn fixed_part_entry(
+    player: &PlayerData,
+    part: UniversalAimPart,
+) -> Option<(String, Vec3, usize)> {
+    part_names(part)?.iter().find_map(|name| {
+        let position = player.parts.get(*name).copied()?;
+        let address = player.part_addresses.get(*name).copied()?;
+        Some(((*name).to_string(), position, address))
+    })
+}
+
+pub(super) fn part_names(part: UniversalAimPart) -> Option<&'static [&'static str]> {
+    Some(match part {
         UniversalAimPart::Head => &["Head"],
         UniversalAimPart::HumanoidRootPart => &["HumanoidRootPart"],
         UniversalAimPart::UpperTorso => &["UpperTorso", "Torso"],
@@ -174,10 +273,7 @@ pub(super) fn fixed_part(player: &PlayerData, part: UniversalAimPart) -> Option<
         UniversalAimPart::RightLowerLeg => &["RightLowerLeg", "Right Leg"],
         UniversalAimPart::RightFoot => &["RightFoot", "Right Leg"],
         UniversalAimPart::Random | UniversalAimPart::ClosestPart => return None,
-    };
-    names
-        .iter()
-        .find_map(|name| player.parts.get(*name).copied())
+    })
 }
 
 pub(super) fn random_part_index(seed: u64, target: usize, count: usize) -> Option<usize> {
@@ -197,10 +293,11 @@ pub(super) fn allowed(
     team_check: bool,
     render_bots: bool,
     range: f32,
+    health_check: bool,
     forcefield_check: bool,
 ) -> bool {
     player.address != 0
-        && player.health > 0.0
+        && (!health_check || player.health > 0.0)
         && (!team_check || !player.teammate)
         && (render_bots || !player.bot)
         && (!forcefield_check || !player.forcefield)
@@ -210,85 +307,12 @@ pub(super) fn allowed(
             .is_some_and(|position| position.distance(local_position) <= range)
 }
 
-pub(super) fn predict_aim_position(
-    position: Vec3,
-    velocity: Option<Vec3>,
-    settings: &UniversalAimbotSettings,
-) -> Vec3 {
-    if !settings.prediction_enabled {
-        return position;
-    }
-    let velocity = velocity.unwrap_or_default();
-    let (horizontal, vertical) = prediction_factors(
-        settings.prediction_time_x,
-        settings.prediction_time_y,
-        settings.prediction_type,
-        settings.prediction_math_mode,
-    );
-    let mut predicted = Vec3 {
-        x: position.x + velocity.x * horizontal,
-        y: position.y + velocity.y * vertical,
-        z: position.z + velocity.z * horizontal,
+pub(super) fn part_is_visible(player: &PlayerData, part: UniversalAimPart) -> bool {
+    let Some(names) = part_names(part) else {
+        return player.visible == Some(true);
     };
-    if velocity.y < -5.0 {
-        if settings.fall_multiplier_enabled {
-            predicted.y += settings.fall_multiplier_value * velocity.y * 0.1;
-        }
-        if settings.invert_fall {
-            predicted.y += -velocity.y * settings.invert_fall_multiplier * 0.1;
-        }
-        if settings.dampen_fall && settings.dampen_fall_multiplier.abs() > f32::EPSILON {
-            predicted.y += (velocity.y / settings.dampen_fall_multiplier) * 0.1;
-        }
-    }
-    predicted
-}
-
-pub(super) fn predict_trigger_position(
-    position: Vec3,
-    velocity: Option<Vec3>,
-    settings: &UniversalTriggerbotSettings,
-) -> Vec3 {
-    if !settings.prediction_enabled {
-        return position;
-    }
-    let velocity = velocity.unwrap_or_default();
-    let (horizontal, vertical) = prediction_factors(
-        settings.prediction_time_x,
-        settings.prediction_time_y,
-        settings.prediction_type,
-        settings.prediction_math_mode,
-    );
-    Vec3 {
-        x: position.x + velocity.x * horizontal,
-        y: position.y + velocity.y * vertical,
-        z: position.z + velocity.z * horizontal,
-    }
-}
-
-pub(super) fn prediction_factors(
-    horizontal: f32,
-    vertical: f32,
-    prediction_type: UniversalPredictionType,
-    mode: UniversalPredictionMathMode,
-) -> (f32, f32) {
-    let mut horizontal = horizontal / 100.0;
-    let mut vertical = vertical / 100.0;
-    if mode == UniversalPredictionMathMode::Divide {
-        horizontal = if horizontal > 0.0 {
-            horizontal.recip()
-        } else {
-            0.0
-        };
-        vertical = if vertical > 0.0 {
-            vertical.recip()
-        } else {
-            0.0
-        };
-    }
-    if prediction_type == UniversalPredictionType::Exponential {
-        horizontal = horizontal.powi(2);
-        vertical = vertical.powi(2);
-    }
-    (horizontal, vertical)
+    names
+        .iter()
+        .find_map(|name| player.part_visibility.get(*name).copied())
+        .unwrap_or(false)
 }
