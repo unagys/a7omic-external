@@ -191,7 +191,7 @@ pub fn run(worker: impl FnOnce(UiHandle) + Send + 'static) -> Result<i32, String
     }
 
     let snapshot = Arc::new(Mutex::new(UiUpdate::busy(
-        "Starting A7omic",
+        "Starting A7OMIC",
         "Preparing the secure updater…",
     )));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
@@ -211,7 +211,7 @@ pub fn run(worker: impl FnOnce(UiHandle) + Send + 'static) -> Result<i32, String
         CreateWindowExW(
             WS_EX_APPWINDOW,
             class_name,
-            w!("A7omic"),
+            w!("A7OMIC"),
             WS_POPUP | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -622,7 +622,7 @@ impl Renderer {
             self.target.FillGeometry(&self.logo, &self.text, None);
             draw_text(
                 &self.target,
-                "A7omic",
+                "A7OMIC",
                 &self.title_format,
                 rect(58.0, 22.0, 180.0, 50.0),
                 &self.text,

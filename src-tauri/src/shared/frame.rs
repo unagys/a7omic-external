@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
-use super::math::{Mat4, Vec2, Vec3};
+use super::shared_math::{Mat4, Vec2, Vec3};
 
 #[derive(Clone, Debug)]
 pub struct AvatarImage {
@@ -85,7 +85,7 @@ pub enum DrawCommand {
     },
     FilledMesh {
         points: Vec<Vec2>,
-        indices: Vec<u32>,
+        indices: Arc<[u32]>,
         color: [u8; 4],
     },
     AvatarCircle {

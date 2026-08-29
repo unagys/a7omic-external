@@ -156,6 +156,7 @@ async fn invoke(
     let app = state.app;
     match command.as_str() {
         "get_auth_state" => json_value(commands::get_auth_state(app.state())),
+        "get_profile_state" => json_result(commands::get_profile_state(app.state())),
         "restore_saved_login" => {
             json_result(commands::restore_saved_login(app.clone(), app.state()).await)
         }
@@ -175,8 +176,10 @@ async fn invoke(
         "clear_saved_login" => json_result(commands::clear_saved_login(app.state())),
         "clear_private_data" => json_result(commands::clear_private_data(app.state())),
         "get_app_state" => json_result(commands::get_app_state(app.state(), app.state())),
-        "get_esp_preview_avatar" => json_result(commands::get_esp_preview_avatar(app.state())),
         "get_esp_preview_scene" => json_result(commands::get_esp_preview_scene(app.state())),
+        "get_fastflag_values" => {
+            json_result(commands::get_fastflag_values(app.state(), app.state()))
+        }
         "get_universal_state" => json_result(commands::get_universal_state(app.state())),
         "get_runtime_performance" => json_result(commands::get_runtime_performance(app.state())),
         "get_v2_boot_state" => json_value(super::v2_home::get_v2_boot_state(app.state())),
@@ -353,11 +356,6 @@ async fn invoke(
                 args.generation,
             ))
         }
-        "start_gameplay_recording" => json_result(commands::start_gameplay_recording(app.state())),
-        "stop_gameplay_recording" => json_result(commands::stop_gameplay_recording(app.state())),
-        "get_gameplay_recorder_state" => {
-            json_result(commands::get_gameplay_recorder_state(app.state()))
-        }
         "take_test_notifications" => json_value(commands::take_test_notifications(app.state())),
         "finish_v2_close" | "finish_v2_loading" => json_value(()),
         "shutdown" => (
@@ -369,9 +367,10 @@ async fn invoke(
     }
 }
 
-mod http;
-use http::{asset, authorize, json_value, logs};
-pub(super) use http::{json_result, parse};
+#[path = "web_bridge/web_bridge_http.rs"]
+mod web_bridge_http;
+use web_bridge_http::{asset, authorize, json_value, logs};
+pub(super) use web_bridge_http::{json_result, parse};
 
 #[cfg(test)]
 #[path = "web_bridge_tests.rs"]

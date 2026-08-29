@@ -6,7 +6,7 @@ use a7mc_client::release::{
     ArtifactRole, DelegatedManifest, DeploymentFallback, ReleaseArtifact, StoredReleaseEvidence,
     VerifiedBootstrapperPlan, VerifiedReleasePlan,
 };
-use a7mc_client::update::UpdatePlanWire;
+use a7mc_client::client_update::UpdatePlanWire;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::{Uuid, Variant, Version};
@@ -279,7 +279,7 @@ pub struct InstallStore {
 impl InstallStore {
     pub fn for_current_user() -> Result<Self, InstallError> {
         let local = local_app_data()?;
-        Self::new(local.join("Fatomic"), local.join("Fatomic").join("update"))
+        Self::new(local.join("A7OMIC"), local.join("A7OMIC").join("update"))
     }
 
     pub fn new(
@@ -534,7 +534,7 @@ impl InstallStore {
     }
 
     pub fn executable_path(&self, pointer: &ReleasePointer) -> Result<PathBuf, InstallError> {
-        let path = self.version_directory(pointer)?.join("Fatomic.exe");
+        let path = self.version_directory(pointer)?.join("A7OMIC.exe");
         let metadata = fs::symlink_metadata(&path).map_err(InstallError::Io)?;
         reject_file_metadata(&metadata)?;
         if !metadata.is_file() {
@@ -564,7 +564,7 @@ impl InstallStore {
             return Err(InstallError::State);
         }
         let version = self.version_directory(pointer)?;
-        let executable = version.join("Fatomic.exe");
+        let executable = version.join("A7OMIC.exe");
         verify_file(
             &executable,
             plan.artifacts()[0].size(),

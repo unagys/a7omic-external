@@ -9,7 +9,7 @@ impl SingleInstance {
             CreateMutexW(
                 None,
                 true,
-                windows::core::w!("Local\\Fatomic.AutoParry.SingleInstance"),
+                windows::core::w!("Local\\A7OMIC.Runtime.SingleInstance"),
             )
             .ok()?
         };

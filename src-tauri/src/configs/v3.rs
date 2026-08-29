@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-use super::payload::BladeBallConfig;
 use super::{
     AppSettings, ConfigEntryDto, GameProfile, ScopedConfigFile, config_directory, validate_name,
 };
-use crate::settings::{ApplicationSettings, UniversalSettings, ViolenceDistrictSettings};
+use crate::settings::{ApplicationSettings, UniversalSettings};
 use crate::shared::atomic_file::write_atomic;
+use crate::shared::time::unix_ms;
 
 const __FORMAT: &str = "a7omic_config";
 const __VERSION: u8 = 3;
@@ -21,27 +21,14 @@ const __MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
 pub enum ConfigScope {
     Settings,
     Universal,
-    BladeBall,
-    ViolenceDistrict,
     Bundle,
 }
 
 impl ConfigScope {
-    pub(super) fn from_profile(profile: GameProfile) -> Self {
-        match profile {
-            GameProfile::Universal => Self::Universal,
-            GameProfile::BladeBall => Self::BladeBall,
-            GameProfile::ViolenceDistrict => Self::ViolenceDistrict,
-            GameProfile::Hypershoot => Self::Bundle,
-        }
-    }
-
     fn directory(self) -> &'static str {
         match self {
             Self::Settings => "settings",
             Self::Universal => "universal",
-            Self::BladeBall => "blade_ball",
-            Self::ViolenceDistrict => "violence_district",
             Self::Bundle => "bundle",
         }
     }
@@ -49,8 +36,6 @@ impl ConfigScope {
     fn profile(self) -> Option<GameProfile> {
         match self {
             Self::Universal => Some(GameProfile::Universal),
-            Self::BladeBall => Some(GameProfile::BladeBall),
-            Self::ViolenceDistrict => Some(GameProfile::ViolenceDistrict),
             Self::Settings | Self::Bundle => None,
         }
     }
@@ -60,8 +45,6 @@ impl ConfigScope {
 #[serde(default)]
 struct ConfigProfiles {
     universal: Option<UniversalSettings>,
-    blade_ball: Option<BladeBallConfig>,
-    violence_district: Option<ViolenceDistrictSettings>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -105,8 +88,6 @@ pub fn list_v3() -> Result<Vec<ConfigEntryDto>, String> {
     for scope in [
         ConfigScope::Settings,
         ConfigScope::Universal,
-        ConfigScope::BladeBall,
-        ConfigScope::ViolenceDistrict,
         ConfigScope::Bundle,
     ] {
         let directory = scope_directory(scope)?;
@@ -253,12 +234,7 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
 
 pub(super) fn load_v3_auto(settings: &mut AppSettings) -> Result<(), String> {
     let meta = read_meta()?.unwrap_or_default();
-    for scope in [
-        ConfigScope::Settings,
-        ConfigScope::Universal,
-        ConfigScope::BladeBall,
-        ConfigScope::ViolenceDistrict,
-    ] {
+    for scope in [ConfigScope::Settings, ConfigScope::Universal] {
         let Some(name) = meta.auto_load.get(&scope) else {
             continue;
         };
@@ -280,7 +256,7 @@ mod tests {
         let settings = AppSettings::default();
         let value = envelope("bundle", ConfigScope::Bundle, &settings);
         validate_envelope(&value).expect("valid bundle");
-        assert_eq!(affected_scopes(&value).len(), 4);
+        assert_eq!(affected_scopes(&value).len(), 2);
         let mut applied = AppSettings::default();
         apply_envelope(value, &mut applied);
         assert_eq!(applied, settings);

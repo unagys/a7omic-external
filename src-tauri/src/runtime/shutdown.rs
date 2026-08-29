@@ -6,10 +6,6 @@ pub(super) struct ShutdownContext<'a> {
     pub(super) session: &'a mut Option<EngineSession>,
     pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
-    pub(super) recorder: &'a mut GameplayRecorder,
-    pub(super) last_combat: &'a mut CombatStateDto,
-    pub(super) emitted_combat_owner: &'a mut CombatOwner,
-    pub(super) emitted_combat_error: &'a mut Option<String>,
     pub(super) overlay: &'a Window,
     pub(super) overlay_visible: &'a mut bool,
     pub(super) menu: Option<&'a WebviewWindow>,
@@ -66,30 +62,20 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
         session,
         active_game,
         renderer,
-        recorder,
-        last_combat,
-        emitted_combat_owner,
-        emitted_combat_error,
         overlay,
         overlay_visible,
         menu,
         menu_visible,
     } = context;
     if let Some(active) = session.as_mut() {
-        active.clear_combat_input();
+        let _ = crate::games::game_runtime::restore_game_modifiers(active_game, active);
         active.clear_universal_input();
         let restored = active.restore_player_mods();
         let _ = app.emit("app://player-mods-state", restored);
         let fastflags = active.restore_fastflags();
         let _ = app.emit("app://fastflags-state", fastflags);
-        let _ = active.restore_violence_district();
     }
-    reset_combat_event(app, last_combat, emitted_combat_owner, emitted_combat_error);
-    if recorder.is_recording() {
-        let _ = recorder.stop(session.as_ref());
-        let _ = app.emit("app://recorder-state", recorder.state());
-    }
-    let _ = crate::games::runtime::deactivate(active_game);
+    let _ = crate::games::game_runtime::deactivate(active_game);
     if let Some(renderer) = renderer.as_mut() {
         let _ = renderer.clear();
     }

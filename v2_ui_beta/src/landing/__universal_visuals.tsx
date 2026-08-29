@@ -1,11 +1,12 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
-  __SettingsButton as __ActionButton,
   __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
+  __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
@@ -24,6 +25,29 @@ import {
   type universal_patch,
 } from "../lib/__universal";
 
+const __UniversalPreview = lazy(() => import("./__esp_preview").then((module) => ({ default: module.__UniversalPreview })));
+
+type name_mode = "both" | "display_name" | "hidden" | "username";
+type health_mode = "bar" | "both" | "hidden" | "value";
+
+const __name_labels: Record<name_mode, string> = {
+
+  username: "Username",
+  display_name: "Display Name",
+  both: "Both",
+  hidden: "Hidden",
+
+};
+
+const __health_labels: Record<health_mode, string> = {
+
+  bar: "Bar",
+  value: "Value",
+  both: "Bar + Value",
+  hidden: "Hidden",
+
+};
+
 type notice_state = {
 
   description: string;
@@ -37,12 +61,37 @@ function error_text(error: unknown) {
 
 }
 
+function option_value<value_type extends string>(labels: Record<value_type, string>, label: string, fallback: value_type) {
+
+  return (Object.entries(labels).find(([, value]) => value === label)?.[0] ?? fallback) as value_type;
+
+}
+
+function get_name_mode(settings: universal_esp_settings): name_mode {
+
+  if (settings.name && settings.display_name) return "both";
+  if (settings.display_name) return "display_name";
+  if (settings.name) return "username";
+  return "hidden";
+
+}
+
+function get_health_mode(settings: universal_esp_settings): health_mode {
+
+  if (settings.health_bar && settings.health_text) return "both";
+  if (settings.health_bar) return "bar";
+  if (settings.health_text) return "value";
+  return "hidden";
+
+}
+
 /**begin universal visuals */
-export function __UniversalVisuals() {
+export function __UniversalVisuals({ preview_host_id }: { preview_host_id: string }) {
 
   const __mode                                  = get_runtime_mode();
   const [settings, set_settings]                = useState<universal_esp_settings>(__universal_defaults.esp);
   const [notice, set_notice]                    = useState<notice_state | null>(null);
+  const [preview_host, set_preview_host]        = useState<HTMLElement | null>(null);
   const __settings_ref                          = useRef(settings);
   const __revision_ref                          = useRef(0);
   const __dirty_ref                             = useRef(false);
@@ -56,6 +105,12 @@ export function __UniversalVisuals() {
     __settings_ref.current = settings;
 
   }, [settings]);
+
+  useEffect(() => {
+
+    set_preview_host(document.getElementById(preview_host_id));
+
+  }, [preview_host_id]);
 
   const load_settings = useCallback(async () => {
 
@@ -212,57 +267,72 @@ export function __UniversalVisuals() {
 
   }
 
-  function open_preview() {
-
-    const __url = new URL(__mode === "native" ? "http://localhost:1111/app" : "/app", __mode === "native" ? undefined : window.location.origin);
-
-    __url.searchParams.set("view", "esp-preview");
-    window.open(__url, "fatomic-esp-preview", "noopener,noreferrer");
-
-  }
-
   return (
 
-    <div className="flex w-full flex-col gap-6" data-layout="grouped-rows">
-      <AnimatePresence>
-        {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice(null)} title={notice.title} tone="warning" />}
-      </AnimatePresence>
+    <>
+      <div className="flex min-w-0 flex-col gap-6" data-layout="grouped-rows">
+        <AnimatePresence>
+          {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice(null)} title={notice.title} tone="warning" />}
+        </AnimatePresence>
+        <__SettingsGroup label="General">
+          <__Card>
+            <__SettingRow description="Show the player overlay in Roblox." label="Enabled"><__Toggle checked={settings.enabled} label="ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
+            <__SettingRow label="Team Check"><__Toggle checked={settings.team_check} label="ESP team check" on_change={(team_check) => save({ team_check })} /></__SettingRow>
+            <__SettingRow description="Keep the avatar visible behind walls." label="Wall Check"><__Toggle checked={settings.wallcheck} label="ESP wall check" on_change={(wallcheck) => save({ wallcheck })} /></__SettingRow>
+            <__SettingRow label="Max Distance"><__Slider label="ESP maximum distance" max={10000} min={1} on_change={(max_distance) => save({ max_distance }, true)} step={25} suffix=" studs" value={settings.max_distance} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
 
-      <__SettingsGroup label="Player ESP">
-        <__Card>
-          <__SettingRow description="Open the complete Three.js wall and overlay test scene" label="Preview Lab"><__ActionButton label="Open preview" on_click={open_preview} /></__SettingRow>
-          <__SettingRow description="Draw the shared player overlay" label="Enabled"><__Toggle checked={settings.enabled} label="ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
-          <__SettingRow description="Reject players on the local team" label="Team Check"><__Toggle checked={settings.team_check} label="ESP team check" on_change={(team_check) => save({ team_check })} /></__SettingRow>
-          <__SettingRow description="Glow only when a player is behind a wall" label="Wall Check"><__Toggle checked={settings.wallcheck} label="ESP wall check" on_change={(wallcheck) => save({ wallcheck })} /></__SettingRow>
-          <__SettingRow description="Include externally observed bot characters" label="Bots"><__Toggle checked={settings.render_bots} label="ESP render bots" on_change={(render_bots) => save({ render_bots })} /></__SettingRow>
-          <__SettingRow description="Hide player visuals past this range" label="Max Distance"><__Slider label="ESP maximum distance" max={10000} min={1} on_change={(max_distance) => save({ max_distance }, true)} step={25} suffix=" studs" value={settings.max_distance} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
+        <__SettingsGroup label="Elements">
+          <__Card>
+            <__SettingRow label="Box"><__Toggle checked={settings.box_enabled} label="Player box" on_change={(box_enabled) => save({ box_enabled })} /></__SettingRow>
+            <__SettingRow label="Name"><__Select label="Player name" on_change={(value) => {
 
-      <__SettingsGroup label="Elements">
-        <__Card>
-          <__SettingRow description="Draw a screen-space player box" label="Box"><__Toggle checked={settings.box_enabled} label="Player box" on_change={(box_enabled) => save({ box_enabled })} /></__SettingRow>
-          <__SettingRow description="Draw the account username" label="Username"><__Toggle checked={settings.name} label="Player username" on_change={(name) => save({ name })} /></__SettingRow>
-          <__SettingRow description="Draw the in-game display name" label="Display Name"><__Toggle checked={settings.display_name} label="Player display name" on_change={(display_name) => save({ display_name })} /></__SettingRow>
-          <__SettingRow description="Draw the health bar" label="Health"><__Toggle checked={settings.health_bar} label="Player health" on_change={(health_bar) => save({ health_bar })} /></__SettingRow>
-          <__SettingRow description="Draw the numeric health value" label="Health Value"><__Toggle checked={settings.health_text} label="Player health value" on_change={(health_text) => save({ health_text })} /></__SettingRow>
-          <__SettingRow description="Draw the player distance" label="Distance"><__Toggle checked={settings.distance} label="Player distance" on_change={(distance) => save({ distance })} /></__SettingRow>
-          <__SettingRow description="Draw the equipped tool name" label="Weapon"><__Toggle checked={settings.weapons} label="Player weapon" on_change={(weapons) => save({ weapons })} /></__SettingRow>
-          <__SettingRow description="Draw the projected R6 or R15 rig" label="Skeleton"><__Toggle checked={settings.skeleton} label="Player skeleton" on_change={(skeleton) => save({ skeleton })} /></__SettingRow>
-          <__SettingRow description="Draw a line from the bottom of the screen" label="Line"><__Toggle checked={settings.tracers} label="Player line" on_change={(tracers) => save({ tracers })} /></__SettingRow>
-          <__SettingRow description="Point toward players outside the viewport" label="Offscreen"><__Toggle checked={settings.indicator} label="Player offscreen indicator" on_change={(indicator) => save({ indicator })} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
+              const __name_mode = option_value<name_mode>(__name_labels, value, "username");
 
-      <__SettingsGroup label="Colors">
-        <__Card>
-          <__SettingRow description="Box, skeleton, and line color" label="ESP Color"><__ColorPicker label="ESP color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
-          <__SettingRow description="Username, health, distance, and weapon text color" label="Text Color"><__ColorPicker label="ESP text color" on_change={(text_color) => save({ text_color })} value={settings.text_color} /></__SettingRow>
-          <__SettingRow description="Silhouette glow shown only behind walls" label="Wall Glow"><__ColorPicker disabled={!settings.wallcheck} label="ESP wall glow color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
-          <__SettingRow description="Health bar color" label="Health Color"><__ColorPicker disabled={!settings.health_bar} label="Player health color" on_change={(health_bar_color) => save({ health_bar_color })} value={settings.health_bar_color} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-    </div>
+              save({
+
+                display_name: __name_mode === "display_name" || __name_mode === "both",
+                name: __name_mode === "username" || __name_mode === "both",
+
+              });
+
+            }} options={Object.values(__name_labels)} value={__name_labels[get_name_mode(settings)]} /></__SettingRow>
+            <__SettingRow label="Health"><__Select label="Player health" on_change={(value) => {
+
+              const __health_mode = option_value<health_mode>(__health_labels, value, "bar");
+
+              save({
+
+                health_bar: __health_mode === "bar" || __health_mode === "both",
+                health_text: __health_mode === "value" || __health_mode === "both",
+
+              });
+
+            }} options={Object.values(__health_labels)} value={__health_labels[get_health_mode(settings)]} /></__SettingRow>
+            <__SettingRow label="Distance"><__Toggle checked={settings.distance} label="Player distance" on_change={(distance) => save({ distance })} /></__SettingRow>
+            <__SettingRow label="Weapon"><__Toggle checked={settings.weapons} label="Player weapon" on_change={(weapons) => save({ weapons })} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+
+        <__SettingsGroup label="Appearance">
+          <__Card>
+            <__SettingRow label="ESP Color"><__ColorPicker label="ESP color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
+            <__SettingRow label="Text Color"><__ColorPicker label="ESP text color" on_change={(text_color) => save({ text_color })} value={settings.text_color} /></__SettingRow>
+            <__SettingRow description="Used when Wall Check is enabled." label="Wall Glow"><__ColorPicker disabled={!settings.wallcheck} label="ESP wall glow color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
+            <__SettingRow label="Health Color"><__ColorPicker disabled={!settings.health_bar} label="Player health color" on_change={(health_bar_color) => save({ health_bar_color })} value={settings.health_bar_color} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+      </div>
+      {preview_host ? createPortal(
+
+        <Suspense fallback={<div className="size-full bg-settings-full" />}>
+          <__UniversalPreview settings={settings} />
+        </Suspense>,
+        preview_host,
+
+      ) : null}
+    </>
 
   );
 

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as rea
 
 export type settings_frame_link<id extends string> = {
 
+  aria_label?: string;
   icon: RemixiconComponentType;
   id: id;
   label: string;
@@ -33,6 +34,7 @@ type settings_frame_props<id extends string> = {
   active_id: id;
   children: ReactNode;
   close_label: string;
+  default_width?: number;
   dialog_label: string;
   groups: readonly settings_frame_group<id>[];
   layout_id: string;
@@ -41,7 +43,16 @@ type settings_frame_props<id extends string> = {
   on_navigate: (id: id) => void;
   overlay_label: string;
   reduced_motion?: boolean;
+  side_frame?: settings_side_frame;
   title: string;
+
+};
+
+type settings_side_frame = {
+
+  id: string;
+  label: string;
+  width?: number;
 
 };
 
@@ -86,6 +97,9 @@ const __frame_default_width  = 871;
 const __frame_min_height     = 420;
 const __frame_min_width      = 640;
 const __frame_padding        = 16;
+const __frame_gap            = 16;
+const __side_frame_width     = 340;
+const __side_frame_min_width = 220;
 const __sidebar_default      = 274;
 const __sidebar_max          = 380;
 const __sidebar_min          = 180;
@@ -110,15 +124,35 @@ function get_sidebar_max(frame_width: number) {
 
 }
 
-function constrain_frame(frame: frame_state) {
+function get_side_frame_width(side_frame?: settings_side_frame) {
 
-  const __max_width  = Math.max(320, window.innerWidth - __frame_padding * 2);
+  if (!side_frame) return 0;
+  const __available = Math.max(
+    __side_frame_min_width,
+    window.innerWidth - 320 - __frame_gap - __frame_padding * 2,
+  );
+
+  return Math.min(side_frame.width ?? __side_frame_width, __available);
+
+}
+
+function get_reserved_width(side_width: number) {
+
+  return side_width > 0 ? side_width + __frame_gap : 0;
+
+}
+
+function constrain_frame(frame: frame_state, side_width = 0) {
+
+  const __reserved   = get_reserved_width(side_width);
+  const __max_width  = Math.max(320, window.innerWidth - __frame_padding * 2 - __reserved);
   const __max_height = Math.max(280, window.innerHeight - __frame_padding * 2);
   const __min_width  = Math.min(__frame_min_width, __max_width);
   const __min_height = Math.min(__frame_min_height, __max_height);
   const __width      = clamp(frame.width, __min_width, __max_width);
   const __height     = clamp(frame.height, __min_height, __max_height);
-  const __max_x      = Math.max(0, (window.innerWidth - __width) / 2 - __frame_padding);
+  const __group_width = __width + __reserved;
+  const __max_x      = Math.max(0, (window.innerWidth - __group_width) / 2 - __frame_padding);
   const __max_y      = Math.max(0, (window.innerHeight - __height) / 2 - __frame_padding);
 
   return {
@@ -132,24 +166,25 @@ function constrain_frame(frame: frame_state) {
 
 }
 
-function get_initial_frame() {
+function get_initial_frame(default_width = __frame_default_width, side_width = 0) {
 
   return constrain_frame({
 
     height: __frame_default_height,
-    width: __frame_default_width,
+    width: default_width,
     x: 0,
     y: 0,
 
-  });
+  }, side_width);
 
 }
 
-function resize_frame(frame: frame_state, width_delta: number, height_delta: number) {
+function resize_frame(frame: frame_state, width_delta: number, height_delta: number, side_width = 0) {
 
-  const __left       = (window.innerWidth - frame.width) / 2 + frame.x;
+  const __reserved   = get_reserved_width(side_width);
+  const __left       = (window.innerWidth - frame.width - __reserved) / 2 + frame.x;
   const __top        = (window.innerHeight - frame.height) / 2 + frame.y;
-  const __max_width  = Math.max(320, window.innerWidth - __frame_padding - __left);
+  const __max_width  = Math.max(320, window.innerWidth - __frame_padding - __left - __reserved);
   const __max_height = Math.max(280, window.innerHeight - __frame_padding - __top);
   const __min_width  = Math.min(__frame_min_width, __max_width);
   const __min_height = Math.min(__frame_min_height, __max_height);
@@ -160,10 +195,10 @@ function resize_frame(frame: frame_state, width_delta: number, height_delta: num
 
     height: __height,
     width: __width,
-    x: __left - (window.innerWidth - __width) / 2,
+    x: __left - (window.innerWidth - __width - __reserved) / 2,
     y: __top - (window.innerHeight - __height) / 2,
 
-  });
+  }, side_width);
 
 }
 
@@ -200,12 +235,13 @@ function first_page<id extends string>(groups: readonly settings_frame_group<id>
 }
 
 /**begin settings frame */
-export function __SettingsFrame<id extends string>({ active_id, children, close_label, dialog_label, groups, layout_id, nav_label, on_close, on_navigate, overlay_label, reduced_motion = false, title }: settings_frame_props<id>) {
+export function __SettingsFrame<id extends string>({ active_id, children, close_label, default_width = __frame_default_width, dialog_label, groups, layout_id, nav_label, on_close, on_navigate, overlay_label, reduced_motion = false, side_frame, title }: settings_frame_props<id>) {
 
   const __reduced_motion                           = Boolean(useReducedMotion() || reduced_motion);
+  const __side_width                               = get_side_frame_width(side_frame);
   const __scroll_ref                               = useRef<HTMLDivElement>(null);
   const __interaction_ref                          = useRef<frame_interaction | null>(null);
-  const [frame, set_frame]                         = useState<frame_state>(get_initial_frame);
+  const [frame, set_frame]                         = useState<frame_state>(() => get_initial_frame(default_width, __side_width));
   const [sidebar_width, set_sidebar_width]         = useState(__sidebar_default);
   const [interaction_kind, set_interaction_kind]   = useState<frame_interaction["kind"] | null>(null);
   const [open_parents, set_open_parents]           = useState(() => new Set(get_parent_keys(groups, active_id)));
@@ -238,12 +274,12 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           x: __interaction.frame.x + __delta_x,
           y: __interaction.frame.y + __delta_y,
 
-        }));
+        }, __side_width));
         return;
       }
 
       if (__interaction.kind === "frame") {
-        set_frame(resize_frame(__interaction.frame, __delta_x, __delta_y));
+        set_frame(resize_frame(__interaction.frame, __delta_x, __delta_y, __side_width));
         return;
       }
 
@@ -266,7 +302,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
 
     function handle_window_resize() {
 
-      set_frame((current) => constrain_frame(current));
+      set_frame((current) => constrain_frame(current, __side_width));
 
     }
 
@@ -286,7 +322,13 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
 
     };
 
-  }, []);
+  }, [__side_width]);
+
+  useEffect(() => {
+
+    set_frame((current) => constrain_frame(current, __side_width));
+
+  }, [__side_width]);
 
   useEffect(() => {
 
@@ -364,7 +406,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
     if (__width_delta === 0 && __height_delta === 0) return;
 
     event.preventDefault();
-    set_frame((current) => resize_frame(current, __width_delta, __height_delta));
+    set_frame((current) => resize_frame(current, __width_delta, __height_delta, __side_width));
 
   }
 
@@ -391,6 +433,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
     return (
 
       <motion.button
+        aria-label={item.aria_label}
         aria-current={__active ? "page" : undefined}
         className={`relative isolate flex w-full cursor-pointer items-center overflow-hidden rounded-[10px] border-0 bg-transparent text-left font-normal outline-none hover:bg-settings-secondary-hover/60 hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7] ${nested ? "h-8 gap-2 px-2 text-[14px] leading-5" : "h-9 gap-2 p-2 text-[16px] leading-6"} ${__active ? "text-settings-text-primary" : "text-settings-text-secondary"}`}
         key={item.id}
@@ -427,17 +470,18 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
       transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }}
     >
       <motion.button aria-label={close_label} className="absolute inset-0 cursor-default border-0 bg-black/70" onClick={on_close} type="button" />
-      <motion.div
-        animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: frame.width, x: frame.x, y: frame.y }}
-        aria-label={dialog_label}
-        aria-modal="true"
-        className="relative flex origin-center overflow-clip rounded-3xl bg-settings-full text-settings-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.18)] outline-none"
-        data-v2-frame={layout_id}
-        exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.96 }}
-        initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", height: frame.height, opacity: 0, scale: __reduced_motion ? 1 : 0.96, width: frame.width, x: frame.x, y: frame.y }}
-        role="dialog"
-        transition={__frame_motion}
-      >
+      <motion.div animate={{ x: frame.x, y: frame.y }} className="relative flex items-start gap-4" initial={{ x: frame.x, y: frame.y }} transition={__frame_motion}>
+        <motion.div
+          animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: frame.width }}
+          aria-label={dialog_label}
+          aria-modal="true"
+          className="relative flex origin-center overflow-clip rounded-3xl bg-settings-full text-settings-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.18)] outline-none"
+          data-v2-frame={layout_id}
+          exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.96 }}
+          initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", height: frame.height, opacity: 0, scale: __reduced_motion ? 1 : 0.96, width: frame.width }}
+          role="dialog"
+          transition={__frame_motion}
+        >
         <motion.div
           animate={{ width: sidebar_width }}
           className="relative shrink-0 bg-settings-secondary"
@@ -548,10 +592,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           >
             <motion.span
               animate={{
-                background: interaction_kind === "sidebar"
-                  ? "linear-gradient(to bottom, rgba(71,138,247,0) 8%, rgba(71,138,247,0.28) 30%, rgba(71,138,247,1) 50%, rgba(71,138,247,0.28) 70%, rgba(71,138,247,0) 92%)"
-                  : "rgba(255,255,255,0.08)",
-                boxShadow: interaction_kind === "sidebar" ? "0 0 9px rgba(71,138,247,0.48)" : "0 0 0 rgba(71,138,247,0)",
+                backgroundColor: interaction_kind === "sidebar" ? "rgba(71,138,247,1)" : "rgba(255,255,255,0.08)",
               }}
               aria-hidden="true"
               className="absolute inset-y-0 right-0 w-px"
@@ -603,6 +644,21 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-2.5 rounded-br-[7px] border-r border-b border-white/35" />
           <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-4 rounded-br-[10px] border-r border-b border-white/12" />
         </motion.button>
+        </motion.div>
+        {side_frame ? (
+
+          <motion.aside
+            animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: __side_width }}
+            aria-label={side_frame.label}
+            className="relative shrink-0 origin-center overflow-hidden rounded-3xl bg-settings-full text-settings-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.18)]"
+            data-v2-frame={side_frame.id}
+            exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.96 }}
+            id={side_frame.id}
+            initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", height: frame.height, opacity: 0, scale: __reduced_motion ? 1 : 0.96, width: __side_width }}
+            transition={__frame_motion}
+          />
+
+        ) : null}
       </motion.div>
     </motion.section>
 

@@ -11,6 +11,8 @@ const __bridge = vi.hoisted(() => ({
 
 }));
 
+const __preview_host_id = "universal-visuals-preview-test";
+
 vi.mock("../lib/__bridge", () => ({
 
   get_runtime_mode: () => __bridge.mode,
@@ -24,9 +26,28 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 }));
 
+vi.mock("./__esp_preview", () => ({
+
+  __UniversalPreview: () => <div aria-label="Local 3D avatar preview" />,
+
+}));
+
 function app_state(): universal_app_state {
 
   return structuredClone({ settings: { universal: __universal_defaults } });
+
+}
+
+function render_visuals() {
+
+  return render(
+
+    <>
+      <aside data-testid="preview-frame" id={__preview_host_id} />
+      <__UniversalVisuals preview_host_id={__preview_host_id} />
+    </>,
+
+  );
 
 }
 
@@ -58,21 +79,21 @@ describe("Universal Visuals state wiring", () => {
 
     });
 
-    render(<__UniversalVisuals />);
+    render_visuals();
     await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" }).getAttribute("aria-checked")).toBe("true"));
 
     expect(screen.getByRole("switch", { name: "ESP wall check" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("switch", { name: "Player skeleton" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Player box" }));
 
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-      patch: { universal: { esp: { skeleton: true } } },
+      patch: { universal: { esp: { box_enabled: false } } },
 
     }));
 
   });
 
-  it("keeps username and display name as independent settings", async () => {
+  it("keeps name choices in one simple setting", async () => {
 
     const __state = app_state();
 
@@ -86,11 +107,11 @@ describe("Universal Visuals state wiring", () => {
     __state.settings.universal.esp.name         = false;
     __state.settings.universal.esp.display_name = false;
 
-    render(<__UniversalVisuals />);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Player display name" })).not.toBeNull());
+    render_visuals();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Player name" })).not.toBeNull());
 
-    expect(screen.getByRole("switch", { name: "Player display name" }).getAttribute("aria-disabled")).toBe("false");
-    fireEvent.click(screen.getByRole("switch", { name: "Player display name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Player name" }));
+    fireEvent.click(screen.getByRole("option", { name: "Display Name" }));
 
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
@@ -98,7 +119,7 @@ describe("Universal Visuals state wiring", () => {
 
         universal: {
 
-          esp: { display_name: true },
+          esp: { display_name: true, name: false },
 
         },
 
@@ -119,7 +140,7 @@ describe("Universal Visuals state wiring", () => {
 
     });
 
-    const { container } = render(<__UniversalVisuals />);
+    const { container } = render_visuals();
     await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" })).not.toBeNull());
 
     const __layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
@@ -128,17 +149,22 @@ describe("Universal Visuals state wiring", () => {
 
     expect(__labels).toEqual([
 
-      "Player ESP",
+      "General",
       "Elements",
-      "Colors",
+      "Appearance",
 
     ]);
     expect(screen.queryByRole("button", { name: "ESP style" })).toBeNull();
     expect(screen.getByRole("switch", { name: "ESP wall check" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player username" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player display name" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player health" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player line" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Player name" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Player health" })).not.toBeNull();
+    expect(screen.getByLabelText("Local 3D avatar preview")).not.toBeNull();
+    expect(screen.getByTestId("preview-frame").contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(true);
+    expect(__layout?.contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(false);
+    expect(screen.queryByRole("switch", { name: "Player skeleton" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player line" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player offscreen indicator" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "ESP render bots" })).toBeNull();
     expect(__layout?.classList.contains("flex")).toBe(true);
     expect(__layout?.classList.contains("grid")).toBe(false);
 

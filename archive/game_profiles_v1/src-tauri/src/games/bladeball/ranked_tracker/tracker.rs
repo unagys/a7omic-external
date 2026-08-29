@@ -77,7 +77,7 @@ impl WebhookWorker {
         let (sender, jobs) = sync_channel::<Option<WebhookJob>>(16);
         let (results_sender, results) = sync_channel(16);
         let _worker = thread::Builder::new()
-            .name("fatomic-ranked-webhook".to_string())
+            .name("a7omic-ranked-webhook".to_string())
             .spawn(move || {
                 let client = reqwest::blocking::Client::builder()
                     .connect_timeout(Duration::from_secs(3))

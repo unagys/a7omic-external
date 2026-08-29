@@ -1,4 +1,4 @@
-use crate::ak1;
+use crate::wire_crypto;
 use crate::protocol::{Frame, ServerPins, verify_response};
 
 pub struct SealedRequest {
@@ -13,7 +13,7 @@ pub fn seal_request(
 ) -> Result<SealedRequest, String> {
     frame.verify_mac(hmac_ikm)?;
     let plaintext = frame.serialize()?;
-    let wire = ak1::encrypt(&plaintext, outer_key)?;
+    let wire = wire_crypto::encrypt(&plaintext, outer_key)?;
     Ok(SealedRequest { frame, wire })
 }
 
@@ -24,7 +24,7 @@ pub fn open_response(
     request: &Frame,
     pins: &ServerPins,
 ) -> Result<Frame, String> {
-    let plaintext = ak1::decrypt(wire, outer_key)?;
+    let plaintext = wire_crypto::decrypt(wire, outer_key)?;
     let response = Frame::parse(&plaintext)?;
     verify_response(&response, request, hmac_ikm, pins)?;
     Ok(response)
@@ -74,7 +74,7 @@ mod tests {
         .unwrap();
         let sealed_request = seal_request(request.clone(), __KEY, __KEY.as_bytes()).unwrap();
         assert_eq!(
-            ak1::decrypt(&sealed_request.wire, __KEY)
+            wire_crypto::decrypt(&sealed_request.wire, __KEY)
                 .unwrap()
                 .as_slice(),
             request.serialize().unwrap()
@@ -89,7 +89,7 @@ mod tests {
             .to_vec();
         let pins = ServerPins::from_spki(std::slice::from_ref(&spki)).unwrap();
         let response = signed_response(&request, &signing_key, &spki);
-        let wire = ak1::encrypt(&response.serialize().unwrap(), __KEY).unwrap();
+        let wire = wire_crypto::encrypt(&response.serialize().unwrap(), __KEY).unwrap();
 
         assert_eq!(
             open_response(&wire, __KEY, __KEY.as_bytes(), &request, &pins)
@@ -101,7 +101,7 @@ mod tests {
 
         let mut tampered = response;
         tampered.body = br#"[1,"tampered"]"#.to_vec();
-        let tampered_wire = ak1::encrypt(&tampered.serialize().unwrap(), __KEY).unwrap();
+        let tampered_wire = wire_crypto::encrypt(&tampered.serialize().unwrap(), __KEY).unwrap();
         assert!(open_response(&tampered_wire, __KEY, __KEY.as_bytes(), &request, &pins).is_err());
         assert!(open_response(&wire, __KEY, &[0x40; 32], &request, &pins).is_err());
 

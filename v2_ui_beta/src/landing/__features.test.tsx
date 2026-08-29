@@ -9,11 +9,28 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 }));
 
+vi.mock("./__esp_preview", () => ({
+
+  __UniversalPreview: () => <div aria-label="Local 3D avatar preview" />,
+
+}));
+
 describe("Universal v2 Combat", () => {
 
   afterEach(cleanup);
 
-  it("opens Combat as a rounded parent and routes its icon children", async () => {
+  it("shows the game select notification before any game-specific navigation", () => {
+
+    render(<__Features on_close={vi.fn()} />);
+
+    expect(screen.getByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Run" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+
+  });
+
+  it("reveals only the detected Blade Ball profile after Run", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
 
@@ -23,61 +40,16 @@ describe("Universal v2 Combat", () => {
     });
     const { container } = render(<__Features on_close={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss Blade Ball prompt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-    const __combat  = screen.getByRole("button", { name: "Combat" });
-    const __aimbot  = screen.getByRole("button", { name: "Aimbot" });
-    const __silent  = screen.getByRole("button", { name: "Silent Aim" });
-    const __trigger = screen.getByRole("button", { name: "Trigger Bot" });
-
-    expect(__combat.getAttribute("aria-expanded")).toBe("true");
-    expect(__aimbot.getAttribute("aria-current")).toBe("page");
-    expect(__aimbot.querySelector("svg")).not.toBeNull();
-    expect(__silent.querySelector("svg")).not.toBeNull();
-    expect(__trigger.querySelector("svg")).not.toBeNull();
-    expect(screen.getByRole("heading", { name: "Aimbot" })).not.toBeNull();
-
-    const __layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
-    const __groups = Array.from(__layout?.children ?? []).filter((node) => node.tagName === "SECTION");
-    const __labels = __groups.map((group) => group.querySelector("p")?.textContent);
-
-    expect(__labels).toEqual([
-
-      "Combat V2",
-      "Aimbot Presets",
-      "Aimbot",
-      "Aimbot Prediction",
-      "Aimbot Smoothing",
-      "Aimbot FOV",
-      "Advanced Aimbot",
-
-    ]);
-    expect(__layout?.classList.contains("flex")).toBe(true);
-    expect(__layout?.classList.contains("flex-col")).toBe(true);
-    expect(__layout?.classList.contains("grid")).toBe(false);
-
-    fireEvent.click(__silent);
-
-    expect(screen.getByRole("heading", { name: "Silent Aim" })).not.toBeNull();
-    expect(__silent.getAttribute("aria-current")).toBe("page");
-    await waitFor(() => {
-
-      const __next_layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
-
-      expect(__next_layout?.textContent).toContain("Silent Aim Prediction");
-      expect(__next_layout?.textContent).toContain("Advanced Silent Aim");
-      expect(__next_layout?.textContent).not.toContain("Aimbot Smoothing");
-
-    });
-
-    fireEvent.click(__combat);
-
-    expect(__combat.getAttribute("aria-expanded")).toBe("false");
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Aimbot" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Ability ESP" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Aimbot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+    await waitFor(() => expect(container.querySelector("[data-v2-frame='game-notice']")).toBeNull());
 
   });
 
-  it("routes Visuals to the persisted Universal ESP surface", async () => {
+  it("does not expose Universal visuals for a Blade Ball selection", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
 
@@ -87,27 +59,13 @@ describe("Universal v2 Combat", () => {
     });
     const { container } = render(<__Features on_close={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss Blade Ball prompt" }));
-    fireEvent.click(screen.getByRole("button", { name: "Visuals" }));
-
-    expect(screen.getByRole("heading", { name: "Visuals" })).not.toBeNull();
-
-    await waitFor(() => {
-
-      expect(screen.getByRole("switch", { name: "ESP enabled" })).not.toBeNull();
-      expect(screen.getByRole("switch", { name: "ESP wall check" })).not.toBeNull();
-      expect(screen.getByRole("switch", { name: "Player line" })).not.toBeNull();
-
-    });
-
-    const __layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
-
-    expect(__layout?.textContent).toContain("Elements");
-    expect(__layout?.textContent).toContain("Colors");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(container.querySelector("[data-v2-frame='universal-visuals-preview']")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Visuals" })).toBeNull();
 
   });
 
-  it("shows username and ability ESP settings on Blade Ball Visuals", async () => {
+  it("keeps Blade Ball Ability ESP as a V2-only feature", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
 
@@ -118,11 +76,38 @@ describe("Universal v2 Combat", () => {
     render(<__Features on_close={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    fireEvent.click(screen.getByRole("button", { name: "Visuals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ability ESP" }));
 
-    expect(await screen.findByRole("switch", { name: "Blade Ball ESP enabled" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Blade Ball username" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Blade Ball ability" })).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Ability ESP" })).not.toBeNull();
+    await waitFor(() => {
+
+      expect(screen.getByRole("switch", { name: "Blade Ball ability" })).not.toBeNull();
+
+    });
+    expect(screen.queryByRole("button", { name: "Combat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Automation" })).toBeNull();
+
+  });
+
+  it("shows only the selected Blade Ball navigation after Run", async () => {
+
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+
+      configurable: true,
+      value: vi.fn(),
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    await waitFor(() => {
+
+      expect(screen.getByRole("button", { name: "Ability ESP" })).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Aimbot" })).toBeNull();
+
+    });
 
   });
 

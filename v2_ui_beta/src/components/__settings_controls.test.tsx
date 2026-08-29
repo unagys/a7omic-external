@@ -41,6 +41,65 @@ describe("settings controls", () => {
 
   });
 
+  it("anchors Select before its opening frame", () => {
+
+    render(<__SettingsSelect label="Aim type" options={["Mouse", "Camera"]} value="Mouse" />);
+
+    const __trigger = screen.getByRole("button", { name: "Aim type" });
+
+    vi.spyOn(__trigger, "getBoundingClientRect").mockReturnValue({
+
+      bottom: 120,
+      height: 32,
+      left: 200,
+      right: 300,
+      toJSON: () => ({}),
+      top: 88,
+      width: 100,
+      x: 200,
+      y: 88,
+
+    });
+
+    fireEvent.click(__trigger);
+
+    const __menu = screen.getByRole("listbox", { name: "Aim type options" });
+
+    expect(__menu).toHaveStyle({ left: "34px", maxHeight: "288px", top: "124px" });
+    expect(__menu.classList.contains("overflow-y-auto")).toBe(true);
+    expect(__menu.classList.contains("[scrollbar-gutter:stable]")).toBe(false);
+
+  });
+
+  it("opens a constrained Select above when the viewport bottom is tight", () => {
+
+    render(<__SettingsSelect label="Aim type" options={Array.from({ length: 20 }, (_, index) => `Option ${index + 1}`)} value="Option 1" />);
+
+    const __trigger = screen.getByRole("button", { name: "Aim type" });
+
+    vi.spyOn(__trigger, "getBoundingClientRect").mockReturnValue({
+
+      bottom: 732,
+      height: 32,
+      left: 200,
+      right: 300,
+      toJSON: () => ({}),
+      top: 700,
+      width: 100,
+      x: 200,
+      y: 700,
+
+    });
+
+    fireEvent.click(__trigger);
+
+    const __menu = screen.getByRole("listbox", { name: "Aim type options" });
+
+    expect(__menu).toHaveStyle({ bottom: "72px", maxHeight: "288px" });
+    expect(__menu.classList.contains("origin-bottom-right")).toBe(true);
+
+  });
+
   it("prevents disabled controls from dispatching changes", () => {
 
     const __change = vi.fn();

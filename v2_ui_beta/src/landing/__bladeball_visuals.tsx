@@ -20,8 +20,6 @@ export type bladeball_esp_settings = {
   ability_esp: boolean;
   ability_esp_color: string;
   enabled: boolean;
-  names: boolean;
-  names_color: string;
 
 };
 
@@ -29,7 +27,11 @@ type bladeball_app_state = {
 
   settings: {
 
-    esp: bladeball_esp_settings;
+    blade_ball: {
+
+      esp: bladeball_esp_settings;
+
+    };
 
   };
 
@@ -47,8 +49,6 @@ const __defaults: bladeball_esp_settings = {
   ability_esp: false,
   ability_esp_color: "#FFFFFF",
   enabled: false,
-  names: false,
-  names_color: "#FFFFFF",
 
 };
 
@@ -86,8 +86,8 @@ export function __BladeBallVisuals() {
 
       if (!__dirty_ref.current) {
 
-        __settings_ref.current = __state.settings.esp;
-        set_settings(__state.settings.esp);
+        __settings_ref.current = __state.settings.blade_ball.esp;
+        set_settings(__state.settings.blade_ball.esp);
 
       }
       set_notice(null);
@@ -133,8 +133,8 @@ export function __BladeBallVisuals() {
           if (revision !== __revision_ref.current) return;
 
           __dirty_ref.current    = false;
-          __settings_ref.current = state.settings.esp;
-          set_settings(state.settings.esp);
+          __settings_ref.current = state.settings.blade_ball.esp;
+          set_settings(state.settings.blade_ball.esp);
           set_notice(null);
 
         },
@@ -159,8 +159,8 @@ export function __BladeBallVisuals() {
 
         if (!__active || __dirty_ref.current) return;
 
-        __settings_ref.current = event.payload.settings.esp;
-        set_settings(event.payload.settings.esp);
+        __settings_ref.current = event.payload.settings.blade_ball.esp;
+        set_settings(event.payload.settings.blade_ball.esp);
 
       }).then((unlisten) => __unlisten.push(unlisten));
 
@@ -191,7 +191,7 @@ export function __BladeBallVisuals() {
     if (__mode === "template") return;
 
     __dirty_ref.current = true;
-    __sender_ref.current?.enqueue({ esp: values }, __revision);
+    __sender_ref.current?.enqueue({ blade_ball: { esp: values } }, __revision);
 
   }
 
@@ -202,22 +202,20 @@ export function __BladeBallVisuals() {
         {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice(null)} title={notice.title} tone="warning" />}
       </AnimatePresence>
 
-      <__SettingsGroup label="Player ESP">
+      <__SettingsGroup label="Ability ESP">
         <__Card>
-          <__SettingRow description="Draw the Blade Ball player overlay above other players" label="Enabled"><__Toggle checked={settings.enabled} label="Blade Ball ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
+          <__SettingRow description="Draw equipped ability pills above Blade Ball players" label="Enabled"><__Toggle checked={settings.enabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
-      <__SettingsGroup label="Elements">
+      <__SettingsGroup label="Pill">
         <__Card>
-          <__SettingRow description="Show the target account username with its avatar" label="Username"><__Toggle checked={settings.names} label="Blade Ball username" on_change={(names) => save({ names })} /></__SettingRow>
           <__SettingRow description="Show the target's equipped ability and its icon" label="Ability"><__Toggle checked={settings.ability_esp} label="Blade Ball ability" on_change={(ability_esp) => save({ ability_esp })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
       <__SettingsGroup label="Colors">
         <__Card>
-          <__SettingRow description="Username pill text color" label="Username Color"><__ColorPicker disabled={!settings.names} label="Blade Ball username color" on_change={(names_color) => save({ names_color })} value={settings.names_color} /></__SettingRow>
           <__SettingRow description="Ability pill text color" label="Ability Color"><__ColorPicker disabled={!settings.ability_esp} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color })} value={settings.ability_esp_color} /></__SettingRow>
         </__Card>
       </__SettingsGroup>

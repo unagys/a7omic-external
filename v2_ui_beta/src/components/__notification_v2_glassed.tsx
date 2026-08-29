@@ -1,12 +1,13 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 
-import { __NotificationBody } from "./__notifications";
+import { __NotificationCard, __NotificationIcon, type notification_kind } from "./__notifications";
 
 type notification_item = {
 
   description: string;
   id: string;
+  kind: notification_kind;
   time: string;
   title: string;
 
@@ -20,9 +21,9 @@ type notification_v2_glassed_props = {
 
 const __preview_notifications: readonly notification_item[] = [
 
-  { description: "Client is ready", id: "roblox", time: "now", title: "Roblox connected" },
-  { description: "Performance is active", id: "config", time: "now", title: "Config applied" },
-  { description: "A7omic 1.0.1 is ready", id: "update", time: "now", title: "Update available" },
+  { description: "Client is ready", id: "roblox", kind: "success", time: "now", title: "Roblox connected" },
+  { description: "Performance is active", id: "config", kind: "info", time: "now", title: "Config applied" },
+  { description: "A7OMIC 1.0.1 is ready", id: "update", kind: "info", time: "now", title: "Update available" },
 
 ] as const;
 
@@ -101,7 +102,7 @@ export function __NotificationV2Glassed({ visible }: notification_v2_glassed_pro
               animate={open
                 ? { opacity: 1, transform: __open_transform }
                 : { opacity: 0, transform: __reduced_motion ? __open_transform : get_closed_transform(index) }}
-              className={`relative h-[62px] w-full origin-top-right ${__stack_layers[index] ?? "z-0"}`}
+              className={`relative w-full origin-top-right ${__stack_layers[index] ?? "z-0"}`}
               exit={__reduced_motion
                 ? { opacity: 0, transform: __open_transform }
                 : { opacity: 0, transform: "translate3d(28px, 0, 0) rotate(0deg) scale(0.97)" }}
@@ -119,21 +120,16 @@ export function __NotificationV2Glassed({ visible }: notification_v2_glassed_pro
                   }
                   : { delay: (notifications.length - index - 1) * 0.025, duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             >
-              <motion.button
-                aria-label={`Dismiss ${notification.title}`}
-                className={`${open ? "pointer-events-auto" : "pointer-events-none"} v2-notification-glass h-[62px] w-full cursor-pointer rounded-[100px] p-0 text-left outline-none hover:border-white/[0.22] focus-visible:ring-2 focus-visible:ring-[#478af7]`}
-                onClick={() => dismiss_notification(notification.id)}
-                tabIndex={open ? 0 : -1}
-                type="button"
-                whileTap={{ transform: __reduced_motion ? "scale(1)" : "scale(0.985)" }}
-              >
-                <__NotificationBody
-                  description={notification.description}
-                  image="/__notification_orb.avif"
-                  time={notification.time}
-                  title={notification.title}
-                />
-              </motion.button>
+              <__NotificationCard
+                aria_label={`Dismiss ${notification.title}`}
+                class_name={`${open ? "pointer-events-auto" : "pointer-events-none"} v2-notification-glass hover:border-white/[0.22]`}
+                description={notification.description}
+                icon={<__NotificationIcon kind={notification.kind} />}
+                on_click={() => dismiss_notification(notification.id)}
+                tab_index={open ? 0 : -1}
+                time={notification.time}
+                title={notification.title}
+              />
             </motion.li>
 
           ))}

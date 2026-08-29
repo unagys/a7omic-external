@@ -76,7 +76,7 @@ export async function invoke_backend<T>(command: string, args: Record<string, un
     headers: {
 
       "content-type": "application/json",
-      "x-atomic-bridge-token": __token,
+      "x-a7omic-bridge-token": __token,
 
     },
     method: "POST",

@@ -23,6 +23,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "a7omic"
+version = "1.0.0"
+dependencies = [
+ "a7mc_client",
+ "aes-gcm",
+ "axum",
+ "base64 0.22.1",
+ "bytemuck",
+ "draco-oxide-core",
+ "draco-oxide-decoder",
+ "ed25519-dalek",
+ "egui",
+ "egui-wgpu",
+ "hkdf",
+ "hmac",
+ "image",
+ "p256",
+ "parking_lot",
+ "pollster",
+ "raw-window-handle",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "thiserror 2.0.20",
+ "tokio",
+ "uuid",
+ "wasmi",
+ "wat",
+ "wgpu",
+ "windows 0.61.3",
+ "windows-capture",
+ "zeroize",
+]
+
+[[package]]
 name = "ab_glyph"
 version = "0.2.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1417,46 +1457,6 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
-name = "fatomic"
-version = "1.0.0"
-dependencies = [
- "a7mc_client",
- "aes-gcm",
- "axum",
- "base64 0.22.1",
- "bytemuck",
- "draco-oxide-core",
- "draco-oxide-decoder",
- "ed25519-dalek",
- "egui",
- "egui-wgpu",
- "hkdf",
- "hmac",
- "image",
- "p256",
- "parking_lot",
- "pollster",
- "raw-window-handle",
- "reqwest",
- "semver",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "sha2",
- "tauri",
- "tauri-build",
- "thiserror 2.0.20",
- "tokio",
- "uuid",
- "wasmi",
- "wat",
- "wgpu",
- "windows 0.61.3",
- "windows-capture",
- "zeroize",
-]
 
 [[package]]
 name = "fdeflate"

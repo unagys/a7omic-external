@@ -67,7 +67,7 @@ fn run(ui: a7omic_bootstrapper::ui::UiHandle) {
             "Checking session...",
             "Opening a device-bound A7MC session…",
         ));
-        match a7omic_bootstrapper::runtime::run(&ui, &license, || {
+        match a7omic_bootstrapper::bootstrap_runtime::run(&ui, &license, || {
             if new_login {
                 store.save(&license).map_err(|_| ())
             } else {
@@ -121,7 +121,7 @@ fn sign_in(
 ) -> Option<zeroize::Zeroizing<String>> {
     ui.publish(UiUpdate {
         status: "Sign in".to_string(),
-        detail: "Enter your A7omic license to continue.".to_string(),
+        detail: "Enter your A7OMIC license to continue.".to_string(),
         progress: None,
         mode: UiMode::SignIn,
     });

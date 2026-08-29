@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, GetWindowThreadPro
 use super::TARGET_EXE;
 use super::discovery::process_path;
 
-const __MANIFEST_ENV: &str = "FATOMIC_TARGET_MANIFEST";
+const __MANIFEST_ENV: &str = "A7OMIC_TARGET_MANIFEST";
 const __MANIFEST_FILE: &str = "target_identity.json";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -138,7 +138,7 @@ fn manifest_path() -> Result<(PathBuf, bool), String> {
     let local = env::var_os("LOCALAPPDATA")
         .ok_or_else(|| "LOCALAPPDATA is unavailable for target identity manifest".to_string())?;
     Ok((
-        PathBuf::from(local).join("Fatomic").join(__MANIFEST_FILE),
+        PathBuf::from(local).join("A7OMIC").join(__MANIFEST_FILE),
         false,
     ))
 }

@@ -121,7 +121,7 @@ pub(super) fn paint(
                     uv: egui::epaint::WHITE_UV,
                     color: color32(*color),
                 }));
-            mesh.indices.extend(indices);
+            mesh.indices.extend(indices.iter().copied());
             painter.add(egui::Shape::mesh(mesh));
         }
         DrawCommand::AvatarCircle {
@@ -188,7 +188,7 @@ pub(super) fn paint(
 
 fn paint_avatar(
     painter: &egui::Painter,
-    center: crate::shared::math::Vec2,
+    center: crate::shared::shared_math::Vec2,
     radius: f32,
     texture: egui::TextureId,
 ) {
@@ -215,7 +215,7 @@ fn paint_avatar(
     painter.add(egui::Shape::mesh(mesh));
 }
 
-fn pos(value: crate::shared::math::Vec2) -> Pos2 {
+fn pos(value: crate::shared::shared_math::Vec2) -> Pos2 {
     Pos2::new(value.x, value.y)
 }
 

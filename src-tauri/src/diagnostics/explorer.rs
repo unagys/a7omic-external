@@ -1,10 +1,10 @@
 use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::process::ProcessIo;
 use crate::sdk::Instance;
+use crate::shared::time::unix_ms;
 
 mod properties;
 
@@ -295,12 +295,6 @@ fn node_id(address: usize) -> String {
     format!("{address:016x}")
 }
 
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
 #[cfg(test)]
-mod tests;
+#[path = "explorer/explorer_tests.rs"]
+mod explorer_tests;

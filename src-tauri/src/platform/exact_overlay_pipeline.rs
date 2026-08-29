@@ -16,18 +16,18 @@ pub(super) struct PipelineState {
 
 pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> PipelineState {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("fatomic exact avatar shader"),
+        label: Some("a7omic exact avatar shader"),
         source: wgpu::ShaderSource::Wgsl(__SHADER.into()),
     });
     let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("fatomic exact depth layout"),
+        label: Some("a7omic exact depth layout"),
         entries: &[
             uniform_entry(0, wgpu::ShaderStages::VERTEX),
             uniform_entry(1, wgpu::ShaderStages::VERTEX),
         ],
     });
     let target_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("fatomic exact target layout"),
+        label: Some("a7omic exact target layout"),
         entries: &[
             uniform_entry(0, wgpu::ShaderStages::VERTEX),
             uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
@@ -44,33 +44,33 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         ],
     });
     let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("fatomic exact empty layout"),
+        label: Some("a7omic exact empty layout"),
         entries: &[],
     });
     let empty_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("fatomic exact empty bind group"),
+        label: Some("a7omic exact empty bind group"),
         layout: &empty_layout,
         entries: &[],
     });
     let depth_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("fatomic exact depth pipeline layout"),
+        label: Some("a7omic exact depth pipeline layout"),
         bind_group_layouts: &[&depth_layout],
         push_constant_ranges: &[],
     });
     let target_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("fatomic exact target pipeline layout"),
+        label: Some("a7omic exact target pipeline layout"),
         bind_group_layouts: &[&empty_layout, &target_layout],
         push_constant_ranges: &[],
     });
     let depth = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("fatomic exact depth pipeline"),
+        label: Some("a7omic exact depth pipeline"),
         layout: Some(&depth_pipeline_layout),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_depth"),
             compilation_options: Default::default(),
             buffers: &[wgpu::VertexBufferLayout {
-                array_stride: size_of::<crate::shared::math::Vec3>() as u64,
+                array_stride: size_of::<crate::shared::shared_math::Vec3>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &[wgpu::VertexAttribute {
                     format: wgpu::VertexFormat::Float32x3,
@@ -92,7 +92,7 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         &shader,
         &target_pipeline_layout,
         wgpu::CompareFunction::Greater,
-        "fatomic exact occluded target pipeline",
+        "a7omic exact occluded target pipeline",
     );
 
     PipelineState {

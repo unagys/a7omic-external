@@ -55,7 +55,7 @@ pub(crate) fn run() {
                 "notifications",
                 WebviewUrl::App("index.html?view=notifications".into()),
             )
-            .title("Fatomic Notifications")
+            .title("A7OMIC Notifications")
             .inner_size(notification_width, notification_height)
             .position(notification_x, notification_y)
             .decorations(false)
@@ -83,7 +83,7 @@ pub(crate) fn run() {
             #[cfg(debug_assertions)]
             start_notification_test_server(app.handle().clone(), notification_queue.clone());
             let overlay = WindowBuilder::new(app, "overlay")
-                .title("Fatomic Overlay")
+                .title("A7OMIC Overlay")
                 .inner_size(1.0, 1.0)
                 .decorations(false)
                 .transparent(true)
@@ -117,8 +117,8 @@ pub(crate) fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
-            get_esp_preview_avatar,
             get_esp_preview_scene,
+            get_fastflag_values,
             get_universal_state,
             get_runtime_performance,
             get_runtime_trace,
@@ -128,6 +128,7 @@ pub(crate) fn run() {
             set_v2_player_action,
             update_v2_home_mods,
             get_auth_state,
+            get_profile_state,
             report_launch_ready,
             restore_saved_login,
             login_with_license,
@@ -152,12 +153,10 @@ pub(crate) fn run() {
             scan_workspace,
             get_workspace_nodes,
             export_workspace_dump,
-            start_gameplay_recording,
-            stop_gameplay_recording,
-            get_gameplay_recorder_state,
             take_test_notifications,
             show_notification_window,
             hide_notification_window,
+            resize_notification_window,
             finish_v2_loading,
             sync_v2_window,
             sync_v2_hit_regions,
@@ -176,5 +175,5 @@ pub(crate) fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("failed to run Fatomic");
+        .expect("failed to run A7OMIC");
 }

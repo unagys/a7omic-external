@@ -190,7 +190,7 @@ describe("v2 auth root", () => {
 
     render(<__Root />);
 
-    expect(screen.getByRole("region", { name: "A7omic bootstrap status" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "A7OMIC bootstrap status" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Welcome back." })).toBeNull();
 
     act(() => __emit_auth(make_auth("signed_out")));
@@ -201,7 +201,7 @@ describe("v2 auth root", () => {
 
     });
 
-    expect(screen.getByRole("region", { name: "A7omic bootstrap status" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "A7OMIC bootstrap status" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Welcome back." })).toBeNull();
 
     __finish_bootstrap(make_auth("signed_out"));
@@ -284,7 +284,7 @@ describe("v2 auth root", () => {
 
     });
 
-    expect(screen.getByRole("region", { name: "A7omic bootstrap status" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "A7OMIC bootstrap status" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Welcome back." })).toBeNull();
 
     await act(async () => {

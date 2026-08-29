@@ -28,7 +28,7 @@ export function __LoaderPanel({ brand, discord_icon, embedded = false, fit_scale
 
     <motion.section
       animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
-      aria-label="A7omic bootstrap status"
+      aria-label="A7OMIC bootstrap status"
       className={`flex size-full flex-col rounded-[36px] bg-[#111315] p-3 text-[#f5f7fb] ring-1 ring-white/[0.055] ${embedded ? "shadow-[inset_0_1px_rgba(255,255,255,0.04)]" : "shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.04)]"}`}
       exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.98, y: __reduced_motion ? 0 : -8 }}
       initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.975, y: __reduced_motion ? 0 : 8 }}

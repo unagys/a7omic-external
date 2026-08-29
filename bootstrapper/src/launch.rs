@@ -46,7 +46,7 @@ pub fn harden_dll_search() -> Result<(), String> {
 }
 
 pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
-    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("Fatomic.exe")
+    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("A7OMIC.exe")
     {
         return Err("launch executable path is invalid".to_string());
     }
@@ -99,7 +99,7 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             &startup,
             &mut process,
         )
-        .map_err(|error| format!("Fatomic launch failed: {error}"))?;
+        .map_err(|error| format!("A7OMIC launch failed: {error}"))?;
     }
     let process_handle = OwnedHandle::new(process.hProcess)?;
     let _thread_handle = OwnedHandle::new(process.hThread)?;
@@ -119,7 +119,7 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
         expected[..__READY_PREFIX.len()].copy_from_slice(__READY_PREFIX);
         expected[__READY_PREFIX.len()..].copy_from_slice(release_id.as_bytes());
         if frame != expected {
-            return Err("Fatomic health frame does not match the signed release".to_string());
+            return Err("A7OMIC health frame does not match the signed release".to_string());
         }
         Ok(())
     })();
@@ -197,7 +197,7 @@ fn wait_io(
         return Err(format!("{label} timed out"));
     }
     if result != WAIT_OBJECT_0 {
-        return Err(format!("Fatomic exited before {label}"));
+        return Err(format!("A7OMIC exited before {label}"));
     }
     let mut transferred = 0u32;
     unsafe {

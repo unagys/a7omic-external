@@ -1,16 +1,11 @@
 import {
   RiArchiveDrawerLine,
-  RiDashboardLine,
   RiFlag2Line,
   RiGamepadLine,
   RiInformationLine,
-  RiKeyboardBoxLine,
   RiNotification3Line,
-  RiPaletteLine,
   RiPulseLine,
   RiRefreshLine,
-  RiRocketLine,
-  RiSettings3Line,
   RiShieldKeyholeLine,
   RiTerminalBoxLine,
   RiUser3Line,
@@ -48,14 +43,10 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
 
         children: [
 
-          { icon: RiDashboardLine, id: "preferences", label: "Overview" },
-          { icon: RiPaletteLine, id: "preferences_interface", label: "Interface" },
-          { icon: RiSettings3Line, id: "preferences_behavior", label: "Behavior" },
-          { icon: RiKeyboardBoxLine, id: "preferences_keybinds", label: "Keybinds" },
+          { icon: RiInformationLine, id: "preferences_interface", label: "Interface" },
 
         ],
-        icon: RiSettings3Line,
-        id: "preferences",
+        icon: RiInformationLine,
         label: "Preferences",
 
       },
@@ -65,13 +56,10 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
 
         children: [
 
-          { icon: RiDashboardLine, id: "performance", label: "Overview" },
           { icon: RiPulseLine, id: "performance_alerts", label: "Alerts" },
-          { icon: RiTerminalBoxLine, id: "performance_runtime", label: "Runtime" },
 
         ],
         icon: RiPulseLine,
-        id: "performance",
         label: "Performance",
 
       },
@@ -85,7 +73,6 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     items: [
 
       { icon: RiGamepadLine, id: "client", label: "Client" },
-      { icon: RiRocketLine, id: "launch", label: "Launch" },
       { icon: RiFlag2Line, id: "fflags", label: "FFlags" },
 
     ],
@@ -130,26 +117,13 @@ const __page_labels: Record<settings_page_id, string> = {
 
 };
 
-function with_developer_route(groups: readonly settings_frame_group<settings_page_id>[]) {
-
-  if (!import.meta.env.DEV) return groups;
-
-  return groups.map((group) => group.label !== "Application" ? group : {
-
-    ...group,
-    items: [...group.items, { icon: RiPaletteLine, id: "designsystem" as const, label: "Design System" }],
-
-  });
-
-}
-
 /**begin settings */
 export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
 
   const [store] = useState(() => supplied_store ?? create_settings_store(create_settings_port()));
   const [page, set_page] = useState<settings_page_id>("profile");
   const snapshot = useSyncExternalStore(store.subscribe, store.get_snapshot, store.get_snapshot);
-  const groups = useMemo(() => with_developer_route(__base_nav_groups), []);
+  const groups = useMemo(() => __base_nav_groups, []);
 
   useEffect(() => {
 

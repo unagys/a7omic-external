@@ -2,7 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::shared::frame::{DepthMesh, ExactScene, SkinnedMesh};
-use crate::shared::math::Mat4;
+use crate::shared::shared_math::Mat4;
 
 const __DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const __MAX_BONES: usize = 256;
@@ -98,7 +98,7 @@ impl ExactRenderer {
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fatomic exact scene depth pass"),
+                label: Some("a7omic exact scene depth pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_view,
@@ -122,7 +122,7 @@ impl ExactRenderer {
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fatomic exact occluded avatar pass"),
+                label: Some("a7omic exact occluded avatar pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: color_view,
                     resolve_target: None,
@@ -162,31 +162,31 @@ impl ExactRenderer {
     ) -> Option<DepthUpload> {
         valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact depth camera"),
+            label: Some("a7omic exact depth camera"),
             contents: bytemuck::bytes_of(&CameraUniform {
                 view_projection: gpu_matrix(scene.view_projection),
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let object = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact depth object"),
+            label: Some("a7omic exact depth object"),
             contents: bytemuck::bytes_of(&ObjectUniform {
                 model: gpu_matrix(mesh.model),
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact depth vertices"),
+            label: Some("a7omic exact depth vertices"),
             contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact depth indices"),
+            label: Some("a7omic exact depth indices"),
             contents: bytemuck::cast_slice(mesh.indices.as_ref()),
             usage: wgpu::BufferUsages::INDEX,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fatomic exact depth bind group"),
+            label: Some("a7omic exact depth bind group"),
             layout: &self.pipeline.depth_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -233,7 +233,7 @@ impl ExactRenderer {
             return None;
         }
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact target camera"),
+            label: Some("a7omic exact target camera"),
             contents: bytemuck::bytes_of(&CameraUniform {
                 view_projection: gpu_matrix(scene.view_projection),
             }),
@@ -246,23 +246,23 @@ impl ExactRenderer {
             .map(gpu_matrix)
             .collect::<Vec<_>>();
         let bones = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact target bones"),
+            label: Some("a7omic exact target bones"),
             contents: bytemuck::cast_slice(&bone_data),
             usage: wgpu::BufferUsages::STORAGE,
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact target vertices"),
+            label: Some("a7omic exact target vertices"),
             contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact target indices"),
+            label: Some("a7omic exact target indices"),
             contents: bytemuck::cast_slice(mesh.indices.as_ref()),
             usage: wgpu::BufferUsages::INDEX,
         });
         let occluded_bind_group = self.target_bind_group(
             device,
-            "fatomic exact occluded target",
+            "a7omic exact occluded target",
             &camera,
             &bones,
             mesh,
@@ -333,7 +333,7 @@ impl ExactRenderer {
 
 fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fatomic exact scene depth"),
+        label: Some("a7omic exact scene depth"),
         size: wgpu::Extent3d {
             width: width.max(1),
             height: height.max(1),

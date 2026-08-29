@@ -131,3 +131,62 @@ pub(super) const __ASSETS: [PresetAsset; 10] = [
         )),
     },
 ];
+
+pub(super) fn apply_dynamic_values(
+    asset: PresetAsset,
+    value: &mut Value,
+    dynamic: [i32; 2],
+) -> Result<(), String> {
+    let values = value
+        .as_object_mut()
+        .ok_or_else(|| format!("{} must contain a JSON object", asset.file))?;
+
+    match asset.preset {
+        FastFlagPreset::DisableShadows => {
+            values.insert(
+                "FIntDebugFRMQualityLevelOverride".to_string(),
+                Value::from(dynamic[0]),
+            );
+        }
+        FastFlagPreset::LowQuality => {
+            values.insert(
+                "FIntDebugTextureManagerSkipMips".to_string(),
+                Value::from(dynamic[1]),
+            );
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+pub(super) fn asset_values(index: usize, dynamic: [i32; 2]) -> Result<Value, String> {
+    let asset = *__ASSETS
+        .get(index)
+        .ok_or_else(|| format!("FastFlag preset index {index} is unavailable"))?;
+    let mut value = serde_json::from_str::<Value>(asset.json).map_err(|error| error.to_string())?;
+
+    apply_dynamic_values(asset, &mut value, dynamic)?;
+
+    Ok(value)
+}
+
+pub(crate) fn configured_values(settings: &FastFlagSettings) -> Result<Map<String, Value>, String> {
+    let active = enabled(settings);
+    let dynamic = [settings.disable_shadows_value, settings.low_quality_value];
+    let mut output = Map::new();
+
+    for (index, enabled) in active.into_iter().enumerate() {
+        if !enabled {
+            continue;
+        }
+        let value = asset_values(index, dynamic)?;
+        let values = value
+            .as_object()
+            .ok_or_else(|| format!("{} must contain a JSON object", __ASSETS[index].file))?;
+
+        output.extend(values.clone());
+    }
+
+    Ok(output)
+}

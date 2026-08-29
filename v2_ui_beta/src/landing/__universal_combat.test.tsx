@@ -88,13 +88,9 @@ describe("Universal Combat state wiring", () => {
 
   });
 
-  it("keeps every Combat control editable before activation", async () => {
+  it("keeps every core control editable before activation", async () => {
 
     const __state = app_state();
-
-    __state.settings.universal.combat_v2.aimbot.targeting.prediction.lead_mode = "manual_time";
-    __state.settings.universal.combat_v2.aimbot.targeting.prediction.projectile.available = true;
-    __state.settings.universal.combat_v2.silent.hold_mode = "manual";
 
     __bridge.invoke.mockImplementation(async (command: string) => {
 
@@ -107,21 +103,29 @@ describe("Universal Combat state wiring", () => {
     const { container, rerender } = render(<__UniversalCombat page="universal_aimbot" />);
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("get_app_state"));
 
+    const __aimbot_binding = screen.getByLabelText("Aimbot binding controls");
+
+    expect(__aimbot_binding.contains(screen.getByRole("button", { name: /Aimbot keybind:/ }))).toBe(true);
+    expect(__aimbot_binding.contains(screen.getByRole("button", { name: "Aimbot activation" }))).toBe(true);
+    expect(__aimbot_binding.contains(screen.getByRole("switch", { name: "Aimbot enabled" }))).toBe(true);
     expect((screen.getByRole("button", { name: /Aimbot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Aimbot team check" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Aimbot sensitivity") as HTMLInputElement).disabled).toBe(false);
-    expect((screen.getByLabelText("Aimbot horizontal lead") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Aimbot smoothness") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Aimbot FOV radius") as HTMLInputElement).disabled).toBe(false);
 
     rerender(<__UniversalCombat page="universal_silent_aim" />);
 
+    expect(screen.getByLabelText("Silent Aim binding controls").contains(screen.getByRole("switch", { name: "Silent Aim enabled" }))).toBe(true);
     expect((screen.getByRole("button", { name: /Silent Aim keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Silent Aim team check" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText("Silent Aim redirect hold") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByRole("switch", { name: "Silent Aim prediction" }) as HTMLButtonElement).disabled).toBe(false);
 
     rerender(<__UniversalCombat page="universal_trigger_bot" />);
 
+    expect(screen.getByLabelText("Trigger Bot binding controls").contains(screen.getByRole("switch", { name: "Trigger Bot enabled" }))).toBe(true);
     expect((screen.getByRole("button", { name: /Trigger Bot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText("Trigger Bot world scale") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Trigger Bot delay") as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByLabelText("Trigger Bot FOV radius") as HTMLInputElement).disabled).toBe(false);
 
     const __locked = Array.from(container.querySelectorAll<HTMLElement>("[disabled], [aria-disabled='true']"))
@@ -269,8 +273,10 @@ describe("Universal Combat state wiring", () => {
     });
 
     render(<__UniversalCombat />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Legit Mouse" })).not.toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Legit Mouse" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aimbot profile" })).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "Legit Mouse" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Aimbot profile" }));
+    fireEvent.click(screen.getByRole("option", { name: "Legit Mouse" }));
 
     await waitFor(() => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(1));
     const __update = __bridge.invoke.mock.calls.find(([command]) => command === "update_settings");
@@ -326,7 +332,7 @@ describe("Universal Combat state wiring", () => {
 
   });
 
-  it("keeps advanced backend fields behind an accessible disclosure", async () => {
+  it("does not expose runtime and tuning internals", async () => {
 
     const __state = app_state();
 
@@ -339,13 +345,12 @@ describe("Universal Combat state wiring", () => {
     });
 
     render(<__UniversalCombat />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Show Targeting Details" })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Aimbot enabled" })).not.toBeNull());
+    expect(screen.queryByText("Runtime")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show Targeting Details" })).toBeNull();
     expect(screen.queryByLabelText("Aimbot switch margin")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show Targeting Details" }));
-
-    expect(screen.getByLabelText("Aimbot switch margin")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Hide Targeting Details" })).not.toBeNull();
+    expect(screen.queryByLabelText("Aimbot horizontal lead")).toBeNull();
+    expect(screen.queryByLabelText("Aimbot confidence gate")).toBeNull();
 
   });
 

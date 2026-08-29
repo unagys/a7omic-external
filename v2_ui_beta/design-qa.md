@@ -9,9 +9,9 @@ Reference: https://www.boardui.com/components/settings-modal
 - Reference viewport: 1280 x 720, dark mode, General page selected.
 - Prototype viewport: 1280 x 720, dark mode, General page selected.
 - Reference capture: `qa/boardui-settings-general-final-1280.jpg`
-- Prototype capture: `qa/fatomic-settings-general-final-1280.jpg`
+- Prototype capture: `qa/a7omic-settings-general-final-1280.jpg`
 - Side-by-side crop: `qa/settings-general-final-comparison.jpg`
-- User viewport capture: `qa/fatomic-settings-general-user-viewport-final.jpg`
+- User viewport capture: `qa/a7omic-settings-general-user-viewport-final.jpg`
 
 ## Verified states
 
@@ -26,7 +26,7 @@ Reference: https://www.boardui.com/components/settings-modal
 
 - The modal matches the reference 871 x 614 frame, 274 px sidebar, 597 px content pane, fixed header, independent scroll body, 24 px radius, and semantic dark tokens.
 - Section spacing, row heights, typography, borders, controls, and icon family were aligned to the reference measurements.
-- Product copy and artwork remain Fatomic-specific by design; the component geometry and interaction system follow the reference.
+- Product copy and artwork remain A7OMIC-specific by design; the component geometry and interaction system follow the reference.
 - `bun run typecheck` and `bun run build` pass.
 
 ---

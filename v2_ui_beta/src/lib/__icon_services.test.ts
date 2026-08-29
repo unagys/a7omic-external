@@ -6,8 +6,8 @@ describe("icon services", () => {
 
   it("normalizes central icon component names", () => {
 
-    expect(get_icon("IconArrowBoxLeft")).toMatch(/central-icons-reversed\/arrow-box-left\.svg$/);
-    expect(get_icon("IconKey2")).toMatch(/central-icons-reversed\/key-2\.svg$/);
+    expect(get_icon("IconArrowBoxLeft")).toMatch(/central-icons-fill\/arrow-box-left\.svg$/);
+    expect(get_icon("IconKey2")).toMatch(/central-icons-fill\/key-2\.svg$/);
 
   });
 

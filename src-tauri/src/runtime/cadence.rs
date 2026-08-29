@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn bladeball_deadlines_only_use_the_urgent_interval_when_needed() {
+    fn urgent_control_deadlines_scale_with_time_to_action() {
         let cadence = RuntimeCadence::for_refresh_hz(479.0);
 
         assert_eq!(

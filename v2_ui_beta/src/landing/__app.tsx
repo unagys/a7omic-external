@@ -306,7 +306,7 @@ export function __App() {
             inert={active_id !== "features"}
             key="features"
           >
-            <__Features on_close={() => set_active_id("home")} />
+            <__Features on_close={() => set_active_id("home")} store={settings_store} />
           </motion.div>
 
         )}

@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 use tauri::{AppHandle, Window};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -12,6 +12,7 @@ use windows::Win32::System::Threading::{
 
 use crate::overlay::OverlayRenderer;
 use crate::shared::frame::RenderFrame;
+use crate::shared::latest_slot::LatestSlot;
 
 use super::{RuntimeMetrics, SharedState, emit};
 
@@ -25,43 +26,28 @@ struct QueuedFrame {
 struct MailboxState {
     generation: u64,
     last_size: (u32, u32),
-    frame: Option<QueuedFrame>,
-}
-
-#[derive(Debug, Default)]
-struct MailboxInner {
-    state: Mutex<MailboxState>,
-    ready: Condvar,
-    dropped: AtomicU64,
 }
 
 #[derive(Clone, Debug, Default)]
 struct LatestFrameMailbox {
-    inner: Arc<MailboxInner>,
+    state: Arc<Mutex<MailboxState>>,
+    frame: Arc<LatestSlot<QueuedFrame>>,
 }
 
 impl LatestFrameMailbox {
     fn publish(&self, frame: RenderFrame) -> u64 {
-        let mut state = self.inner.state.lock();
+        let mut state = self.state.lock();
         state.generation = state.generation.wrapping_add(1).max(1);
         let generation = state.generation;
         if frame.width > 0 && frame.height > 0 {
             state.last_size = (frame.width, frame.height);
         }
-        if state
-            .frame
-            .replace(QueuedFrame { generation, frame })
-            .is_some()
-        {
-            self.inner.dropped.fetch_add(1, Ordering::Relaxed);
-        }
-        drop(state);
-        self.inner.ready.notify_one();
+        self.frame.publish(QueuedFrame { generation, frame });
         generation
     }
 
     fn clear(&self) -> u64 {
-        let (width, height) = self.inner.state.lock().last_size;
+        let (width, height) = self.state.lock().last_size;
         self.publish(RenderFrame {
             width,
             height,
@@ -71,25 +57,19 @@ impl LatestFrameMailbox {
     }
 
     fn take(&self) -> Option<QueuedFrame> {
-        self.inner.state.lock().frame.take()
+        self.frame.take()
     }
 
-    fn wait(&self, running: &AtomicBool) -> Option<QueuedFrame> {
-        let mut state = self.inner.state.lock();
-        if state.frame.is_none() && running.load(Ordering::Acquire) {
-            self.inner
-                .ready
-                .wait_for(&mut state, Duration::from_millis(50));
-        }
-        state.frame.take()
+    fn wait(&self) -> Option<QueuedFrame> {
+        self.frame.wait(Duration::from_millis(50))
     }
 
     fn wake(&self) {
-        self.inner.ready.notify_one();
+        self.frame.wake();
     }
 
     fn dropped(&self) -> u64 {
-        self.inner.dropped.load(Ordering::Relaxed)
+        self.frame.dropped()
     }
 }
 
@@ -136,7 +116,7 @@ impl PresentationWorker {
         let (init_sender, init_receiver) = mpsc::sync_channel(1);
         let (event_sender, events) = mpsc::channel();
         let thread = thread::Builder::new()
-            .name("fatomic-presentation".to_string())
+            .name("a7omic-presentation".to_string())
             .spawn(move || {
                 let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
                 let mut renderer = match pollster::block_on(OverlayRenderer::new(window)) {
@@ -150,7 +130,7 @@ impl PresentationWorker {
                     }
                 };
                 loop {
-                    if let Some(queued) = worker_mailbox.wait(&worker_running) {
+                    if let Some(queued) = worker_mailbox.wait() {
                         match renderer.render(&queued.frame) {
                             Ok(()) => {
                                 let presented_at = Instant::now();

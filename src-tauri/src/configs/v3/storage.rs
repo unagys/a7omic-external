@@ -13,17 +13,9 @@ pub(super) fn envelope(name: &str, scope: ConfigScope, settings: &AppSettings) -
     match scope {
         ConfigScope::Settings => value.application = Some(settings.application.clone()),
         ConfigScope::Universal => value.profiles.universal = Some(settings.universal.clone()),
-        ConfigScope::BladeBall => {
-            value.profiles.blade_ball = Some(BladeBallConfig::from_settings(settings));
-        }
-        ConfigScope::ViolenceDistrict => {
-            value.profiles.violence_district = Some(settings.violence_district.clone());
-        }
         ConfigScope::Bundle => {
             value.application = Some(settings.application.clone());
             value.profiles.universal = Some(settings.universal.clone());
-            value.profiles.blade_ball = Some(BladeBallConfig::from_settings(settings));
-            value.profiles.violence_district = Some(settings.violence_district.clone());
         }
     }
     value
@@ -39,14 +31,10 @@ pub(super) fn validate_envelope(value: &ConfigEnvelope) -> Result<(), String> {
     validate_name(&value.name)?;
     let application = value.application.is_some();
     let universal = value.profiles.universal.is_some();
-    let blade_ball = value.profiles.blade_ball.is_some();
-    let violence = value.profiles.violence_district.is_some();
     let valid = match value.scope {
-        ConfigScope::Settings => application && !universal && !blade_ball && !violence,
-        ConfigScope::Universal => !application && universal && !blade_ball && !violence,
-        ConfigScope::BladeBall => !application && !universal && blade_ball && !violence,
-        ConfigScope::ViolenceDistrict => !application && !universal && !blade_ball && violence,
-        ConfigScope::Bundle => application && universal && blade_ball && violence,
+        ConfigScope::Settings => application && !universal,
+        ConfigScope::Universal => !application && universal,
+        ConfigScope::Bundle => application && universal,
     };
     if !valid {
         return Err("scope payload does not match the declared scope".to_string());
@@ -63,12 +51,6 @@ pub(super) fn apply_envelope(value: ConfigEnvelope, settings: &mut AppSettings) 
     if let Some(universal) = value.profiles.universal {
         settings.universal = universal;
     }
-    if let Some(blade_ball) = value.profiles.blade_ball {
-        blade_ball.apply_to(settings);
-    }
-    if let Some(violence) = value.profiles.violence_district {
-        settings.violence_district = violence;
-    }
 }
 
 pub(super) fn affected_scopes(value: &ConfigEnvelope) -> Vec<ConfigScope> {
@@ -78,12 +60,6 @@ pub(super) fn affected_scopes(value: &ConfigEnvelope) -> Vec<ConfigScope> {
     }
     if value.profiles.universal.is_some() {
         scopes.push(ConfigScope::Universal);
-    }
-    if value.profiles.blade_ball.is_some() {
-        scopes.push(ConfigScope::BladeBall);
-    }
-    if value.profiles.violence_district.is_some() {
-        scopes.push(ConfigScope::ViolenceDistrict);
     }
     scopes
 }
@@ -100,7 +76,7 @@ pub(super) fn decode_import(bytes: &[u8]) -> Result<(ConfigEnvelope, bool), Stri
         .map_err(|error| format!("invalid config JSON: {error}"))?;
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
     match serde_path_to_error::deserialize::<_, ConfigEnvelope>(&mut deserializer) {
-        Ok(value) => return Ok((value, false)),
+        Ok(value) => Ok((value, false)),
         Err(v3_error) => {
             if raw.get("format").is_some() {
                 return Err(format!(
@@ -116,26 +92,22 @@ pub(super) fn decode_import(bytes: &[u8]) -> Result<(ConfigEnvelope, bool), Stri
                     payload: file.payload,
                 }
                 .apply_to(&mut settings);
-                let scope = ConfigScope::from_profile(file.profile);
-                return Ok((envelope("imported config", scope, &settings), true));
+                return Ok((
+                    envelope("imported config", ConfigScope::Universal, &settings),
+                    true,
+                ));
             }
-            let looks_like_settings = raw.get("application").is_some()
-                || raw.get("universal").is_some()
-                || raw.get("auto_parry").is_some()
-                || raw.get("misc").is_some();
-            if looks_like_settings
-                && let Ok(settings) = serde_json::from_slice::<AppSettings>(bytes)
-            {
+            if let Ok(settings) = serde_json::from_slice::<AppSettings>(bytes) {
                 return Ok((
                     envelope("imported config", ConfigScope::Bundle, &settings),
                     true,
                 ));
             }
-            return Err(format!(
+            Err(format!(
                 "invalid config at {}: {}",
                 v3_error.path(),
                 v3_error.inner()
-            ));
+            ))
         }
     }
 }
@@ -212,11 +184,4 @@ pub(super) fn write_meta(value: &ConfigMetaV3) -> Result<(), String> {
     }
     let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
     write_atomic(&path, &bytes)
-}
-
-pub(super) fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }

@@ -26,14 +26,6 @@ pub(super) fn validate_float(
     Ok(())
 }
 
-pub(super) fn validate_spam(label: &str, key: u16, rps: u16) -> Result<(), String> {
-    validate_key(&format!("{label} keybind"), key)?;
-    if !(50..=1_000).contains(&rps) {
-        return Err(format!("{label} RPS must be between 50 and 1000"));
-    }
-    Ok(())
-}
-
 pub(super) fn set<T>(target: &mut T, value: Option<T>) {
     if let Some(value) = value {
         *target = value;

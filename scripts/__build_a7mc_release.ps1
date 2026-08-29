@@ -36,7 +36,7 @@ Add-Type -AssemblyName System.Net.Http
 $repo = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\release_manifest.json"
 $corePath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\core.bin"
-$releaseKeyPath = Join-Path $env:LOCALAPPDATA "Fatomic\release-secrets\$BuildId.dek.dpapi"
+$releaseKeyPath = Join-Path $env:LOCALAPPDATA "A7OMIC\release-secrets\$BuildId.dek.dpapi"
 $backendReceiptPath = Join-Path $repo "artifacts\a7mc\$BuildId.backend_registration.json"
 $cargoManifest = Join-Path $repo 'src-tauri\Cargo.toml'
 $packerManifest = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
@@ -432,7 +432,7 @@ $env:A7MC_SERVER_SPKI_NEXT_B64 = $NextServerSpkiB64
 
 try {
     $releaseRoot = Join-Path $releaseTarget 'release'
-    $appOutput = Join-Path $releaseRoot 'fatomic.exe'
+    $appOutput = Join-Path $releaseRoot 'a7omic.exe'
     $nsisRoot = Join-Path $releaseRoot 'bundle\nsis'
     $resolvedRepo = [IO.Path]::GetFullPath($repo).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     foreach ($path in @($appOutput, $nsisRoot)) {

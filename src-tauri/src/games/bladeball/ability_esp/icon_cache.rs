@@ -16,19 +16,16 @@ mod runtime {
     use std::thread;
     use std::time::Duration;
 
-    use image::imageops::FilterType;
-    use parking_lot::RwLock;
-    use serde::Deserialize;
-
     use super::{__IMAGE_SIZE, ability_asset_url, ability_key, image_key};
     use crate::shared::frame::AvatarImage;
+    use image::imageops::FilterType;
+    use parking_lot::RwLock;
 
     pub(super) static __CACHE: LazyLock<ArtCache> = LazyLock::new(ArtCache::spawn);
 
     #[derive(Clone)]
     enum ArtKind {
         Ability(String),
-        Avatar(u64),
     }
 
     #[derive(Clone)]
@@ -56,7 +53,7 @@ mod runtime {
             let (sender, receiver) = sync_channel(32);
             let worker_state = Arc::clone(&state);
             let _ = thread::Builder::new()
-                .name("fatomic-esp-art".to_string())
+                .name("a7omic-esp-art".to_string())
                 .spawn(move || run_worker(worker_state, receiver));
             Self { state, sender }
         }
@@ -66,11 +63,6 @@ mod runtime {
             let source = self.state.ability_sources.read().get(&name).cloned()?;
             let key = image_key("ability", &source);
             self.get_or_request(key, ArtKind::Ability(source))
-        }
-
-        pub(super) fn avatar(&self, user_id: u64) -> Option<AvatarImage> {
-            let key = image_key("avatar", &user_id.to_string());
-            self.get_or_request(key, ArtKind::Avatar(user_id))
         }
 
         fn get_or_request(&self, key: u64, kind: ArtKind) -> Option<AvatarImage> {
@@ -111,7 +103,7 @@ mod runtime {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(4))
             .timeout(Duration::from_secs(8))
-            .user_agent("Fatomic/1.0")
+            .user_agent("A7OMIC/1.0")
             .build()
             .ok();
         while let Ok(request) = receiver.recv() {
@@ -138,10 +130,8 @@ mod runtime {
         {
             return Some(image);
         }
-        let bytes = match kind {
-            ArtKind::Ability(source) => download(client, &ability_asset_url(source)?)?,
-            ArtKind::Avatar(user_id) => download_avatar(client, *user_id)?,
-        };
+        let ArtKind::Ability(source) = kind;
+        let bytes = download(client, &ability_asset_url(source)?)?;
         let image = decode(key, kind, &bytes)?;
         if let Some(parent) = path.parent()
             && fs::create_dir_all(parent).is_ok()
@@ -163,43 +153,17 @@ mod runtime {
             .map(|bytes| bytes.to_vec())
     }
 
-    fn download_avatar(client: &reqwest::blocking::Client, user_id: u64) -> Option<Vec<u8>> {
-        let response = client
-            .get(format!(
-                "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={user_id}&size=150x150&format=Png&isCircular=false"
-            ))
-            .send()
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json::<ThumbnailResponse>()
-            .ok()?;
-        let image_url = response
-            .data
-            .into_iter()
-            .find(|entry| entry.target_id == user_id && entry.state == "Completed")?
-            .image_url;
-        download(client, &image_url)
-    }
-
     fn decode(key: u64, kind: &ArtKind, bytes: &[u8]) -> Option<AvatarImage> {
         let source = image::load_from_memory(bytes).ok()?;
-        let pixels = match kind {
-            ArtKind::Avatar(_) => source
-                .resize_to_fill(__IMAGE_SIZE, __IMAGE_SIZE, FilterType::Lanczos3)
-                .to_rgba8(),
-            ArtKind::Ability(_) => {
-                let resized = source.resize(__IMAGE_SIZE, __IMAGE_SIZE, FilterType::Lanczos3);
-                let mut canvas = image::RgbaImage::new(__IMAGE_SIZE, __IMAGE_SIZE);
-                image::imageops::overlay(
-                    &mut canvas,
-                    &resized.to_rgba8(),
-                    i64::from((__IMAGE_SIZE - resized.width()) / 2),
-                    i64::from((__IMAGE_SIZE - resized.height()) / 2),
-                );
-                canvas
-            }
-        };
+        let ArtKind::Ability(_) = kind;
+        let resized = source.resize(__IMAGE_SIZE, __IMAGE_SIZE, FilterType::Lanczos3);
+        let mut pixels = image::RgbaImage::new(__IMAGE_SIZE, __IMAGE_SIZE);
+        image::imageops::overlay(
+            &mut pixels,
+            &resized.to_rgba8(),
+            i64::from((__IMAGE_SIZE - resized.width()) / 2),
+            i64::from((__IMAGE_SIZE - resized.height()) / 2),
+        );
         Some(AvatarImage {
             key,
             width: __IMAGE_SIZE,
@@ -209,27 +173,12 @@ mod runtime {
     }
 
     fn cache_path(key: u64, kind: &ArtKind) -> Option<PathBuf> {
-        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Fatomic");
-        Some(match kind {
-            ArtKind::Ability(_) => root
-                .join("ability_icon_cache")
+        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("A7OMIC");
+        let ArtKind::Ability(_) = kind;
+        Some(
+            root.join("ability_icon_cache")
                 .join(format!("{key:016x}.image")),
-            ArtKind::Avatar(user_id) => root.join("avatar_cache").join(format!("{user_id}.image")),
-        })
-    }
-
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct ThumbnailResponse {
-        data: Vec<ThumbnailEntry>,
-    }
-
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct ThumbnailEntry {
-        target_id: u64,
-        state: String,
-        image_url: String,
+        )
     }
 }
 
@@ -267,19 +216,6 @@ pub(super) fn needs_ability_sources() -> bool {
     #[cfg(test)]
     {
         true
-    }
-}
-
-pub(super) fn avatar_image(user_id: Option<u64>) -> Option<AvatarImage> {
-    let user_id = user_id?;
-    #[cfg(not(test))]
-    {
-        runtime::__CACHE.avatar(user_id)
-    }
-    #[cfg(test)]
-    {
-        let key = image_key("avatar", &user_id.to_string());
-        __TEST_IMAGES.read().ok()?.get(&key).cloned()
     }
 }
 
@@ -342,12 +278,6 @@ fn image_key(namespace: &str, value: &str) -> u64 {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     hash | (1_u64 << 63)
-}
-
-#[cfg(test)]
-pub(super) fn insert_test_ability(name: &str, mut image: AvatarImage) {
-    image.key = image_key("ability", &ability_key(name).unwrap());
-    __TEST_IMAGES.write().unwrap().insert(image.key, image);
 }
 
 #[cfg(test)]

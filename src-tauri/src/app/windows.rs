@@ -28,7 +28,7 @@ use super::v2_window_state::{
     target_surface_bounds, update_v2_focus_gate, work_area_bounds,
 };
 
-const __V2_DOCK_TITLE: &str = "Atomic External";
+const __V2_DOCK_TITLE: &str = "A7OMIC External";
 const __V2_FOCUS_GRACE: Duration = Duration::from_millis(500);
 
 pub(crate) fn is_v2_dock(window: &WebviewWindow) -> bool {
@@ -93,7 +93,7 @@ pub(crate) fn drop_v2_dock(window: WebviewWindow, dock_state: &V2DockState) -> R
 
     let state = dock_state.clone();
     thread::Builder::new()
-        .name("fatomic-v2-drop".to_string())
+        .name("a7omic-v2-drop".to_string())
         .spawn(move || {
             if drop_v2_window(&window, &state).is_err() {
                 state.drop_started.store(false, Ordering::Release);
@@ -109,7 +109,7 @@ pub(crate) fn start_v2_dock_visibility(
     dock_state: V2DockState,
 ) {
     let _ = thread::Builder::new()
-        .name("fatomic-v2-ui".to_string())
+        .name("a7omic-v2-ui".to_string())
         .spawn(move || {
             let mut visible = None;
             let mut cursor_ignored = None;

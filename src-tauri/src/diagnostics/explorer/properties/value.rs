@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::process::{ProcessIo, read_value};
 use crate::sdk::{Instance, read_string};
-use crate::shared::math::{Mat3, Vec2, Vec3};
+use crate::shared::shared_math::{Mat3, Vec2, Vec3};
 
 use super::{PropertyKind, PropertySource, PropertySpec};
 use crate::diagnostics::explorer::ExplorerPropertyDto;

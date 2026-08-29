@@ -8,11 +8,26 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 const __NOTIFICATION_TEST_ADDRESS: &str = "127.0.0.1:47631";
+const __NOTIFICATION_WIDTH: f64 = 275.0;
+const __NOTIFICATION_HEIGHT: f64 = 62.0;
+const __NOTIFICATION_MAX_HEIGHT: f64 = 240.0;
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NotificationKind {
+    Critical,
+    #[default]
+    Info,
+    Success,
+    Warning,
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct TestNotificationDto {
     pub(crate) title: String,
     pub(crate) description: String,
+    #[serde(default)]
+    pub(crate) kind: NotificationKind,
 }
 
 #[derive(Clone, Default)]
@@ -32,6 +47,7 @@ pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotification
     Some(TestNotificationDto {
         title: title.to_string(),
         description: description.to_string(),
+        kind: notice.kind,
     })
 }
 
@@ -113,16 +129,41 @@ pub(crate) fn hide_window(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| format!("notification hide failed: {error}"))
 }
 
+pub(crate) fn resize_window(app: tauri::AppHandle, height: f64) -> Result<(), String> {
+    if !height.is_finite() {
+        return Err("notification height must be finite".to_string());
+    }
+
+    let window = app
+        .get_webview_window("notifications")
+        .ok_or_else(|| "notification window is unavailable".to_string())?;
+    let height = height.clamp(__NOTIFICATION_HEIGHT, __NOTIFICATION_MAX_HEIGHT);
+
+    window
+        .set_size(tauri::LogicalSize::new(__NOTIFICATION_WIDTH, height))
+        .map_err(|error| format!("notification resize failed: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn parses_bounded_notification_payloads() {
-        let notice = parse_test_notification(br#"{"title":"Auto Parry","description":"Enabled"}"#)
-            .expect("valid notification");
-        assert_eq!(notice.title, "Auto Parry");
+        let notice =
+            parse_test_notification(br#"{"title":"Universal Aimbot","description":"Enabled"}"#)
+                .expect("valid notification");
+        assert_eq!(notice.title, "Universal Aimbot");
         assert_eq!(notice.description, "Enabled");
+        assert_eq!(notice.kind, NotificationKind::Info);
+        assert_eq!(
+            parse_test_notification(
+                br#"{"title":"Performance warning","description":"FPS is low","kind":"warning"}"#
+            )
+            .expect("warning notification")
+            .kind,
+            NotificationKind::Warning
+        );
         assert!(parse_test_notification(br#"{"title":"","description":"Enabled"}"#).is_none());
         assert!(parse_test_notification(b"not-json").is_none());
     }

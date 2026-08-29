@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   __application_defaults,
+  __violence_district_defaults,
   create_settings_store,
   type app_state,
   type settings_port,
@@ -21,7 +22,12 @@ function state(): app_state {
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
-    settings: { application: structuredClone(__application_defaults) },
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 3,
     streamproof: { menu: affinity, notifications: affinity, overlay: affinity },
     target_pid: null,
@@ -33,9 +39,8 @@ function state(): app_state {
 
 }
 
-function render_settings() {
+function render_settings(current = state()) {
 
-  const current = state();
   const port: settings_port = {
 
     get_state: vi.fn().mockResolvedValue(current),
@@ -67,11 +72,8 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    expect(await page.findByText("Authentication")).toBeTruthy();
+    expect(await page.findByText("Account")).toBeTruthy();
     fireEvent.click(page.getByRole("button", { name: /Preferences/ }));
-
-    expect(await page.findByRole("heading", { name: "Preferences" })).toBeTruthy();
-    fireEvent.click(page.getByRole("button", { name: "Interface" }));
 
     expect(await page.findByRole("heading", { name: "Interface", level: 2 })).toBeTruthy();
 
@@ -81,7 +83,7 @@ describe("v2 settings", () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    await page.findByText("Authentication");
+    await page.findByText("Account");
     const navigation = within(page.getByRole("navigation", { name: "Settings sections" }));
 
     expect(navigation.queryByRole("textbox")).toBeNull();
@@ -96,9 +98,81 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    expect(await page.findByText("Authentication")).toBeTruthy();
+    expect(await page.findByText("Account")).toBeTruthy();
+    expect(page.getByText("Discord Username")).toBeTruthy();
+    expect(page.getByText("Key")).toBeTruthy();
+    expect(page.getByText("Active Since")).toBeTruthy();
     expect(page.getByText("Session controls")).toBeTruthy();
-    expect(page.queryByText("Only verified lease metadata is shown. Credentials and secrets never enter this page.")).toBeNull();
+    expect(page.queryByText("Status")).toBeNull();
+    expect(page.queryByText("Session ID")).toBeNull();
+    expect(page.queryByText("Clear saved login")).toBeNull();
+    expect(page.queryByText("Sign out all devices")).toBeNull();
+
+  });
+
+  it("never uses monospace typography in settings", async () => {
+
+    const { view } = render_settings();
+    const page = within(view.container);
+
+    await page.findByText("Account");
+
+    expect(view.container.querySelector(".font-mono")).toBeNull();
+
+  });
+
+  it("lists typed FFlag values and opens an exportable JSON modal", async () => {
+
+    const current = state();
+
+    current.settings.universal = {
+
+      fastflags: {
+
+        channel: "balanced",
+        fps_boost: true,
+        low_quality_value: 44,
+
+      },
+
+    };
+
+    const { view } = render_settings(current);
+    const page = within(view.container);
+
+    await page.findByText("Account");
+    fireEvent.click(page.getByRole("button", { name: "FFlags" }));
+
+    expect(await page.findByRole("columnheader", { name: "FFlag" })).toBeTruthy();
+    expect(page.getByRole("columnheader", { name: "Value" })).toBeTruthy();
+    expect(page.getByRole("row", { name: "fps_boost true" })).toBeTruthy();
+    expect(page.getByRole("row", { name: "low_quality_value 44" })).toBeTruthy();
+    expect(page.getByRole("row", { name: "channel balanced" })).toBeTruthy();
+
+    fireEvent.click(page.getByRole("button", { name: "Export FFlags" }));
+
+    const dialog = within(document.body).getByRole("dialog", { name: "Export FFlags" });
+
+    expect(within(dialog).getByText(/"fps_boost": true/)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Copy JSON" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Download JSON" })).toBeTruthy();
+    expect(dialog.querySelector(".font-mono")).toBeNull();
+
+  });
+
+  it("removes the out-of-scope settings tabs", async () => {
+
+    const { view } = render_settings();
+    const page = within(view.container);
+    await page.findByText("Account");
+    const navigation = within(page.getByRole("navigation", { name: "Settings sections" }));
+
+    expect(navigation.queryByRole("button", { name: "Overview" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Behavior" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Keybinds" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Runtime" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Launch" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Design System" })).toBeNull();
 
   });
 

@@ -3,7 +3,7 @@
 ## Evidence
 
 - Source visual truth: the 709 x 604 ESP screenshot attached in the current conversation.
-- Implementation screenshot: `D:\Downloads\fatomic\implementation-canvas-toggle.png`.
+- Implementation screenshot: `<repo-root>\implementation-canvas-toggle.png`.
 - Intended implementation viewport: 940 x 650 CSS pixels at device scale factor 1.
 - Source pixels: 709 x 604.
 - Implementation pixels: 940 x 650.
@@ -61,9 +61,9 @@ final result: blocked
 
 ## Evidence
 
-- Source visual truth: `D:\Downloads\fatomic\.codex-temp\notification-qa\source-desktop-open.png`.
-- Implementation screenshot: `D:\Downloads\fatomic\.codex-temp\notification-qa\implementation-desktop-open.png`.
-- Combined focused comparison: `D:\Downloads\fatomic\.codex-temp\notification-qa\focused-comparison.png`.
+- Source visual truth: `<repo-root>\.codex-temp\notification-qa\source-desktop-open.png`.
+- Implementation screenshot: `<repo-root>\.codex-temp\notification-qa\implementation-desktop-open.png`.
+- Combined focused comparison: `<repo-root>\.codex-temp\notification-qa\focused-comparison.png`.
 - Source pixels: 1440 x 900 at device scale factor 1.
 - Implementation pixels and CSS viewport: 1280 x 720 at device scale factor 1.
 - Density normalization: both captures use 1 CSS pixel per image pixel; the comparison uses unscaled 300 x 230 and 310 x 230 crops.
@@ -92,7 +92,7 @@ The combined comparison confirms the reference card geometry and surface treatme
 
 - Earlier finding: [P1] the web QA preview used the browser's white canvas, which hid the translucent glass surface and made visual comparison unreliable.
 - Fix made: added a preview-only `#121212` canvas while keeping the native notification window transparent.
-- Post-fix evidence: `D:\Downloads\fatomic\.codex-temp\notification-qa\focused-comparison.png` shows the source and implementation together with matching card surfaces.
+- Post-fix evidence: `<repo-root>\.codex-temp\notification-qa\focused-comparison.png` shows the source and implementation together with matching card surfaces.
 
 ## Verification
 

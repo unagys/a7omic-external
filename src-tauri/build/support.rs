@@ -132,7 +132,7 @@ fn validate_a7mc_release() {
     assert_eq!(
         env::var("A7MC_AUTH_PURPOSE").unwrap(),
         "runtime",
-        "Fatomic builds require runtime auth purpose"
+        "A7OMIC builds require runtime auth purpose"
     );
     let build_id = env::var("A7MC_AUTH_BUILD_ID").unwrap();
     validate_build_id(&build_id);
@@ -564,11 +564,31 @@ fn generate_offsets() {
         &[
             ("CLOCK_TIME", "Lighting", "ClockTime"),
             ("BRIGHTNESS", "Lighting", "Brightness"),
+            ("AMBIENT", "Lighting", "Ambient"),
             ("FOG_START", "Lighting", "FogStart"),
             ("FOG_END", "Lighting", "FogEnd"),
             ("GLOBAL_SHADOWS", "Lighting", "GlobalShadows"),
             ("OUTDOOR_AMBIENT", "Lighting", "OutdoorAmbient"),
+            ("EXPOSURE_COMPENSATION", "Lighting", "ExposureCompensation"),
         ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "atmosphere",
+        &[("DENSITY", "Atmosphere", "Density")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "blur_effect",
+        &[("ENABLED", "BlurEffect", "Enabled")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "depth_of_field_effect",
+        &[("ENABLED", "DepthOfFieldEffect", "Enabled")],
     );
     add_module(
         &mut output,

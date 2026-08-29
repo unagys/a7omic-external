@@ -9,7 +9,6 @@ pub(super) struct PrepareTick<'a> {
     pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
     pub(super) requests: &'a Receiver<RuntimeRequest>,
     pub(super) options: &'a RuntimeOptions,
-    pub(super) recorder: &'a mut GameplayRecorder,
     pub(super) attach_enabled: &'a mut bool,
     pub(super) feature_keys: &'a mut FeatureKeys,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
@@ -17,8 +16,6 @@ pub(super) struct PrepareTick<'a> {
     pub(super) last_attach: &'a mut Instant,
     pub(super) was_authorized: &'a mut bool,
     pub(super) watcher_was_enabled: &'a mut bool,
-    pub(super) ball_events: &'a mut RuntimeBallEvents,
-    pub(super) auto_parry_trace: &'a mut AutoParryTrace,
     pub(super) now: Instant,
 }
 
@@ -32,7 +29,6 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
         active_game,
         requests,
         options,
-        recorder,
         attach_enabled,
         feature_keys,
         renderer,
@@ -40,8 +36,6 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
         last_attach,
         was_authorized,
         watcher_was_enabled,
-        ball_events,
-        auto_parry_trace,
         now,
     } = context;
     let authorized = auth.is_active();
@@ -60,11 +54,9 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
             session,
             active_game,
             &options.workspace,
-            recorder,
             attach_enabled,
             renderer,
         );
-        ball_events.disconnect();
     }
     *was_authorized = authorized;
     let watcher_enabled = authorized
@@ -96,9 +88,7 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
     });
     if *attach_enabled && session.is_none() && now.duration_since(*last_attach) >= attach_interval {
         *last_attach = now;
-        if let Some(attached) =
-            attach_session(app, state, auth_service, ball_events, auto_parry_trace, now)
-        {
+        if let Some(attached) = attach_session(app, state, auth_service) {
             *bounds = WindowBounds::default();
             *session = Some(attached);
         }
@@ -111,7 +101,6 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
         active_game,
         requests,
         &options.workspace,
-        recorder,
         attach_enabled,
         feature_keys,
         renderer,

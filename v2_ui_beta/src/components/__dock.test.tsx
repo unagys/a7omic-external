@@ -81,7 +81,7 @@ describe("v2 dock boot", () => {
 
     );
 
-    expect(screen.getByText("Starting Fatomic...")).toBeTruthy();
+    expect(screen.getByText("Starting A7OMIC...")).toBeTruthy();
     expect(screen.queryByText("Checking for Updates...")).toBeNull();
     expect(screen.queryByText("Updating...")).toBeNull();
 

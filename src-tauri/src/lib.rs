@@ -13,9 +13,8 @@ mod services;
 mod settings;
 mod shared;
 
-pub(crate) use app::state;
+pub(crate) use app::app_state as state;
 pub(crate) use app::windows::{apply_stealth, apply_streamproof};
-pub(crate) use games::bladeball::recorder;
 pub(crate) use platform::{offsets, overlay, process, roblox as sdk};
 pub(crate) use security::{
     auth, auth_clock, auth_envelope, auth_service, auth_services, auth_transport, core_crypto,

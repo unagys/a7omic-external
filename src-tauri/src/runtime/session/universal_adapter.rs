@@ -4,7 +4,7 @@ use crate::games::universal::engine::{
     UniversalActivity, UniversalStateDto, build_runtime_frame, update_runtime,
 };
 use crate::process::WindowBounds;
-use crate::settings::UniversalSettings;
+use crate::settings::{AppSettings, UniversalSettings};
 use crate::shared::frame::RenderFrame;
 
 use super::EngineSession;
@@ -35,6 +35,7 @@ impl EngineSession {
             self.process_session.addresses.render_engine,
             self.local_root_address,
             &players.players,
+            self.local_preview.as_ref(),
             players.sequence,
             players.updated_at_ms,
             self.local_position,
@@ -67,7 +68,7 @@ impl EngineSession {
 
     pub fn build_universal_frame(
         &mut self,
-        settings: &UniversalSettings,
+        settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
         let players = self.services.players.snapshot();
@@ -76,7 +77,9 @@ impl EngineSession {
             &self.process_session.process,
             self.process_session.addresses.render_engine,
             &players.players,
-            settings,
+            self.local_preview.as_ref(),
+            &settings.universal,
+            &settings.blade_ball.esp,
             bounds,
         )
     }

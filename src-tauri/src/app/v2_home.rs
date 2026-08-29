@@ -114,21 +114,11 @@ pub(crate) fn update_v2_home_mods(
 ) -> Result<PlayerModsSettings, String> {
     auth.require_active()?;
     let player_mods = state.update(|current| {
-        match current.selected_game {
-            Some(GameProfile::Universal) => current
-                .settings
-                .universal
-                .player_mods
-                .apply(to_universal_mods_patch(patch))?,
-            Some(GameProfile::ViolenceDistrict) => current
-                .settings
-                .violence_district
-                .player_mods
-                .apply(to_universal_mods_patch(patch))?,
-            Some(GameProfile::BladeBall | GameProfile::Hypershoot) | None => {
-                current.settings.player_mods.apply(patch)?
-            }
-        }
+        current
+            .settings
+            .universal
+            .player_mods
+            .apply(to_universal_mods_patch(patch))?;
         current.settings_revision = current.settings_revision.wrapping_add(1).max(1);
         Ok::<PlayerModsSettings, String>(get_home_player_mods(
             &current.settings,
@@ -167,8 +157,6 @@ pub(crate) fn set_v2_player_action(
 
 fn game_label(profile: GameProfile) -> &'static str {
     match profile {
-        GameProfile::BladeBall => "Blade Ball",
-        GameProfile::Hypershoot => "Hypershoot",
         GameProfile::Universal => "Universal",
         GameProfile::ViolenceDistrict => "Violence District",
     }
@@ -187,15 +175,8 @@ fn get_home_player_mods(
     settings: &AppSettings,
     profile: Option<GameProfile>,
 ) -> PlayerModsSettings {
-    match profile {
-        Some(GameProfile::Universal) => settings.universal.player_mods.as_player_mods(),
-        Some(GameProfile::ViolenceDistrict) => {
-            settings.violence_district.player_mods.as_player_mods()
-        }
-        Some(GameProfile::BladeBall | GameProfile::Hypershoot) | None => {
-            settings.player_mods.clone()
-        }
-    }
+    let _ = profile;
+    settings.universal.player_mods.as_player_mods()
 }
 
 fn to_universal_mods_patch(patch: PlayerModsPatch) -> UniversalPlayerModsPatch {

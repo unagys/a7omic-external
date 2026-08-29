@@ -5,10 +5,19 @@ pub(crate) fn update_universal_keys(
     app: &AppHandle,
     state: &SharedState,
     keys: &mut FeatureKeys,
+    universal_tools: bool,
 ) -> (UniversalActivity, PlayerModsSettings, Arc<AppSettings>) {
     let mut notices = Vec::new();
     let mut state_changed = false;
     let mut settings_snapshot = take_cached_settings(state, keys);
+    if !universal_tools {
+        keys.settings = Some(settings_snapshot.clone());
+        return (
+            UniversalActivity::default(),
+            PlayerModsSettings::default(),
+            settings_snapshot,
+        );
+    }
     let result = {
         let current = Arc::make_mut(&mut settings_snapshot);
         let use_v2 = current.universal.combat_v2.runtime_mode == UniversalCombatRuntimeMode::V2;

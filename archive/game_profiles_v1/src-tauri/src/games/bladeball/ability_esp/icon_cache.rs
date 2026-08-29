@@ -56,7 +56,7 @@ mod runtime {
             let (sender, receiver) = sync_channel(32);
             let worker_state = Arc::clone(&state);
             let _ = thread::Builder::new()
-                .name("fatomic-esp-art".to_string())
+                .name("a7omic-esp-art".to_string())
                 .spawn(move || run_worker(worker_state, receiver));
             Self { state, sender }
         }
@@ -111,7 +111,7 @@ mod runtime {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(4))
             .timeout(Duration::from_secs(8))
-            .user_agent("Fatomic/1.0")
+            .user_agent("A7OMIC/1.0")
             .build()
             .ok();
         while let Ok(request) = receiver.recv() {
@@ -209,7 +209,7 @@ mod runtime {
     }
 
     fn cache_path(key: u64, kind: &ArtKind) -> Option<PathBuf> {
-        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Fatomic");
+        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("A7OMIC");
         Some(match kind {
             ArtKind::Ability(_) => root
                 .join("ability_icon_cache")

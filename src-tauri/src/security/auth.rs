@@ -54,6 +54,7 @@ enum LeaseTransition {
 #[derive(Default)]
 struct AuthState {
     dto: AuthStateDto,
+    active_since_s: Option<u64>,
     deadline_ms: Option<u64>,
     epoch: u64,
     server_time_watermark_s: Option<u64>,
@@ -105,6 +106,16 @@ impl AuthControl {
             .ok_or_else(|| "authentication is required".to_string())
     }
 
+    pub fn active_since_s(&self) -> Option<String> {
+        if self.snapshot().status != AuthStatus::Active {
+            return None;
+        }
+        self.inner
+            .read()
+            .active_since_s
+            .map(|value| value.to_string())
+    }
+
     pub(crate) fn permit(&self) -> Option<AuthPermit> {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
@@ -119,6 +130,7 @@ impl AuthControl {
     pub fn begin_auth(&self) -> u64 {
         let mut state = self.inner.write();
         state.epoch = state.epoch.wrapping_add(1);
+        state.active_since_s = None;
         state.deadline_ms = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
@@ -175,6 +187,7 @@ impl AuthControl {
             return;
         }
         state.epoch = state.epoch.wrapping_add(1);
+        state.active_since_s = None;
         state.deadline_ms = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
@@ -259,6 +272,9 @@ impl AuthControl {
             }
         }
         state.epoch = state.epoch.wrapping_add(1);
+        if matches!(transition, LeaseTransition::Initial { .. }) {
+            state.active_since_s = Some(lease.issued_at_s);
+        }
         state.deadline_ms = Some(deadline_ms);
         state.server_time_watermark_s = Some(lease.server_time_s);
         state.lease_sequence = Some(lease.sequence);
@@ -279,6 +295,7 @@ impl AuthControl {
     fn finish(&self, status: AuthStatus, failure_code: Option<String>, retryable: bool) {
         let mut state = self.inner.write();
         state.epoch = state.epoch.wrapping_add(1);
+        state.active_since_s = None;
         state.deadline_ms = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
@@ -311,6 +328,7 @@ impl AuthControl {
             && state.deadline_ms.is_none_or(|deadline| now_ms >= deadline)
         {
             state.epoch = state.epoch.wrapping_add(1);
+            state.active_since_s = None;
             state.deadline_ms = None;
             state.server_time_watermark_s = None;
             state.lease_sequence = None;

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { __application_defaults, type app_state } from "../lib/__settings_state";
+import { __application_defaults, __violence_district_defaults, type app_state } from "../lib/__settings_state";
 
 const __tauri = vi.hoisted(() => ({
 
@@ -24,8 +24,13 @@ function backend_state(menu_open = true): app_state {
     menu_open,
     profile_error: null,
     profile_status: "active",
-    selected_game: "blade_ball",
-    settings: { application: structuredClone(__application_defaults) },
+    selected_game: "universal",
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 1,
     streamproof: {
 
@@ -241,7 +246,7 @@ describe("v2 application shell", () => {
 
   });
 
-  it("keeps the Blade Ball feature profile mounted across dock pages", async () => {
+  it("keeps the Universal feature profile mounted across dock pages", async () => {
 
     const { __App } = await import("./__app");
 
@@ -252,7 +257,7 @@ describe("v2 application shell", () => {
 
     const __profile = screen.getByLabelText<HTMLInputElement>("Feature profile");
 
-    fireEvent.change(__profile, { target: { value: "blade_ball" } });
+    fireEvent.change(__profile, { target: { value: "universal active" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
     await screen.findByLabelText("Settings interface");
@@ -261,7 +266,7 @@ describe("v2 application shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open features" }));
 
     expect(screen.getByLabelText("Feature profile")).toBe(__profile);
-    expect(__profile.value).toBe("blade_ball");
+    expect(__profile.value).toBe("universal active");
 
   });
 

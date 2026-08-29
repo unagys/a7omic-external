@@ -19,11 +19,6 @@ pub(crate) fn bound_feature_active(
     )
 }
 
-pub(crate) fn ui_toggle_active(enabled: bool, previous_down: &mut bool) -> bool {
-    *previous_down = false;
-    enabled
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn keyed_feature_active(
     enabled: &mut bool,
@@ -94,61 +89,4 @@ pub(crate) fn feature_active(
 
 pub(crate) fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 }
-}
-
-pub(crate) fn unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
-pub(crate) fn combat_error_key(result: Option<&str>) -> Option<String> {
-    result
-        .filter(|value| !value.starts_with("sent ") && !value.starts_with("batch "))
-        .map(str::to_string)
-}
-
-pub(crate) fn recording_activity(
-    requested: CombatActivity,
-    recording: bool,
-) -> (CombatActivity, bool) {
-    if !recording {
-        return (requested, false);
-    }
-    let live_input = requested.auto_parry
-        || requested.triggerbot
-        || requested.ability_triggerbot
-        || requested.auto_spam
-        || requested.manual_spam;
-    if live_input {
-        return (requested, true);
-    }
-    (
-        CombatActivity {
-            auto_parry: true,
-            humanizer: requested.humanizer,
-            ..Default::default()
-        },
-        false,
-    )
-}
-
-pub(crate) fn reset_combat_event(
-    app: &AppHandle,
-    state: &mut CombatStateDto,
-    emitted_owner: &mut CombatOwner,
-    emitted_error: &mut Option<String>,
-) {
-    if state.owner == CombatOwner::None
-        && state.activity == CombatActivity::default()
-        && state.detector_state == "idle"
-        && state.last_input_result.is_none()
-    {
-        return;
-    }
-    *state = CombatStateDto::default();
-    *emitted_owner = CombatOwner::None;
-    *emitted_error = None;
-    let _ = app.emit("app://combat-state", &*state);
 }

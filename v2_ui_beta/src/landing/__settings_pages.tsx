@@ -1,4 +1,5 @@
 import {
+  RiCloseLine,
   RiDeleteBinLine,
   RiDownloadCloud2Line,
   RiFileCopyLine,
@@ -8,7 +9,9 @@ import {
   RiUploadCloud2Line,
 } from "@remixicon/react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
   __SettingsButton as __Button,
@@ -24,6 +27,9 @@ import {
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
+import { sign_out as sign_out_auth } from "../lib/__auth";
+import { get_icon } from "../lib/__icon_services";
+import { __Icon } from "../components/__icon";
 import type {
   app_state,
   application_settings,
@@ -77,6 +83,14 @@ type auth_state = {
 
 };
 
+type profile_state = {
+
+  active_since_s: string | null;
+  discord_username: string | null;
+  license_key: string | null;
+
+};
+
 type runtime_lane = {
 
   deadline_misses: number;
@@ -125,16 +139,11 @@ type runtime_perf = {
 
 };
 
-type fastflag_state = {
+type fflags_export_modal_props = {
 
-  actions: { action: string; error: string | null; success: boolean }[];
-  assets_ready: boolean;
-  last_error: string | null;
-  live_supported: boolean;
-  presets: { applied: boolean; enabled: boolean; error: string | null; name: string }[];
-  rollback_status: string;
-  status: string;
-  target_version: string;
+  content: string;
+  count: number;
+  on_close: () => void;
 
 };
 
@@ -149,7 +158,7 @@ type performance_alert = {
 
 };
 
-type config_scope = "blade_ball" | "bundle" | "settings" | "universal" | "violence_district";
+type config_scope = "bundle" | "settings" | "universal";
 
 type config_entry = {
 
@@ -157,7 +166,7 @@ type config_entry = {
   id?: string;
   modified_at_ms: number;
   name: string;
-  profile: "blade_ball" | "universal" | "violence_district" | null;
+  profile: "universal" | null;
   scope: config_scope;
   size: number;
   version?: number;
@@ -165,6 +174,7 @@ type config_entry = {
 };
 
 const __empty_lane: runtime_lane = { deadline_misses: 0, p50_us: 0, p95_us: 0, p99_us: 0, samples: 0 };
+const __empty_fastflags: Record<string, unknown> = {};
 
 function error_text(error: unknown) {
 
@@ -190,6 +200,24 @@ function format_expiry(value: string | null) {
 
 }
 
+function format_active_since(value: string | null) {
+
+  if (!value) return "Unavailable";
+  const seconds = Number(value);
+
+  if (!Number.isFinite(seconds)) return "Unavailable";
+  return new Intl.DateTimeFormat("en", {
+
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    year: "numeric",
+
+  }).format(new Date(seconds * 1_000));
+
+}
+
 function format_bytes(value: number) {
 
   if (value < 1_024) return `${value} B`;
@@ -210,11 +238,9 @@ function scope_label(entry: Pick<config_entry, "profile" | "scope">): string {
 
   return ({
 
-    blade_ball: "Blade Ball",
     bundle: "Full Bundle",
     settings: "Settings",
     universal: "Universal External",
-    violence_district: "Violence District",
 
   } as const)[scope];
 
@@ -224,13 +250,11 @@ function scope_value(label: string): config_scope | null {
 
   return ({
 
-    "Blade Ball": "blade_ball",
     "Full Bundle": "bundle",
     "Settings": "settings",
     "Universal External": "universal",
-    "Violence District": "violence_district",
 
-  } as const)[label as "Blade Ball" | "Full Bundle" | "Settings" | "Universal External" | "Violence District"] ?? null;
+  } as const)[label as "Full Bundle" | "Settings" | "Universal External"] ?? null;
 
 }
 
@@ -253,9 +277,93 @@ function download_config(name: string, content: string) {
 
 }
 
-function __Value({ children, mono = false }: { children: string; mono?: boolean }) {
+function flag_value(value: unknown) {
 
-  return <span className={`max-w-[300px] truncate text-right text-[13px] leading-[18px] text-settings-text-secondary ${mono ? "font-mono" : ""}`}>{children}</span>;
+  if (typeof value === "string") return value;
+  if (value === undefined) return "undefined";
+
+  return JSON.stringify(value) ?? String(value);
+
+}
+
+function flag_type(value: unknown) {
+
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+
+  return typeof value;
+
+}
+
+function __FflagsExportModal({ content, count, on_close }: fflags_export_modal_props) {
+
+  const [copy_state, set_copy_state] = useState("Ready to export");
+  const __close_ref                  = useRef<HTMLButtonElement>(null);
+  const __reduced_motion             = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  async function copy_json() {
+
+    try {
+
+      await navigator.clipboard.writeText(content);
+      set_copy_state("Copied JSON");
+
+    } catch {
+
+      set_copy_state("Copy failed");
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="fixed inset-0 z-[220] grid place-items-center p-4" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+      <motion.button aria-label="Close FFlags export" className="absolute inset-0 cursor-default border-0 bg-black/78 backdrop-blur-[5px]" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1, y: 0 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex max-h-[min(720px,calc(100dvh-32px))] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl border border-settings-border bg-settings-full text-settings-text-primary shadow-[0_24px_80px_rgba(0,0,0,0.68)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98, y: __reduced_motion ? 0 : 8 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : 12 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-settings-separator px-4">
+          <span>
+            <h2 className="m-0 text-[16px] leading-5 font-medium" id="fflags-export-title">Export FFlags</h2>
+            <p className="m-0 text-[12px] leading-4 text-settings-text-tertiary" id="fflags-export-description">{count} configured flag{count === 1 ? "" : "s"} as JSON</p>
+          </span>
+          <motion.button aria-label="Close FFlags export" className="grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-5" /></motion.button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-auto bg-settings-primary p-4">
+          <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[13px] leading-5 text-settings-text-secondary">{content}</pre>
+        </div>
+        <footer className="flex min-h-14 shrink-0 items-center gap-2 border-t border-settings-separator px-4 py-3">
+          <span aria-live="polite" className="mr-auto text-[12px] leading-4 text-settings-text-tertiary">{copy_state}</span>
+          <__Button icon={RiFileCopyLine} label="Copy JSON" on_click={() => void copy_json()} />
+          <__Button icon={RiDownloadCloud2Line} label="Download JSON" on_click={() => download_config("fflags", content)} />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __Value({ children }: { children: string }) {
+
+  return <span className="max-w-[300px] truncate text-right text-[13px] leading-[18px] text-settings-text-secondary">{children}</span>;
 
 }
 
@@ -298,6 +406,43 @@ function use_auth_state() {
     try {
 
       set_state(await invoke_backend<auth_state>("get_auth_state"));
+      set_error(null);
+
+    } catch (error) {
+
+      set_error(error_text(error));
+
+    }
+
+  }, []);
+
+  useEffect(() => {
+
+    if (get_runtime_mode() === "template") return;
+    void load();
+
+  }, [load]);
+
+  return { error, load, state };
+
+}
+
+function use_profile_state() {
+
+  const [state, set_state] = useState<profile_state | null>(() => get_runtime_mode() === "template" ? {
+
+    active_since_s: String(Math.floor(Date.now() / 1_000) - 86_400),
+    discord_username: "xxxx",
+    license_key: "0123456789ABCDEF0123456789ABCDEF",
+
+  } : null);
+  const [error, set_error] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+
+    try {
+
+      set_state(await invoke_backend<profile_state>("get_profile_state"));
       set_error(null);
 
     } catch (error) {
@@ -382,40 +527,40 @@ function use_runtime_performance() {
 
 }
 
-function use_fastflag_state() {
+function use_fastflag_values(fallback: Record<string, unknown>, revision: number) {
 
-  const [state, set_state] = useState<fastflag_state | null>(null);
+  const [values, set_values] = useState<Record<string, unknown>>(() => get_runtime_mode() === "template" ? fallback : {});
+  const [error, set_error]    = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
 
-    let active = true;
-    let unlisten: UnlistenFn | undefined;
+    if (get_runtime_mode() === "template") {
 
-    if (get_runtime_mode() !== "template") {
+      set_values(fallback);
+      set_error(null);
+      return;
 
-      void listen<fastflag_state>("app://fastflags-state", (event) => {
+    }
+    try {
 
-        if (active) set_state(event.payload);
+      set_values(await invoke_backend<Record<string, unknown>>("get_fastflag_values"));
+      set_error(null);
 
-      }).then((stop) => {
+    } catch (error) {
 
-        if (active) unlisten = stop;
-        else stop();
-
-      });
+      set_error(error_text(error));
 
     }
 
-    return () => {
+  }, [fallback]);
 
-      active = false;
-      unlisten?.();
+  useEffect(() => {
 
-    };
+    void load();
 
-  }, []);
+  }, [load, revision]);
 
-  return state;
+  return { error, load, values };
 
 }
 
@@ -460,20 +605,17 @@ export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, r
 
 function __ProfilePage() {
 
-  const auth = use_auth_state();
-  const value = auth.state;
+  const auth                         = use_auth_state();
+  const profile                      = use_profile_state();
+  const [key_visible, set_key_visible] = useState(false);
+  const value                        = auth.state;
+  const key                          = profile.state?.license_key ?? null;
+  const key_label                    = key ? (key_visible ? key : "•".repeat(key.length)) : "Unavailable";
 
   async function sign_out() {
 
-    await invoke_backend("sign_out");
+    await sign_out_auth();
     await auth.load();
-
-  }
-
-  async function clear_saved_login() {
-
-    if (!window.confirm("Remove the encrypted saved login from this Windows account? The active session will remain signed in.")) return;
-    await invoke_backend("clear_saved_login");
 
   }
 
@@ -481,21 +623,38 @@ function __ProfilePage() {
 
     <div className="flex flex-col gap-6">
       {auth.error ? <__Notice description={auth.error} on_close={() => void auth.load()} title="Authentication state unavailable" tone="warning" /> : null}
-      <__SettingsGroup description="Only verified lease metadata is shown. Credentials and secrets never enter this page." label="Authentication">
+      {profile.error ? <__Notice description={profile.error} on_close={() => void profile.load()} title="Profile state unavailable" tone="warning" /> : null}
+      <__SettingsGroup label="Account">
         <__Card>
-          <__Row label="Status"><__Value>{value?.status ?? "Unavailable"}</__Value></__Row>
+          <__Row label="Discord Username"><__Value>{profile.state?.discord_username ?? "xxxx"}</__Value></__Row>
+          <__Row label="Key">
+            <span className="flex min-w-0 items-center gap-2">
+              <__Value>{key_label}</__Value>
+              <button
+                aria-label={key_visible ? "Hide key" : "Show key"}
+                className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+                disabled={!key}
+                onClick={() => set_key_visible((current) => !current)}
+                type="button"
+              >
+                <__Icon class_name="size-4" src={get_icon(key_visible ? "eye-closed" : "eye-open")} />
+              </button>
+            </span>
+          </__Row>
+          <__Row label="Active Since"><__Value>{format_active_since(profile.state?.active_since_s ?? null)}</__Value></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Authentication">
+        <__Card>
           <__Row label="Access expires"><__Value>{format_expiry(value?.expires_at_s ?? null)}</__Value></__Row>
-          <__Row label="Device ID"><__Value mono>{redact(value?.device_id ?? null)}</__Value></__Row>
-          <__Row label="Session ID"><__Value mono>{redact(value?.session_id ?? null)}</__Value></__Row>
-          <__Row label="Release"><__Value mono>{value?.release_id ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Build"><__Value mono>{value?.build_id ?? "Unavailable"}</__Value></__Row>
+          <__Row label="Device ID"><__Value>{redact(value?.device_id ?? null)}</__Value></__Row>
+          <__Row label="Release"><__Value>{value?.release_id ?? "Unavailable"}</__Value></__Row>
+          <__Row label="Build"><__Value>{value?.build_id ?? "Unavailable"}</__Value></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Session controls">
         <__Card>
           <__Row description="End this local session and detach the active runtime" label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} /></__Row>
-          <__Row description="Delete only the DPAPI-protected saved login for this Windows account" label="Clear saved login"><__Button icon={RiDeleteBinLine} label="Clear" on_click={() => void clear_saved_login()} tone="danger" /></__Row>
-          <__Row description="The current backend does not expose remote session revocation" label="Sign out all devices"><__Unavailable /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -629,6 +788,13 @@ function __SecurityPage({ state, update }: application_page_props) {
   const [private_error, set_private_error] = useState<string | null>(null);
   const set = (patch: Partial<typeof value>) => void update({ application: { security: patch } });
 
+  async function sign_out() {
+
+    await sign_out_auth();
+    await auth.load();
+
+  }
+
   async function clear_private_data() {
 
     if (!window.confirm("Clear the DPAPI saved login and local diagnostics files? Settings and saved configs will be kept.")) return;
@@ -686,7 +852,7 @@ function __SecurityPage({ state, update }: application_page_props) {
         <__Card>
           <__Row label="Active session"><__Value>{auth.state?.status ?? "Unavailable"}</__Value></__Row>
           <__Row description="Successful license login is stored through the DPAPI credential store" label="Remember device"><__Value>{auth.state?.status === "active" ? "Saved login available" : "Unavailable"}</__Value></__Row>
-          <__Row label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void invoke_backend("sign_out")} tone="danger" /></__Row>
+          <__Row label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} tone="danger" /></__Row>
           <__Row label="Clear saved login"><__Button label="Clear" on_click={() => void invoke_backend("clear_saved_login")} tone="danger" /></__Row>
         </__Card>
       </__SettingsGroup>
@@ -721,7 +887,7 @@ function __PerformanceOverview() {
       <__SettingsGroup label="System telemetry">
         <__Card>
           <__Row label="System CPU"><__Value>{value?.system_cpu?.available ? format_metric(value.system_cpu.value, "%") : "Unavailable"}</__Value></__Row>
-          <__Row label="A7omic CPU"><__Value>{value?.process_cpu?.available ? format_metric(value.process_cpu.value, "%") : "Unavailable"}</__Value></__Row>
+          <__Row label="A7OMIC CPU"><__Value>{value?.process_cpu?.available ? format_metric(value.process_cpu.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="Roblox CPU"><__Value>{value?.roblox_cpu?.available ? format_metric(value.roblox_cpu.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="RAM"><__Value>{value?.ram?.available ? format_metric(value.ram.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="Process memory"><__Value>{value?.process_memory_mb?.available ? format_metric(value.process_memory_mb.value, " MB") : "Unavailable"}</__Value></__Row>
@@ -838,7 +1004,7 @@ function __ClientPage({ state, update }: application_page_props) {
           <__Row label="Connection"><__Value>{state.connection}</__Value></__Row>
           <__Row label="Process ID"><__Value>{state.target_pid ? String(state.target_pid) : "Unavailable"}</__Value></__Row>
           <__Row label="Version"><__Value>{state.target_version ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Path"><__Value mono>{state.target_path ?? "Unavailable"}</__Value></__Row>
+          <__Row label="Path"><__Value>{state.target_path ?? "Unavailable"}</__Value></__Row>
           <__Row label="Release channel"><__Unavailable /></__Row>
           <__Row label="Exact identity"><__Value>{state.target_identity_verified ? "Verified by backend" : "Unavailable"}</__Value></__Row>
         </__Card>
@@ -865,10 +1031,10 @@ function __LaunchPage({ state, update }: application_page_props) {
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="The watcher exists only while A7omic is running and never registers Windows startup." label="Launch behavior">
+      <__SettingsGroup description="The watcher exists only while A7OMIC is running and never registers Windows startup." label="Launch behavior">
         <__Card>
-          <__Row description="A7omic currently watches an existing Roblox process; it does not launch Roblox" label="Launch mode"><__Unavailable /></__Row>
-          <__Row description="Per-scope auto-load is applied at A7omic startup; no Roblox launch command exists" label="Apply active config before launch"><__Unavailable /></__Row>
+          <__Row description="A7OMIC currently watches an existing Roblox process; it does not launch Roblox" label="Launch mode"><__Unavailable /></__Row>
+          <__Row description="Per-scope auto-load is applied at A7OMIC startup; no Roblox launch command exists" label="Apply active config before launch"><__Unavailable /></__Row>
           <__Row description="No Roblox launch lifecycle command is active" label="Minimize after launch"><__Unavailable /></__Row>
           <__Row description="No server restore consumer is active" label="Restore last server"><__Unavailable /></__Row>
           <__Row description="No OS join-link registration is installed" label="Default join-link handler"><__Unavailable /></__Row>
@@ -890,27 +1056,49 @@ function __LaunchPage({ state, update }: application_page_props) {
 
 function __FflagsPage({ state }: { state: app_state }) {
 
-  const runtime = use_fastflag_state();
-  const universal = (state.settings.universal ?? {}) as { fastflags?: Record<string, unknown> };
-  const legacy = (state.settings.fastflags ?? {}) as Record<string, unknown>;
-  const flags = universal.fastflags ?? legacy;
-  const enabled = Object.values(flags).filter((value) => value === true).length;
+  const [export_open, set_export_open] = useState(false);
+  const universal                     = (state.settings.universal ?? {}) as { fastflags?: Record<string, unknown> };
+  const resolved                      = use_fastflag_values(universal.fastflags ?? __empty_fastflags, state.settings_revision);
+  const flags                         = resolved.values;
+  const entries                       = Object.entries(flags).sort(([left], [right]) => left.localeCompare(right));
+  const content                       = JSON.stringify(Object.fromEntries(entries), null, 2);
 
   return (
 
-    <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Counts are derived from settings that have a real runtime consumer." label="Active state">
-        <__Card>
-          <__Row label="Active profile"><__Value>{state.selected_game ? scope_label({ profile: state.selected_game === "blade_ball" ? "blade_ball" : state.selected_game === "violence_district" ? "violence_district" : "universal" } as config_entry) : "No profile selected"}</__Value></__Row>
-          <__Row label="Verified preset"><__Value>{runtime?.presets.find((preset) => preset.applied)?.name ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Supported client"><__Value>{runtime?.target_version || state.target_version || "Unavailable"}</__Value></__Row>
-          <__Row label="Flags enabled"><__Value>{String(enabled)}</__Value></__Row>
-          <__Row label="Apply status"><__Value>{runtime?.status || "Unavailable"}</__Value></__Row>
-          <__Row label="Backup status"><__Value>{runtime ? (runtime.assets_ready ? "Ready" : "Unavailable") : "Unavailable"}</__Value></__Row>
-          <__Row label="Restore status"><__Value>{runtime?.rollback_status || "Unavailable"}</__Value></__Row>
-          <__Row label="Last error"><__Value>{runtime?.last_error ?? "None"}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
+    <div className="flex flex-col gap-3">
+      {resolved.error ? <__Notice description={resolved.error} on_close={() => void resolved.load()} title="FFlags could not be resolved" tone="warning" /> : null}
+      <div className="flex min-h-8 items-center gap-3">
+        <span className="mr-auto text-[13px] leading-[18px] text-settings-text-secondary">{entries.length} configured FFlag{entries.length === 1 ? "" : "s"}</span>
+        <__Button icon={RiDownloadCloud2Line} label="Export FFlags" on_click={() => set_export_open(true)} />
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-settings-separator bg-settings-secondary">
+        <div className="max-h-[440px] overflow-auto">
+          <table className="w-full min-w-[520px] border-collapse text-left">
+            <thead className="sticky top-0 bg-settings-secondary">
+              <tr className="border-b border-settings-separator text-[12px] leading-4 text-settings-text-tertiary">
+                <th className="w-[62%] px-3 py-2 font-normal" scope="col">FFlag</th>
+                <th className="px-3 py-2 font-normal" scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.length ? entries.map(([name, value]) => (
+
+                <tr className="border-b border-settings-separator last:border-b-0" key={name}>
+                  <th className="break-words px-3 py-2.5 text-[13px] leading-[18px] font-normal text-settings-text-primary" scope="row">{name}</th>
+                  <td className="break-words px-3 py-2.5 text-[13px] leading-[18px] text-settings-text-secondary"><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
+                </tr>
+
+              )) : <tr><td className="px-3 py-8 text-center text-[13px] text-settings-text-secondary" colSpan={2}>No FFlags configured.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {createPortal(
+
+        <AnimatePresence>{export_open && <__FflagsExportModal content={content} count={entries.length} on_close={() => set_export_open(false)} />}</AnimatePresence>,
+        document.body,
+
+      )}
     </div>
 
   );
@@ -1014,9 +1202,9 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
     if (!name) return;
     const fallback = scope_value(scope) ?? "settings";
-    const requested = window.prompt("Scope: settings, universal, blade_ball, violence_district, or bundle", fallback);
+    const requested = window.prompt("Scope: settings, universal, or bundle", fallback);
 
-    if (!requested || !(["settings", "universal", "blade_ball", "violence_district", "bundle"] as string[]).includes(requested)) return;
+    if (!requested || !(["settings", "universal", "bundle"] as string[]).includes(requested)) return;
     try {
 
       await invoke_backend("save_config", { name, scope: requested });
@@ -1229,7 +1417,7 @@ function __ConfigurationPage({ state }: { state: app_state }) {
         <label className="ml-auto flex h-8 min-w-[170px] items-center rounded-lg border border-settings-border bg-settings-primary px-2">
           <input aria-label="Search configs" className="w-full border-0 bg-transparent text-[13px] outline-none placeholder:text-settings-text-tertiary" onChange={(event) => set_query(event.target.value)} placeholder="Search configs" value={query} />
         </label>
-        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Blade Ball", "Violence District", "Full Bundle"]} value={scope} />
+        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Full Bundle"]} value={scope} />
         <__Select label={sort} on_change={set_sort} options={["Modified", "Name", "Size"]} value={sort} />
       </div>
       <div className="overflow-x-auto rounded-2xl border border-settings-separator bg-settings-secondary">
@@ -1347,7 +1535,7 @@ function __AboutPage() {
 
   const auth = use_auth_state();
 
-  return <__SettingsGroup label="A7omic External"><__Card><__Row label="Release"><__Value>{auth.state?.release_id ?? "Unavailable"}</__Value></__Row><__Row label="Build"><__Value>{auth.state?.build_id ?? "Unavailable"}</__Value></__Row><__Row label="Settings storage"><__Value>Local, atomic</__Value></__Row></__Card></__SettingsGroup>;
+  return <__SettingsGroup label="A7OMIC External"><__Card><__Row label="Release"><__Value>{auth.state?.release_id ?? "Unavailable"}</__Value></__Row><__Row label="Build"><__Value>{auth.state?.build_id ?? "Unavailable"}</__Value></__Row><__Row label="Settings storage"><__Value>Local, atomic</__Value></__Row></__Card></__SettingsGroup>;
 
 }
 

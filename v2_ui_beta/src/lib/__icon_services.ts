@@ -1,10 +1,8 @@
-export type icon_style = "fill" | "reversed";
+export type icon_style = "fill";
 
 const __icon_folders = {
 
   fill: "central-icons-fill",
-  reversed: "central-icons-reversed",
-
 } as const;
 
 function normalize_icon_name(icon_name: string) {
@@ -27,7 +25,7 @@ function normalize_icon_name(icon_name: string) {
 }
 
 /**begin get icon */
-export function get_icon(icon_name: string, icon_style: icon_style = "reversed") {
+export function get_icon(icon_name: string, icon_style: icon_style = "fill") {
 
   const __base_url = import.meta.env.BASE_URL || "./";
   const __base     = __base_url.endsWith("/") ? __base_url : `${__base_url}/`;

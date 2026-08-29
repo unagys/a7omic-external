@@ -31,7 +31,7 @@ pub struct DpapiCredentialStore {
 impl DpapiCredentialStore {
     pub fn for_current_user() -> Result<Self, CredentialError> {
         let mut path = local_app_data()?;
-        path.push("Fatomic");
+        path.push("A7OMIC");
         path.push("auth");
         path.push("license.v1.bin");
         Ok(Self { path })

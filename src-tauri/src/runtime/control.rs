@@ -27,9 +27,6 @@ pub(crate) enum RuntimeRequest {
     ),
     ExplorerState(ExplorerRequestDto, Sender<Result<ExplorerStateDto, String>>),
     ScanWorkspace(Sender<Result<WorkspaceScanDto, String>>),
-    StartRecording(Sender<Result<RecorderStateDto, String>>),
-    StopRecording(Sender<Result<RecorderStateDto, String>>),
-    GetRecorderState(Sender<RecorderStateDto>),
 }
 
 #[derive(Default)]
@@ -48,35 +45,6 @@ pub(crate) struct FeatureKeys {
     pub(crate) universal_noclip: bool,
     pub(crate) universal_fly: bool,
     pub(crate) universal_spinbot: bool,
-    pub(crate) auto_parry: bool,
-    pub(crate) triggerbot: bool,
-    pub(crate) ability_triggerbot: bool,
-    pub(crate) auto_spam: bool,
-    pub(crate) manual_spam: bool,
-    pub(crate) humanizer: bool,
-    pub(crate) auto_curve: bool,
-    pub(crate) auto_parry_singularity: bool,
-    pub(crate) cooldown_protection: bool,
-    pub(crate) randomized_curve_multiplier: bool,
-    pub(crate) auto_parry_dribble: bool,
-    pub(crate) bounty_detection: bool,
-    pub(crate) aerodynamic_slash_detection: bool,
-    pub(crate) telekinesis_detection: bool,
-    pub(crate) freeze_detection: bool,
-    pub(crate) martyrdom_detection: bool,
-    pub(crate) anti_phantom: bool,
-    pub(crate) triggerbot_singularity: bool,
-    pub(crate) triggerbot_dribble: bool,
-    pub(crate) ability_triggerbot_singularity: bool,
-    pub(crate) auto_spam_singularity: bool,
-    pub(crate) auto_spam_dribble: bool,
-    pub(crate) auto_spam_pulse: bool,
-    pub(crate) ability_esp: bool,
-}
-
-#[derive(Default)]
-pub(crate) struct RecorderKey {
-    pub(crate) down: bool,
 }
 
 #[derive(Default)]
@@ -131,7 +99,7 @@ impl RuntimeControl {
         let panic_state = worker_state.clone();
         let panic_universal_state = worker_universal_state.clone();
         let thread = thread::Builder::new()
-            .name("fatomic-runtime".to_string())
+            .name("a7omic-runtime".to_string())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     run(
@@ -320,37 +288,6 @@ impl RuntimeControl {
         snapshot.export()
     }
 
-    pub fn start_gameplay_recording(&self) -> Result<RecorderStateDto, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::StartRecording(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(30))
-            .map_err(|_| "gameplay recorder start timed out".to_string())?
-    }
-
-    pub fn stop_gameplay_recording(&self) -> Result<RecorderStateDto, String> {
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::StopRecording(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(30))
-            .map_err(|_| "gameplay recorder stop timed out".to_string())?
-    }
-
-    pub fn get_gameplay_recorder_state(&self) -> Result<RecorderStateDto, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::GetRecorderState(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "gameplay recorder state timed out".to_string())
-    }
 }
 
 impl Drop for RuntimeControl {

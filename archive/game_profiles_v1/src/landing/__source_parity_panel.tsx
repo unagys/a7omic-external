@@ -11,7 +11,7 @@ interface __source_parity_panel_props {
 
 const __modes: readonly { description: string; label: string; value: combat_logic_mode }[] = [
 
-  { description: "Keeps Fatomic's predictive clash and recovery logic.", label: "Modern", value: "modern" },
+  { description: "Keeps A7OMIC's predictive clash and recovery logic.", label: "Modern", value: "modern" },
   { description: "Uses the recovered targeted-ball counter and distance formula.", label: "External 2", value: "external_2" },
 
 ] as const;

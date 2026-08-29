@@ -1,14 +1,14 @@
 use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
 use crate::offsets;
 use crate::process::ProcessIo;
 use crate::sdk::Instance;
-use crate::shared::math::Vec3;
+use crate::shared::shared_math::Vec3;
+use crate::shared::time::unix_ms;
 
 const __MAX_NODES: usize = 50_000;
 const __MAX_DEPTH: u16 = 32;
@@ -247,7 +247,7 @@ impl WorkspaceSnapshot {
         let local = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .ok_or_else(|| "LOCALAPPDATA is unavailable".to_string())?;
-        let directory = local.join("Fatomic").join("diagnostics");
+        let directory = local.join("A7OMIC").join("diagnostics");
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let path = directory.join(format!("workspace-{}.json", self.summary.generation));
         let document = WorkspaceExport {
@@ -270,13 +270,6 @@ struct WorkspaceExport<'a> {
 
 fn node_id(address: usize) -> String {
     format!("{address:016x}")
-}
-
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 fn valid_vec(value: &Vec3) -> bool {

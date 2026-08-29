@@ -50,6 +50,7 @@ mod tests {
             auth.snapshot_at(now_ms).expires_at_s.as_deref(),
             Some("1090")
         );
+        assert_eq!(auth.inner.read().active_since_s, Some(1_000));
         assert!(!auth.is_active_at(now_ms + 90_000));
     }
 

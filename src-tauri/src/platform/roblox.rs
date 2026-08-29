@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::offsets;
 use crate::process::{ProcessError, ProcessIo, read_value};
-use crate::shared::math::{Mat3, Vec3};
+use crate::shared::shared_math::{Mat3, Vec3};
 
 const __ATTRIBUTE_COMPONENT_MAP: usize = 0x38;
 const __ATTRIBUTE_KEY_NAME: usize = 0x8;
@@ -81,17 +81,19 @@ impl<'a> Instance<'a> {
     }
 
     pub fn find_child(&self, name: &str) -> Result<Option<Self>, ProcessError> {
-        for child in self.children()? {
-            if child.name()? == name {
-                return Ok(Some(child));
-            }
-        }
-        Ok(None)
+        self.find_child_by(|child| child.name().map(|child_name| child_name == name))
     }
 
     pub fn find_class(&self, class: &str) -> Result<Option<Self>, ProcessError> {
+        self.find_child_by(|child| child.class().map(|child_class| child_class == class))
+    }
+
+    fn find_child_by(
+        &self,
+        predicate: impl Fn(&Self) -> Result<bool, ProcessError>,
+    ) -> Result<Option<Self>, ProcessError> {
         for child in self.children()? {
-            if child.class()? == class {
+            if predicate(&child)? {
                 return Ok(Some(child));
             }
         }
@@ -109,12 +111,7 @@ impl<'a> Instance<'a> {
     }
 
     pub fn position(&self) -> Result<Option<Vec3>, ProcessError> {
-        let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
-        if primitive == 0 {
-            return Ok(None);
-        }
-        read_value(self.process, primitive + offsets::primitive::POSITION).map(Some)
+        self.primitive_value(offsets::primitive::POSITION)
     }
 
     pub fn primitive(&self) -> Result<Option<usize>, ProcessError> {
@@ -123,43 +120,36 @@ impl<'a> Instance<'a> {
         Ok((primitive != 0).then_some(primitive))
     }
 
-    #[allow(dead_code)]
-    pub fn rotation(&self) -> Result<Option<Mat3>, ProcessError> {
+    fn primitive_value<T: bytemuck::Pod>(&self, offset: usize) -> Result<Option<T>, ProcessError> {
         let Some(primitive) = self.primitive()? else {
             return Ok(None);
         };
-        read_value(self.process, primitive + offsets::primitive::ROTATION).map(Some)
+        read_value(self.process, primitive + offset).map(Some)
+    }
+
+    #[allow(dead_code)]
+    pub fn rotation(&self) -> Result<Option<Mat3>, ProcessError> {
+        self.primitive_value(offsets::primitive::ROTATION)
     }
 
     pub fn velocity(&self) -> Result<Option<Vec3>, ProcessError> {
-        let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
-        if primitive == 0 {
-            return Ok(None);
-        }
-        read_value(
-            self.process,
-            primitive + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
-        )
-        .map(Some)
+        self.primitive_value(offsets::primitive::ASSEMBLY_LINEAR_VELOCITY)
     }
 
     #[allow(dead_code)]
     pub fn size(&self) -> Result<Option<Vec3>, ProcessError> {
-        let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
-        if primitive == 0 {
-            return Ok(None);
-        }
-        read_value(self.process, primitive + offsets::primitive::SIZE).map(Some)
+        self.primitive_value(offsets::primitive::SIZE)
     }
 
     pub fn attribute_bool(&self, name: &str) -> Result<Option<bool>, ProcessError> {
         let Some(address) = self.find_attribute(name)? else {
             return Ok(None);
         };
-        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?)
-            .map(|value| Some(value != 0))
+        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?).map(|value| match value {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        })
     }
 
     pub fn attribute_string(&self, name: &str) -> Result<Option<String>, ProcessError> {
@@ -167,18 +157,6 @@ impl<'a> Instance<'a> {
             return Ok(None);
         };
         read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
-    }
-
-    pub fn attribute_address(&self, name: &str) -> Result<Option<usize>, ProcessError> {
-        self.find_attribute(name)
-    }
-
-    pub fn attribute_bool_at(&self, address: usize) -> Result<bool, ProcessError> {
-        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?).map(|value| value != 0)
-    }
-
-    pub fn attribute_string_at(&self, address: usize) -> Result<String, ProcessError> {
-        read_string(self.process, add(address, __ATTRIBUTE_VALUE)?)
     }
 
     pub fn attribute_names(&self) -> Result<Vec<String>, ProcessError> {

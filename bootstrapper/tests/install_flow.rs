@@ -7,7 +7,7 @@ use a7mc_client::release::{
     ArtifactRole, DelegatedManifest, LeasePolicy, OnlineKeySet, ReleaseArtifact, ReleasePolicy,
     RootSet, update_lease_transcript, verify_manifest, verify_update_lease,
 };
-use a7mc_client::update::{UpdatePlanWire, UpdatePurpose};
+use a7mc_client::client_update::{UpdatePlanWire, UpdatePurpose};
 use a7omic_bootstrapper::install::{
     ArtifactSource, ExecutableVerifier, InstallError, InstallStore, SignedInstallEvidence,
 };
@@ -235,7 +235,7 @@ fn verified_plan_becomes_a_pending_immutable_version() {
     let version = program
         .join("versions")
         .join(format!("42-{__APP_BUILD_ID}"));
-    assert_eq!(fs::read(version.join("Fatomic.exe")).unwrap(), b"app-v42");
+    assert_eq!(fs::read(version.join("A7OMIC.exe")).unwrap(), b"app-v42");
     assert_eq!(
         fs::read(
             version
@@ -348,7 +348,7 @@ fn rewritten_local_hashes_cannot_replace_signed_evidence() {
     let executable = program
         .join("versions")
         .join(format!("42-{__APP_BUILD_ID}"))
-        .join("Fatomic.exe");
+        .join("A7OMIC.exe");
     fs::write(&executable, b"bad-v42").unwrap();
 
     let state_path = state.join("state.v1.bin");
@@ -391,7 +391,7 @@ fn recovery_removes_orphan_versions_and_staging_after_interruption() {
         .join("versions")
         .join("99-a7mc-app-0123456789abcdef0123456789abcdef01234567-9002");
     fs::create_dir_all(&orphan).unwrap();
-    fs::write(orphan.join("Fatomic.exe"), b"orphan").unwrap();
+    fs::write(orphan.join("A7OMIC.exe"), b"orphan").unwrap();
     let abandoned = program.join(".staging").join("abandoned-stage");
     fs::create_dir(&abandoned).unwrap();
     fs::write(abandoned.join("partial.bin"), b"partial").unwrap();

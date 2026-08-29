@@ -215,7 +215,7 @@ pub(super) fn recordings_dir() -> Result<PathBuf, String> {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .ok_or_else(|| "LOCALAPPDATA is unavailable".to_string())?;
-    let directory = local.join("Fatomic").join("diagnostics").join("recordings");
+    let directory = local.join("A7OMIC").join("diagnostics").join("recordings");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory)
 }

@@ -27,6 +27,7 @@ type color_picker_props = {
   disabled?: boolean;
   label: string;
   on_change: (value: string) => void;
+  swatch_only?: boolean;
   value: string;
 
 };
@@ -39,6 +40,15 @@ type keybind_props<value_type extends number | string> = {
   label: string;
   on_change: (value: value_type) => void;
   value: value_type;
+
+};
+
+type menu_position = {
+
+  above: boolean;
+  max_height: number;
+  x: number;
+  y: number;
 
 };
 
@@ -199,9 +209,25 @@ function get_menu_position(button: HTMLButtonElement | null) {
 
   const __rect = button?.getBoundingClientRect();
 
-  if (!__rect) return { x: 0, y: 0 };
+  if (!__rect) return null;
 
-  return { x: Math.max(16, __rect.right - 266), y: __rect.bottom + 4 };
+  const __edge       = 16;
+  const __gap        = 4;
+  const __menu_max   = 288;
+  const __below      = Math.max(0, window.innerHeight - __rect.bottom - __gap - __edge);
+  const __above      = Math.max(0, __rect.top - __gap - __edge);
+  const __open_above = __below < Math.min(__menu_max, 160) && __above > __below;
+  const __room       = __open_above ? __above : __below;
+  const __max_x      = Math.max(__edge, window.innerWidth - 266 - __edge);
+
+  return {
+
+    above: __open_above,
+    max_height: Math.min(__menu_max, __room),
+    x: Math.min(Math.max(__edge, __rect.right - 266), __max_x),
+    y: __open_above ? window.innerHeight - __rect.top + __gap : __rect.bottom + __gap,
+
+  };
 
 }
 
@@ -321,8 +347,8 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
       type="button"
       whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
     >
-      <motion.span animate={{ opacity: checked ? 1 : 0 }} className="absolute inset-0 rounded-full bg-gradient-to-r from-settings-accent-500 to-settings-accent-600 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.25)]" initial={false} transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }} />
-      <motion.span animate={{ x: checked ? 18 : 0 }} className="relative block size-[18px] rounded-full bg-gradient-to-b from-white from-[43.837%] to-[#f7f7f7] shadow-[0_3px_3px_rgba(0,0,0,0.03),0_0.75px_0_rgba(0,0,0,0.05)]" transition={__reduced_motion ? { duration: 0 } : { damping: 23, mass: 0.55, stiffness: 430, type: "spring" }} />
+      <motion.span animate={{ opacity: checked ? 1 : 0 }} className="absolute inset-0 rounded-full bg-settings-accent-500 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.18)]" initial={false} transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }} />
+      <motion.span animate={{ x: checked ? 18 : 0 }} className="relative block size-[18px] rounded-full bg-white shadow-[0_3px_3px_rgba(0,0,0,0.03),0_0.75px_0_rgba(0,0,0,0.05)]" transition={__reduced_motion ? { duration: 0 } : { damping: 23, mass: 0.55, stiffness: 430, type: "spring" }} />
     </motion.button>
 
   );
@@ -334,7 +360,7 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
   const [open, set_open]                 = useState(false);
   const [uncontrolled, set_uncontrolled] = useState(value ?? label);
-  const [position, set_position]         = useState({ x: 0, y: 0 });
+  const [position, set_position]         = useState<menu_position | null>(null);
   const __selected                       = value ?? uncontrolled;
   const __button_ref                     = useRef<HTMLButtonElement>(null);
   const __menu_ref                       = useRef<HTMLDivElement>(null);
@@ -342,7 +368,27 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
   function update_position() {
 
-    set_position(get_menu_position(__button_ref.current));
+    const __position = get_menu_position(__button_ref.current);
+
+    if (__position) set_position(__position);
+
+  }
+
+  function toggle_menu() {
+
+    if (open) {
+
+      set_open(false);
+      return;
+
+    }
+
+    const __position = get_menu_position(__button_ref.current);
+
+    if (!__position) return;
+
+    set_position(__position);
+    set_open(true);
 
   }
 
@@ -373,11 +419,13 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
     }
 
     window.addEventListener("resize", handle_resize);
+    window.addEventListener("scroll", handle_resize, true);
     document.addEventListener("pointerdown", handle_pointer);
 
     return () => {
 
       window.removeEventListener("resize", handle_resize);
+      window.removeEventListener("scroll", handle_resize, true);
       document.removeEventListener("pointerdown", handle_pointer);
 
     };
@@ -390,9 +438,9 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
       <motion.button
         aria-expanded={open}
         aria-label={label}
-        className={`flex h-8 items-center gap-1 rounded-lg border border-settings-border bg-settings-primary px-2 py-1.5 text-[14px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+        className={`flex h-8 items-center gap-1 rounded-lg border border-settings-border bg-settings-primary px-2 py-1.5 font-sans text-[14px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
         disabled={disabled}
-        onClick={() => set_open(!open)}
+        onClick={toggle_menu}
         ref={__button_ref}
         transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
         type="button"
@@ -400,14 +448,23 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
         <span>{__selected}</span>
-        <RiArrowDownSLine aria-hidden="true" className="size-4 text-settings-text-secondary" />
+        <motion.span animate={{ rotate: open ? 180 : 0 }} aria-hidden="true" className="grid size-4 place-items-center text-settings-text-secondary" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}><RiArrowDownSLine className="size-4" /></motion.span>
       </motion.button>
       {createPortal(
 
         <AnimatePresence>
-          {open && (
+          {open && position && (
 
-            <motion.div animate={{ filter: "blur(0px)", opacity: 1, scale: 1, x: position.x, y: position.y }} aria-label={`${label} options`} className="fixed top-0 left-0 z-[120] w-[266px] max-w-[calc(100vw-32px)] origin-top-right rounded-2xl border border-settings-border bg-settings-primary p-2 shadow-[0_1px_1px_rgba(0,0,0,0.14),0_4px_4px_rgba(0,0,0,0.1)]" exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.95, x: position.x, y: position.y }} initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.95, x: position.x, y: position.y }} ref={__menu_ref} role="listbox" transition={{ duration: __reduced_motion ? 0 : 0.15, ease: [0.32, 0.72, 0, 1] }}>
+            <motion.div
+              animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: __reduced_motion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] } }}
+              aria-label={`${label} options`}
+              className={`fixed z-[120] w-[266px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-2xl border border-settings-border bg-settings-primary p-2 font-sans shadow-[0_1px_1px_rgba(0,0,0,0.14),0_4px_4px_rgba(0,0,0,0.1)] ${position.above ? "origin-bottom-right" : "origin-top-right"}`}
+              exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : position.above ? 2 : -2, transition: { duration: __reduced_motion ? 0 : 0.13, ease: [0.4, 0, 0.2, 1] } }}
+              initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : position.above ? 5 : -5 }}
+              ref={__menu_ref}
+              role="listbox"
+              style={{ bottom: position.above ? position.y : undefined, left: position.x, maxHeight: position.max_height, top: position.above ? undefined : position.y }}
+            >
               <div className="flex w-full flex-col gap-1">
                 {options.map((option) => {
 
@@ -459,7 +516,7 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 }
 
 /**begin settings color picker */
-export function __SettingsColorPicker({ disabled = false, label, on_change, value }: color_picker_props) {
+export function __SettingsColorPicker({ disabled = false, label, on_change, swatch_only = false, value }: color_picker_props) {
 
   const __value                               = normalize_hex(value) ?? "#478AF7";
   const [draft, set_draft]                    = useState(__value);
@@ -618,7 +675,7 @@ export function __SettingsColorPicker({ disabled = false, label, on_change, valu
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={`${label}: ${__value}`}
-        className={`flex h-8 items-center gap-1.5 rounded-lg border border-settings-border bg-settings-primary px-2 py-1.5 text-[13px] leading-[18px] font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+        className={`${swatch_only ? "grid size-8 place-items-center p-0" : "flex h-8 items-center gap-1.5 px-2 py-1.5"} rounded-lg border border-settings-border bg-settings-primary text-[13px] leading-[18px] font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
         disabled={disabled}
         onClick={() => set_open(!open)}
         ref={__button_ref}
@@ -627,9 +684,9 @@ export function __SettingsColorPicker({ disabled = false, label, on_change, valu
         whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
-        <motion.span animate={{ backgroundColor: __value }} aria-hidden="true" className="size-4 rounded-[5px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.36)]" transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }} />
-        <span className="tabular-nums">{__value}</span>
-        <RiArrowDownSLine aria-hidden="true" className="size-4 text-settings-text-secondary" />
+        <motion.span animate={{ backgroundColor: __value }} aria-hidden="true" className={`${swatch_only ? "size-5" : "size-4"} rounded-[5px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.36)]`} transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }} />
+        {!swatch_only ? <span className="tabular-nums">{__value}</span> : null}
+        {!swatch_only ? <RiArrowDownSLine aria-hidden="true" className="size-4 text-settings-text-secondary" /> : null}
       </motion.button>
       {createPortal(
 
@@ -817,7 +874,7 @@ export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, 
     <div className={`flex items-center gap-2.5 ${disabled ? "opacity-40" : ""}`}>
       <div className="relative h-6 w-[142px]">
         <span className="absolute top-1/2 right-0 left-0 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-settings-tertiary">
-          <motion.span animate={{ width: `${__progress}%` }} className="block h-full rounded-full bg-gradient-to-r from-settings-accent-500 to-settings-accent-600" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+          <motion.span animate={{ width: `${__progress}%` }} className="block h-full rounded-full bg-settings-accent-500" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
         </span>
         <motion.span animate={{ left: `${__progress}%` }} className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.35)]" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
         <input aria-label={label} className={`absolute inset-0 size-full opacity-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`} disabled={disabled} max={max} min={min} onChange={(event) => on_change(Number(event.target.value))} step={step} type="range" value={value} />

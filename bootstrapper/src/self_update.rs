@@ -78,9 +78,9 @@ pub fn handle_swap_mode() -> Result<bool, String> {
         .bootstrapper_pending()
         .cloned()
         .ok_or_else(|| "self-update pending identity is missing".to_string())?;
-    let plan = crate::runtime::verify_bootstrapper_pointer_compiled(&pending)?;
+    let plan = crate::bootstrap_runtime::verify_bootstrapper_pointer_compiled(&pending)?;
     if let Some(current_pointer) = state.bootstrapper_current() {
-        let current_plan = crate::runtime::verify_bootstrapper_pointer_compiled(current_pointer)?;
+        let current_plan = crate::bootstrap_runtime::verify_bootstrapper_pointer_compiled(current_pointer)?;
         store
             .verify_bootstrapper_file(
                 &canonical,
@@ -155,7 +155,7 @@ pub fn ensure_canonical() -> Result<bool, String> {
         let pointer = state
             .bootstrapper_current()
             .ok_or_else(|| "existing canonical bootstrapper has no signed identity".to_string())?;
-        let plan = crate::runtime::verify_bootstrapper_pointer_compiled(pointer)?;
+        let plan = crate::bootstrap_runtime::verify_bootstrapper_pointer_compiled(pointer)?;
         store
             .verify_bootstrapper_file(&canonical, pointer, &plan, &AuthenticodeVerifier)
             .map_err(|_| "existing canonical bootstrapper is invalid".to_string())?;
@@ -370,7 +370,7 @@ fn ensure_shortcut(canonical: &Path) -> Result<(), String> {
             .to_string_lossy()
             .as_ref(),
     );
-    let description = wide("Launch A7omic");
+    let description = wide("Launch A7OMIC");
     unsafe {
         link.SetPath(PCWSTR(target.as_ptr()))
             .and_then(|_| link.SetWorkingDirectory(PCWSTR(working.as_ptr())))

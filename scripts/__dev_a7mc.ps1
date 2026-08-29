@@ -21,7 +21,7 @@ function new_dev_uuid {
 
     $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
-        $bytes = $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes("fatomic-dev-$scope-$scriptId"))
+        $bytes = $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes("a7omic-dev-$scope-$scriptId"))
     } finally {
         $sha256.Dispose()
     }
@@ -97,7 +97,7 @@ if (-not (Test-Path -LiteralPath $tauri -PathType Leaf)) {
 
 Push-Location $repo
 try {
-    & $tauri dev --config src-tauri/tauri_v2.conf.json
+    & $tauri dev --config src-tauri/tauri.conf.json
     $exitCode = $LASTEXITCODE
 } finally {
     Pop-Location

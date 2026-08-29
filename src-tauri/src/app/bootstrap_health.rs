@@ -88,7 +88,7 @@ fn validate_launch_policy(
         return Ok(());
     }
     let context =
-        context.ok_or_else(|| "Fatomic must be started by its bootstrapper.".to_string())?;
+        context.ok_or_else(|| "A7OMIC must be started by its bootstrapper.".to_string())?;
     let build_release_id =
         build_release_id.ok_or_else(|| "This build cannot accept a managed launch.".to_string())?;
     if context.release_id.to_string() != build_release_id {
@@ -161,7 +161,7 @@ mod tests {
     fn accepts_exact_managed_launch_context() {
         let context = parse_launch_context(
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn permits_a_direct_launch_without_bootstrap_arguments() {
         assert_eq!(
-            parse_launch_context(args(&["Fatomic.exe"]), Some(__RELEASE_ID)).unwrap(),
+            parse_launch_context(args(&["A7OMIC.exe"]), Some(__RELEASE_ID)).unwrap(),
             None
         );
     }
@@ -192,31 +192,31 @@ mod tests {
     fn rejects_partial_duplicate_or_malformed_context() {
         let cases = [
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
             ]),
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 "--a7omic-bootstrap-health=ABCDEF0123456789ABCDEF0123456789",
                 &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 "--a7omic-bootstrap-release=7D45E443-F7C8-4D8F-88A7-BF27B3AB31FE",
             ]),
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 "--a7omic-bootstrap-release=11111111-1111-1111-8111-111111111111",
             ]),
@@ -232,7 +232,7 @@ mod tests {
         assert!(
             parse_launch_context(
                 args(&[
-                    "Fatomic.exe",
+                    "A7OMIC.exe",
                     &format!("--a7omic-bootstrap-health={__TOKEN}"),
                     &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
                 ]),
@@ -246,7 +246,7 @@ mod tests {
     fn release_policy_requires_a_managed_context_and_bound_build() {
         let context = parse_launch_context(
             args(&[
-                "Fatomic.exe",
+                "A7OMIC.exe",
                 &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),

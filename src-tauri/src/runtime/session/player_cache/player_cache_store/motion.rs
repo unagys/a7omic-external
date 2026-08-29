@@ -1,0 +1,156 @@
+use super::*;
+
+pub(super) fn scan_motion(
+    process: &TargetProcess,
+    request: MotionScanRequest,
+    primitive_cache: &mut MotionPrimitiveCache,
+) -> MotionScan {
+    let live_players = request
+        .players
+        .players
+        .iter()
+        .map(|player| player.key)
+        .collect::<HashSet<_>>();
+    primitive_cache
+        .parts
+        .retain(|(player, _), _| live_players.contains(player));
+    let local_position = read_local_position(
+        process,
+        primitive_cache,
+        request.local_root_address,
+        request.local_position,
+    );
+    let mut samples = Vec::with_capacity(request.players.players.len());
+    for player in request.players.players.iter() {
+        let mut parts = HashMap::with_capacity(player.part_addresses.len());
+        let mut part_rotations = HashMap::with_capacity(player.part_addresses.len());
+        let mut root_velocity = None;
+        for (name, address) in &player.part_addresses {
+            let core = name == "Head" || name == "HumanoidRootPart";
+            let locked_part = request
+                .selection
+                .locked
+                .is_some_and(|(key, names)| key == player.key && names.contains(&name.as_str()));
+            if !request.selection.full && !core && !locked_part {
+                continue;
+            }
+            let key = (player.key, *address);
+            let Some(primitive) = read_part_primitive(process, primitive_cache, key) else {
+                continue;
+            };
+            if name == "HumanoidRootPart" {
+                let Some(motion) = read_primitive_motion(process, primitive) else {
+                    primitive_cache.parts.remove(&key);
+                    continue;
+                };
+                parts.insert(name.clone(), motion.position);
+                root_velocity = Some(motion.velocity);
+            } else if let Some(position) = read_primitive_position(process, primitive) {
+                parts.insert(name.clone(), position);
+            } else {
+                primitive_cache.parts.remove(&key);
+                continue;
+            }
+            if request.selection.full {
+                let Some(address) = primitive.checked_add(offsets::primitive::ROTATION) else {
+                    continue;
+                };
+                if let Ok(rotation) = process.read(address) {
+                    part_rotations.insert(name.clone(), rotation);
+                }
+            }
+        }
+        let position = parts.get("HumanoidRootPart").copied();
+        let distance = position
+            .map(|root| root.distance(local_position))
+            .unwrap_or(player.distance);
+        samples.push(PlayerMotionSample {
+            player_address: player.key.player_address,
+            character_address: player.character_address,
+            position,
+            root_velocity,
+            distance,
+            health: player.health,
+            max_health: player.max_health,
+            forcefield: player.forcefield,
+            grounded: player.grounded,
+            parts,
+            part_rotations,
+        });
+    }
+    MotionScan {
+        local_position,
+        samples,
+    }
+}
+
+fn read_local_position(
+    process: &TargetProcess,
+    primitive_cache: &mut MotionPrimitiveCache,
+    part: usize,
+    fallback: crate::shared::shared_math::Vec3,
+) -> crate::shared::shared_math::Vec3 {
+    if part == 0 {
+        primitive_cache.local = None;
+        return fallback;
+    }
+    let primitive = match primitive_cache.local {
+        Some((cached_part, primitive)) if cached_part == part => primitive,
+        _ => {
+            let Some(primitive) = read_primitive_address(process, part) else {
+                primitive_cache.local = None;
+                return fallback;
+            };
+            primitive_cache.local = Some((part, primitive));
+            primitive
+        }
+    };
+    let Some(position) = read_primitive_position(process, primitive) else {
+        primitive_cache.local = None;
+        return fallback;
+    };
+    position
+}
+
+fn read_part_primitive(
+    process: &TargetProcess,
+    primitive_cache: &mut MotionPrimitiveCache,
+    key: (PlayerKey, usize),
+) -> Option<usize> {
+    if let Some(primitive) = primitive_cache.parts.get(&key).copied() {
+        return Some(primitive);
+    }
+    let primitive = read_primitive_address(process, key.1)?;
+    primitive_cache.parts.insert(key, primitive);
+    Some(primitive)
+}
+
+fn read_primitive_address(process: &TargetProcess, part: usize) -> Option<usize> {
+    let address = part.checked_add(offsets::base_part::PRIMITIVE)?;
+    process
+        .read(address)
+        .ok()
+        .filter(|primitive| *primitive != 0)
+}
+
+fn read_primitive_position(
+    process: &TargetProcess,
+    primitive: usize,
+) -> Option<crate::shared::shared_math::Vec3> {
+    let address = primitive.checked_add(offsets::primitive::POSITION)?;
+    process.read(address).ok()
+}
+
+fn read_primitive_motion(process: &TargetProcess, primitive: usize) -> Option<PrimitiveMotion> {
+    let position = primitive.checked_add(offsets::primitive::POSITION)?;
+    if offsets::primitive::ASSEMBLY_LINEAR_VELOCITY
+        == offsets::primitive::POSITION + std::mem::size_of::<crate::shared::shared_math::Vec3>()
+    {
+        return process.read(position).ok();
+    }
+    let velocity = primitive.checked_add(offsets::primitive::ASSEMBLY_LINEAR_VELOCITY)?;
+    Some(PrimitiveMotion {
+        position: process.read(position).ok()?,
+        velocity: process.read(velocity).ok()?,
+    })
+}

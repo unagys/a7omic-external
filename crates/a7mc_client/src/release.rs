@@ -1124,7 +1124,7 @@ fn parse_artifact(
                 }
                 _ => return Err(VerifyError::Invalid("publisher signer")),
             };
-            (signer, PathBuf::from("Fatomic.exe"))
+            (signer, PathBuf::from("A7OMIC.exe"))
         }
         ArtifactRole::AppCore => {
             if size > __MAX_CORE_BYTES || !signer.is_empty() {

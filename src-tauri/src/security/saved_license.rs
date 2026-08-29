@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn tauri_and_bootstrapper_share_the_saved_license_format() {
         let directory = std::env::temp_dir().join(format!(
-            "fatomic-saved-license-{}-{}",
+            "a7omic-saved-license-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4()
         ));

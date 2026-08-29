@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use super::{
 };
 use crate::games::universal::engine::{CombatDropReason, CombatShadowReason};
 use crate::settings::UniversalCombatRuntimeMode;
+use crate::shared::time::unix_ms;
 use crate::state::SharedState;
 
 const __SAMPLE_CAPACITY: usize = 512;
@@ -229,7 +230,7 @@ impl RuntimeMetrics {
     pub(super) fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(RuntimeMetricsState::new(
-                std::env::var_os("FATOMIC_TRACE_RUNTIME").is_some(),
+                std::env::var_os("A7OMIC_TRACE_RUNTIME").is_some(),
                 __TRACE_CAPACITY,
             ))),
         }
@@ -349,7 +350,7 @@ impl RuntimeMetrics {
 }
 
 mod publish;
-use publish::{anchor_mode, duration_us, percentile, unix_ms};
+use publish::{anchor_mode, duration_us, percentile};
 pub(super) use publish::{publish_runtime_performance, record_maintenance};
 
 #[cfg(test)]

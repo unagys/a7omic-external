@@ -1,10 +1,11 @@
-import { RiHand, RiLoader4Line } from "@remixicon/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import __logo from "../assets/__logo.svg";
 import __discord from "../assets/icons/central-icons-fill/discord.svg";
+import __hand_icon from "../assets/icons/central-icons-fill/hand-5-finger.svg";
+import __loader_icon from "../assets/icons/central-icons-fill/loader.svg";
 import { has_backend, invoke_backend } from "../lib/__bridge";
 import { __dock_items, type dock_item } from "../lib/__navigation";
 import { use_auto_size, use_frame_fit } from "../lib/__window";
@@ -97,7 +98,7 @@ const __native_recovery_delay = 250;
 
 const __boot_steps = [
 
-  { id: "starting", progress: 0.18, status: "Starting Fatomic..." },
+  { id: "starting", progress: 0.18, status: "Starting A7OMIC..." },
   { id: "injecting", progress: 0.76, status: "Injecting to Roblox..." },
   { id: "done", progress: 1, status: "Ready" },
 
@@ -409,6 +410,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
         }}
         aria-label={__waiting ? "Waiting for Roblox" : undefined}
         className="relative z-10 size-full overflow-hidden bg-[#121315] shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.018)]"
+        initial={{ borderRadius: 36 }}
         onPointerEnter={() => {
 
           if (__waiting) set_waiting_hovered(true);
@@ -460,7 +462,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
           {!__square && !__dock_ready && !__waiting && (
 
             <__LoaderPanel
-              brand="A7omic Bootstrapper"
+              brand="A7OMIC Bootstrapper"
               discord_icon={__discord}
               embedded
               fit_scale={__loader_fit.scale}
@@ -484,9 +486,9 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
               transition={__reduced_motion ? { duration: 0 } : { delay: 0.28, duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
             >
               <__NotificationBody
-                description="A7omic will attach once Roblox is open."
+                description="A7OMIC will attach once Roblox is open."
                 expanded={__waiting_expanded}
-                icon={<RiHand className="size-[18px]" />}
+                icon={<__Icon class_name="size-[18px]" src={__hand_icon} />}
                 title="Waiting for Roblox"
                 trailing={(
 
@@ -499,7 +501,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
                       ? { duration: 0 }
                       : { duration: 0.9, ease: "linear", repeat: Number.POSITIVE_INFINITY, repeatType: "loop" }}
                   >
-                    <RiLoader4Line className="size-[18px]" />
+                    <__Icon class_name="size-[18px]" src={__loader_icon} />
                   </motion.span>
 
                 )}

@@ -23,27 +23,17 @@ use crate::diagnostics::{
 };
 pub(crate) mod session;
 
-use crate::games::bladeball::auto_parry::BallTelemetryDto;
-use crate::games::bladeball::ball::{
-    BallConnection, SignalConnection, TargetChangedEvent, TargetLostEvent, TargetTriggerEvent,
-};
-use crate::games::bladeball::combat::{
-    AutoParryGuards, AutoSpamGuards, CombatActivity, CombatGuards, CombatOwner, CombatStateDto,
-    TriggerbotGuards,
-};
-use crate::games::runtime::{GameCapabilities, GameDemand, GameRuntime};
+use crate::games::game_runtime::{GameDemand, GameRuntime};
 pub use crate::games::universal::engine::UniversalStateDto;
 use crate::games::universal::engine::{UniversalActivity, ViewportAnchorMode};
+use crate::shared::time::unix_ms;
 use crate::process::WindowBounds;
-use crate::recorder::{GameplayRecorder, RecorderStateDto};
 use crate::services::fastflags::FastFlagStateDto;
 use crate::services::player_mods::{MovementKeys, PlayerModsStateDto};
 use crate::services::players::ROSTER_POLL_INTERVAL;
 use crate::settings::{
     AppSettings, BoundFeatureSettings, FastFlagSettings, FeatureMode, PlayerModsSettings,
 };
-use crate::settings::{AutoParrySettings, ParryType};
-use crate::shared::ball_pos_heartbeat::BallPosHeartbeat;
 use crate::shared::frame::RenderFrame;
 use crate::shared::timer::HighResolutionTimer;
 use crate::state::{
@@ -58,7 +48,6 @@ const __LIVE_METRIC_INTERVAL: Duration = Duration::from_millis(100);
 
 mod alerts;
 mod attachment;
-mod ball_events;
 mod cadence;
 mod control;
 mod gameplay;
@@ -68,20 +57,17 @@ mod metrics;
 mod modifiers;
 mod presentation;
 mod presentation_worker;
-#[cfg(test)]
-mod replay_tests;
 mod requests;
 mod run;
 mod shutdown;
 mod system_telemetry;
 #[cfg(test)]
-mod tests;
-mod trace;
+#[path = "runtime/runtime_tests.rs"]
+mod runtime_tests;
 mod window;
 mod worker_panic;
 
 use attachment::*;
-use ball_events::*;
 use cadence::*;
 pub use control::RuntimeControl;
 use control::*;
@@ -96,7 +82,6 @@ use presentation_worker::*;
 use requests::*;
 use run::*;
 use shutdown::*;
-use trace::*;
 use window::*;
 use worker_panic::*;
 
@@ -115,6 +100,11 @@ fn emit_feature_notice(app: &AppHandle, state: &SharedState, notice: FeatureNoti
                     "Enabled".to_string()
                 } else {
                     "Disabled".to_string()
+                },
+                kind: if notice.enabled {
+                    crate::app::notifications::NotificationKind::Success
+                } else {
+                    crate::app::notifications::NotificationKind::Info
                 },
             },
         );
@@ -139,6 +129,11 @@ fn emit_client_notice(app: &AppHandle, state: &SharedState, connected: bool) {
                     "Verified target attached".to_string()
                 } else {
                     "Verified target stopped".to_string()
+                },
+                kind: if connected {
+                    crate::app::notifications::NotificationKind::Success
+                } else {
+                    crate::app::notifications::NotificationKind::Warning
                 },
             },
         );

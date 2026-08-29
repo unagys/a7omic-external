@@ -1,34 +1,5 @@
 use super::*;
 
-pub(crate) fn combat_poll_interval(
-    cadence: RuntimeCadence,
-    combat_active: bool,
-    real_ball: bool,
-    local_target: bool,
-    ball_tti_ms: Option<f32>,
-) -> Duration {
-    if !combat_active {
-        return Duration::from_millis(16);
-    }
-    let ball_tti_ms = (real_ball || local_target).then_some(ball_tti_ms).flatten();
-    cadence.control_interval(true, false, false, ball_tti_ms)
-}
-
-pub(crate) fn runtime_sleep_interval(
-    cadence: RuntimeCadence,
-    combat_active: bool,
-    universal_busy: bool,
-    recording: bool,
-    ball_tti_ms: Option<f32>,
-) -> Duration {
-    (cadence.render_interval() / 2).min(cadence.control_interval(
-        combat_active,
-        universal_busy,
-        recording,
-        ball_tti_ms,
-    ))
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_requests(
     app: &AppHandle,
@@ -38,7 +9,6 @@ pub(crate) fn handle_requests(
     active_game: &mut Option<Box<dyn GameRuntime>>,
     requests: &Receiver<RuntimeRequest>,
     workspace: &RwLock<Option<WorkspaceSnapshot>>,
-    recorder: &mut GameplayRecorder,
     attach_enabled: &mut bool,
     feature_keys: &mut FeatureKeys,
     renderer: &mut Option<PresentationWorker>,
@@ -61,18 +31,11 @@ pub(crate) fn handle_requests(
                     current.profile_error = None;
                 });
                 emit(app, state);
-
-                if recorder.is_recording() {
-                    let _ = recorder.stop(session.as_ref());
-                    let _ = app.emit("app://recorder-state", recorder.state());
-                }
-
                 let restore_error = cleanup_profile(app, session, active_game, renderer);
                 *feature_keys = FeatureKeys::default();
                 if profile.is_some() {
                     *attach_enabled = true;
                 }
-
                 let result = if let Some(error) = restore_error {
                     state.update(|current| {
                         current.selected_game = None;
@@ -123,39 +86,24 @@ pub(crate) fn handle_requests(
                     let _ = reply.send(Err(error));
                     continue;
                 }
-                if recorder.is_recording() {
-                    let _ = recorder.stop(session.as_ref());
-                    let _ = app.emit("app://recorder-state", recorder.state());
-                }
                 let cleanup_error = cleanup_profile(app, session, active_game, renderer);
                 *session = None;
                 *workspace.write() = None;
                 *attach_enabled = true;
                 state.update(|current| {
                     current.connection = ConnectionStatus::Searching;
-                    current.target_pid = None;
-                    current.target_version = None;
-                    current.target_path = None;
-                    current.target_identity_verified = false;
-                    current.target_universe_id = None;
-                    current.target_place_id = None;
-                    current.selected_game = None;
+                    clear_target_state(current);
                     current.profile_status = if cleanup_error.is_some() {
                         ProfileStatus::Error
                     } else {
                         ProfileStatus::Idle
                     };
                     current.profile_error = cleanup_error.clone();
-                    current.error = None;
                 });
                 emit(app, state);
                 let _ = reply.send(cleanup_error.map_or(Ok(()), Err));
             }
             RuntimeRequest::Eject(reply) => {
-                if recorder.is_recording() {
-                    let _ = recorder.stop(session.as_ref());
-                    let _ = app.emit("app://recorder-state", recorder.state());
-                }
                 let cleanup_error = cleanup_profile(app, session, active_game, renderer);
                 *session = None;
                 *workspace.write() = None;
@@ -163,20 +111,13 @@ pub(crate) fn handle_requests(
                 *feature_keys = FeatureKeys::default();
                 state.update(|current| {
                     current.connection = ConnectionStatus::Stopped;
-                    current.target_pid = None;
-                    current.target_version = None;
-                    current.target_path = None;
-                    current.target_identity_verified = false;
-                    current.target_universe_id = None;
-                    current.target_place_id = None;
-                    current.selected_game = None;
+                    clear_target_state(current);
                     current.profile_status = if cleanup_error.is_some() {
                         ProfileStatus::Error
                     } else {
                         ProfileStatus::Idle
                     };
                     current.profile_error = cleanup_error.clone();
-                    current.error = None;
                 });
                 emit(app, state);
                 let _ = reply.send(cleanup_error.map_or(Ok(()), Err));
@@ -222,29 +163,19 @@ pub(crate) fn handle_requests(
                 });
                 let _ = reply.send(result);
             }
-            RuntimeRequest::StartRecording(reply) => {
-                let result = auth.require_active().and_then(|_| {
-                    session
-                        .as_ref()
-                        .ok_or_else(|| "game is not attached".to_string())
-                        .and_then(|session| recorder.start(session))
-                });
-                if let Err(error) = &result {
-                    recorder.set_error(error.clone());
-                }
-                let _ = app.emit("app://recorder-state", recorder.state());
-                let _ = reply.send(result);
-            }
-            RuntimeRequest::StopRecording(reply) => {
-                let result = recorder.stop(session.as_ref());
-                let _ = app.emit("app://recorder-state", recorder.state());
-                let _ = reply.send(result);
-            }
-            RuntimeRequest::GetRecorderState(reply) => {
-                let _ = reply.send(recorder.state());
-            }
         }
     }
+}
+
+fn clear_target_state(current: &mut AppStateDto) {
+    current.target_pid = None;
+    current.target_version = None;
+    current.target_path = None;
+    current.target_identity_verified = false;
+    current.target_universe_id = None;
+    current.target_place_id = None;
+    current.selected_game = None;
+    current.error = None;
 }
 
 pub(crate) fn cleanup_profile(
@@ -254,17 +185,16 @@ pub(crate) fn cleanup_profile(
     renderer: &mut Option<PresentationWorker>,
 ) -> Option<String> {
     let mut cleanup_error = session.as_mut().and_then(|active| {
-        active.clear_combat_input();
+        let visual_error = crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
         active.clear_universal_input();
         let home_error = active.clear_home_player_actions().err();
         let player_mods = active.restore_player_mods();
         let _ = app.emit("app://player-mods-state", &player_mods);
         let fastflags = active.restore_fastflags();
         let _ = app.emit("app://fastflags-state", &fastflags);
-        let violence_district_error = active.restore_violence_district().err();
-        let error = home_error
+        let error = visual_error
+            .or(home_error)
             .or(player_mods.last_error)
-            .or(violence_district_error)
             .or_else(|| {
                 (fastflags.rollback_status == "failed").then(|| {
                     fastflags
@@ -275,7 +205,7 @@ pub(crate) fn cleanup_profile(
         active.reset_profile_state();
         error
     });
-    if let Err(error) = crate::games::runtime::deactivate(active_game)
+    if let Err(error) = crate::games::game_runtime::deactivate(active_game)
         && cleanup_error.is_none()
     {
         cleanup_error = Some(error);
@@ -296,34 +226,22 @@ pub(crate) fn disconnect_runtime(
     session: &mut Option<EngineSession>,
     active_game: &mut Option<Box<dyn GameRuntime>>,
     workspace: &RwLock<Option<WorkspaceSnapshot>>,
-    recorder: &mut GameplayRecorder,
     attach_enabled: &mut bool,
     renderer: &mut Option<PresentationWorker>,
 ) {
-    if recorder.is_recording() {
-        let _ = recorder.stop(session.as_ref());
-        let _ = app.emit("app://recorder-state", recorder.state());
-    }
     let cleanup_error = cleanup_profile(app, session, active_game, renderer);
     *session = None;
     *workspace.write() = None;
     *attach_enabled = false;
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
-        current.target_pid = None;
-        current.target_version = None;
-        current.target_path = None;
-        current.target_identity_verified = false;
-        current.target_universe_id = None;
-        current.target_place_id = None;
-        current.selected_game = None;
+        clear_target_state(current);
         current.profile_status = if cleanup_error.is_some() {
             ProfileStatus::Error
         } else {
             ProfileStatus::Idle
         };
         current.profile_error = cleanup_error;
-        current.error = None;
     });
     emit(app, state);
 }

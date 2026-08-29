@@ -37,11 +37,6 @@ pub(crate) fn run(
     let mut menu_visible = false;
     let mut overlay_visible = false;
     let mut feature_keys = FeatureKeys::default();
-    let mut last_combat_update = Instant::now() - Duration::from_secs(1);
-    let mut ball_pos_heartbeat = BallPosHeartbeat::new(Instant::now());
-    let mut last_telemetry = BallTelemetryDto::default();
-    let mut last_combat_emit = Instant::now() - Duration::from_secs(1);
-    let mut last_combat = CombatStateDto::default();
     let mut last_universal_update = Instant::now() - Duration::from_secs(1);
     let mut last_universal_emit = Instant::now() - Duration::from_secs(1);
     let mut last_universal = UniversalStateDto::default();
@@ -52,21 +47,12 @@ pub(crate) fn run(
     let mut last_fastflag_update = Instant::now() - Duration::from_secs(1);
     let mut last_fastflag_emit = Instant::now() - Duration::from_secs(1);
     let mut active_fastflags = FastFlagSettings::default();
-    let mut last_ranked_update = Instant::now() - Duration::from_secs(1);
-    let mut emitted_combat_owner = CombatOwner::None;
-    let mut emitted_combat_error = None;
-    let mut recorder = GameplayRecorder::default();
-    let mut recorder_key = RecorderKey::default();
     let mut menu_key = MenuKey::default();
     let mut attach_enabled = false;
     let mut was_authorized = false;
     let mut watcher_was_enabled = false;
-    let mut last_recorder_sample = Instant::now();
-    let mut last_recorder_emit = Instant::now() - Duration::from_secs(1);
     let high_resolution_timer = HighResolutionTimer::new();
-    let mut auto_parry_trace = AutoParryTrace::new();
     let mut announced_staff = HashSet::new();
-    let mut ball_events = RuntimeBallEvents::default();
     let mut cadence = RuntimeCadence::for_system();
     let mut last_cadence_refresh = Instant::now();
     let mut last_performance_emit = Instant::now() - Duration::from_secs(1);
@@ -84,7 +70,6 @@ pub(crate) fn run(
             active_game: &mut active_game,
             requests: &requests,
             options: &options,
-            recorder: &mut recorder,
             attach_enabled: &mut attach_enabled,
             feature_keys: &mut feature_keys,
             renderer: &mut renderer,
@@ -92,44 +77,48 @@ pub(crate) fn run(
             last_attach: &mut last_attach,
             was_authorized: &mut was_authorized,
             watcher_was_enabled: &mut watcher_was_enabled,
-            ball_events: &mut ball_events,
-            auto_parry_trace: &mut auto_parry_trace,
             now,
         });
-        let settings_snapshot = cached_settings(&state, &mut feature_keys);
+        let settings = cached_settings(&state, &mut feature_keys);
         let game_demand = tick_active_game(
             &mut active_game,
             &state,
-            settings_snapshot.as_ref(),
+            settings.as_ref(),
             now,
             &mut last_game_maintenance,
         );
-        if session.is_none() {
-            ball_events.disconnect();
-        }
         let Some(active) = session.as_mut() else {
             *options.universal_state.write() = UniversalStateDto::default();
             *options.runtime_perf.write() = RuntimePerfDto::default();
             announced_staff.clear();
             game_focus_armed = false;
             focus_lost_at = None;
-            reset_combat_event(
-                &app,
-                &mut last_combat,
-                &mut emitted_combat_owner,
-                &mut emitted_combat_error,
-            );
             sync_menu_visibility(menu.as_ref(), &state, true, false, None, &mut menu_visible);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
             continue;
         };
-        if !active.process.is_alive() {
-            auto_parry_trace.write("target_process_lost", "target_process_lost", now, true);
-            if recorder.is_recording() {
-                let _ = recorder.stop(Some(active));
-                let _ = app.emit("app://recorder-state", recorder.state());
+        if active_game.is_none() {
+            match crate::games::registry::create_default() {
+                Ok(mut game) => {
+                    if game.activate().is_ok() {
+                        let profile = game.profile();
+                        active_game = Some(game);
+                        state.update(|current| {
+                            current.selected_game = Some(profile);
+                            current.profile_status = ProfileStatus::Active;
+                            current.profile_error = None;
+                        });
+                        emit(&app, &state);
+                    }
+                }
+                Err(error) => state.update(|current| {
+                    current.profile_status = ProfileStatus::Error;
+                    current.profile_error = Some(error);
+                }),
             }
+        }
+        if !active.process.is_alive() {
             let cleanup_error =
                 cleanup_profile(&app, &mut session, &mut active_game, &mut renderer);
             let auto_select_game = state.read(|current| {
@@ -141,18 +130,7 @@ pub(crate) fn run(
                     && application.preferences.behavior.auto_detect_roblox
             });
             session = None;
-            ball_events.disconnect();
             attach_enabled = auto_select_game;
-            game_focus_armed = false;
-            focus_lost_at = None;
-            reset_combat_event(
-                &app,
-                &mut last_combat,
-                &mut emitted_combat_owner,
-                &mut emitted_combat_error,
-            );
-            sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
-            sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             state.update(|current| {
                 current.connection = if auto_select_game {
                     ConnectionStatus::Searching
@@ -189,22 +167,9 @@ pub(crate) fn run(
             }
         }
         let Some(next_bounds) = active.process.client_bounds() else {
-            auto_parry_trace.write(
-                "client_bounds_unavailable",
-                "client_bounds_unavailable",
-                now,
-                false,
-            );
             game_focus_armed = false;
             focus_lost_at = None;
-            active.clear_combat_input();
             active.clear_universal_input();
-            reset_combat_event(
-                &app,
-                &mut last_combat,
-                &mut emitted_combat_owner,
-                &mut emitted_combat_error,
-            );
             sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
@@ -220,22 +185,6 @@ pub(crate) fn run(
             cadence = RuntimeCadence::for_system();
         }
         let target_focused = active.process.should_show_overlay();
-        let capabilities = active_game
-            .as_ref()
-            .map(|game| game.capabilities())
-            .unwrap_or_default();
-        let game_active = active_game.is_some();
-        if capabilities.recorder {
-            update_recorder_key(
-                &app,
-                active,
-                target_focused,
-                &mut recorder,
-                &mut recorder_key,
-            );
-        } else {
-            recorder_key.down = false;
-        }
         let menu_focused = is_app_focused();
         let ui_allowed = update_focus_gate(
             target_focused,
@@ -257,56 +206,37 @@ pub(crate) fn run(
         );
         let control_started = Instant::now();
         let GameplayFrame {
-            ability_esp_active,
             universal_player_mods,
-            combat_settings,
-            auto_parry_settings,
+            settings,
             next_tick,
         } = update_gameplay(GameplayContext {
             app: &app,
             state: &state,
             auth: &auth,
             active,
-            capabilities,
             target_focused,
             menu_focused,
             bounds,
-            recorder: &recorder,
             feature_keys: &mut feature_keys,
             now,
-            last_combat_update: &mut last_combat_update,
-            last_telemetry: &mut last_telemetry,
-            last_combat: &mut last_combat,
-            auto_parry_trace: &mut auto_parry_trace,
             last_universal_update: &mut last_universal_update,
             last_universal: &mut last_universal,
             last_universal_emit: &mut last_universal_emit,
-            last_combat_emit: &mut last_combat_emit,
-            emitted_combat_error: &mut emitted_combat_error,
-            emitted_combat_owner: &mut emitted_combat_owner,
-            ball_pos_heartbeat: &mut ball_pos_heartbeat,
             cadence,
             game_demand,
         });
-        let control_elapsed = control_started.elapsed();
-        runtime_metrics.record_lane(RuntimeLane::Control, control_elapsed, next_tick);
+        runtime_metrics.record_lane(RuntimeLane::Control, control_started.elapsed(), next_tick);
         *options.universal_state.write() = last_universal.clone();
 
         let maintenance_started = Instant::now();
-        let urgent = next_tick <= Duration::from_millis(1);
         update_presentation(PresentationContext {
             app: &app,
             state: &state,
             active,
             active_game: &mut active_game,
-            capabilities,
-            combat_settings: combat_settings.as_ref(),
-            ability_esp_active,
-            game_active,
-            urgent,
+            settings: settings.as_ref(),
             target_focused,
             now,
-            last_ranked_update: &mut last_ranked_update,
             last_players: &mut last_players,
             last_player_motion: &mut last_player_motion,
             last_render: &mut last_render,
@@ -315,27 +245,23 @@ pub(crate) fn run(
             smoothed_fps: &mut smoothed_fps,
             renderer: &mut renderer,
             bounds,
-            recorder: &mut recorder,
-            last_recorder_sample: &mut last_recorder_sample,
-            last_recorder_emit: &mut last_recorder_emit,
-            last_telemetry: &last_telemetry,
-            auto_parry_settings: &auto_parry_settings,
             announced_staff: &mut announced_staff,
             cadence,
             game_demand,
             runtime_metrics: &runtime_metrics,
         });
+        let game_active = active_game.is_some();
         if !update_modifiers(ModifierContext {
             app: &app,
+            state: &state,
             auth: &auth,
             active,
-            active_game: &active_game,
-            capabilities,
+            active_game: &mut active_game,
             universal_player_mods: &universal_player_mods,
-            settings: combat_settings.as_ref(),
+            settings: settings.as_ref(),
             cadence,
             game_active,
-            urgent,
+            urgent: false,
             target_focused,
             menu_focused,
             now,
@@ -365,13 +291,16 @@ pub(crate) fn run(
                 &renderer,
                 cadence,
                 &last_universal,
-                recorder.dropped_samples(),
                 active.roblox_fps,
                 active.ping_ms,
             );
         }
-        let show_overlay = target_focused && game_active;
-        sync_overlay_visibility(overlay.as_ref(), &state, show_overlay, &mut overlay_visible);
+        sync_overlay_visibility(
+            overlay.as_ref(),
+            &state,
+            target_focused && active_game.is_some(),
+            &mut overlay_visible,
+        );
         wait_for_next_tick(
             high_resolution_timer.as_ref(),
             &mut tick_deadline,
@@ -384,10 +313,6 @@ pub(crate) fn run(
         session: &mut session,
         active_game: &mut active_game,
         renderer: &mut renderer,
-        recorder: &mut recorder,
-        last_combat: &mut last_combat,
-        emitted_combat_owner: &mut emitted_combat_owner,
-        emitted_combat_error: &mut emitted_combat_error,
         overlay: overlay.as_ref(),
         overlay_visible: &mut overlay_visible,
         menu: menu.as_ref(),

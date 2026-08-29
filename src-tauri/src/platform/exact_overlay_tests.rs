@@ -18,7 +18,7 @@ fn gpu_pipelines_compile() {
             .unwrap();
         let (device, _) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("fatomic exact renderer test"),
+                label: Some("a7omic exact renderer test"),
                 ..Default::default()
             })
             .await
@@ -49,7 +49,7 @@ fn gpu_depth_and_skin_passes_encode() {
             .unwrap();
         let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
         let color = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fatomic exact renderer color test"),
+            label: Some("a7omic exact renderer color test"),
             size: wgpu::Extent3d {
                 width: 16,
                 height: 16,
@@ -66,17 +66,17 @@ fn gpu_depth_and_skin_passes_encode() {
             view_projection: identity(),
             depth_meshes: Arc::from([DepthMesh {
                 vertices: Arc::from([
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: -1.0,
                         y: -1.0,
                         z: 0.5,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 1.0,
                         y: -1.0,
                         z: 0.5,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 0.0,
                         y: 1.0,
                         z: 0.5,
@@ -126,7 +126,7 @@ fn visible_exact_mesh_stays_transparent() {
             .unwrap();
         let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
         let color = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fatomic visible exact target test"),
+            label: Some("a7omic visible exact target test"),
             size: wgpu::Extent3d {
                 width: 16,
                 height: 16,
@@ -155,7 +155,7 @@ fn visible_exact_mesh_stays_transparent() {
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fatomic visible exact target readback"),
+            label: Some("a7omic visible exact target readback"),
             size: 16 * 256,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -218,7 +218,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
             .unwrap();
         let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
         let color = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fatomic exact target in front of wall test"),
+            label: Some("a7omic exact target in front of wall test"),
             size: wgpu::Extent3d {
                 width: 16,
                 height: 16,
@@ -235,22 +235,22 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
             view_projection: identity(),
             depth_meshes: Arc::from([DepthMesh {
                 vertices: Arc::from([
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: -1.0,
                         y: -1.0,
                         z: 0.8,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 1.0,
                         y: -1.0,
                         z: 0.8,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 1.0,
                         y: 1.0,
                         z: 0.8,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: -1.0,
                         y: 1.0,
                         z: 0.8,
@@ -272,7 +272,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fatomic exact target in front of wall readback"),
+            label: Some("a7omic exact target in front of wall readback"),
             size: 16 * 256,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -338,7 +338,7 @@ fn occluded_surfaces_keep_3d_depth_shading() {
             .unwrap();
         let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
         let color = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fatomic exact shading test"),
+            label: Some("a7omic exact shading test"),
             size: wgpu::Extent3d {
                 width: 64,
                 height: 64,
@@ -355,22 +355,22 @@ fn occluded_surfaces_keep_3d_depth_shading() {
             view_projection: identity(),
             depth_meshes: Arc::from([DepthMesh {
                 vertices: Arc::from([
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: -1.0,
                         y: -1.0,
                         z: 0.0,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 1.0,
                         y: -1.0,
                         z: 0.0,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: 1.0,
                         y: 1.0,
                         z: 0.0,
                     },
-                    crate::shared::math::Vec3 {
+                    crate::shared::shared_math::Vec3 {
                         x: -1.0,
                         y: 1.0,
                         z: 0.0,
@@ -395,7 +395,7 @@ fn occluded_surfaces_keep_3d_depth_shading() {
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fatomic exact shading readback"),
+            label: Some("a7omic exact shading readback"),
             size: 64 * 256,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,

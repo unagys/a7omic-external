@@ -2,10 +2,10 @@ use super::*;
 
 pub(super) struct ModifierContext<'a> {
     pub(super) app: &'a AppHandle,
+    pub(super) state: &'a SharedState,
     pub(super) auth: &'a AuthControl,
     pub(super) active: &'a mut EngineSession,
-    pub(super) active_game: &'a Option<Box<dyn GameRuntime>>,
-    pub(super) capabilities: GameCapabilities,
+    pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
     pub(super) universal_player_mods: &'a PlayerModsSettings,
     pub(super) settings: &'a AppSettings,
     pub(super) cadence: RuntimeCadence,
@@ -26,10 +26,10 @@ pub(super) struct ModifierContext<'a> {
 pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     let ModifierContext {
         app,
+        state,
         auth,
         active,
         active_game,
-        capabilities,
         universal_player_mods,
         settings,
         cadence,
@@ -47,29 +47,47 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         active_fastflags,
     } = context;
     if !auth.is_active() {
-        active.clear_combat_input();
+        let visual_error =
+            crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
         active.clear_universal_input();
         *last_player_mods = active.restore_player_mods();
         *last_fastflags = active.restore_fastflags();
         *active_fastflags = FastFlagSettings::default();
         let _ = app.emit("app://player-mods-state", &last_player_mods);
         let _ = app.emit("app://fastflags-state", &last_fastflags);
+        if let Some(error) = visual_error {
+            state.update(|current| {
+                current.profile_status = ProfileStatus::Error;
+                current.profile_error = Some(error);
+            });
+            emit(app, state);
+        }
         return false;
     }
     if urgent {
         return true;
     }
 
-    let profile_player_mods = if capabilities.universal_tools {
-        universal_player_mods.clone()
-    } else {
-        active_game
-            .as_ref()
-            .map(|game| game.player_mods(settings))
-            .unwrap_or_default()
-    };
+    if let Err(error) =
+        crate::games::game_runtime::update_game_modifiers(active_game, active, settings, now)
+    {
+        state.update(|current| {
+            current.profile_status = ProfileStatus::Error;
+            current.profile_error = Some(error);
+        });
+        emit(app, state);
+        return false;
+    }
+    if let Err(error) = active.update_world(active_game, now) {
+        state.update(|current| {
+            current.profile_status = ProfileStatus::Error;
+            current.profile_error = Some(error);
+        });
+        emit(app, state);
+    }
+
     let player_mods_interval =
-        if profile_player_mods.fly_enabled || profile_player_mods.spinbot_enabled {
+        if universal_player_mods.fly_enabled || universal_player_mods.spinbot_enabled {
             cadence.control_interval(false, true, false, None)
         } else {
             Duration::from_millis(50)
@@ -85,7 +103,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             down: target_focused && key_down(0x10),
         };
         let next_player_mods = active.update_player_mods_profile(
-            &profile_player_mods,
+            universal_player_mods,
             auth.is_active() && game_active && target_focused && !menu_focused,
             movement_keys,
             now,
@@ -106,7 +124,6 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     let fastflags_changed = profile_fastflags != *active_fastflags;
     if fastflags_changed || now.duration_since(*last_fastflag_update) >= Duration::from_secs(5) {
         if !auth.is_active() {
-            active.clear_combat_input();
             active.clear_universal_input();
             *last_player_mods = active.restore_player_mods();
             *last_fastflags = active.restore_fastflags();
@@ -130,6 +147,11 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
                         "Apply failed; check the FFlags status page".to_string()
                     } else {
                         "Active preset state was applied".to_string()
+                    },
+                    kind: if last_fastflags.last_error.is_some() {
+                        crate::app::notifications::NotificationKind::Critical
+                    } else {
+                        crate::app::notifications::NotificationKind::Success
                     },
                 },
             );

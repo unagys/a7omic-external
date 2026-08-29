@@ -9,7 +9,7 @@ type central_icon_props = {
 };
 
 /**begin central icon */
-export function __CentralIcon({ class_name = "size-5", icon_name, icon_style = "reversed" }: central_icon_props) {
+export function __CentralIcon({ class_name = "size-5", icon_name, icon_style = "fill" }: central_icon_props) {
 
   return (
 

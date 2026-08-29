@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   __application_defaults,
+  __violence_district_defaults,
   create_settings_store,
   type app_state,
   type settings_port,
@@ -30,7 +31,12 @@ function state(): app_state {
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
-    settings: { application: structuredClone(__application_defaults) },
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 7,
     streamproof: { menu: affinity, notifications: affinity, overlay: affinity },
     target_pid: null,
@@ -63,8 +69,9 @@ describe("v2 configuration center", () => {
     invoke_backend.mockImplementation((command: string) => {
 
       if (command === "get_auth_state") return Promise.resolve({ status: "active" });
+      if (command === "get_profile_state") return Promise.resolve({ active_since_s: "1777000000", discord_username: "xxxx", license_key: "0123456789ABCDEF0123456789ABCDEF" });
       if (command === "list_configs") return Promise.resolve([entry]);
-      if (command === "preview_config") return Promise.resolve({ affected_scopes: ["settings", "universal", "blade_ball", "violence_district"] });
+      if (command === "preview_config") return Promise.resolve({ affected_scopes: ["settings", "universal"] });
       if (command === "load_config") return Promise.resolve(current);
       return Promise.resolve(undefined);
 

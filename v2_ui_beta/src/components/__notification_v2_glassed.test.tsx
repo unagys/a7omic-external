@@ -16,6 +16,9 @@ describe("v2 glassed notifications", () => {
     expect(__notification.classList.contains("v2-notification-glass")).toBe(true);
     expect(__notification.classList.contains("bg-[#292929]")).toBe(false);
 
+    fireEvent.pointerEnter(__notification);
+    expect(__notification.dataset.notificationExpanded).toBe("true");
+
   });
 
   it("dismisses a glass notification without changing the shell toggle", async () => {

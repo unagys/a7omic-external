@@ -253,24 +253,6 @@ pub struct ApplicationSettings {
     pub performance: PerformanceSettings,
 }
 
-impl ApplicationSettings {
-    pub(crate) fn from_legacy(value: MiscSettings) -> Self {
-        let mut settings = Self::default();
-        settings.preferences.behavior.display_fps = value.display_fps;
-        settings.preferences.behavior.display_ping = value.display_ping;
-        settings.preferences.behavior.fast_loading = value.fast_loading;
-        settings.preferences.behavior.auto_reconnect = value.auto_select_game;
-        settings.preferences.behavior.staff_detection = value.staff_detection;
-        settings.preferences.keybinds.menu_key_enabled = value.menu_key_enabled;
-        settings.preferences.keybinds.menu_keybind = value.menu_keybind;
-        settings.preferences.keybinds.menu_key_mode = value.menu_key_mode;
-        settings.preferences.keybinds.menu_key_notify = value.menu_key_notify;
-        settings.security.stream_proof = value.stream_proof;
-        settings.security.stealth_mode = value.stealth_mode;
-        settings
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
     pub scale: Option<f32>,

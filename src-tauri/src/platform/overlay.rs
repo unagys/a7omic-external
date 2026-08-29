@@ -49,7 +49,7 @@ impl OverlayRenderer {
             .map_err(|error| error.to_string())?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("fatomic overlay device"),
+                label: Some("a7omic overlay device"),
                 ..Default::default()
             })
             .await
@@ -159,7 +159,7 @@ impl OverlayRenderer {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fatomic overlay encoder"),
+                label: Some("a7omic overlay encoder"),
             });
         let exact_rendered = frame.exact_scene.as_ref().is_some_and(|scene| {
             self.exact_renderer.render(
@@ -180,7 +180,7 @@ impl OverlayRenderer {
         );
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fatomic overlay pass"),
+                label: Some("a7omic overlay pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,

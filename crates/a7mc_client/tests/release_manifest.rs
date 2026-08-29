@@ -307,7 +307,7 @@ fn signed_manifest_becomes_an_installable_release_plan() {
     assert!(plan.artifacts()[0].signer_spki_sha256().is_none());
     assert_eq!(
         plan.artifacts()[0].relative_path().to_string_lossy(),
-        "Fatomic.exe"
+        "A7OMIC.exe"
     );
     assert_eq!(
         plan.artifacts()[1].relative_path().to_string_lossy(),

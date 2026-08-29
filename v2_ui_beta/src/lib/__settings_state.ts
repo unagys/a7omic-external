@@ -132,6 +132,18 @@ export type application_settings = {
 
 };
 
+export type violence_district_settings = {
+
+  visuals: {
+
+    full_bright: boolean;
+    no_blur: boolean;
+    no_fog: boolean;
+
+  };
+
+};
+
 export type app_state = {
 
   connection: "attached" | "error" | "searching" | "stopped";
@@ -139,10 +151,11 @@ export type app_state = {
   menu_open: boolean;
   profile_error: string | null;
   profile_status: "active" | "error" | "idle" | "switching";
-  selected_game: "blade_ball" | "hypershoot" | "universal" | "violence_district" | null;
+  selected_game: "universal" | "violence_district" | null;
   settings: {
 
     application: application_settings;
+    violence_district: violence_district_settings;
     [key: string]: unknown;
 
   };
@@ -264,6 +277,18 @@ export const __application_defaults: application_settings = {
     stealth_mode: false,
     stream_proof: true,
     streamer_mode: false,
+
+  },
+
+};
+
+export const __violence_district_defaults: violence_district_settings = {
+
+  visuals: {
+
+    full_bright: false,
+    no_blur: false,
+    no_fog: false,
 
   },
 
@@ -527,7 +552,12 @@ function create_template_settings_port(): settings_port {
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
-    settings: { application: structuredClone(__application_defaults) },
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 1,
     streamproof: {
 
