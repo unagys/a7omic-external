@@ -9,7 +9,8 @@ tools/*/target/
 work/
 src-tauri/gen/
 .codebase-memory/
-/External/x64/
+/.serena/
+/archive/external_cpp/External/x64/
 /x64/
 /v2_ui_beta/.qa/
 /v2_ui_beta/qa/

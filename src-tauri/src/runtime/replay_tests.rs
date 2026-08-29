@@ -189,7 +189,12 @@ fn roster_scan_never_runs_inside_the_present_loop() {
 
 #[test]
 fn realtime_esp_motion_is_worker_backed_and_not_round_robin() {
-    let cache = include_str!("session/player_cache/cache.rs");
+    let cache = [
+        include_str!("session/player_cache/cache.rs"),
+        include_str!("session/player_cache/cache/workers.rs"),
+        include_str!("session/player_cache/cache/motion.rs"),
+    ]
+    .join("\n");
 
     assert!(cache.contains("struct MotionWorker"));
     assert!(cache.contains("motion_worker.request"));
@@ -199,7 +204,12 @@ fn realtime_esp_motion_is_worker_backed_and_not_round_robin() {
 
 #[test]
 fn realtime_esp_motion_reuses_primitive_addresses_for_every_target() {
-    let cache = include_str!("session/player_cache/cache.rs");
+    let cache = [
+        include_str!("session/player_cache/cache.rs"),
+        include_str!("session/player_cache/cache/workers.rs"),
+        include_str!("session/player_cache/cache/motion.rs"),
+    ]
+    .join("\n");
 
     assert!(cache.contains("struct MotionPrimitiveCache"));
     assert!(cache.contains("struct PrimitiveMotion"));

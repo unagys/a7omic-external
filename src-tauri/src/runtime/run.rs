@@ -1,5 +1,8 @@
 use super::*;
 
+mod prepare;
+use prepare::{PrepareTick, prepare_tick};
+
 pub(crate) fn run(
     app: AppHandle,
     state: SharedState,
@@ -72,84 +75,27 @@ pub(crate) fn run(
 
     while !state.is_cancelled() {
         let now = Instant::now();
-        let authorized = auth.is_active();
-        if authorized && !was_authorized {
-            attach_enabled = state.read(|current| {
-                let application = &current.settings.application;
-                application.client.auto_detect
-                    && application.client.watch_process
-                    && application.launch.auto_attach
-                    && application.preferences.behavior.auto_detect_roblox
-            });
-        } else if !authorized && was_authorized {
-            disconnect_runtime(
-                &app,
-                &state,
-                &mut session,
-                &mut active_game,
-                &options.workspace,
-                &mut recorder,
-                &mut attach_enabled,
-                &mut renderer,
-            );
-            ball_events.disconnect();
-        }
-        was_authorized = authorized;
-        let watcher_enabled = authorized
-            && state.read(|current| {
-                let application = &current.settings.application;
-                application.client.auto_detect
-                    && application.client.watch_process
-                    && application.launch.auto_attach
-                    && application.preferences.behavior.auto_detect_roblox
-            });
-        if watcher_enabled && !watcher_was_enabled {
-            attach_enabled = true;
-        } else if !watcher_enabled && watcher_was_enabled && session.is_none() {
-            attach_enabled = false;
-        }
-        watcher_was_enabled = watcher_enabled;
-        let attach_interval = state.read(|current| {
-            if current
-                .settings
-                .application
-                .preferences
-                .behavior
-                .fast_loading
-            {
-                Duration::from_millis(100)
-            } else {
-                Duration::from_millis(500)
-            }
+        prepare_tick(PrepareTick {
+            app: &app,
+            state: &state,
+            auth: &auth,
+            auth_service: &auth_service,
+            session: &mut session,
+            active_game: &mut active_game,
+            requests: &requests,
+            options: &options,
+            recorder: &mut recorder,
+            attach_enabled: &mut attach_enabled,
+            feature_keys: &mut feature_keys,
+            renderer: &mut renderer,
+            bounds: &mut bounds,
+            last_attach: &mut last_attach,
+            was_authorized: &mut was_authorized,
+            watcher_was_enabled: &mut watcher_was_enabled,
+            ball_events: &mut ball_events,
+            auto_parry_trace: &mut auto_parry_trace,
+            now,
         });
-        if attach_enabled && session.is_none() && now.duration_since(last_attach) >= attach_interval
-        {
-            last_attach = now;
-            if let Some(attached) = attach_session(
-                &app,
-                &state,
-                &auth_service,
-                &mut ball_events,
-                &mut auto_parry_trace,
-                now,
-            ) {
-                bounds = WindowBounds::default();
-                session = Some(attached);
-            }
-        }
-        handle_requests(
-            &app,
-            &state,
-            &auth,
-            &mut session,
-            &mut active_game,
-            &requests,
-            &options.workspace,
-            &mut recorder,
-            &mut attach_enabled,
-            &mut feature_keys,
-            &mut renderer,
-        );
         let settings_snapshot = cached_settings(&state, &mut feature_keys);
         let game_demand = tick_active_game(
             &mut active_game,

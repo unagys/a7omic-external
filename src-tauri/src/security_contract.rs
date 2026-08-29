@@ -9,7 +9,11 @@ fn section<'a>(source: &'a str, start: &str, next: &str) -> &'a str {
 
 #[test]
 fn tauri_commands_keep_server_side_auth_gates() {
-    let source = include_str!("app/commands.rs");
+    let source = [
+        include_str!("app/commands.rs"),
+        include_str!("app/commands/runtime.rs"),
+    ]
+    .join("\n");
     for command in [
         "get_app_state",
         "get_esp_preview_avatar",
@@ -24,7 +28,7 @@ fn tauri_commands_keep_server_side_auth_gates() {
         "set_config_auto_load",
     ] {
         let signature = format!("fn {command}(");
-        let body = section(source, &signature, "#[tauri::command]");
+        let body = section(&source, &signature, "#[tauri::command]");
         assert!(
             body.contains("auth.require_active()?;"),
             "{command} lost its native auth gate"
