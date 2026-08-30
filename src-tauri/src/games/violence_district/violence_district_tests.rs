@@ -78,13 +78,22 @@ fn detects_only_known_violence_district_teams() {
 }
 
 #[test]
-fn remaining_player_assists_are_typed_and_default_off() {
-    let settings = AppSettings::default().violence_district.player;
+fn player_modifiers_expose_only_walk_speed_and_fov() {
+    let mut settings = AppSettings::default();
+    settings.violence_district.player.walk_speed = true;
+    settings.violence_district.player.speed = 48.0;
+    settings.violence_district.player.jump_power = true;
+    settings.violence_district.player.jump_height = 64.0;
+    settings.violence_district.player.fov = 82.0;
 
-    assert!(!settings.no_stun);
-    assert!(!settings.no_fall_damage);
-    assert!(!settings.auto_wiggle);
-    assert!(!settings.no_camera_shake);
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+
+    assert!(modifiers.walkspeed_enabled);
+    assert_eq!(modifiers.walkspeed, 48.0);
+    assert!(modifiers.camera_fov_enabled);
+    assert_eq!(modifiers.camera_fov_degrees, 82.0);
+    assert!(!modifiers.jump_power_enabled);
+    assert_eq!(modifiers.jump_power, 50.0);
 }
 
 #[test]

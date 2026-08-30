@@ -29,7 +29,7 @@ use crate::games::game_runtime::{
 };
 use crate::process::WindowBounds;
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
-use crate::settings::{AppSettings, FastFlagSettings};
+use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
@@ -63,6 +63,25 @@ impl GameRuntime for Runtime {
 
     fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
         FastFlagSettings::default()
+    }
+
+    fn player_mods(&self, settings: &AppSettings) -> Option<PlayerModsSettings> {
+        let player = settings.violence_district.player;
+        Some(PlayerModsSettings {
+            walkspeed_enabled: player.walk_speed,
+            walkspeed: if player.speed.is_finite() {
+                player.speed.clamp(10.0, 150.0)
+            } else {
+                32.0
+            },
+            camera_fov_enabled: true,
+            camera_fov_degrees: if player.fov.is_finite() {
+                player.fov.clamp(50.0, 120.0)
+            } else {
+                70.0
+            },
+            ..Default::default()
+        })
     }
 
     fn take_notice(&mut self) -> Option<GameNotificationRequest> {
