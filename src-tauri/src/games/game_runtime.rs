@@ -4,11 +4,19 @@ use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
 use crate::process::WindowBounds;
-use crate::services::players::PlayerSnapshot;
-use crate::services::world::WorldEntityObservation;
+use crate::services::players::{PlayerRosterSnapshot, PlayerSnapshot};
+use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
+
+#[path = "game_runtime_frame.rs"]
+mod game_runtime_frame;
+#[path = "game_runtime_notice.rs"]
+mod game_runtime_notice;
+
+pub(crate) use game_runtime_frame::{GameFrameSource, GameFrameSourceHost};
+pub(crate) use game_runtime_notice::{GameNotificationKind, GameNotificationRequest};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct GameCapabilities {
@@ -40,10 +48,14 @@ pub(crate) struct RenderScene {
     pub(crate) frame: RenderFrame,
 }
 
-pub(crate) type PlayerEnrichment =
-    fn(&TargetProcess, &ResolvedAddresses, &AppSettings, &mut [PlayerSnapshot]);
+pub(crate) type PlayerEnrichment = fn(
+    &TargetProcess,
+    &ResolvedAddresses,
+    &AppSettings,
+    &mut [PlayerSnapshot],
+) -> Result<(), String>;
 
-pub(crate) trait GameFrameHost {
+pub(crate) trait GameFrameHost: GameFrameSourceHost {
     fn build_universal_frame(
         &mut self,
         settings: &AppSettings,
@@ -55,6 +67,14 @@ pub(crate) trait GameModifierHost {
     fn process(&self) -> &dyn ProcessMemory;
 
     fn data_model(&self) -> usize;
+
+    fn player_roster(&self) -> PlayerRosterSnapshot {
+        PlayerRosterSnapshot::default()
+    }
+
+    fn world_entities(&self) -> WorldSnapshot {
+        WorldSnapshot::default()
+    }
 
     fn workspace(&self) -> usize;
 
@@ -79,6 +99,10 @@ pub(crate) trait GameRuntime: Send {
     }
 
     fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
+        None
+    }
+
+    fn take_notice(&mut self) -> Option<GameNotificationRequest> {
         None
     }
 
