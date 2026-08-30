@@ -6,7 +6,7 @@ use crate::process::TargetProcess;
 use crate::process::WindowBounds;
 use crate::services::players::PlayerSnapshot;
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
-use crate::settings::{AppSettings, FastFlagSettings};
+use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
@@ -91,6 +91,10 @@ pub(crate) trait GameRuntime: Send {
     }
 
     fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
+        None
+    }
+
+    fn player_mods(&self, _settings: &AppSettings) -> Option<PlayerModsSettings> {
         None
     }
 
