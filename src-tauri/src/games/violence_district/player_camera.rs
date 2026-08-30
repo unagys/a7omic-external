@@ -53,8 +53,10 @@ impl PlayerCamera {
         let plan = camera_plan(settings);
         let changed = self.requested != Some(plan);
         if plan == PlayerCameraPlan::default() {
-            self.restore(host.process())?;
-            self.requested = Some(plan);
+            if changed {
+                self.restore(host.process())?;
+                self.requested = Some(plan);
+            }
             return Ok(());
         }
         self.requested = Some(plan);
