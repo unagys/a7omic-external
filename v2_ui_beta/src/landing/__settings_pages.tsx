@@ -1161,6 +1161,8 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
     } catch (error) {
 
+      set_entries([]);
+      set_selected([]);
       set_error(error_text(error));
 
     }
