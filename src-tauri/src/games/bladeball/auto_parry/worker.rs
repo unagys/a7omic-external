@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -342,6 +343,7 @@ pub(super) struct BindingGate {
     mode: Option<FeatureMode>,
     previous_down: bool,
     toggle_active: bool,
+    last_toggle: Option<Instant>,
 }
 
 impl BindingGate {
@@ -366,6 +368,7 @@ impl BindingGate {
             self.mode = Some(mode);
             self.previous_down = down;
             self.toggle_active = true;
+            self.last_toggle = None;
             return match mode {
                 FeatureMode::Hold => down,
                 FeatureMode::Toggle => true,
@@ -375,13 +378,20 @@ impl BindingGate {
         self.previous_down = down;
         match mode {
             FeatureMode::Hold => down,
-            FeatureMode::Toggle => {
-                if pressed {
-                    self.toggle_active = !self.toggle_active;
-                }
-                self.toggle_active
-            }
+            FeatureMode::Toggle => self.update_toggle(pressed, Instant::now()),
         }
+    }
+
+    pub(super) fn update_toggle(&mut self, pressed: bool, now: Instant) -> bool {
+        if pressed
+            && self.last_toggle.is_none_or(|last| {
+                now.saturating_duration_since(last) >= Duration::from_millis(150)
+            })
+        {
+            self.toggle_active = !self.toggle_active;
+            self.last_toggle = Some(now);
+        }
+        self.toggle_active
     }
 }
 

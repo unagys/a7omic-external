@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use super::super::worker::BindingGate;
 use super::*;
 
 fn observation<'a>(target: &'a str, local_player: &'a str) -> BallObservation<'a> {
@@ -51,6 +52,13 @@ fn dispatched_ball_stays_latched_until_the_one_second_rearm() {
     core.mark_dispatched(sample, now);
     assert!(!core.should_parry(sample, 1.0, now + Duration::from_millis(999)));
     assert!(core.should_parry(sample, 1.0, now + Duration::from_secs(1)));
+
+    let mut binding = BindingGate::default();
+    assert!(binding.update_toggle(true, now));
+    assert!(binding.update_toggle(false, now + Duration::from_millis(1)));
+    assert!(binding.update_toggle(true, now + Duration::from_millis(149)));
+    assert!(binding.update_toggle(false, now + Duration::from_millis(149)));
+    assert!(!binding.update_toggle(true, now + Duration::from_millis(150)));
 }
 
 #[test]
