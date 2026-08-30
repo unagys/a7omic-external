@@ -25,7 +25,9 @@ mod types;
 
 pub(crate) use cursor::client_position as cursor_position;
 pub(crate) use keyboard::physical_key;
-use release::{KeyboardClaim, KeyboardRelease, record_error};
+use release::{
+    KeyboardClaim, KeyboardRelease, record_error, release_input, release_keyboard_input,
+};
 pub(crate) use types::*;
 
 pub(crate) const __SYNTHETIC_MOUSE_MARKER: usize = 0x4641_544F_4D49_4302;
@@ -86,8 +88,9 @@ impl WindowsInput {
                                 thread::sleep(hold);
                             }
                             if worker_generation.load(Ordering::Acquire) == generation {
-                                release_input(mouse_button_input(true), &worker_error);
-                                worker_mouse_pressed.store(false, Ordering::Release);
+                                if release_input(mouse_button_input(true), &worker_error) {
+                                    worker_mouse_pressed.store(false, Ordering::Release);
+                                }
                             }
                         }
                         ReleaseCommand::Keyboard { claim, hold } => {
@@ -163,6 +166,20 @@ impl WindowsInput {
         self.auth.clone()
     }
 
+    pub(crate) fn quiesce_owned(&mut self) -> Result<(), String> {
+        self.release_keyboard();
+        self.release_mouse();
+        let pending =
+            self.keyboard_release.current().is_some() || self.mouse_pressed.load(Ordering::Acquire);
+        if let Some(error) = self.take_error() {
+            return Err(error);
+        }
+        if pending {
+            return Err("input release is still pending".to_string());
+        }
+        Ok(())
+    }
+
     fn permit(&self) -> Result<CorePermit, String> {
         self.auth.authorize(CoreCapability::Input)
     }
@@ -227,8 +244,9 @@ impl WindowsInput {
             })
             .is_err()
         {
-            release_input(mouse_button_input(true), &self.release_error);
-            self.mouse_pressed.store(false, Ordering::Release);
+            if release_input(mouse_button_input(true), &self.release_error) {
+                self.mouse_pressed.store(false, Ordering::Release);
+            }
             return Err("input release worker is unavailable".to_string());
         }
         Ok(TimedClickReceipt {
@@ -315,7 +333,9 @@ impl InputSink for WindowsInput {
     fn release_mouse(&mut self) {
         self.release_generation.fetch_add(1, Ordering::AcqRel);
         if self.mouse_pressed.swap(false, Ordering::AcqRel) {
-            release_input(mouse_button_input(true), &self.release_error);
+            if !release_input(mouse_button_input(true), &self.release_error) {
+                self.mouse_pressed.store(true, Ordering::Release);
+            }
         }
     }
 
@@ -371,25 +391,6 @@ fn send_count_authorized(inputs: &[INPUT], permit: &CorePermit) -> Result<u32, S
     permit
         .run_if_valid(CoreCapability::Input, || send_count(inputs))
         .ok_or_else(|| "authentication expired before input dispatch".to_string())
-}
-
-fn release_input(input: INPUT, error: &Mutex<Option<String>>) {
-    if send_count(&[input]) == 0 {
-        if let Ok(mut current) = error.lock() {
-            *current = Some("SendInput transferred 0/1 release events".to_string());
-        }
-        let _ = send_count(&[input]);
-    }
-}
-
-fn release_keyboard_input(input: INPUT, error: &Mutex<Option<String>>) -> bool {
-    if send_count(&[input]) == 0 && send_count(&[input]) == 0 {
-        if let Ok(mut current) = error.lock() {
-            *current = Some("SendInput transferred 0/1 keyboard release events".to_string());
-        }
-        return false;
-    }
-    true
 }
 
 #[cfg(test)]
