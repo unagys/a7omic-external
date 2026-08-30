@@ -190,6 +190,7 @@ export type violence_district_settings = {
     player_distance: boolean;
     player_max_distance: number;
     role: boolean;
+    skeleton: boolean;
     survivor_color: string;
     survivor_esp: boolean;
     text_size: number;
@@ -405,6 +406,7 @@ export const __violence_district_defaults: violence_district_settings = {
     player_distance: false,
     player_max_distance: 1000,
     role: false,
+    skeleton: false,
     survivor_color: "#57C786",
     survivor_esp: false,
     text_size: 14,
