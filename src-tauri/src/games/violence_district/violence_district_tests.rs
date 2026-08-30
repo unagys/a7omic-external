@@ -181,9 +181,10 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
             z: 0.0,
         },
     );
-    survivor
-        .parts
-        .insert("HumanoidRootPart".to_string(), Vec3::default());
+    survivor.parts.extend([
+        ("HumanoidRootPart".to_string(), Vec3::default()),
+        ("UpperTorso".to_string(), Vec3::default()),
+    ]);
     survivor.part_sizes.insert(
         "Head".to_string(),
         Vec3 {
@@ -233,6 +234,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
         player_distance: true,
         role: true,
         health_bar: true,
+        skeleton: true,
         box_thickness: 2.0,
         text_size: 16.0,
         esp_opacity: 80.0,
@@ -240,44 +242,41 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     };
 
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    let colors = frame
+    let boxes = frame
         .commands
         .iter()
         .filter_map(|command| match command {
             DrawCommand::Rect {
                 color, thickness, ..
-            } => {
-                assert_eq!(*thickness, 2.0);
-                Some(*color)
-            }
+            } => Some((*color, *thickness)),
             _ => None,
         })
         .collect::<Vec<_>>();
-    let texts = frame
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            DrawCommand::TextLine { segments, size, .. } => {
-                assert_eq!(*size, 16.0);
-                Some(segments[0].text.as_str())
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(colors, vec![[87, 199, 134, 204], [230, 107, 97, 204]]);
-    assert!(texts.contains(&"Ada"));
-    assert!(texts.contains(&"Survivor"));
-    assert!(texts.contains(&"24 studs"));
-    assert!(texts.contains(&"Killer"));
+    assert_eq!(
+        boxes,
+        vec![([87, 199, 134, 204], 2.0), ([230, 107, 97, 204], 2.0)]
+    );
+    for text in ["Ada", "Survivor", "24 studs", "Killer"] {
+        assert!(frame.commands.iter().any(|command| matches!(
+            command,
+            DrawCommand::TextLine { segments, size, .. }
+                if *size == 16.0 && segments[0].text == text
+        )));
+    }
 
     settings.killer_esp = false;
     settings.tracer = true;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    assert_eq!(frame.commands.len(), 8);
+    assert_eq!(frame.commands.len(), 9);
     let DrawCommand::FilledRoundedRect { color, .. } = &frame.commands[2] else {
         panic!("expected health bar fill");
     };
     assert_eq!(*color, [87, 199, 134, 204]);
+    assert!(matches!(
+        &frame.commands[3],
+        DrawCommand::Line { color, thickness, .. }
+            if (*color, *thickness) == ([87, 199, 134, 204], 1.0)
+    ));
     assert!(frame.commands.iter().any(|command| matches!(
         command,
         DrawCommand::Line { start, end, color, thickness }
