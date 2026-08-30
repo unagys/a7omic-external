@@ -67,6 +67,7 @@ export function __BladeBallVisuals({ store }: { store?: settings_store | undefin
   const __settings = read_settings(__state);
   const __disabled = __settings === null || __state.loading;
   const settings   = __settings ?? __defaults;
+  const __enabled  = settings.enabled && settings.ability_esp;
   const [notice_hidden, set_notice_hidden] = useState(false);
 
   useEffect(() => {
@@ -91,19 +92,13 @@ export function __BladeBallVisuals({ store }: { store?: settings_store | undefin
 
       <__SettingsGroup label="Ability ESP">
         <__Card>
-          <__SettingRow description="Draw equipped ability pills above Blade Ball players" label="Enabled"><__Toggle checked={settings.enabled} disabled={__disabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Pill">
-        <__Card>
-          <__SettingRow description="Show the target's equipped ability and its icon" label="Ability"><__Toggle checked={settings.ability_esp} disabled={__disabled} label="Blade Ball ability" on_change={(ability_esp) => save({ ability_esp })} /></__SettingRow>
+          <__SettingRow description="Draw the target's equipped ability and icon" label="Ability ESP"><__Toggle checked={__enabled} disabled={__disabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ ability_esp: enabled, enabled })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
       <__SettingsGroup label="Colors">
         <__Card>
-          <__SettingRow description="Ability pill text color" label="Ability Color"><__ColorPicker disabled={__disabled || !settings.ability_esp} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color })} value={settings.ability_esp_color} /></__SettingRow>
+          <__SettingRow description="Ability pill text color" label="Ability Color"><__ColorPicker disabled={__disabled || !__enabled} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color })} value={settings.ability_esp_color} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
     </div>
