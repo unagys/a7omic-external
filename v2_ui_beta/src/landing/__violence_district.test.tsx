@@ -57,18 +57,19 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_player: {
 
-    actionable: 5,
+    actionable: 6,
     disabled: 7,
     labels: [
 
-      "Movement", "Walk Speed", "Speed", "Jump Power", "Jump Height",
+      "Movement", "Walk Speed", "Speed", "Jump Mode", "Jump Power", "Jump Height",
       "Movement Assist", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint",
       "Hooked", "Auto Wiggle", "Camera", "FOV", "No Camera Shake", "Third Person",
 
     ],
     notes: [
 
-      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 6],
+      ["Runtime state unavailable", 1],
+      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 4],
       ["Unavailable: exact Carried binding is not calibrated", 1],
 
     ],
@@ -182,7 +183,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 28, disabled: 84 });
+    expect(__totals).toEqual({ actionable: 29, disabled: 84 });
 
     for (const __control of __disabled) {
 
@@ -486,7 +487,8 @@ describe("Violence District V2 structure", () => {
               auto_wiggle: true,
               fov: 82,
               jump_height: 64,
-              jump_power: true,
+              jump_mode: "power",
+              jump_power: 72,
               no_camera_shake: false,
               no_fall_damage: false,
               no_slow: false,
@@ -507,6 +509,13 @@ describe("Violence District V2 structure", () => {
           },
 
         },
+        player_mods_state: {
+
+          jump_applied: true,
+          last_error: null,
+          requested_jump: "power",
+
+        },
 
       },
 
@@ -525,7 +534,7 @@ describe("Violence District V2 structure", () => {
     expect(walk_speed).toBeChecked();
     expect(walk_speed).not.toBeDisabled();
 
-    for (const label of ["Jump Power", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint"]) {
+    for (const label of ["No Slow", "No Stun", "No Fall Damage", "Auto Sprint"]) {
 
       const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
       expect(toggle).not.toBeChecked();
@@ -536,11 +545,19 @@ describe("Violence District V2 structure", () => {
     const speed = screen.getByRole("slider", { name: "Violence District Speed" });
     expect(speed).toHaveValue("48");
     expect(speed).not.toBeDisabled();
-    expect(screen.getByRole("slider", { name: "Violence District Jump Height" })).toHaveValue("64");
+    const jump_mode = screen.getByRole("button", { name: "Violence District Jump Mode" });
+    expect(jump_mode).toHaveTextContent("Power");
+    expect(jump_mode).toBeEnabled();
+    expect(screen.getByText("Applied")).toBeTruthy();
+    const jump_power = screen.getByRole("slider", { name: "Violence District Jump Power" });
+    expect(jump_power).toHaveValue("72");
+    expect(jump_power).toBeEnabled();
+    const jump_height = screen.getByRole("slider", { name: "Violence District Jump Height" });
+    expect(jump_height).toHaveValue("64");
+    expect(jump_height).toBeDisabled();
     const fov = screen.getByRole("slider", { name: "Violence District FOV" });
     expect(fov).toHaveValue("82");
     expect(fov).not.toBeDisabled();
-    expect(screen.getByRole("slider", { name: "Violence District Jump Height" })).toBeDisabled();
     const auto_wiggle = screen.getByRole("switch", { name: "Violence District Auto Wiggle" });
     expect(auto_wiggle).not.toBeChecked();
     expect(auto_wiggle).toBeDisabled();
@@ -555,15 +572,20 @@ describe("Violence District V2 structure", () => {
     fireEvent.click(auto_wiggle);
     fireEvent.click(walk_speed);
     fireEvent.change(speed, { target: { value: "56" } });
+    fireEvent.change(jump_power, { target: { value: "80" } });
+    fireEvent.click(jump_mode);
+    fireEvent.click(screen.getByRole("option", { name: "Height" }));
     fireEvent.change(fov, { target: { value: "90" } });
     fireEvent.click(no_camera_shake);
     fireEvent.click(third_person);
     expect(update).toHaveBeenNthCalledWith(1, { violence_district: { player: { walk_speed: false } } });
     expect(update).toHaveBeenNthCalledWith(2, { violence_district: { player: { speed: 56 } } });
-    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { fov: 90 } } });
-    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { player: { no_camera_shake: true } } });
-    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { player: { third_person: false } } });
-    expect(update).toHaveBeenCalledTimes(5);
+    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { jump_power: 80 } } });
+    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { player: { jump_mode: "height" } } });
+    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { player: { fov: 90 } } });
+    expect(update).toHaveBeenNthCalledWith(6, { violence_district: { player: { no_camera_shake: true } } });
+    expect(update).toHaveBeenNthCalledWith(7, { violence_district: { player: { third_person: false } } });
+    expect(update).toHaveBeenCalledTimes(7);
 
   });
 

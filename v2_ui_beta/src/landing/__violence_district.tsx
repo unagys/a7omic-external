@@ -77,8 +77,9 @@ const __defaults = {
   hook_color: "#E66B61",
   hooks: true,
   ignore_downed: true,
-  jump_height: 50,
-  jump_power: false,
+  jump_height: 7.2,
+  jump_mode: "disabled",
+  jump_power: 50,
   killer_color: "#E66B61",
   killer_esp: true,
   killer_nearby: true,
@@ -377,6 +378,17 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
   const __alerts                 = __snapshot?.state?.settings.violence_district.alerts;
   const __player                 = __snapshot?.state?.settings.violence_district.player;
   const __world                  = __snapshot?.state?.settings.violence_district.world;
+  const __jump_mode              = __player?.jump_mode ?? settings.jump_mode;
+  const __jump_receipt           = __snapshot?.state?.player_mods_state;
+  const __jump_note              = !__jump_receipt
+    ? "Runtime state unavailable"
+    : __jump_receipt.last_error !== null
+      ? __jump_receipt.last_error
+      : __jump_mode === "disabled"
+        ? "Disabled"
+        : __jump_receipt.requested_jump === __jump_mode && __jump_receipt.jump_applied
+          ? "Applied"
+          : "Not applied";
   const __notification           = __snapshot?.state?.notification_receipt;
   const __notification_note      = __notification
     ? [
@@ -577,8 +589,9 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         <__SettingsGroup label="Movement"><__Card>
           <__ToggleRow checked={__player?.walk_speed ?? settings.walk_speed} label="Walk Speed" on_change={(value) => update_player("walk_speed", value)} />
           <__SliderRow label="Speed" max={150} min={10} on_change={(value) => update_player("speed", value)} suffix=" studs/s" value={__player?.speed ?? settings.speed} />
-          <__ToggleRow checked={false} disabled label="Jump Power" note={__player_unavailable} on_change={(value) => update_player("jump_power", value)} />
-          <__SliderRow disabled label="Jump Height" max={200} min={0} note={__player_unavailable} on_change={(value) => update_player("jump_height", value)} suffix=" studs" value={__player?.jump_height ?? settings.jump_height} />
+          <__SelectRow label="Jump Mode" note={__jump_note} on_change={(value) => update_player("jump_mode", value === "Power" ? "power" : value === "Height" ? "height" : "disabled")} options={["Disabled", "Power", "Height"]} value={__jump_mode === "power" ? "Power" : __jump_mode === "height" ? "Height" : "Disabled"} />
+          <__SliderRow disabled={__jump_mode !== "power"} label="Jump Power" max={1000} min={0} on_change={(value) => update_player("jump_power", value)} step={1} suffix="" value={__player?.jump_power ?? settings.jump_power} />
+          <__SliderRow disabled={__jump_mode !== "height"} label="Jump Height" max={200} min={0} on_change={(value) => update_player("jump_height", value)} step={0.1} suffix=" studs" value={__player?.jump_height ?? settings.jump_height} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Movement Assist"><__Card>
           <__ToggleRow checked={false} disabled label="No Slow" note={__player_unavailable} on_change={(value) => update_player("no_slow", value)} />

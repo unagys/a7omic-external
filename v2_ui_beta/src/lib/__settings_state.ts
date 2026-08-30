@@ -181,7 +181,8 @@ export type violence_district_settings = {
     auto_wiggle: boolean;
     fov: number;
     jump_height: number;
-    jump_power: boolean;
+    jump_mode: "disabled" | "height" | "power";
+    jump_power: number;
     no_camera_shake: boolean;
     no_fall_damage: boolean;
     no_slow: boolean;
@@ -399,8 +400,9 @@ export const __violence_district_defaults: violence_district_settings = {
     auto_sprint: false,
     auto_wiggle: false,
     fov: 70,
-    jump_height: 50,
-    jump_power: false,
+    jump_height: 7.2,
+    jump_mode: "disabled",
+    jump_power: 50,
     no_camera_shake: false,
     no_fall_damage: false,
     no_slow: false,
