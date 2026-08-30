@@ -2,6 +2,7 @@ use super::combat::{
     CameraAccess, CombatFrame, CombatTargetChannel, combat_fov_radius_pixels, resolve_fov_anchor,
 };
 use super::*;
+use crate::services::players::PlayerRosterStatus;
 
 mod visual_labels;
 mod visual_render;
@@ -117,6 +118,7 @@ pub(crate) fn build_runtime_frame(
     process: &TargetProcess,
     render_engine: usize,
     players: &[PlayerData],
+    roster_status: PlayerRosterStatus,
     local_preview: Option<&PlayerData>,
     settings: &UniversalSettings,
     ability_esp: &crate::settings::BladeBallEspSettings,
@@ -159,6 +161,7 @@ pub(crate) fn build_runtime_frame(
     crate::games::bladeball::ability_esp::draw_frame(
         &mut frame,
         players,
+        roster_status,
         matrix,
         bounds,
         ability_esp,
