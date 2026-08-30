@@ -1,3 +1,7 @@
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT_KEYBOARD, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, VIRTUAL_KEY,
 };
@@ -5,6 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use super::PhysicalKey;
 use super::keyboard::{__SYNTHETIC_KEYBOARD_MARKER, keyboard_input};
 use super::pulse::key_pulse_gate;
+use super::quiesce::{InputQuiescenceReceipt, QuiescenceWaiter, finish_quiescence};
 use super::release::KeyboardRelease;
 
 const __Q_KEY: PhysicalKey = PhysicalKey {
@@ -42,6 +47,24 @@ fn keyboard_pulse_uses_scan_codes_and_accepts_the_exact_target() {
         KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY
     );
     assert_eq!(key_pulse_gate(__Q_KEY, 100, 100, false), Ok(()));
+
+    let release = KeyboardRelease::default();
+    let claim = release.claim(__Q_KEY, 1).unwrap();
+    let mouse_pressed = AtomicBool::new(false);
+    let release_error = Mutex::new(None);
+    let active = std::sync::Arc::new(AtomicBool::new(true));
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let mut waiter = Some(QuiescenceWaiter { sender, active });
+    let mut receipt = InputQuiescenceReceipt {
+        receiver,
+        terminal: None,
+    };
+    finish_quiescence(&mut waiter, &release, &mouse_pressed, &release_error);
+    assert_eq!(receipt.poll(), Ok(None));
+    assert!(release.begin_release(claim));
+    release.finish_release(claim, true);
+    finish_quiescence(&mut waiter, &release, &mouse_pressed, &release_error);
+    assert_eq!(receipt.poll(), Ok(Some(())));
 }
 
 #[test]
@@ -90,4 +113,36 @@ fn failed_release_keeps_ownership_and_bad_pulse_gates_fail_closed() {
         key_pulse_gate(__Q_KEY, 100, 100, true),
         Err("keyboard input key is already physically pressed")
     );
+
+    let mouse_pressed = AtomicBool::new(false);
+    let release_error = Mutex::new(Some("release failed".to_string()));
+    let active = std::sync::Arc::new(AtomicBool::new(true));
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let mut waiter = Some(QuiescenceWaiter { sender, active });
+    let mut receipt = InputQuiescenceReceipt {
+        receiver,
+        terminal: None,
+    };
+    finish_quiescence(&mut waiter, &release, &mouse_pressed, &release_error);
+    assert_eq!(receipt.poll(), Err("release failed".to_string()));
+
+    let held = release.claim(__Q_KEY, 3).unwrap();
+    let active = std::sync::Arc::new(AtomicBool::new(true));
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let waiter = QuiescenceWaiter {
+        sender,
+        active: active.clone(),
+    };
+    drop(waiter);
+    assert!(!active.load(Ordering::Acquire));
+    assert_eq!(release.current(), Some(held));
+    let mut receipt = InputQuiescenceReceipt {
+        receiver,
+        terminal: None,
+    };
+    assert_eq!(
+        receipt.poll(),
+        Err("input release worker disconnected".to_string())
+    );
+    release.abandon(held);
 }

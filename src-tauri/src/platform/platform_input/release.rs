@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
 
@@ -8,6 +9,21 @@ use super::{PhysicalKey, send_count};
 const __GENERATION_MASK: u64 = (1 << 46) - 1;
 const __GENERATION_SHIFT: u32 = 17;
 const __RELEASING: u64 = 1 << 63;
+
+pub(super) enum ReleaseCommand {
+    Mouse {
+        hold: Duration,
+        generation: u64,
+    },
+    Keyboard {
+        claim: KeyboardClaim,
+        hold: Duration,
+    },
+    Quiesce {
+        waiter: super::quiesce::QuiescenceWaiter,
+    },
+    Stop,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KeyboardClaim {
