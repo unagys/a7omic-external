@@ -206,8 +206,11 @@ pub(crate) fn update_universal_keys(
         let player_mods = PlayerModsSettings {
             walkspeed_enabled: walkspeed,
             walkspeed: settings.walkspeed.value,
-            jump_power_enabled: jump_power,
-            jump_power: settings.jump_power.value,
+            jump: if jump_power {
+                crate::settings::PlayerJump::Power(settings.jump_power.value)
+            } else {
+                crate::settings::PlayerJump::Disabled
+            },
             camera_fov_enabled: camera_fov,
             camera_fov_degrees: settings.camera_fov.value,
             noclip_enabled: noclip,

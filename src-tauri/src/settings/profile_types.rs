@@ -51,8 +51,11 @@ impl UniversalPlayerModsSettings {
         PlayerModsSettings {
             walkspeed_enabled: self.walkspeed.binding.enabled,
             walkspeed: self.walkspeed.value,
-            jump_power_enabled: self.jump_power.binding.enabled,
-            jump_power: self.jump_power.value,
+            jump: if self.jump_power.binding.enabled {
+                PlayerJump::Power(self.jump_power.value)
+            } else {
+                PlayerJump::Disabled
+            },
             camera_fov_enabled: self.camera_fov.binding.enabled,
             camera_fov_degrees: self.camera_fov.value,
             noclip_enabled: self.noclip.enabled,

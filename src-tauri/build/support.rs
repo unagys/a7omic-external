@@ -487,6 +487,8 @@ fn generate_offsets() {
             ("WALKSPEED", "Humanoid", "Walkspeed"),
             ("WALKSPEED_CHECK", "Humanoid", "WalkspeedCheck"),
             ("JUMP_POWER", "Humanoid", "JumpPower"),
+            ("JUMP_HEIGHT", "Humanoid", "JumpHeight"),
+            ("USE_JUMP_POWER", "Humanoid", "UseJumpPower"),
             ("ROOT_PART", "Humanoid", "HumanoidRootPart"),
             ("CAMERA_OFFSET", "Humanoid", "CameraOffset"),
             ("AUTO_ROTATE", "Humanoid", "AutoRotate"),

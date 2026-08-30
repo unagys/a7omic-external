@@ -1,12 +1,24 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub enum PlayerJump {
+    Disabled,
+    Power(f32),
+    Height(f32),
+}
+
+impl Default for PlayerJump {
+    fn default() -> Self {
+        Self::Disabled
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PlayerModsSettings {
     pub walkspeed_enabled: bool,
     pub walkspeed: f32,
-    pub jump_power_enabled: bool,
-    pub jump_power: f32,
+    pub jump: PlayerJump,
     pub camera_fov_enabled: bool,
     pub camera_fov_degrees: f32,
     pub noclip_enabled: bool,
@@ -21,8 +33,7 @@ impl Default for PlayerModsSettings {
         Self {
             walkspeed_enabled: false,
             walkspeed: 32.0,
-            jump_power_enabled: false,
-            jump_power: 50.0,
+            jump: PlayerJump::Disabled,
             camera_fov_enabled: false,
             camera_fov_degrees: 70.0,
             noclip_enabled: false,

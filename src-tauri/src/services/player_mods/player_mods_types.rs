@@ -26,7 +26,7 @@ pub struct PlayerModsStateDto {
 #[derive(Default)]
 pub struct PlayerModsEngine {
     pub(super) previous_walkspeed: bool,
-    pub(super) previous_jump_power: bool,
+    pub(super) previous_jump: PlayerJump,
     pub(super) previous_fov: bool,
     pub(super) previous_fly: bool,
     pub(super) previous_noclip: bool,
@@ -34,7 +34,9 @@ pub struct PlayerModsEngine {
     pub(super) collision_originals: HashMap<usize, u8>,
     pub(super) walkspeed: ValueLease<f32>,
     pub(super) walkspeed_check: ValueLease<f32>,
+    pub(super) use_jump_power: ValueLease<u8>,
     pub(super) jump_power: ValueLease<f32>,
+    pub(super) jump_height: ValueLease<f32>,
     pub(super) camera_fov: ValueLease<f32>,
     pub(super) fly_velocity: ValueLease<Vec3>,
     pub(super) spin_rotation: ValueLease<Mat3>,
@@ -54,5 +56,5 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::services::value_lease::ValueLease;
-use crate::settings::PlayerModsSettings;
+use crate::settings::{PlayerJump, PlayerModsSettings};
 use crate::shared::shared_math::{Mat3, Vec3};
