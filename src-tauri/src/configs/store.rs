@@ -192,14 +192,14 @@ fn require_profile(loaded: LoadedConfig, profile: GameProfile) -> Result<LoadedC
 
 pub fn delete(name: &str, profile: GameProfile) -> Result<(), String> {
     let path = config_path(name, profile)?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
     let mut meta = read_meta()?.unwrap_or_default();
     if meta.auto_load.as_deref() == Some(name) {
         meta.auto_load = None;
         meta.auto_load_profile = None;
         write_meta(&meta)?;
+    }
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
