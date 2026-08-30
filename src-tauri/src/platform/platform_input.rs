@@ -14,46 +14,35 @@ use crate::auth_services::{AuthControl, AuthService, CoreCapability, CorePermit}
 use crate::shared::timer::HighResolutionTimer;
 
 mod cursor;
+#[path = "platform_input/keyboard.rs"]
+mod keyboard;
+#[path = "platform_input/pulse.rs"]
+mod pulse;
+#[path = "platform_input/release.rs"]
+mod release;
+#[path = "platform_input/types.rs"]
+mod types;
 
 pub(crate) use cursor::client_position as cursor_position;
+pub(crate) use keyboard::physical_key;
+use release::{KeyboardClaim, KeyboardRelease, record_error};
+pub(crate) use types::*;
 
 pub(crate) const __SYNTHETIC_MOUSE_MARKER: usize = 0x4641_544F_4D49_4302;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum InputRequest {
-    MoveMouse { x: i32, y: i32 },
-    MouseButton { pressed: bool },
-    TimedClick { release_ms: u16 },
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TimedClickReceipt {
-    pub(crate) sequence: u64,
-    pub(crate) down_sent: bool,
-    pub(crate) release_ms: u16,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum InputDispatchReceipt {
-    MouseMoved,
-    MouseButton(bool),
-    TimedClick(TimedClickReceipt),
-}
-
-pub(crate) trait InputSink {
-    fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String>;
-
-    fn release_mouse(&mut self) {}
-
-    fn take_error(&mut self) -> Option<String> {
-        None
-    }
-}
-
 enum ReleaseCommand {
-    Mouse { hold: Duration, generation: u64 },
+    Mouse {
+        hold: Duration,
+        generation: u64,
+    },
+    Keyboard {
+        claim: KeyboardClaim,
+        hold: Duration,
+    },
     Stop,
 }
+
+const __KEYBOARD_RELEASE_RETRY: Duration = Duration::from_millis(8);
 
 pub(crate) struct WindowsInput {
     auth: AuthService,
@@ -62,6 +51,7 @@ pub(crate) struct WindowsInput {
     release_generation: Arc<AtomicU64>,
     release_error: Arc<Mutex<Option<String>>>,
     mouse_pressed: Arc<AtomicBool>,
+    keyboard_release: KeyboardRelease,
     sequence: u64,
 }
 
@@ -77,9 +67,12 @@ impl WindowsInput {
         let release_generation = Arc::new(AtomicU64::new(0));
         let release_error = Arc::new(Mutex::new(None));
         let mouse_pressed = Arc::new(AtomicBool::new(false));
+        let keyboard_release = KeyboardRelease::default();
         let worker_generation = release_generation.clone();
         let worker_error = release_error.clone();
         let worker_mouse_pressed = mouse_pressed.clone();
+        let worker_keyboard_release = keyboard_release.clone();
+        let worker_sender = release_sender.clone();
         let release_worker = thread::Builder::new()
             .name("universal-input-release".to_string())
             .spawn(move || {
@@ -97,7 +90,59 @@ impl WindowsInput {
                                 worker_mouse_pressed.store(false, Ordering::Release);
                             }
                         }
-                        ReleaseCommand::Stop => break,
+                        ReleaseCommand::Keyboard { claim, hold } => {
+                            if let Some(timer) = timer.as_ref() {
+                                timer.wait(hold);
+                            } else {
+                                thread::sleep(hold);
+                            }
+                            if worker_keyboard_release.begin_release(claim) {
+                                let released = release_keyboard_input(
+                                    keyboard::keyboard_input(claim.key, true),
+                                    &worker_error,
+                                );
+                                worker_keyboard_release.finish_release(claim, released);
+                                if !released {
+                                    if worker_sender
+                                        .send(ReleaseCommand::Keyboard {
+                                            claim,
+                                            hold: __KEYBOARD_RELEASE_RETRY,
+                                        })
+                                        .is_err()
+                                    {
+                                        record_error(
+                                            &worker_error,
+                                            "keyboard release retry could not be scheduled",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        ReleaseCommand::Stop => {
+                            while let Some(claim) = worker_keyboard_release.current() {
+                                if !worker_keyboard_release.begin_release(claim) {
+                                    if let Some(timer) = timer.as_ref() {
+                                        timer.wait(__KEYBOARD_RELEASE_RETRY);
+                                    } else {
+                                        thread::sleep(__KEYBOARD_RELEASE_RETRY);
+                                    }
+                                    continue;
+                                }
+                                let released = release_keyboard_input(
+                                    keyboard::keyboard_input(claim.key, true),
+                                    &worker_error,
+                                );
+                                worker_keyboard_release.finish_release(claim, released);
+                                if !released {
+                                    if let Some(timer) = timer.as_ref() {
+                                        timer.wait(__KEYBOARD_RELEASE_RETRY);
+                                    } else {
+                                        thread::sleep(__KEYBOARD_RELEASE_RETRY);
+                                    }
+                                }
+                            }
+                            break;
+                        }
                     }
                 }
             })
@@ -107,6 +152,7 @@ impl WindowsInput {
             release_sender,
             release_worker,
             release_generation,
+            keyboard_release,
             release_error,
             mouse_pressed,
             sequence: 0,
@@ -144,7 +190,9 @@ impl WindowsInput {
         let permit = self.permit()?;
         let sent = send_count_authorized(&[mouse_button_input(!pressed)], &permit)?;
         if sent != 1 {
-            return Err(format!("SendInput transferred {sent}/1 mouse button events"));
+            return Err(format!(
+                "SendInput transferred {sent}/1 mouse button events"
+            ));
         }
         self.mouse_pressed.store(pressed, Ordering::Release);
         Ok(())
@@ -189,6 +237,54 @@ impl WindowsInput {
             release_ms,
         })
     }
+
+    fn require_keyboard_release_worker(&self) -> Result<(), String> {
+        if self.release_worker.is_some() {
+            return Ok(());
+        }
+        let error = "input release worker is unavailable";
+        record_error(&self.release_error, error);
+        Err(error.to_string())
+    }
+
+    fn schedule_keyboard_release(
+        &self,
+        claim: KeyboardClaim,
+        hold: Duration,
+    ) -> Result<(), String> {
+        if self
+            .release_sender
+            .send(ReleaseCommand::Keyboard { claim, hold })
+            .is_ok()
+        {
+            return Ok(());
+        }
+        let error = "keyboard release could not be scheduled";
+        record_error(&self.release_error, error);
+        Err(error.to_string())
+    }
+
+    fn release_keyboard_now(&self) -> bool {
+        let Some(claim) = self.keyboard_release.current() else {
+            return true;
+        };
+        if !self.keyboard_release.begin_release(claim) {
+            return false;
+        }
+        let released = release_keyboard_input(
+            keyboard::keyboard_input(claim.key, true),
+            &self.release_error,
+        );
+        self.keyboard_release.finish_release(claim, released);
+        released
+    }
+
+    fn retry_keyboard_release(&self) -> Result<(), String> {
+        let Some(claim) = self.keyboard_release.current() else {
+            return Ok(());
+        };
+        self.schedule_keyboard_release(claim, __KEYBOARD_RELEASE_RETRY)
+    }
 }
 
 impl InputSink for WindowsInput {
@@ -203,6 +299,16 @@ impl InputSink for WindowsInput {
             InputRequest::TimedClick { release_ms } => self
                 .dispatch_timed_click(release_ms)
                 .map(InputDispatchReceipt::TimedClick),
+            InputRequest::TimedKey {
+                key,
+                release_ms,
+                target_hwnd,
+            } => self
+                .dispatch_timed_key(key, release_ms, target_hwnd)
+                .map(InputDispatchReceipt::TimedKey),
+            InputRequest::KeyPulse { key, target_hwnd } => self
+                .dispatch_key_pulse(key, target_hwnd)
+                .map(InputDispatchReceipt::KeyPulse),
         }
     }
 
@@ -210,6 +316,12 @@ impl InputSink for WindowsInput {
         self.release_generation.fetch_add(1, Ordering::AcqRel);
         if self.mouse_pressed.swap(false, Ordering::AcqRel) {
             release_input(mouse_button_input(true), &self.release_error);
+        }
+    }
+
+    fn release_keyboard(&mut self) {
+        if !self.release_keyboard_now() {
+            let _ = self.retry_keyboard_release();
         }
     }
 
@@ -221,9 +333,15 @@ impl InputSink for WindowsInput {
 impl Drop for WindowsInput {
     fn drop(&mut self) {
         self.release_mouse();
+        self.release_keyboard();
         let _ = self.release_sender.send(ReleaseCommand::Stop);
         if let Some(worker) = self.release_worker.take() {
             let _ = worker.join();
+        }
+        while self.keyboard_release.current().is_some() {
+            if !self.release_keyboard_now() {
+                thread::sleep(__KEYBOARD_RELEASE_RETRY);
+            }
         }
     }
 }
@@ -263,3 +381,17 @@ fn release_input(input: INPUT, error: &Mutex<Option<String>>) {
         let _ = send_count(&[input]);
     }
 }
+
+fn release_keyboard_input(input: INPUT, error: &Mutex<Option<String>>) -> bool {
+    if send_count(&[input]) == 0 && send_count(&[input]) == 0 {
+        if let Ok(mut current) = error.lock() {
+            *current = Some("SendInput transferred 0/1 keyboard release events".to_string());
+        }
+        return false;
+    }
+    true
+}
+
+#[cfg(test)]
+#[path = "platform_input/platform_input_tests.rs"]
+mod tests;
