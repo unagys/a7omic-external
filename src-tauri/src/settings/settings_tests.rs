@@ -135,7 +135,9 @@ fn auto_wiggle_restores_from_persistence() {
     let raw = serde_json::json!({
         "violence_district": {
             "player": {
-                "auto_wiggle": true
+                "auto_wiggle": true,
+                "jump_height": 64.0,
+                "jump_power": true
             }
         }
     });
@@ -143,6 +145,12 @@ fn auto_wiggle_restores_from_persistence() {
     let settings = serde_json::from_value::<AppSettings>(raw).unwrap();
 
     assert!(settings.violence_district.player.auto_wiggle);
+    assert_eq!(
+        settings.violence_district.player.jump_mode,
+        ViolenceDistrictJumpMode::Disabled
+    );
+    assert_eq!(settings.violence_district.player.jump_power, 50.0);
+    assert_eq!(settings.violence_district.player.jump_height, 64.0);
 }
 
 #[test]

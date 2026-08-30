@@ -71,6 +71,23 @@ pub enum ViolenceDistrictJumpMode {
     Height,
 }
 
+fn deserialize_jump_power<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum JumpPowerValue {
+        Value(f32),
+        Legacy(bool),
+    }
+
+    Ok(match JumpPowerValue::deserialize(deserializer)? {
+        JumpPowerValue::Value(value) => value,
+        JumpPowerValue::Legacy(_) => 50.0,
+    })
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictPlayerSettings {
@@ -78,6 +95,7 @@ pub struct ViolenceDistrictPlayerSettings {
     pub walk_speed: bool,
     pub speed: f32,
     pub jump_mode: ViolenceDistrictJumpMode,
+    #[serde(deserialize_with = "deserialize_jump_power")]
     pub jump_power: f32,
     pub jump_height: f32,
     pub no_slow: bool,
