@@ -3,17 +3,21 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+mod application_keybinds;
+#[cfg(test)]
+mod application_keybinds_tests;
 mod application_types;
 mod application_validation;
-mod settings_apply;
+mod bladeball_profile_types;
 mod bladeball_types;
 mod patches;
 mod profile_types;
+mod settings_apply;
 #[path = "settings/settings_tests.rs"]
 #[cfg(test)]
 mod settings_tests;
-mod shared_apply;
 mod settings_types;
+mod shared_apply;
 mod universal_apply;
 mod universal_apply_legacy;
 mod universal_apply_runtime;
@@ -25,11 +29,12 @@ mod validate;
 mod violence_district_types;
 
 pub(crate) use application_types::*;
+pub(crate) use bladeball_profile_types::*;
 pub(crate) use bladeball_types::*;
 pub(crate) use patches::*;
 pub(crate) use profile_types::*;
-pub(crate) use shared_apply::*;
 pub(crate) use settings_types::*;
+pub(crate) use shared_apply::*;
 use universal_apply_legacy::*;
 pub(crate) use universal_legacy_types::*;
 pub(crate) use universal_patches::*;

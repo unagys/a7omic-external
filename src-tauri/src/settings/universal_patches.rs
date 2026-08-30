@@ -303,6 +303,47 @@ pub struct UniversalPlayerModsPatch {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalWorldValuePatch {
+    pub enabled: Option<bool>,
+    pub value: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalWorldColorPatch {
+    pub enabled: Option<bool>,
+    pub color: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalFogPatch {
+    pub enabled: Option<bool>,
+    pub start: Option<f32>,
+    pub end: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalWorldPatch {
+    pub time: Option<UniversalWorldValuePatch>,
+    pub brightness: Option<UniversalWorldValuePatch>,
+    pub ambient: Option<UniversalWorldColorPatch>,
+    pub fog: Option<UniversalFogPatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalCrosshairPatch {
+    pub enabled: Option<bool>,
+    pub color: Option<String>,
+    pub size: Option<f32>,
+    pub gap: Option<f32>,
+    pub thickness: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalUtilitiesPatch {
+    pub crosshair: Option<UniversalCrosshairPatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct UniversalFastFlagPatch {
     pub continuously_set_fastflags: Option<bool>,
     pub fps_boost: Option<bool>,
@@ -326,5 +367,7 @@ pub struct UniversalPatch {
     pub triggerbot: Option<UniversalTriggerbotPatch>,
     pub esp: Option<UniversalEspPatch>,
     pub player_mods: Option<UniversalPlayerModsPatch>,
+    pub world: Option<UniversalWorldPatch>,
+    pub utilities: Option<UniversalUtilitiesPatch>,
     pub fastflags: Option<UniversalFastFlagPatch>,
 }

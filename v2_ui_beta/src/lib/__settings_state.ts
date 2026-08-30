@@ -1,7 +1,11 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { get_runtime_mode, invoke_backend } from "./__bridge";
-import type { feature_mode } from "./__universal";
+import {
+  __universal_defaults,
+  type feature_mode,
+  type universal_settings,
+} from "./__universal";
 
 type deep_partial<value> = {
 
@@ -19,6 +23,19 @@ export type affinity_status = {
   applied: boolean;
   error: string | null;
   requested: boolean;
+
+};
+
+export type notification_receipt = {
+
+  focused: boolean;
+  notification_id: number | null;
+  observed_at_ms: number | null;
+  reason: "busy" | "cancelled" | "disabled" | "invalid_payload" | "render_unavailable" | "stale_token" | "window_unavailable" | "wrong_token" | null;
+  source_key: string | null;
+  source_sequence: number | null;
+  status: "error" | "idle" | "presented" | "submitted" | "unavailable";
+  visible: boolean;
 
 };
 
@@ -134,27 +151,89 @@ export type application_settings = {
 
 export type violence_district_settings = {
 
-  visuals: {
+  alerts: {
 
-    full_bright: boolean;
-    no_blur: boolean;
-    no_fog: boolean;
+    generator_completed: boolean;
 
   };
+
+  player: {
+
+    auto_sprint: boolean;
+    auto_wiggle: boolean;
+    fov: number;
+    jump_height: number;
+    jump_power: boolean;
+    no_camera_shake: boolean;
+    no_fall_damage: boolean;
+    no_slow: boolean;
+    no_stun: boolean;
+    speed: number;
+    third_person: boolean;
+    walk_speed: boolean;
+
+  };
+
+  visuals: {
+
+    box_enabled: boolean;
+    box_thickness: number;
+    esp: boolean;
+    esp_opacity: number;
+    full_bright: boolean;
+    killer_color: string;
+    killer_esp: boolean;
+    name: boolean;
+    no_blur: boolean;
+    no_fog: boolean;
+    player_distance: boolean;
+    player_max_distance: number;
+    role: boolean;
+    survivor_color: string;
+    survivor_esp: boolean;
+    text_size: number;
+
+    };
+    world: {
+
+      auto_generator: boolean;
+      auto_heal_skill_check: boolean;
+      auto_heal_teammates: boolean;
+      auto_open_exit_gate: boolean;
+      auto_pallet: boolean;
+      auto_self_heal: boolean;
+      auto_self_unhook: boolean;
+      auto_skill_check: boolean;
+      auto_unhook: boolean;
+      auto_vault: boolean;
+      exit_gate_range: number;
+      generator_range: number;
+      heal_range: number;
+      pallet_range: number;
+      perfect_skill_check: boolean;
+      skill_check_delay_ms: number;
+      unhook_range: number;
+      vault_range: number;
+
+    };
 
 };
 
 export type app_state = {
 
+  state_epoch: string;
+  state_revision: number;
   connection: "attached" | "error" | "searching" | "stopped";
   error: string | null;
   menu_open: boolean;
+  notification_receipt: notification_receipt;
   profile_error: string | null;
   profile_status: "active" | "error" | "idle" | "switching";
   selected_game: "universal" | "violence_district" | null;
   settings: {
 
     application: application_settings;
+    universal: universal_settings & Record<string, unknown>;
     violence_district: violence_district_settings;
     [key: string]: unknown;
 
@@ -230,8 +309,8 @@ export const __application_defaults: application_settings = {
 
       auto_detect_roblox: true,
       auto_reconnect: false,
-      display_fps: false,
-      display_ping: false,
+      display_fps: true,
+      display_ping: true,
       fast_loading: true,
       hotkey_overlay_visible: true,
       staff_detection: false,
@@ -284,11 +363,69 @@ export const __application_defaults: application_settings = {
 
 export const __violence_district_defaults: violence_district_settings = {
 
+  alerts: {
+
+    generator_completed: false,
+
+  },
+
+  player: {
+
+    auto_sprint: false,
+    auto_wiggle: false,
+    fov: 70,
+    jump_height: 50,
+    jump_power: false,
+    no_camera_shake: false,
+    no_fall_damage: false,
+    no_slow: false,
+    no_stun: false,
+    speed: 32,
+    third_person: false,
+    walk_speed: false,
+
+  },
+
   visuals: {
 
+    box_enabled: false,
+    box_thickness: 1.5,
+    esp: false,
+    esp_opacity: 100,
     full_bright: false,
+    killer_color: "#E66B61",
+    killer_esp: false,
+    name: false,
     no_blur: false,
     no_fog: false,
+    player_distance: false,
+    player_max_distance: 1000,
+    role: false,
+    survivor_color: "#57C786",
+    survivor_esp: false,
+    text_size: 14,
+
+  },
+  world: {
+
+    auto_generator: false,
+    auto_heal_skill_check: false,
+    auto_heal_teammates: false,
+    auto_open_exit_gate: false,
+    auto_pallet: false,
+    auto_self_heal: false,
+    auto_self_unhook: false,
+    auto_skill_check: false,
+    auto_unhook: false,
+    auto_vault: false,
+    exit_gate_range: 15,
+    generator_range: 12,
+    heal_range: 10,
+    pallet_range: 10,
+    perfect_skill_check: false,
+    skill_check_delay_ms: 40,
+    unhook_range: 10,
+    vault_range: 8,
 
   },
 
@@ -390,6 +527,7 @@ export function create_settings_store(port: settings_port): settings_store {
   let stopped                     = false;
   let unlisten: (() => void) | null = null;
   let request_sequence            = 0;
+  const retired_epochs            = new Set<string>();
   let retry_patch: settings_patch | null = null;
   let slider_patch: settings_patch | null = null;
   let slider_timer: number | null = null;
@@ -401,10 +539,35 @@ export function create_settings_store(port: settings_port): settings_store {
 
   }
 
-  function accept_state(state: app_state) {
+  function accept_state(state: app_state, allow_equal = false) {
 
-    if (state.settings_revision < snapshot.revision) return false;
-    publish({ revision: state.settings_revision, state });
+    const current = snapshot.state;
+    let epoch_changed = false;
+
+    if (current && state.state_epoch === current.state_epoch) {
+
+      if (state.state_revision < current.state_revision) return false;
+      if (!allow_equal && state.state_revision === current.state_revision) return false;
+
+    } else if (current) {
+
+      if (retired_epochs.has(state.state_epoch)) return false;
+      retired_epochs.add(current.state_epoch);
+      epoch_changed = true;
+      request_sequence += 1;
+      retry_patch = null;
+      slider_patch = null;
+      if (slider_timer !== null) window.clearTimeout(slider_timer);
+      slider_timer = null;
+
+    }
+    publish({
+
+      ...(epoch_changed ? { error: null, pending_fields: [], save_state: "idle" as const } : {}),
+      revision: state.settings_revision,
+      state,
+
+    });
     return true;
 
   }
@@ -421,7 +584,7 @@ export function create_settings_store(port: settings_port): settings_store {
         if (!stopped) accept_state(state);
 
       });
-      accept_state(await port.get_state());
+      accept_state(await port.get_state(), true);
       publish({ loading: false });
 
     } catch (error) {
@@ -452,7 +615,9 @@ export function create_settings_store(port: settings_port): settings_store {
       const state = await port.update_settings(patch);
 
       if (sequence !== request_sequence || stopped) return;
-      accept_state(state);
+      const accepted = accept_state(state, true);
+
+      if (!accepted || sequence !== request_sequence) return;
       retry_patch = null;
       publish({ error: null, pending_fields: [], save_state: "saved" });
 
@@ -463,7 +628,10 @@ export function create_settings_store(port: settings_port): settings_store {
 
       try {
 
-        accept_state(await port.get_state());
+        const accepted = accept_state(await port.get_state(), true);
+
+        if (sequence !== request_sequence) return;
+        if (!accepted) publish({ state: previous });
 
       } catch {
 
@@ -546,15 +714,30 @@ function create_template_settings_port(): settings_port {
   const affinity = { affinity: 0, applied: false, error: null, requested: false };
   let state: app_state = {
 
+    state_epoch: "template",
+    state_revision: 1,
     connection: "searching",
     error: null,
     menu_open: true,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
     settings: {
 
       application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 
     },
@@ -586,6 +769,7 @@ function create_template_settings_port(): settings_port {
         ...state,
         settings: merge(state.settings, patch),
         settings_revision: state.settings_revision + 1,
+        state_revision: state.state_revision + 1,
 
       };
 

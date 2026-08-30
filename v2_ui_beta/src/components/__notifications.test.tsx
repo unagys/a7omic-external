@@ -3,27 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __NotificationCard, __NotificationHost, __NotificationStack } from "./__notifications";
 
-const __events = vi.hoisted(() => ({
-
-  listeners: new Map<string, (event: { payload: unknown }) => void>(),
-
-}));
-
 const __bridge = vi.hoisted(() => ({
 
   invoke_backend: vi.fn(),
-
-}));
-
-vi.mock("@tauri-apps/api/event", () => ({
-
-  listen: vi.fn(async (event: string, callback: (event: { payload: unknown }) => void) => {
-
-    __events.listeners.set(event, callback);
-
-    return () => __events.listeners.delete(event);
-
-  }),
 
 }));
 
@@ -35,33 +17,53 @@ vi.mock("../lib/__bridge", () => ({
 
 describe("desktop notifications", () => {
 
+  function submit_notice(notification_id: number, title: string, description: string, kind = "info") {
+
+    document.documentElement.setAttribute("data-a7mc-notification", JSON.stringify({
+
+      description,
+      kind,
+      notification_id,
+      title,
+
+    }));
+
+  }
+
   afterEach(cleanup);
 
   beforeEach(() => {
 
-    __events.listeners.clear();
     __bridge.invoke_backend.mockReset();
-    __bridge.invoke_backend.mockResolvedValue(undefined);
+    __bridge.invoke_backend.mockImplementation(async (command: string, args?: { notificationId?: number }) => {
+
+      if (command === "show_notification_window") {
+        return { notification_id: args?.notificationId ?? null, status: "presented" };
+      }
+      if (command === "hide_notification_window") {
+        return { notification_id: args?.notificationId ?? null, status: "unavailable" };
+      }
+      return undefined;
+
+    });
+    document.documentElement.removeAttribute("data-a7mc-notification");
 
   });
 
   it("shows the regular v2 notification above desktop windows", async () => {
 
     render(<__NotificationHost />);
-    await waitFor(() => expect(__events.listeners.has("app://feature-notice")).toBe(true));
-
-    act(() => __events.listeners.get("app://feature-notice")?.({
-
-      payload: { enabled: true, label: "Universal Aimbot" },
-
-    }));
+    act(() => submit_notice(41, "Universal Aimbot", "Enabled", "success"));
 
     const __notification = screen.getByRole("status", { name: "Desktop notification" });
 
     expect(__notification.textContent).toContain("Universal Aimbot");
     expect(__notification.textContent).toContain("Enabled");
     expect(__notification.classList.contains("v2-notification-glass")).toBe(false);
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("show_notification_window"));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith(
+      "show_notification_window",
+      { notificationId: 41 },
+    ));
 
     const __card = screen.getByRole("button", { name: "Dismiss desktop notification" });
 
@@ -73,29 +75,13 @@ describe("desktop notifications", () => {
 
   });
 
-  it("renders performance warnings with a warning icon and motion shell", async () => {
+  it("rejects a stale presentation acknowledgement", async () => {
 
+    __bridge.invoke_backend.mockResolvedValueOnce({ notification_id: 99, status: "unavailable" });
     render(<__NotificationHost />);
-    await waitFor(() => expect(__events.listeners.has("app://test-notification")).toBe(true));
+    act(() => submit_notice(42, "Performance warning", "Present FPS is below target", "warning"));
 
-    act(() => __events.listeners.get("app://test-notification")?.({
-
-      payload: {
-
-        description: "Present FPS is 90.0; threshold 120.0",
-        kind: "warning",
-        title: "Performance warning",
-
-      },
-
-    }));
-
-    const __notification = screen.getByRole("status", { name: "Desktop notification" });
-    const __icon         = __notification.querySelector<HTMLElement>('[data-notification-icon="warning"] > span');
-
-    expect(__icon?.style.maskImage).toContain("central-icons-fill/warning-sign.svg");
-    expect(__notification.querySelector("img")).toBeNull();
-    expect(__notification.style.transform).not.toBe("");
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Desktop notification" })).toBeNull());
 
   });
 
@@ -139,17 +125,14 @@ describe("desktop notifications", () => {
   it("dismisses the desktop notification instead of clicking the app behind it", async () => {
 
     render(<__NotificationHost />);
-    await waitFor(() => expect(__events.listeners.has("app://feature-notice")).toBe(true));
-
-    act(() => __events.listeners.get("app://feature-notice")?.({
-
-      payload: { enabled: true, label: "Universal Aimbot" },
-
-    }));
+    act(() => submit_notice(43, "Universal Aimbot", "Enabled", "success"));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss desktop notification" }));
 
     await waitFor(() => expect(screen.queryByRole("status", { name: "Desktop notification" })).toBeNull());
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("hide_notification_window"));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith(
+      "hide_notification_window",
+      { notificationId: 43 },
+    ));
 
   });
 

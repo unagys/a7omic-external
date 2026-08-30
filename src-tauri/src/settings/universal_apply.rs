@@ -37,6 +37,10 @@ impl UniversalSettings {
         if let Some(value) = patch.player_mods {
             next.player_mods.apply(value)?;
         }
+        if let Some(value) = patch.world {
+            next.world.apply(value)?;
+        }
+        next.utilities.apply(patch.utilities.unwrap_or_default())?;
         if let Some(value) = patch.fastflags {
             next.fastflags.apply(value)?;
         }

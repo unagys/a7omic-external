@@ -44,8 +44,8 @@ impl Default for BehaviorSettings {
             fast_loading: true,
             auto_reconnect: false,
             auto_detect_roblox: true,
-            display_fps: false,
-            display_ping: false,
+            display_fps: true,
+            display_ping: true,
             staff_detection: false,
             hotkey_overlay_visible: true,
         }
@@ -65,6 +65,9 @@ pub struct KeybindSettings {
     pub menu_keybind: u16,
     pub menu_key_mode: FeatureMode,
     pub menu_key_notify: bool,
+    pub panic_key_enabled: bool,
+    pub panic_keybind: u16,
+    pub panic_key_notify: bool,
     pub allow_while_typing: bool,
     pub global_shortcuts: bool,
 }
@@ -82,6 +85,9 @@ impl Default for KeybindSettings {
             menu_keybind: 45,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
+            panic_key_enabled: true,
+            panic_keybind: 0x7B,
+            panic_key_notify: true,
             allow_while_typing: false,
             global_shortcuts: true,
         }
@@ -287,6 +293,9 @@ pub struct KeybindsPatch {
     pub menu_keybind: Option<u16>,
     pub menu_key_mode: Option<FeatureMode>,
     pub menu_key_notify: Option<bool>,
+    pub panic_key_enabled: Option<bool>,
+    pub panic_keybind: Option<u16>,
+    pub panic_key_notify: Option<bool>,
     pub allow_while_typing: Option<bool>,
     pub global_shortcuts: Option<bool>,
 }

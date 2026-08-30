@@ -9,6 +9,20 @@ fn settings_payload_contains_only_v2_surfaces() {
     assert!(object.contains_key("blade_ball"));
     assert!(object.contains_key("universal"));
     assert!(object.contains_key("violence_district"));
+    assert!(
+        AppSettings::default()
+            .application
+            .preferences
+            .behavior
+            .display_fps
+    );
+    assert!(
+        AppSettings::default()
+            .application
+            .preferences
+            .behavior
+            .display_ping
+    );
 }
 
 #[test]
@@ -24,6 +38,7 @@ fn applies_violence_district_visuals_without_replacing_sibling_toggles() {
                     no_blur: Some(true),
                     ..Default::default()
                 }),
+                ..Default::default()
             }),
             ..Default::default()
         })
@@ -35,11 +50,176 @@ fn applies_violence_district_visuals_without_replacing_sibling_toggles() {
 }
 
 #[test]
-fn applies_blade_ball_ability_esp_atomically() {
+fn applies_violence_district_player_settings_without_replacing_visuals() {
     let mut settings = AppSettings::default();
+    settings.violence_district.visuals.no_fog = true;
+
+    settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                player: Some(ViolenceDistrictPlayerPatch {
+                    walk_speed: Some(true),
+                    speed: Some(48.0),
+                    no_stun: Some(true),
+                    no_fall_damage: Some(true),
+                    auto_wiggle: Some(true),
+                    no_camera_shake: Some(true),
+                    third_person: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(settings.violence_district.player.walk_speed);
+    assert_eq!(settings.violence_district.player.speed, 48.0);
+    assert!(settings.violence_district.player.no_stun);
+    assert!(settings.violence_district.player.no_fall_damage);
+    assert!(settings.violence_district.player.auto_wiggle);
+    assert!(settings.violence_district.player.no_camera_shake);
+    assert!(settings.violence_district.player.third_person);
+    assert!(settings.violence_district.visuals.no_fog);
+}
+
+#[test]
+fn auto_wiggle_restores_from_persistence() {
+    let raw = serde_json::json!({
+        "violence_district": {
+            "player": {
+                "auto_wiggle": true
+            }
+        }
+    });
+
+    let settings = serde_json::from_value::<AppSettings>(raw).unwrap();
+
+    assert!(settings.violence_district.player.auto_wiggle);
+}
+
+#[test]
+fn applies_violence_district_world_settings_atomically() {
+    let mut settings = AppSettings::default();
+    settings.violence_district.player.auto_wiggle = true;
+    settings.violence_district.world.heal_range = 9.0;
+
+    settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                world: Some(ViolenceDistrictWorldPatch {
+                    auto_generator: Some(true),
+                    auto_skill_check: Some(true),
+                    skill_check_delay_ms: Some(900),
+                    generator_range: Some(99.0),
+                    auto_heal_teammates: Some(true),
+                    heal_range: Some(f32::NAN),
+                    auto_unhook: Some(true),
+                    auto_pallet: Some(true),
+                    auto_vault: Some(true),
+                    auto_open_exit_gate: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let world = settings.violence_district.world;
+    assert!(world.auto_generator);
+    assert!(world.auto_skill_check);
+    assert_eq!(world.skill_check_delay_ms, 500);
+    assert_eq!(world.generator_range, 50.0);
+    assert!(world.auto_heal_teammates);
+    assert_eq!(world.heal_range, 9.0);
+    assert!(world.auto_unhook);
+    assert!(world.auto_pallet);
+    assert!(world.auto_vault);
+    assert!(world.auto_open_exit_gate);
+    assert!(settings.violence_district.player.auto_wiggle);
+}
+
+#[test]
+fn applies_blade_ball_combat_and_ability_esp_atomically() {
+    let mut settings = AppSettings::default();
+    assert_eq!(
+        settings.blade_ball.auto_parry.auto_curve.camera_sensitivity,
+        0.2
+    );
+    assert!(!settings.blade_ball.ball_stats.targeting.enabled);
+    assert!(!settings.blade_ball.ball_stats.speed.enabled);
+    assert!(!settings.blade_ball.ball_stats.peak_speed.enabled);
+    assert!(!settings.blade_ball.ball_stats.distance.enabled);
+    assert!(!settings.blade_ball.ball_stats.dot.enabled);
+    assert!(!settings.blade_ball.ball_stats.curve_check.enabled);
+    assert_eq!(settings.blade_ball.ball_stats.targeting.color, "#FFFFFF");
+    assert_eq!(settings.blade_ball.ball_stats.speed.color, "#FFFFFF");
+    assert_eq!(settings.blade_ball.ball_stats.peak_speed.color, "#00FFFF");
+    assert_eq!(settings.blade_ball.ball_stats.distance.color, "#FFFFFF");
+    assert_eq!(settings.blade_ball.ball_stats.dot.color, "#FFFFFF");
+    assert_eq!(settings.blade_ball.ball_stats.curve_check.color, "#FFFFFF");
     settings
         .apply(SettingsPatch {
             blade_ball: Some(BladeBallPatch {
+                auto_parry: Some(BladeBallAutoParryPatch {
+                    anti_phantom: Some(BladeBallAntiPhantomPatch {
+                        binding: Some(BoundFeaturePatch {
+                            enabled: Some(true),
+                            keybind: Some(0x77),
+                            mode: Some(FeatureMode::Toggle),
+                            ..Default::default()
+                        }),
+                        protection_type: Some(BladeBallAntiPhantomProtection::UseAbility),
+                    }),
+                    enabled: Some(true),
+                    keybind: Some(0x75),
+                    mode: Some(FeatureMode::Hold),
+                    notify: Some(false),
+                    parry_type: Some(BladeBallParryType::Mouse),
+                    parry_key: Some(0x46),
+                    curve_multiplier: Some(1.25),
+                    dot_protection: Some(false),
+                    stationary_ball_protection: Some(true),
+                    singularity_check: Some(BoundFeaturePatch {
+                        enabled: Some(true),
+                        ..Default::default()
+                    }),
+                    cooldown_protection: Some(BoundFeaturePatch {
+                        keybind: Some(0x51),
+                        ..Default::default()
+                    }),
+                    randomized_curve_multiplier: Some(BoundFeaturePatch {
+                        enabled: Some(true),
+                        ..Default::default()
+                    }),
+                    min_curve_multiplier: Some(0.7),
+                    max_curve_multiplier: Some(1.4),
+                    auto_curve: Some(BladeBallAutoCurvePatch {
+                        binding: Some(BoundFeaturePatch {
+                            enabled: Some(true),
+                            keybind: Some(0x76),
+                            mode: Some(FeatureMode::Toggle),
+                            ..Default::default()
+                        }),
+                        mode: Some(BladeBallAutoCurveMode::Randomized),
+                        customize_angle: Some(true),
+                        backwards_y: Some(420.0),
+                        accelerated_y: Some(510.0),
+                        camera_sensitivity: Some(0.75),
+                    }),
+                }),
+                ball_stats: Some(BladeBallBallStatsPatch {
+                    targeting: Some(BladeBallBallStatPatch {
+                        enabled: Some(true),
+                        color: Some("#123abc".to_string()),
+                    }),
+                    peak_speed: Some(BladeBallBallStatPatch {
+                        enabled: Some(true),
+                        color: Some("#00ffff".to_string()),
+                    }),
+                    ..Default::default()
+                }),
                 esp: Some(BladeBallEspPatch {
                     enabled: Some(true),
                     ability_esp: Some(true),
@@ -53,10 +233,92 @@ fn applies_blade_ball_ability_esp_atomically() {
     assert!(settings.blade_ball.esp.enabled);
     assert!(settings.blade_ball.esp.ability_esp);
     assert_eq!(settings.blade_ball.esp.ability_esp_color, "#FF6B6B");
+    assert!(settings.blade_ball.ball_stats.targeting.enabled);
+    assert_eq!(settings.blade_ball.ball_stats.targeting.color, "#123ABC");
+    assert!(settings.blade_ball.ball_stats.peak_speed.enabled);
+    assert_eq!(settings.blade_ball.ball_stats.peak_speed.color, "#00FFFF");
+    assert!(settings.blade_ball.auto_parry.enabled);
+    assert!(settings.blade_ball.auto_parry.anti_phantom.binding.enabled);
+    assert_eq!(
+        settings.blade_ball.auto_parry.anti_phantom.binding.keybind,
+        0x77
+    );
+    assert_eq!(
+        settings.blade_ball.auto_parry.anti_phantom.binding.mode,
+        FeatureMode::Toggle
+    );
+    assert_eq!(
+        settings.blade_ball.auto_parry.anti_phantom.protection_type,
+        BladeBallAntiPhantomProtection::UseAbility
+    );
+    assert_eq!(settings.blade_ball.auto_parry.keybind, 0x75);
+    assert_eq!(settings.blade_ball.auto_parry.mode, FeatureMode::Hold);
+    assert!(!settings.blade_ball.auto_parry.notify);
+    assert_eq!(
+        settings.blade_ball.auto_parry.parry_type,
+        BladeBallParryType::Mouse
+    );
+    assert_eq!(settings.blade_ball.auto_parry.parry_key, 0x46);
+    assert_eq!(settings.blade_ball.auto_parry.curve_multiplier, 1.25);
+    assert!(!settings.blade_ball.auto_parry.dot_protection);
+    assert!(settings.blade_ball.auto_parry.stationary_ball_protection);
+    assert!(settings.blade_ball.auto_parry.singularity_check.enabled);
+    assert_eq!(
+        settings.blade_ball.auto_parry.cooldown_protection.keybind,
+        0x51
+    );
+    assert!(
+        settings
+            .blade_ball
+            .auto_parry
+            .randomized_curve_multiplier
+            .enabled
+    );
+    assert_eq!(settings.blade_ball.auto_parry.min_curve_multiplier, 0.7);
+    assert_eq!(settings.blade_ball.auto_parry.max_curve_multiplier, 1.4);
+    assert!(settings.blade_ball.auto_parry.auto_curve.binding.enabled);
+    assert_eq!(
+        settings.blade_ball.auto_parry.auto_curve.binding.keybind,
+        0x76
+    );
+    assert_eq!(
+        settings.blade_ball.auto_parry.auto_curve.mode,
+        BladeBallAutoCurveMode::Randomized
+    );
+    assert!(settings.blade_ball.auto_parry.auto_curve.customize_angle);
+    assert_eq!(settings.blade_ball.auto_parry.auto_curve.backwards_y, 420.0);
+    assert_eq!(
+        settings.blade_ball.auto_parry.auto_curve.accelerated_y,
+        510.0
+    );
+    assert_eq!(
+        settings.blade_ball.auto_parry.auto_curve.camera_sensitivity,
+        0.75
+    );
+
+    let before = settings.blade_ball.clone();
+    assert!(
+        settings
+            .apply(SettingsPatch {
+                blade_ball: Some(BladeBallPatch {
+                    ball_stats: Some(BladeBallBallStatsPatch {
+                        speed: Some(BladeBallBallStatPatch {
+                            enabled: Some(true),
+                            color: Some("invalid".to_string()),
+                        }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert_eq!(settings.blade_ball, before);
 }
 
 #[test]
-fn applies_universal_esp_settings_atomically() {
+fn applies_universal_visual_settings_atomically() {
     let mut settings = AppSettings::default();
     settings
         .apply(SettingsPatch {
@@ -68,6 +330,15 @@ fn applies_universal_esp_settings_atomically() {
                     visible_color: Some("#202122".to_string()),
                     ..Default::default()
                 }),
+                utilities: Some(UniversalUtilitiesPatch {
+                    crosshair: Some(UniversalCrosshairPatch {
+                        enabled: Some(true),
+                        color: Some("#DDEEFF".to_string()),
+                        size: Some(8.0),
+                        gap: Some(4.0),
+                        thickness: Some(2.0),
+                    }),
+                }),
                 ..Default::default()
             }),
             ..Default::default()
@@ -78,6 +349,99 @@ fn applies_universal_esp_settings_atomically() {
     assert!(settings.universal.esp.display_name);
     assert!(settings.universal.esp.tracers);
     assert_eq!(settings.universal.esp.visible_color, "#202122");
+    assert!(settings.universal.utilities.crosshair.enabled);
+    assert_eq!(settings.universal.utilities.crosshair.color, "#DDEEFF");
+    assert_eq!(settings.universal.utilities.crosshair.size, 8.0);
+    assert_eq!(settings.universal.utilities.crosshair.gap, 4.0);
+    assert_eq!(settings.universal.utilities.crosshair.thickness, 2.0);
+
+    let before = settings.universal.clone();
+    assert!(
+        settings
+            .apply(SettingsPatch {
+                universal: Some(UniversalPatch {
+                    utilities: Some(UniversalUtilitiesPatch {
+                        crosshair: Some(UniversalCrosshairPatch {
+                            size: Some(31.0),
+                            ..Default::default()
+                        }),
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert_eq!(settings.universal, before);
+}
+
+#[test]
+fn applies_universal_world_settings_without_replacing_player_mods() {
+    let mut settings = AppSettings::default();
+    settings.universal.player_mods.walkspeed.binding.enabled = true;
+
+    settings
+        .apply(SettingsPatch {
+            universal: Some(UniversalPatch {
+                world: Some(UniversalWorldPatch {
+                    time: Some(UniversalWorldValuePatch {
+                        enabled: Some(true),
+                        value: Some(18.5),
+                    }),
+                    brightness: Some(UniversalWorldValuePatch {
+                        enabled: Some(true),
+                        value: Some(3.25),
+                    }),
+                    ambient: Some(UniversalWorldColorPatch {
+                        enabled: Some(true),
+                        color: Some("#243447".to_string()),
+                    }),
+                    fog: Some(UniversalFogPatch {
+                        enabled: Some(true),
+                        start: Some(25.0),
+                        end: Some(2_500.0),
+                    }),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(settings.universal.world.time.enabled);
+    assert_eq!(settings.universal.world.time.value, 18.5);
+    assert!(settings.universal.world.brightness.enabled);
+    assert_eq!(settings.universal.world.brightness.value, 3.25);
+    assert!(settings.universal.world.ambient.enabled);
+    assert_eq!(settings.universal.world.ambient.color, "#243447");
+    assert!(settings.universal.world.fog.enabled);
+    assert_eq!(settings.universal.world.fog.start, 25.0);
+    assert_eq!(settings.universal.world.fog.end, 2_500.0);
+    assert!(settings.universal.player_mods.walkspeed.binding.enabled);
+}
+
+#[test]
+fn invalid_universal_world_patch_does_not_mutate_settings() {
+    let mut settings = AppSettings::default();
+    let before = settings.clone();
+
+    let result = settings.apply(SettingsPatch {
+        universal: Some(UniversalPatch {
+            world: Some(UniversalWorldPatch {
+                fog: Some(UniversalFogPatch {
+                    enabled: Some(true),
+                    start: Some(900.0),
+                    end: Some(100.0),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+
+    assert!(result.is_err());
+    assert_eq!(settings, before);
 }
 
 #[test]

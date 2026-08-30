@@ -33,6 +33,40 @@ impl UniversalEspSettings {
     }
 }
 
+impl UniversalUtilitiesSettings {
+    pub(crate) fn apply(&mut self, patch: UniversalUtilitiesPatch) -> Result<(), String> {
+        let mut next = self.clone();
+        if let Some(crosshair) = patch.crosshair {
+            next.crosshair.apply(crosshair)?;
+        }
+        next.crosshair.validate()?;
+        *self = next;
+        Ok(())
+    }
+}
+
+impl UniversalCrosshairSettings {
+    fn apply(&mut self, patch: UniversalCrosshairPatch) -> Result<(), String> {
+        let mut next = self.clone();
+        set(&mut next.enabled, patch.enabled);
+        set(&mut next.color, patch.color);
+        set(&mut next.size, patch.size);
+        set(&mut next.gap, patch.gap);
+        set(&mut next.thickness, patch.thickness);
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+
+    fn validate(&mut self) -> Result<(), String> {
+        let color = self.color.clone();
+        set_color(&mut self.color, Some(color))?;
+        validate_float("Universal crosshair size", self.size, 2.0, 30.0)?;
+        validate_float("Universal crosshair gap", self.gap, 0.0, 20.0)?;
+        validate_float("Universal crosshair thickness", self.thickness, 1.0, 5.0)
+    }
+}
+
 impl UniversalPlayerModsSettings {
     pub(crate) fn apply(&mut self, patch: UniversalPlayerModsPatch) -> Result<(), String> {
         let mut next = self.clone();
@@ -66,6 +100,42 @@ impl UniversalPlayerModsSettings {
             -50.0,
             50.0,
         )?;
+        *self = next;
+        Ok(())
+    }
+}
+
+impl UniversalWorldSettings {
+    pub(crate) fn apply(&mut self, patch: UniversalWorldPatch) -> Result<(), String> {
+        let mut next = self.clone();
+        apply_world_value(
+            &mut next.time,
+            patch.time,
+            "Universal world time",
+            0.0,
+            24.0,
+        )?;
+        apply_world_value(
+            &mut next.brightness,
+            patch.brightness,
+            "Universal world brightness",
+            0.0,
+            10.0,
+        )?;
+        if let Some(ambient) = patch.ambient {
+            set(&mut next.ambient.enabled, ambient.enabled);
+            set_color(&mut next.ambient.color, ambient.color)?;
+        }
+        if let Some(fog) = patch.fog {
+            set(&mut next.fog.enabled, fog.enabled);
+            set(&mut next.fog.start, fog.start);
+            set(&mut next.fog.end, fog.end);
+            validate_float("Universal fog start", next.fog.start, 0.0, 100_000.0)?;
+            validate_float("Universal fog end", next.fog.end, 0.0, 100_000.0)?;
+            if next.fog.start > next.fog.end {
+                return Err("Universal fog start must not exceed fog end".to_string());
+            }
+        }
         *self = next;
         Ok(())
     }
@@ -114,4 +184,19 @@ fn apply_universal_modifier(
     validate_float(label, next.value, minimum, maximum)?;
     *target = next;
     Ok(())
+}
+
+fn apply_world_value(
+    target: &mut UniversalWorldValueSettings,
+    patch: Option<UniversalWorldValuePatch>,
+    label: &str,
+    minimum: f32,
+    maximum: f32,
+) -> Result<(), String> {
+    let Some(patch) = patch else {
+        return Ok(());
+    };
+    set(&mut target.enabled, patch.enabled);
+    set(&mut target.value, patch.value);
+    validate_float(label, target.value, minimum, maximum)
 }

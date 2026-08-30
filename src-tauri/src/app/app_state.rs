@@ -1,10 +1,14 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::{error, fmt};
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
+use crate::app::notifications::NotificationReceiptDto;
 use crate::settings::AppSettings;
+
+const __MAX_STATE_REVISION: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,6 +54,8 @@ pub struct StreamproofStatus {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AppStateDto {
+    pub state_epoch: String,
+    pub state_revision: u64,
     pub connection: ConnectionStatus,
     pub target_pid: Option<u32>,
     pub target_version: Option<String>,
@@ -62,6 +68,7 @@ pub struct AppStateDto {
     pub profile_error: Option<String>,
     pub menu_open: bool,
     pub error: Option<String>,
+    pub notification_receipt: NotificationReceiptDto,
     pub settings: AppSettings,
     pub(crate) settings_revision: u64,
     pub streamproof: StreamproofStatus,
@@ -70,6 +77,8 @@ pub struct AppStateDto {
 impl Default for AppStateDto {
     fn default() -> Self {
         Self {
+            state_epoch: uuid::Uuid::new_v4().to_string(),
+            state_revision: 0,
             connection: ConnectionStatus::Searching,
             target_pid: None,
             target_version: None,
@@ -82,6 +91,7 @@ impl Default for AppStateDto {
             profile_error: None,
             menu_open: false,
             error: None,
+            notification_receipt: NotificationReceiptDto::default(),
             settings: AppSettings::default(),
             settings_revision: 0,
             streamproof: StreamproofStatus::default(),
@@ -89,11 +99,37 @@ impl Default for AppStateDto {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SharedState {
     inner: Arc<RwLock<AppStateDto>>,
     cancelled: Arc<AtomicBool>,
 }
+
+impl Default for SharedState {
+    fn default() -> Self {
+        Self::with_settings(AppSettings::default())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum SettingsCommitError {
+    Conflict { expected: u64, actual: u64 },
+    Failed(String),
+}
+
+impl fmt::Display for SettingsCommitError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Conflict { expected, actual } => write!(
+                formatter,
+                "settings revision conflict: expected {expected}, current {actual}"
+            ),
+            Self::Failed(error) => formatter.write_str(error),
+        }
+    }
+}
+
+impl error::Error for SettingsCommitError {}
 
 impl SharedState {
     pub fn with_settings(settings: AppSettings) -> Self {
@@ -116,15 +152,61 @@ impl SharedState {
     }
 
     pub fn update<T>(&self, update: impl FnOnce(&mut AppStateDto) -> T) -> T {
-        update(&mut self.inner.write())
+        let mut current = self.inner.write();
+        let mut next = current.clone();
+        let value = update(&mut next);
+        Self::install_next(&mut current, next);
+        value
     }
 
-    pub(crate) fn replace_settings(&self, settings: AppSettings) -> u64 {
-        self.update(|current| {
-            current.settings = settings;
-            current.settings_revision = current.settings_revision.wrapping_add(1).max(1);
-            current.settings_revision
-        })
+    pub(crate) fn commit_settings<T>(
+        &self,
+        expected_revision: Option<u64>,
+        update: impl FnOnce(&AppStateDto) -> Result<(AppSettings, T), String>,
+    ) -> Result<(u64, T), SettingsCommitError> {
+        self.commit_settings_with(expected_revision, update, AppSettings::save)
+    }
+
+    pub(crate) fn commit_settings_with<T>(
+        &self,
+        expected_revision: Option<u64>,
+        update: impl FnOnce(&AppStateDto) -> Result<(AppSettings, T), String>,
+        save: impl FnOnce(&AppSettings) -> Result<(), String>,
+    ) -> Result<(u64, T), SettingsCommitError> {
+        let mut current = self.inner.write();
+        if let Some(expected) = expected_revision
+            && expected != current.settings_revision
+        {
+            return Err(SettingsCommitError::Conflict {
+                expected,
+                actual: current.settings_revision,
+            });
+        }
+
+        let revision = current.settings_revision.checked_add(1).ok_or_else(|| {
+            SettingsCommitError::Failed("settings revision exhausted".to_string())
+        })?;
+        let (settings, value) = update(&current).map_err(SettingsCommitError::Failed)?;
+        save(&settings).map_err(SettingsCommitError::Failed)?;
+        let mut next = current.clone();
+        next.settings = settings;
+        next.settings_revision = revision;
+        Self::install_next(&mut current, next);
+        Ok((revision, value))
+    }
+
+    fn install_next(current: &mut AppStateDto, mut next: AppStateDto) {
+        next.state_epoch.clone_from(&current.state_epoch);
+        next.state_revision = current.state_revision;
+        if next == *current {
+            return;
+        }
+        next.state_revision = current
+            .state_revision
+            .checked_add(1)
+            .filter(|revision| *revision <= __MAX_STATE_REVISION)
+            .unwrap_or_else(|| std::process::abort());
+        *current = next;
     }
 
     pub fn cancel(&self) {
@@ -162,13 +244,52 @@ mod tests {
     fn settings_revision_increments_monotonically() {
         let state = SharedState::default();
 
-        assert_eq!(state.replace_settings(AppSettings::default()), 1);
-        assert_eq!(state.replace_settings(AppSettings::default()), 2);
+        let first = state
+            .commit_settings_with(None, |_| Ok((AppSettings::default(), ())), |_| Ok(()))
+            .unwrap();
+        let second = state
+            .commit_settings_with(None, |_| Ok((AppSettings::default(), ())), |_| Ok(()))
+            .unwrap();
+
+        assert_eq!(first.0, 1);
+        assert_eq!(second.0, 2);
         assert_eq!(state.snapshot().settings_revision, 2);
+        assert_eq!(state.snapshot().state_revision, 2);
+    }
+
+    #[test]
+    fn failed_settings_commit_keeps_settings_and_revision_unchanged() {
+        let state = SharedState::with_settings(AppSettings::default());
+        let before = state.snapshot();
+        let result = state.commit_settings_with(
+            Some(before.settings_revision),
+            |current| {
+                let mut candidate = current.settings.clone();
+                candidate.application.preferences.behavior.fast_loading =
+                    !candidate.application.preferences.behavior.fast_loading;
+                Ok((candidate, ()))
+            },
+            |_| Err("injected save failure".to_string()),
+        );
+
+        assert!(matches!(
+            result,
+            Err(SettingsCommitError::Failed(error)) if error == "injected save failure"
+        ));
+        let after = state.snapshot();
+        assert_eq!(after.settings, before.settings);
+        assert_eq!(after.settings_revision, before.settings_revision);
     }
 
     #[test]
     fn app_starts_with_the_menu_closed() {
-        assert!(!AppStateDto::default().menu_open);
+        let state = SharedState::default();
+
+        assert!(!state.snapshot().menu_open);
+        assert_eq!(state.snapshot().state_revision, 0);
+        state.update(|current| current.menu_open = false);
+        assert_eq!(state.snapshot().state_revision, 0);
+        state.update(|current| current.menu_open = true);
+        assert_eq!(state.snapshot().state_revision, 1);
     }
 }

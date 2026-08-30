@@ -41,6 +41,8 @@ impl AppSettings {
                 triggerbot: Some(UniversalTriggerbotPatch::default()),
                 esp: Some(UniversalEspPatch::default()),
                 player_mods: Some(UniversalPlayerModsPatch::default()),
+                world: Some(UniversalWorldPatch::default()),
+                utilities: Some(UniversalUtilitiesPatch::default()),
                 fastflags: Some(UniversalFastFlagPatch::default()),
             }),
             violence_district: Some(ViolenceDistrictPatch::default()),
@@ -63,7 +65,7 @@ impl AppSettings {
         }
 
         if let Some(value) = patch.violence_district {
-            next.violence_district.apply(value);
+            next.violence_district.apply(value)?;
         }
 
         next.application.validate()?;

@@ -7,10 +7,17 @@ import {
   type settings_port,
 } from "./__settings_state";
 
-function state(revision: number, stream_proof = false): app_state {
+function state(
+  revision: number,
+  stream_proof = false,
+  state_epoch = "epoch-a",
+  state_revision = revision,
+): app_state {
 
   return {
 
+    state_epoch,
+    state_revision,
     connection: "searching",
     error: null,
     menu_open: true,
@@ -60,7 +67,7 @@ function deferred<value>() {
 
 describe("settings state", () => {
 
-  it("keeps a newer authoritative save when an older state event arrives", async () => {
+  it("orders state inside one process epoch and rejects a retired epoch", async () => {
 
     const listener: { current: ((value: app_state) => void) | null } = { current: null };
     const result = deferred<app_state>();
@@ -88,6 +95,16 @@ describe("settings state", () => {
 
     expect(store.get_snapshot().state?.settings.application.security.stream_proof).toBe(true);
     expect(store.get_snapshot().revision).toBe(2);
+
+    listener.current?.(state(0, false, "epoch-b", 0));
+
+    expect(store.get_snapshot().state?.state_epoch).toBe("epoch-b");
+    expect(store.get_snapshot().revision).toBe(0);
+
+    listener.current?.(state(3, true, "epoch-a", 3));
+
+    expect(store.get_snapshot().state?.state_epoch).toBe("epoch-b");
+    expect(store.get_snapshot().state?.settings.application.security.stream_proof).toBe(false);
 
   });
 

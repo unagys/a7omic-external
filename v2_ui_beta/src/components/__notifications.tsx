@@ -1,9 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { invoke_backend } from "../lib/__bridge";
 import { get_icon } from "../lib/__icon_services";
+import type { notification_receipt } from "../lib/__settings_state";
 import { __Icon } from "./__icon";
 
 export type notification_kind = "critical" | "info" | "success" | "warning";
@@ -13,6 +13,7 @@ type notification_item = {
   description: string;
   id: string;
   kind: notification_kind;
+  notification_id?: number;
   time: string;
   title: string;
 
@@ -45,20 +46,7 @@ type notification_card_props = notification_body_props & {
 
 };
 
-type feature_notice = {
-
-  enabled: boolean;
-  label: string;
-
-};
-
-type test_notice = {
-
-  description: string;
-  kind?: notification_kind;
-  title: string;
-
-};
+type backend_notice = { description: string; kind?: notification_kind; notification_id: number; title: string };
 
 const __preview_notifications: readonly notification_item[] = [
 
@@ -82,11 +70,11 @@ const __notice_resize    = {
 
 } as const;
 
-function set_notification_window_height(height: number) {
+function set_notification_window_height(notification_id: number, height: number) {
 
   if (!("__TAURI_INTERNALS__" in window)) return;
 
-  void invoke_backend<void>("resize_notification_window", { height }).catch(() => undefined);
+  void invoke_backend<void>("resize_notification_window", { height, notificationId: notification_id }).catch(() => undefined);
 
 }
 
@@ -223,19 +211,19 @@ export function __NotificationIcon({ kind }: { kind: notification_kind }) {
 export function __NotificationHost() {
 
   const [notification, set_notification] = useState<notification_item | null>(null);
-  const next_id                          = useRef(0);
+  const closing_id                       = useRef<number | null>(null);
   const notification_ref                = useRef<notification_item | null>(null);
   const resize_timer                    = useRef<number | null>(null);
   const __reduced_motion                 = useReducedMotion();
 
-  function resize_notification(height: number, expanded: boolean) {
+  function resize_notification(notification_id: number, height: number, expanded: boolean) {
 
     if (resize_timer.current !== null) window.clearTimeout(resize_timer.current);
 
     if (expanded) {
 
       resize_timer.current = null;
-      set_notification_window_height(height);
+      set_notification_window_height(notification_id, height);
       return;
 
     }
@@ -243,36 +231,43 @@ export function __NotificationHost() {
     resize_timer.current = window.setTimeout(() => {
 
       resize_timer.current = null;
-      set_notification_window_height(__notice_height);
+      set_notification_window_height(notification_id, __notice_height);
 
     }, __reduced_motion ? 0 : __notice_resize_ms);
 
   }
 
+  function close_notification(notification_id: number) {
+
+    closing_id.current        = notification_id;
+    notification_ref.current = null;
+    set_notification((current) => current?.notification_id === notification_id ? null : current);
+
+  }
+
   useEffect(() => {
 
-    let active = true;
-    let stop_feature: (() => void) | undefined;
-    let stop_test: (() => void) | undefined;
+    function show_notification(notice: backend_notice) {
 
-    function show_notification(title: string, description: string, kind: notification_kind = "info") {
-
-      if (!active || !title.trim() || !description.trim()) return;
+      if (!Number.isSafeInteger(notice.notification_id)
+        || notice.notification_id <= 0
+        || !notice.title.trim()
+        || !notice.description.trim()) return;
 
       const __notification = {
 
-        description: description.trim(),
-        id: String(++next_id.current),
-        kind,
+        description: notice.description.trim(),
+        id: String(notice.notification_id),
+        kind: read_notice_kind(notice.kind),
+        notification_id: notice.notification_id,
         time: get_time(),
-        title: title.trim(),
+        title: notice.title.trim(),
 
       };
 
+      closing_id.current        = null;
       notification_ref.current = __notification;
       set_notification(__notification);
-      set_notification_window_height(__notice_height);
-      void invoke_backend<void>("show_notification_window").catch(() => undefined);
 
     }
 
@@ -285,10 +280,12 @@ export function __NotificationHost() {
       __root.removeAttribute("data-a7mc-notification");
 
       try {
-        const __notice = JSON.parse(__raw) as test_notice;
+        const __notice = JSON.parse(__raw) as backend_notice;
 
-        if (typeof __notice.title !== "string" || typeof __notice.description !== "string") return;
-        show_notification(__notice.title, __notice.description, read_notice_kind(__notice.kind));
+        if (typeof __notice.notification_id !== "number"
+          || typeof __notice.title !== "string"
+          || typeof __notice.description !== "string") return;
+        show_notification(__notice);
       } catch {
         return;
       }
@@ -305,37 +302,54 @@ export function __NotificationHost() {
     });
     read_bridge();
 
-    void listen<feature_notice>("app://feature-notice", ({ payload }) => {
+    return () => {
 
-      show_notification(payload.label, payload.enabled ? "Enabled" : "Disabled", payload.enabled ? "success" : "info");
+      __observer.disconnect();
+      const __notification_id = notification_ref.current?.notification_id ?? closing_id.current;
 
-    }).then((stop) => {
+      if (__notification_id !== null && __notification_id !== undefined) {
+        void invoke_backend<notification_receipt>("hide_notification_window", {
 
-      if (active) stop_feature = stop;
-      else stop();
+          notificationId: __notification_id,
 
-    });
-    void listen<test_notice>("app://test-notification", ({ payload }) => {
+        }).catch(() => undefined);
+      }
 
-      show_notification(payload.title, payload.description, read_notice_kind(payload.kind));
+    };
 
-    }).then((stop) => {
+  }, []);
 
-      if (active) stop_test = stop;
-      else stop();
+  useLayoutEffect(() => {
+
+    const __notification_id = notification?.notification_id;
+
+    if (__notification_id === undefined) return;
+
+    let active = true;
+
+    void invoke_backend<notification_receipt>("show_notification_window", {
+
+      notificationId: __notification_id,
+
+    }).then((receipt) => {
+
+      if (!active) return;
+      if (receipt.notification_id === __notification_id && receipt.status === "presented") return;
+      close_notification(__notification_id);
+
+    }).catch(() => {
+
+      if (active) close_notification(__notification_id);
 
     });
 
     return () => {
 
       active = false;
-      __observer.disconnect();
-      stop_feature?.();
-      stop_test?.();
 
     };
 
-  }, []);
+  }, [notification]);
 
   useEffect(() => () => {
 
@@ -347,10 +361,13 @@ export function __NotificationHost() {
 
     if (!notification) return;
 
+    const __notification_id = notification.notification_id;
+
+    if (__notification_id === undefined) return;
+
     const __timer = window.setTimeout(() => {
 
-      notification_ref.current = null;
-      set_notification(null);
+      close_notification(__notification_id);
 
     }, __desktop_timeout);
 
@@ -360,16 +377,23 @@ export function __NotificationHost() {
 
   function dismiss_notification() {
 
-    notification_ref.current = null;
-    set_notification(null);
+    if (notification?.notification_id !== undefined) close_notification(notification.notification_id);
 
   }
 
   function finish_notification() {
 
     if (notification_ref.current) return;
-    set_notification_window_height(__notice_height);
-    void invoke_backend<void>("hide_notification_window").catch(() => undefined);
+    const __notification_id = closing_id.current;
+
+    if (__notification_id === null) return;
+
+    closing_id.current = null;
+    void invoke_backend<notification_receipt>("hide_notification_window", {
+
+      notificationId: __notification_id,
+
+    }).catch(() => undefined);
 
   }
 
@@ -406,7 +430,13 @@ export function __NotificationHost() {
           description={notification.description}
           icon={<__NotificationIcon kind={notification.kind} />}
           on_click={dismiss_notification}
-          on_height_change={resize_notification}
+          on_height_change={(height, expanded) => {
+
+            if (notification.notification_id !== undefined) {
+              resize_notification(notification.notification_id, height, expanded);
+            }
+
+          }}
           time={notification.time}
           title={notification.title}
         />
