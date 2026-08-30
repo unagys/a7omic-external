@@ -1,12 +1,15 @@
 use super::*;
 
+const __PUBLIC_WORKER_ERROR: &str = "runtime worker stopped unexpectedly";
+
 pub(super) fn report_worker_panic(
     app: &AppHandle,
     state: &SharedState,
     universal_state: &Arc<RwLock<UniversalStateDto>>,
     payload: &(dyn std::any::Any + Send),
 ) {
-    let error = format!("runtime worker crashed: {}", worker_panic_reason(payload));
+    eprintln!("runtime worker panic: {}", worker_panic_reason(payload));
+    let error = __PUBLIC_WORKER_ERROR.to_string();
     state.update(|current| {
         current.profile_status = ProfileStatus::Error;
         current.profile_error = Some(error.clone());

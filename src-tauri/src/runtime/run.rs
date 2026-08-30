@@ -47,7 +47,8 @@ pub(crate) fn run(
     let mut last_fastflag_update = Instant::now() - Duration::from_secs(1);
     let mut last_fastflag_emit = Instant::now() - Duration::from_secs(1);
     let mut active_fastflags = FastFlagSettings::default();
-    let mut menu_key = MenuKey::default();
+    let mut hotkey_state = HotkeyState::default();
+    let mut panic_stopped = false;
     let mut attach_enabled = false;
     let mut was_authorized = false;
     let mut watcher_was_enabled = false;
@@ -80,6 +81,28 @@ pub(crate) fn run(
             now,
         });
         let settings = cached_settings(&state, &mut feature_keys);
+        let hotkey_sample = hotkey_state.sample(&settings);
+        if hotkey_sample.panic_pressed {
+            feature_keys = FeatureKeys::default();
+            let cleanup_error =
+                cleanup_profile(&app, &mut session, &mut active_game, &mut renderer);
+            panic_stopped = true;
+            state.update(|current| {
+                current.menu_open = false;
+                current.selected_game = None;
+                current.profile_status = if cleanup_error.is_some() {
+                    ProfileStatus::Error
+                } else {
+                    ProfileStatus::Idle
+                };
+                current.profile_error = cleanup_error.clone();
+            });
+            emit(&app, &state);
+            continue;
+        }
+        if active_game.is_some() {
+            panic_stopped = false;
+        }
         let game_demand = tick_active_game(
             &mut active_game,
             &state,
@@ -98,7 +121,7 @@ pub(crate) fn run(
             thread::sleep(Duration::from_millis(10));
             continue;
         };
-        if active_game.is_none() {
+        if active_game.is_none() && !panic_stopped {
             match crate::games::registry::create_default() {
                 Ok(mut game) => {
                     if game.activate().is_ok() {
@@ -194,7 +217,7 @@ pub(crate) fn run(
             &mut focus_lost_at,
         );
         let focus_menu = poll_runtime_menu(options.manage_menu, || {
-            toggle_menu(&app, &state, ui_allowed, &mut menu_key)
+            toggle_menu(&app, &state, ui_allowed, settings.as_ref(), hotkey_sample)
         });
         sync_menu_visibility(
             menu.as_ref(),
