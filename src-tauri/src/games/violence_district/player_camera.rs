@@ -59,8 +59,6 @@ impl PlayerCamera {
             }
             return Ok(());
         }
-        self.requested = Some(plan);
-
         let refresh_due = self
             .last_refresh
             .is_none_or(|last| now.saturating_duration_since(last) >= __REFRESH_INTERVAL);
@@ -70,6 +68,7 @@ impl PlayerCamera {
 
         self.refresh(host)?;
         self.apply(host.process(), plan)?;
+        self.requested = Some(plan);
         self.last_refresh = Some(now);
         Ok(())
     }
