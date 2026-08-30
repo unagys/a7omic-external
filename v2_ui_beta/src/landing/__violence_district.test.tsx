@@ -116,8 +116,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_world: {
 
-    actionable: 1,
-    disabled: 17,
+    actionable: 0,
+    disabled: 18,
     labels: [
 
       "Generator", "Auto Generator", "Auto Skill Check", "Skill Check Delay", "Perfect Skill Check", "Generator Range",
@@ -134,6 +134,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
       ["Unavailable: PlayerHeal binding and target receipt are not calibrated", 2],
       ["Unavailable: SelfHeal/PlayerHeal source and skill-check runtime receipt are not calibrated", 1],
       ["Unavailable: FreePlayer binding and target receipt are not calibrated", 2],
+      ["Unavailable: FreeYourself binding and runtime receipt are not integrated", 1],
       ["Unavailable: PalletDropPromptGui binding and pallet receipt are not calibrated", 2],
       ["Unavailable: VaultPromptGui binding and crossing receipt are not calibrated", 2],
       ["Unavailable: Exit binding and gate state receipt are not calibrated", 2],
@@ -180,7 +181,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 29, disabled: 83 });
+    expect(__totals).toEqual({ actionable: 28, disabled: 84 });
 
     for (const __control of __disabled) {
 
@@ -525,7 +526,7 @@ describe("Violence District V2 structure", () => {
 
   });
 
-  it("keeps unavailable world controls read-only and persists Auto Self Unhook", () => {
+  it("keeps unavailable world controls read-only", () => {
 
     const update   = vi.fn().mockResolvedValue(undefined);
     const snapshot = {
@@ -551,7 +552,7 @@ describe("Violence District V2 structure", () => {
               auto_open_exit_gate: true,
               auto_pallet: true,
               auto_self_heal: true,
-              auto_self_unhook: false,
+              auto_self_unhook: true,
               auto_skill_check: true,
               auto_unhook: true,
               auto_vault: true,
@@ -617,7 +618,7 @@ describe("Violence District V2 structure", () => {
     const __exit_gate_range   = screen.getByRole("slider", { name: "Violence District Exit Gate Range" });
 
     expect(__auto_self_unhook).not.toBeChecked();
-    expect(__auto_self_unhook).not.toBeDisabled();
+    expect(__auto_self_unhook).toBeDisabled();
 
     for (const __slider of [__skill_check_delay, __generator_range, __heal_range, __unhook_range, __pallet_range, __vault_range, __exit_gate_range]) {
 
@@ -639,6 +640,7 @@ describe("Violence District V2 structure", () => {
     expect(screen.getAllByText("Unavailable: PlayerHeal binding and target receipt are not calibrated")).toHaveLength(2);
     expect(screen.getAllByText("Unavailable: SelfHeal/PlayerHeal source and skill-check runtime receipt are not calibrated")).toHaveLength(1);
     expect(screen.getAllByText("Unavailable: FreePlayer binding and target receipt are not calibrated")).toHaveLength(2);
+    expect(screen.getAllByText("Unavailable: FreeYourself binding and runtime receipt are not integrated")).toHaveLength(1);
     expect(screen.getAllByText("Unavailable: PalletDropPromptGui binding and pallet receipt are not calibrated")).toHaveLength(2);
     expect(screen.getAllByText("Unavailable: VaultPromptGui binding and crossing receipt are not calibrated")).toHaveLength(2);
     expect(screen.getAllByText("Unavailable: Exit binding and gate state receipt are not calibrated")).toHaveLength(2);
@@ -652,8 +654,7 @@ describe("Violence District V2 structure", () => {
     fireEvent.change(__vault_range, { target: { value: "9" } });
     fireEvent.change(__exit_gate_range, { target: { value: "20" } });
 
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith({ violence_district: { world: { auto_self_unhook: true } } });
+    expect(update).not.toHaveBeenCalled();
 
   });
 

@@ -152,6 +152,7 @@ const __world_unavailable = {
   heal_skill: "Unavailable: SelfHeal/PlayerHeal source and skill-check runtime receipt are not calibrated",
   pallet: "Unavailable: PalletDropPromptGui binding and pallet receipt are not calibrated",
   self_heal: "Unavailable: SelfHeal binding and runtime receipt are not calibrated",
+  self_unhook: "Unavailable: FreeYourself binding and runtime receipt are not integrated",
   unhook: "Unavailable: FreePlayer binding and target receipt are not calibrated",
   vault: "Unavailable: VaultPromptGui binding and crossing receipt are not calibrated",
 
@@ -545,7 +546,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Rescue"><__Card>
           <__ToggleRow checked={false} disabled label="Auto Unhook" note={__world_unavailable.unhook} on_change={(value) => update_world("auto_unhook", value)} />
-          <__ToggleRow checked={__world?.auto_self_unhook ?? settings.auto_self_unhook} label="Auto Self Unhook" on_change={(value) => update_world("auto_self_unhook", value)} />
+          <__ToggleRow checked={false} disabled label="Auto Self Unhook" note={__world_unavailable.self_unhook} on_change={(value) => update_world("auto_self_unhook", value)} />
           <__SliderRow disabled label="Unhook Range" max={50} min={1} note={__world_unavailable.unhook} on_change={(value) => update_world("unhook_range", value)} suffix=" studs" value={__world?.unhook_range ?? settings.unhook_range} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Pallets"><__Card>
