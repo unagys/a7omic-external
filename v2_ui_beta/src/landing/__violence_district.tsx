@@ -661,7 +661,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
       </__Card></__SettingsGroup>
       <__SettingsGroup label="Application"><__Card>
         <__ToggleRow checked={__application?.launch.auto_attach ?? settings.auto_attach} label="Auto Attach" on_change={(value) => { if (store) void store.update({ application: { launch: { auto_attach: value } } }); }} />
-        <__ToggleRow checked={false} disabled label="Auto Reattach" note={__settings_unavailable.application} on_change={(value) => update_value("auto_reattach", value)} />
+        <__ToggleRow checked={__application?.preferences.behavior.auto_reconnect ?? settings.auto_reattach} label="Auto Reattach" on_change={(value) => { if (store) void store.update({ application: { preferences: { behavior: { auto_reconnect: value } } } }); }} />
         <__ToggleRow checked={false} disabled label="Start Minimized" note={__settings_unavailable.application} on_change={(value) => update_value("start_minimized", value)} />
         <__ToggleRow checked={false} disabled label="Always On Top" note={__settings_unavailable.application} on_change={(value) => update_value("always_on_top", value)} />
         <__ButtonRow disabled label="Unload" note={__settings_unavailable.application} on_click={() => { void invoke_backend("shutdown"); }} tone="danger" />

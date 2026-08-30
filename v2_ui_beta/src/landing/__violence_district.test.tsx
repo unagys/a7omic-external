@@ -91,8 +91,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_settings: {
 
-    actionable: 3,
-    disabled: 11,
+    actionable: 4,
+    disabled: 10,
     labels: [
 
       "Menu", "Menu Key", "UI Scale", "Menu Opacity", "Accent Color",
@@ -104,7 +104,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 
       ["Unavailable: VD menu settings persistence and application receipts are not connected", 1],
       ["Unavailable: VD config persistence and config receipts are not connected", 5],
-      ["Unavailable: VD application settings and lifecycle receipts are not connected", 4],
+      ["Unavailable: VD application settings and lifecycle receipts are not connected", 3],
 
     ],
 
@@ -202,7 +202,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 33, disabled: 80 });
+    expect(__totals).toEqual({ actionable: 34, disabled: 79 });
 
     for (const __control of __disabled) {
 
@@ -256,6 +256,7 @@ describe("Violence District V2 structure", () => {
               launch: { auto_attach: false },
               preferences: {
 
+                behavior: { auto_reconnect: true },
                 interface: { accent_color: "#35D7B3", scale: 1.25 },
                 keybinds: { menu_keybind: 75 },
 
@@ -289,6 +290,9 @@ describe("Violence District V2 structure", () => {
       const auto_attach = screen.getByRole("switch", { name: "Violence District Auto Attach" });
       expect(auto_attach).not.toBeChecked();
       expect(auto_attach).toBeEnabled();
+      const auto_reattach = screen.getByRole("switch", { name: "Violence District Auto Reattach" });
+      expect(auto_reattach).toBeChecked();
+      expect(auto_reattach).toBeEnabled();
       const unload_template = screen.getByRole("button", { name: "Unload" });
       expect(unload_template).toBeDisabled();
       fireEvent.click(unload_template);
@@ -300,12 +304,14 @@ describe("Violence District V2 structure", () => {
       fireEvent.click(accent_color);
       fireEvent.click(screen.getByRole("button", { name: "Use color #E66B61" }));
       fireEvent.click(auto_attach);
+      fireEvent.click(auto_reattach);
 
       expect(update).toHaveBeenNthCalledWith(1, { application: { preferences: { keybinds: { menu_keybind: 77 } } } });
       expect(update).toHaveBeenNthCalledWith(2, { application: { preferences: { interface: { scale: 1.3 } } } });
       expect(update).toHaveBeenNthCalledWith(3, { application: { preferences: { interface: { accent_color: "#E66B61" } } } });
       expect(update).toHaveBeenNthCalledWith(4, { application: { launch: { auto_attach: true } } });
-      expect(update).toHaveBeenCalledTimes(4);
+      expect(update).toHaveBeenNthCalledWith(5, { application: { preferences: { behavior: { auto_reconnect: false } } } });
+      expect(update).toHaveBeenCalledTimes(5);
 
       __bridge.mode = "app";
       rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
