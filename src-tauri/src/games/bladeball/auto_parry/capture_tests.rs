@@ -7,7 +7,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::games::game_observer::{
-    GameObserverProvenance, GameObserverStart, GameObserverStartDto,
+    GameObserverErrorCode, GameObserverPhase, GameObserverProvenance, GameObserverStart,
+    GameObserverStartDto, GameObserverStopReason,
 };
 use crate::shared::shared_math::Vec3;
 
@@ -15,8 +16,8 @@ use super::capture::CaptureRuntime;
 use super::reader::{BallGeneration, BallSnapshot};
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus};
 
-fn test_workspace(label: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn test_artifact_root(label: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("Tauri crate must live under the project root")
         .join("work")
@@ -25,23 +26,19 @@ fn test_workspace(label: &str) -> PathBuf {
             "{label}-{}-{}",
             std::process::id(),
             crate::shared::time::unix_ms()
-        ));
-    fs::create_dir_all(root.join("src-tauri")).unwrap();
-    fs::write(root.join("src-tauri").join("Cargo.toml"), "[package]\n").unwrap();
-    root
+        ))
 }
 
-fn observer_start(workspace_root: &Path, run_id: &str) -> GameObserverStart {
+fn observer_start(artifact_root: &Path, run_id: &str) -> GameObserverStart {
     GameObserverStart {
         request: GameObserverStartDto {
             run_id: run_id.to_string(),
         },
-        workspace_root: workspace_root.to_path_buf(),
+        artifact_root: artifact_root.to_path_buf(),
         provenance: GameObserverProvenance {
             target_pid: 4242,
             target_version: "version-test".to_string(),
             target_executable: "RobloxPlayerBeta.exe".to_string(),
-            target_sha256: "a".repeat(64),
             target_identity_verified: true,
             universe_id: Some(4_777_817_887),
             place_id: Some(13772394625),
@@ -49,6 +46,8 @@ fn observer_start(workspace_root: &Path, run_id: &str) -> GameObserverStart {
             auth_build_id: "build-test".to_string(),
             auth_generation: "7".to_string(),
         },
+        target_hwnd: 0x1234,
+        target_identity_token: 7,
     }
 }
 
@@ -99,10 +98,10 @@ fn receipt(sequence: u64, speed: f32) -> AutoParryDecisionReceipt {
 
 #[test]
 fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
-    let workspace = test_workspace("ordered-clean");
+    let artifact_root = test_artifact_root("ordered-clean");
     let mut capture = CaptureRuntime::default();
     capture
-        .start(observer_start(&workspace, "ordered-clean"))
+        .start(observer_start(&artifact_root, "ordered-clean"))
         .unwrap();
     let publisher = capture.publisher().unwrap();
     let generation = generation();
@@ -111,8 +110,8 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     publisher.publish(Some(&generation), &receipt(8, 7.25));
     let status = capture.stop(true).unwrap();
 
-    assert!(!status.active);
-    assert!(status.complete);
+    assert_eq!(status.phase, GameObserverPhase::Finished);
+    assert_eq!(status.stop_reason, Some(GameObserverStopReason::Explicit));
     assert_eq!(status.attempted, 2);
     assert_eq!(status.enqueued, 2);
     assert_eq!(status.written, 2);
@@ -121,7 +120,7 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert_eq!(status.writer_errors, 0);
     assert_eq!(status.publication_sha256.as_deref().map(str::len), Some(64));
 
-    let artifact = workspace.join(status.artifact_path.as_deref().unwrap());
+    let artifact = artifact_root.join(status.artifact_path.as_deref().unwrap());
     let publications = fs::read_to_string(artifact.join("publications.v1.jsonl")).unwrap();
     let rows = publications
         .lines()
@@ -143,15 +142,15 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert!(!start.contains("release_id"));
     assert!(serde_json::from_str::<Value>(&end).unwrap()["complete"] == true);
 
-    fs::remove_dir_all(&workspace).unwrap();
+    fs::remove_dir_all(&artifact_root).unwrap();
 }
 
 #[test]
 fn observer_disables_after_one_nonblocking_capacity_drop_without_synthesizing_rows() {
-    let workspace = test_workspace("capacity-drop");
+    let artifact_root = test_artifact_root("capacity-drop");
     let mut capture = CaptureRuntime::default();
     let resume = capture
-        .start_paused(observer_start(&workspace, "capacity-drop"), 1)
+        .start_paused(observer_start(&artifact_root, "capacity-drop"), 1)
         .unwrap();
     let publisher = capture.publisher().unwrap();
     let (done_tx, done_rx) = channel();
@@ -172,11 +171,19 @@ fn observer_disables_after_one_nonblocking_capacity_drop_without_synthesizing_ro
     assert_eq!(live.attempted, 2);
     assert_eq!(live.enqueued, 1);
     assert_eq!(live.dropped, 1);
-    assert_eq!(live.last_error.as_deref(), Some("capture_queue_full"));
+    assert_eq!(live.phase, GameObserverPhase::Failed);
+    assert_eq!(
+        live.last_error,
+        Some(GameObserverErrorCode::CaptureQueueFull)
+    );
 
     let status = capture.stop(true).unwrap();
-    assert!(!status.active);
-    assert!(!status.complete);
+    assert_eq!(status.phase, GameObserverPhase::Failed);
+    assert_eq!(status.stop_reason, Some(GameObserverStopReason::Explicit));
+    assert_eq!(
+        status.last_error,
+        Some(GameObserverErrorCode::CaptureQueueFull)
+    );
     assert_eq!(status.attempted, 2);
     assert_eq!(status.enqueued, 1);
     assert_eq!(status.written, 1);
@@ -184,7 +191,7 @@ fn observer_disables_after_one_nonblocking_capacity_drop_without_synthesizing_ro
     assert_eq!(status.oversize, 0);
     assert_eq!(status.writer_errors, 0);
 
-    let artifact = workspace.join(status.artifact_path.as_deref().unwrap());
+    let artifact = artifact_root.join(status.artifact_path.as_deref().unwrap());
     let publications = fs::read_to_string(artifact.join("publications.v1.jsonl")).unwrap();
     let rows = publications
         .lines()
@@ -201,6 +208,7 @@ fn observer_disables_after_one_nonblocking_capacity_drop_without_synthesizing_ro
     assert_eq!(end["enqueued"], 1);
     assert_eq!(end["written"], 1);
     assert_eq!(end["dropped"], 1);
+    assert_eq!(end["error"], "capture_queue_full");
 
-    fs::remove_dir_all(&workspace).unwrap();
+    fs::remove_dir_all(&artifact_root).unwrap();
 }

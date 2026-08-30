@@ -10,7 +10,9 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::games::game_observer::{GameObserverProvenance, GameObserverStart};
+use crate::games::game_observer::{
+    GameObserverErrorCode, GameObserverPhase, GameObserverProvenance, GameObserverStart,
+};
 
 use super::capture::CaptureCounters;
 
@@ -53,9 +55,8 @@ impl CaptureWriter {
         accepting: Arc<AtomicBool>,
         before_run: impl FnOnce() + Send + 'static,
     ) -> Result<(Self, String), String> {
-        validate_workspace(&start.workspace_root)?;
         let relative = format!("work/bladeball_observer/{}", start.request.run_id);
-        let artifact = start.workspace_root.join(&relative);
+        let artifact = start.artifact_root.join(&relative);
         let parent = artifact
             .parent()
             .ok_or_else(|| "observer artifact parent is unavailable".to_string())?;
@@ -101,7 +102,7 @@ impl CaptureWriter {
         self.thread.join().unwrap_or_else(|_| WriterResult {
             complete: false,
             publication_sha256: None,
-            error: Some("capture_writer_panicked".to_string()),
+            error: Some(GameObserverErrorCode::CaptureWriterPanicked),
         })
     }
 }
@@ -109,7 +110,7 @@ impl CaptureWriter {
 pub(super) struct WriterResult {
     pub(super) complete: bool,
     pub(super) publication_sha256: Option<String>,
-    pub(super) error: Option<String>,
+    pub(super) error: Option<GameObserverErrorCode>,
 }
 
 fn run_writer(
@@ -132,9 +133,9 @@ fn run_writer(
         match records.recv_timeout(Duration::from_millis(10)) {
             Ok(bytes) => {
                 if write_record(&mut output, &mut hash, &bytes).is_err() {
-                    counters.writer_error("publication_write_failed");
+                    counters.writer_error(GameObserverErrorCode::PublicationWriteFailed);
                     accepting.store(false, Ordering::Release);
-                    error = Some("publication_write_failed".to_string());
+                    error = Some(GameObserverErrorCode::PublicationWriteFailed);
                     break;
                 }
                 counters.wrote();
@@ -146,19 +147,19 @@ fn run_writer(
     if error.is_none() {
         while let Ok(bytes) = records.try_recv() {
             if write_record(&mut output, &mut hash, &bytes).is_err() {
-                counters.writer_error("publication_write_failed");
-                error = Some("publication_write_failed".to_string());
+                counters.writer_error(GameObserverErrorCode::PublicationWriteFailed);
+                error = Some(GameObserverErrorCode::PublicationWriteFailed);
                 break;
             }
             counters.wrote();
         }
     }
     if error.is_none() && (output.flush().is_err() || output.get_ref().sync_all().is_err()) {
-        counters.writer_error("publication_sync_failed");
-        error = Some("publication_sync_failed".to_string());
+        counters.writer_error(GameObserverErrorCode::PublicationSyncFailed);
+        error = Some(GameObserverErrorCode::PublicationSyncFailed);
     }
     let publication_sha256 = (error.is_none()).then(|| format!("{:x}", hash.finalize()));
-    let status = counters.status(false, None, None);
+    let status = counters.status(GameObserverPhase::Stopping, None, None, None);
     let complete = explicit_stop
         && error.is_none()
         && status.attempted == status.enqueued
@@ -178,14 +179,14 @@ fn run_writer(
         oversize: status.oversize,
         writer_errors: status.writer_errors,
         publication_sha256: publication_sha256.as_deref(),
-        error: error.as_deref().or(status.last_error.as_deref()),
+        error: error.or(status.last_error),
     };
     if write_json_create_new(&artifact.join("manifest.end.json"), &end).is_err() {
-        counters.writer_error("end_manifest_write_failed");
+        counters.writer_error(GameObserverErrorCode::EndManifestWriteFailed);
         return WriterResult {
             complete: false,
             publication_sha256,
-            error: Some("end_manifest_write_failed".to_string()),
+            error: Some(GameObserverErrorCode::EndManifestWriteFailed),
         };
     }
     WriterResult {
@@ -222,14 +223,6 @@ fn write_json_create_new(path: &Path, value: &impl Serialize) -> Result<(), Stri
         .map_err(|_| "observer manifest could not be synced".to_string())
 }
 
-fn validate_workspace(root: &Path) -> Result<(), String> {
-    root.join("src-tauri")
-        .join("Cargo.toml")
-        .is_file()
-        .then_some(())
-        .ok_or_else(|| "observer workspace root is invalid".to_string())
-}
-
 #[derive(Serialize)]
 struct StartManifest<'a> {
     schema_version: u16,
@@ -251,5 +244,5 @@ struct EndManifest<'a> {
     oversize: u64,
     writer_errors: u64,
     publication_sha256: Option<&'a str>,
-    error: Option<&'a str>,
+    error: Option<GameObserverErrorCode>,
 }

@@ -7,7 +7,10 @@ use std::sync::mpsc::Sender;
 
 use parking_lot::Mutex;
 
-use crate::games::game_observer::{GameObserverStart, GameObserverStatusDto};
+use crate::games::game_observer::{
+    GameObserverErrorCode, GameObserverPhase, GameObserverStart, GameObserverStatusDto,
+    GameObserverStopReason,
+};
 
 use super::AutoParryDecisionReceipt;
 use super::capture_schema::CaptureRecord;
@@ -100,9 +103,12 @@ impl CaptureRuntime {
         } = session;
         publisher.accepting.store(false, Ordering::Release);
         let result = writer.stop(explicit);
-        let mut status = publisher
-            .counters
-            .status(false, Some(run_id), Some(artifact_path));
+        let mut status = publisher.counters.status(
+            GameObserverPhase::Failed,
+            Some(run_id),
+            Some(artifact_path),
+            explicit.then_some(GameObserverStopReason::Explicit),
+        );
         apply_writer_result(&mut status, result);
         self.last_status = status.clone();
         Ok(status)
@@ -133,10 +139,16 @@ struct CaptureSession {
 
 impl CaptureSession {
     fn status(&self) -> GameObserverStatusDto {
+        let phase = if self.publisher.accepting.load(Ordering::Acquire) {
+            GameObserverPhase::Active
+        } else {
+            GameObserverPhase::Failed
+        };
         self.publisher.counters.status(
-            true,
+            phase,
             Some(self.run_id.clone()),
             Some(self.artifact_path.clone()),
+            None,
         )
     }
 }
@@ -162,14 +174,16 @@ impl CapturePublisher {
         let bytes = match serde_json::to_vec(&record) {
             Ok(bytes) => bytes,
             Err(_) => {
-                self.counters.writer_error("record_serialization_failed");
+                self.counters
+                    .writer_error(GameObserverErrorCode::RecordSerializationFailed);
                 self.accepting.store(false, Ordering::Release);
                 return;
             }
         };
         if bytes.len() > __MAX_RECORD_BYTES {
             self.counters.oversize.fetch_add(1, Ordering::Relaxed);
-            self.counters.set_error("record_oversize");
+            self.counters
+                .set_error(GameObserverErrorCode::RecordOversize);
             return;
         }
         match self.sender.try_send(bytes) {
@@ -178,11 +192,13 @@ impl CapturePublisher {
             }
             Err(TrySendError::Full(_)) => {
                 self.counters.dropped.fetch_add(1, Ordering::Relaxed);
-                self.counters.set_error("capture_queue_full");
+                self.counters
+                    .set_error(GameObserverErrorCode::CaptureQueueFull);
                 self.accepting.store(false, Ordering::Release);
             }
             Err(TrySendError::Disconnected(_)) => {
-                self.counters.writer_error("capture_writer_unavailable");
+                self.counters
+                    .writer_error(GameObserverErrorCode::CaptureWriterUnavailable);
                 self.accepting.store(false, Ordering::Release);
             }
         }
@@ -197,7 +213,7 @@ pub(super) struct CaptureCounters {
     dropped: AtomicU64,
     oversize: AtomicU64,
     writer_errors: AtomicU64,
-    last_error: Mutex<Option<String>>,
+    last_error: Mutex<Option<GameObserverErrorCode>>,
 }
 
 impl CaptureCounters {
@@ -205,23 +221,24 @@ impl CaptureCounters {
         self.written.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn writer_error(&self, error: &str) {
+    pub(super) fn writer_error(&self, error: GameObserverErrorCode) {
         self.writer_errors.fetch_add(1, Ordering::Relaxed);
         self.set_error(error);
     }
 
-    fn set_error(&self, error: &str) {
-        *self.last_error.lock() = Some(error.to_string());
+    fn set_error(&self, error: GameObserverErrorCode) {
+        *self.last_error.lock() = Some(error);
     }
 
     pub(super) fn status(
         &self,
-        active: bool,
+        phase: GameObserverPhase,
         run_id: Option<String>,
         artifact_path: Option<String>,
+        stop_reason: Option<GameObserverStopReason>,
     ) -> GameObserverStatusDto {
         GameObserverStatusDto {
-            active,
+            phase,
             run_id,
             artifact_path,
             attempted: self.attempted.load(Ordering::Relaxed),
@@ -230,6 +247,7 @@ impl CaptureCounters {
             dropped: self.dropped.load(Ordering::Relaxed),
             oversize: self.oversize.load(Ordering::Relaxed),
             writer_errors: self.writer_errors.load(Ordering::Relaxed),
+            stop_reason,
             last_error: self.last_error.lock().clone(),
             ..Default::default()
         }
@@ -237,8 +255,11 @@ impl CaptureCounters {
 }
 
 fn apply_writer_result(status: &mut GameObserverStatusDto, result: WriterResult) {
-    status.active = false;
-    status.complete = result.complete;
+    status.phase = if result.complete {
+        GameObserverPhase::Finished
+    } else {
+        GameObserverPhase::Failed
+    };
     status.publication_sha256 = result.publication_sha256;
     if result.error.is_some() {
         status.last_error = result.error;
