@@ -57,8 +57,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_player: {
 
-    actionable: 3,
-    disabled: 9,
+    actionable: 5,
+    disabled: 7,
     labels: [
 
       "Movement", "Walk Speed", "Speed", "Jump Power", "Jump Height",
@@ -68,7 +68,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 8],
+      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 6],
       ["Unavailable: exact Carried binding is not calibrated", 1],
 
     ],
@@ -182,7 +182,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 26, disabled: 86 });
+    expect(__totals).toEqual({ actionable: 28, disabled: 84 });
 
     for (const __control of __disabled) {
 
@@ -525,7 +525,7 @@ describe("Violence District V2 structure", () => {
     expect(walk_speed).toBeChecked();
     expect(walk_speed).not.toBeDisabled();
 
-    for (const label of ["Jump Power", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint", "No Camera Shake", "Third Person"]) {
+    for (const label of ["Jump Power", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint"]) {
 
       const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
       expect(toggle).not.toBeChecked();
@@ -545,15 +545,25 @@ describe("Violence District V2 structure", () => {
     expect(auto_wiggle).not.toBeChecked();
     expect(auto_wiggle).toBeDisabled();
     expect(screen.getByText("Unavailable: exact Carried binding is not calibrated")).toBeTruthy();
+    const no_camera_shake = screen.getByRole("switch", { name: "Violence District No Camera Shake" });
+    expect(no_camera_shake).not.toBeChecked();
+    expect(no_camera_shake).toBeEnabled();
+    const third_person = screen.getByRole("switch", { name: "Violence District Third Person" });
+    expect(third_person).toBeChecked();
+    expect(third_person).toBeEnabled();
 
     fireEvent.click(auto_wiggle);
     fireEvent.click(walk_speed);
     fireEvent.change(speed, { target: { value: "56" } });
     fireEvent.change(fov, { target: { value: "90" } });
+    fireEvent.click(no_camera_shake);
+    fireEvent.click(third_person);
     expect(update).toHaveBeenNthCalledWith(1, { violence_district: { player: { walk_speed: false } } });
     expect(update).toHaveBeenNthCalledWith(2, { violence_district: { player: { speed: 56 } } });
     expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { fov: 90 } } });
-    expect(update).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { player: { no_camera_shake: true } } });
+    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { player: { third_person: false } } });
+    expect(update).toHaveBeenCalledTimes(5);
 
   });
 

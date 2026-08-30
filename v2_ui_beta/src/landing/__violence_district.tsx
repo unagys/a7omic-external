@@ -591,8 +591,8 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Camera"><__Card>
           <__SliderRow label="FOV" max={120} min={50} on_change={(value) => update_player("fov", value)} suffix="°" value={__player?.fov ?? settings.fov} />
-          <__ToggleRow checked={false} disabled label="No Camera Shake" note={__player_unavailable} on_change={(value) => update_player("no_camera_shake", value)} />
-          <__ToggleRow checked={false} disabled label="Third Person" note={__player_unavailable} on_change={(value) => update_player("third_person", value)} />
+          <__ToggleRow checked={__player?.no_camera_shake ?? false} label="No Camera Shake" on_change={(value) => update_player("no_camera_shake", value)} />
+          <__ToggleRow checked={__player?.third_person ?? false} label="Third Person" on_change={(value) => update_player("third_person", value)} />
         </__Card></__SettingsGroup>
       </div>
 
