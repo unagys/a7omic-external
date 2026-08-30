@@ -15,6 +15,16 @@ mod world_controls;
 
 use world_controls::WorldControls;
 
+fn enrich_players(
+    process: &crate::process::TargetProcess,
+    addresses: &crate::platform::process_session::ResolvedAddresses,
+    settings: &AppSettings,
+    players: &mut [crate::services::players::PlayerSnapshot],
+) -> Result<(), String> {
+    crate::games::bladeball::ability_esp::enrich_players(process, addresses, settings, players);
+    Ok(())
+}
+
 #[derive(Default)]
 pub(crate) struct Runtime {
     auto_parry: AutoParryRuntime,
@@ -53,7 +63,7 @@ impl GameRuntime for Runtime {
 
     fn player_enrichment(&self, settings: &AppSettings) -> Option<PlayerEnrichment> {
         (settings.blade_ball.esp.enabled && settings.blade_ball.esp.ability_esp)
-            .then_some(crate::games::bladeball::ability_esp::enrich_players)
+            .then_some(enrich_players)
     }
 
     fn render(

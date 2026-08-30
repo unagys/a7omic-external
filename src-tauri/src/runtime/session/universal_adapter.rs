@@ -77,7 +77,6 @@ impl EngineSession {
             &self.process_session.process,
             self.process_session.addresses.render_engine,
             &players.players,
-            players.status,
             self.local_preview.as_ref(),
             &settings.universal,
             &settings.blade_ball.esp,

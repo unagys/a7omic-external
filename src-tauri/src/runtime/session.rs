@@ -20,8 +20,7 @@ use crate::platform::process_session::{ProcessSession, ResolvedAddresses};
 use crate::process::{ProcessError, ProcessIo, TargetProcess, WindowBounds, read_value};
 use crate::sdk::{Instance, read_string};
 use crate::services::hub::ServiceHub;
-use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
-use crate::services::world::WorldSnapshot;
+use crate::services::players::{PlayerRosterStatus, PlayerSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings};
 use crate::shared::frame::RenderFrame;
 use crate::shared::shared_math::{Mat4, Vec3};
@@ -81,14 +80,6 @@ impl GameModifierHost for EngineSession {
 
     fn data_model(&self) -> usize {
         self.process_session.addresses.data_model
-    }
-
-    fn player_roster(&self) -> PlayerRosterSnapshot {
-        self.services.players.snapshot()
-    }
-
-    fn world_entities(&self) -> WorldSnapshot {
-        self.services.world.snapshot()
     }
 
     fn workspace(&self) -> usize {

@@ -4,8 +4,8 @@ use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
 use crate::process::WindowBounds;
-use crate::services::players::{PlayerRosterSnapshot, PlayerSnapshot};
-use crate::services::world::{WorldEntityObservation, WorldSnapshot};
+use crate::services::players::PlayerSnapshot;
+use crate::services::world::WorldEntityObservation;
 use crate::settings::{AppSettings, FastFlagSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
@@ -67,14 +67,6 @@ pub(crate) trait GameModifierHost {
     fn process(&self) -> &dyn ProcessMemory;
 
     fn data_model(&self) -> usize;
-
-    fn player_roster(&self) -> PlayerRosterSnapshot {
-        PlayerRosterSnapshot::default()
-    }
-
-    fn world_entities(&self) -> WorldSnapshot {
-        WorldSnapshot::default()
-    }
 
     fn workspace(&self) -> usize;
 
