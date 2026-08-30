@@ -3,6 +3,7 @@ mod anti_phantom;
 mod anti_phantom_action;
 mod anti_phantom_reader;
 mod ball_stats;
+mod binding;
 mod capture;
 mod capture_schema;
 mod capture_writer;

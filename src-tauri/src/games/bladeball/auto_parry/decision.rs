@@ -6,13 +6,14 @@ use crate::process::TargetProcess;
 use crate::settings::BladeBallAutoParrySettings;
 
 use super::ability::{AbilitySignalWorker, AerodynamicRuntime};
+use super::binding::BindingSet;
 use super::core::{AutoParryCore, CoreDecisionStatus, CoreSettings};
 use super::curve::CurveRuntime;
 use super::reader::{BallReader, ReaderRequest, ReaderSignals};
 use super::recheck::recheck_candidate;
 use super::worker::{
-    BindingSet, decision_precedes, dispatch, dispatch_key, observation, record_aerodynamic,
-    record_candidate, record_decision, target_foreground,
+    decision_precedes, dispatch, dispatch_key, observation, record_aerodynamic, record_candidate,
+    record_decision, target_foreground,
 };
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus};
 

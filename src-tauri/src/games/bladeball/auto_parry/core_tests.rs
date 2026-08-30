@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::super::worker::BindingGate;
+use super::super::binding::BindingGate;
 use super::*;
 
 fn observation<'a>(target: &'a str, local_player: &'a str) -> BallObservation<'a> {

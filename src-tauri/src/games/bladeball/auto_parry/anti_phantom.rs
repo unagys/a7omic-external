@@ -11,9 +11,9 @@ use crate::shared::latest_slot::LatestSlot;
 
 use super::anti_phantom_action::{ActionFailure, execute};
 use super::anti_phantom_reader::detect;
+use super::binding::BindingGate;
 use super::publish_anti_phantom;
 use super::reader::{BallReader, ReaderRequest};
-use super::worker::BindingGate;
 
 const __SCAN_INTERVAL: Duration = Duration::from_millis(50);
 
