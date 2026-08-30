@@ -83,11 +83,6 @@ impl GameRuntime for Runtime {
         settings: &AppSettings,
         now: Instant,
     ) -> Result<(), String> {
-        self.alerts.update(
-            settings.violence_district.alerts,
-            &host.world_entities(),
-            crate::shared::time::unix_ms(),
-        );
         let requested = settings_from_app(settings);
         let changed = self.requested_visuals != Some(requested);
         let refresh_due = self
