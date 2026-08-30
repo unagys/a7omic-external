@@ -182,6 +182,8 @@ const __misc_unavailable = {
 
 } as const;
 
+const __player_unavailable = "Unavailable: VD player modifier runtime and rollback receipt are not connected";
+
 const __settings_unavailable = {
 
   application: "Unavailable: VD application settings and lifecycle receipts are not connected",
@@ -573,24 +575,24 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
 
       <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="player">
         <__SettingsGroup label="Movement"><__Card>
-          <__ToggleRow checked={__player?.walk_speed ?? settings.walk_speed} label="Walk Speed" on_change={(value) => update_player("walk_speed", value)} />
-          <__SliderRow label="Speed" max={150} min={10} on_change={(value) => update_player("speed", value)} suffix=" studs/s" value={__player?.speed ?? settings.speed} />
-          <__ToggleRow checked={__player?.jump_power ?? settings.jump_power} label="Jump Power" on_change={(value) => update_player("jump_power", value)} />
-          <__SliderRow label="Jump Height" max={200} min={0} on_change={(value) => update_player("jump_height", value)} suffix=" studs" value={__player?.jump_height ?? settings.jump_height} />
+          <__ToggleRow checked={false} disabled label="Walk Speed" note={__player_unavailable} on_change={(value) => update_player("walk_speed", value)} />
+          <__SliderRow disabled label="Speed" max={150} min={10} note={__player_unavailable} on_change={(value) => update_player("speed", value)} suffix=" studs/s" value={__player?.speed ?? settings.speed} />
+          <__ToggleRow checked={false} disabled label="Jump Power" note={__player_unavailable} on_change={(value) => update_player("jump_power", value)} />
+          <__SliderRow disabled label="Jump Height" max={200} min={0} note={__player_unavailable} on_change={(value) => update_player("jump_height", value)} suffix=" studs" value={__player?.jump_height ?? settings.jump_height} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Movement Assist"><__Card>
-          <__ToggleRow checked={__player?.no_slow ?? settings.no_slow} label="No Slow" on_change={(value) => update_player("no_slow", value)} />
-          <__ToggleRow checked={__player?.no_stun ?? settings.no_stun} label="No Stun" on_change={(value) => update_player("no_stun", value)} />
-          <__ToggleRow checked={__player?.no_fall_damage ?? settings.no_fall_damage} label="No Fall Damage" on_change={(value) => update_player("no_fall_damage", value)} />
-          <__ToggleRow checked={__player?.auto_sprint ?? settings.auto_sprint} label="Auto Sprint" on_change={(value) => update_player("auto_sprint", value)} />
+          <__ToggleRow checked={false} disabled label="No Slow" note={__player_unavailable} on_change={(value) => update_player("no_slow", value)} />
+          <__ToggleRow checked={false} disabled label="No Stun" note={__player_unavailable} on_change={(value) => update_player("no_stun", value)} />
+          <__ToggleRow checked={false} disabled label="No Fall Damage" note={__player_unavailable} on_change={(value) => update_player("no_fall_damage", value)} />
+          <__ToggleRow checked={false} disabled label="Auto Sprint" note={__player_unavailable} on_change={(value) => update_player("auto_sprint", value)} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Hooked"><__Card>
           <__ToggleRow checked={false} disabled label="Auto Wiggle" note="Unavailable: exact Carried binding is not calibrated" on_change={(value) => update_player("auto_wiggle", value)} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Camera"><__Card>
-          <__SliderRow label="FOV" max={120} min={50} on_change={(value) => update_player("fov", value)} suffix="°" value={__player?.fov ?? settings.fov} />
-          <__ToggleRow checked={__player?.no_camera_shake ?? settings.no_camera_shake} label="No Camera Shake" on_change={(value) => update_player("no_camera_shake", value)} />
-          <__ToggleRow checked={__player?.third_person ?? settings.third_person} label="Third Person" on_change={(value) => update_player("third_person", value)} />
+          <__SliderRow disabled label="FOV" max={120} min={50} note={__player_unavailable} on_change={(value) => update_player("fov", value)} suffix="°" value={__player?.fov ?? settings.fov} />
+          <__ToggleRow checked={false} disabled label="No Camera Shake" note={__player_unavailable} on_change={(value) => update_player("no_camera_shake", value)} />
+          <__ToggleRow checked={false} disabled label="Third Person" note={__player_unavailable} on_change={(value) => update_player("third_person", value)} />
         </__Card></__SettingsGroup>
       </div>
 
