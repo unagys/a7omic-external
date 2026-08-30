@@ -60,6 +60,9 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
                 player: Some(ViolenceDistrictPlayerPatch {
                     walk_speed: Some(true),
                     speed: Some(200.0),
+                    jump_mode: Some(ViolenceDistrictJumpMode::Height),
+                    jump_power: Some(72.0),
+                    jump_height: Some(9.5),
                     no_stun: Some(true),
                     no_fall_damage: Some(true),
                     auto_wiggle: Some(true),
@@ -76,6 +79,12 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
 
     assert!(settings.violence_district.player.walk_speed);
     assert_eq!(settings.violence_district.player.speed, 150.0);
+    assert_eq!(
+        settings.violence_district.player.jump_mode,
+        ViolenceDistrictJumpMode::Height
+    );
+    assert_eq!(settings.violence_district.player.jump_power, 72.0);
+    assert_eq!(settings.violence_district.player.jump_height, 9.5);
     assert!(settings.violence_district.player.no_stun);
     assert!(settings.violence_district.player.no_fall_damage);
     assert!(settings.violence_district.player.auto_wiggle);
@@ -99,6 +108,24 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
     assert_eq!(
         result.unwrap_err(),
         "Violence District player speed must be finite"
+    );
+    assert_eq!(settings, before);
+
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                jump_mode: Some(ViolenceDistrictJumpMode::Power),
+                jump_power: Some(f32::NAN),
+                fov: Some(82.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District jump power must be between 0 and 1000"
     );
     assert_eq!(settings, before);
 }

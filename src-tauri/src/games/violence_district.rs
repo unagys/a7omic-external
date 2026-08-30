@@ -31,7 +31,9 @@ use crate::games::game_runtime::{
 };
 use crate::process::WindowBounds;
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
-use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
+use crate::settings::{
+    AppSettings, FastFlagSettings, PlayerJump, PlayerModsSettings, ViolenceDistrictJumpMode,
+};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
@@ -89,6 +91,21 @@ impl GameRuntime for Runtime {
 
     fn player_mods(&self, settings: &AppSettings) -> Option<PlayerModsSettings> {
         let player = settings.violence_district.player;
+        let jump = match player.jump_mode {
+            ViolenceDistrictJumpMode::Power
+                if player.jump_power.is_finite()
+                    && (0.0..=1_000.0).contains(&player.jump_power) =>
+            {
+                PlayerJump::Power(player.jump_power)
+            }
+            ViolenceDistrictJumpMode::Height
+                if player.jump_height.is_finite()
+                    && (0.0..=200.0).contains(&player.jump_height) =>
+            {
+                PlayerJump::Height(player.jump_height)
+            }
+            _ => PlayerJump::Disabled,
+        };
         Some(PlayerModsSettings {
             walkspeed_enabled: player.walk_speed,
             walkspeed: if player.speed.is_finite() {
@@ -96,6 +113,7 @@ impl GameRuntime for Runtime {
             } else {
                 32.0
             },
+            jump,
             camera_fov_enabled: true,
             camera_fov_degrees: if player.fov.is_finite() {
                 player.fov.clamp(50.0, 120.0)

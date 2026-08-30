@@ -18,8 +18,21 @@ impl ViolenceDistrictSettings {
                 }
                 next.player.speed = speed.clamp(10.0, 150.0);
             }
+            set(&mut next.player.jump_mode, player.jump_mode);
             set(&mut next.player.jump_power, player.jump_power);
             set(&mut next.player.jump_height, player.jump_height);
+            validate_float(
+                "Violence District jump power",
+                next.player.jump_power,
+                0.0,
+                1_000.0,
+            )?;
+            validate_float(
+                "Violence District jump height",
+                next.player.jump_height,
+                0.0,
+                200.0,
+            )?;
             set(&mut next.player.no_slow, player.no_slow);
             set(&mut next.player.no_stun, player.no_stun);
             set(&mut next.player.no_fall_damage, player.no_fall_damage);

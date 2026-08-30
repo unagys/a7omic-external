@@ -6,8 +6,9 @@ use crate::process::WindowBounds;
 use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
 use crate::services::world::{WorldEntityKey, WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
 use crate::settings::{
-    AppSettings, ViolenceDistrictAlertPatch, ViolenceDistrictAlertSettings, ViolenceDistrictPatch,
-    ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
+    AppSettings, PlayerJump, ViolenceDistrictAlertPatch, ViolenceDistrictAlertSettings,
+    ViolenceDistrictJumpMode, ViolenceDistrictPatch, ViolenceDistrictSettings,
+    ViolenceDistrictVisualPatch,
 };
 use crate::shared::frame::DrawCommand;
 use crate::shared::shared_math::{Mat4, Vec2, Vec3};
@@ -84,18 +85,26 @@ fn supported_player_modifiers_have_exact_contracts() {
     let mut settings = AppSettings::default();
     settings.violence_district.player.walk_speed = true;
     settings.violence_district.player.speed = 48.0;
-    settings.violence_district.player.jump_power = true;
-    settings.violence_district.player.jump_height = 64.0;
+    settings.violence_district.player.jump_mode = ViolenceDistrictJumpMode::Power;
+    settings.violence_district.player.jump_power = 64.0;
+    settings.violence_district.player.jump_height = 9.5;
     settings.violence_district.player.fov = 82.0;
 
     let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
 
     assert!(modifiers.walkspeed_enabled);
     assert_eq!(modifiers.walkspeed, 48.0);
+    assert_eq!(modifiers.jump, PlayerJump::Power(64.0));
     assert!(modifiers.camera_fov_enabled);
     assert_eq!(modifiers.camera_fov_degrees, 82.0);
-    assert!(!modifiers.jump_power_enabled);
-    assert_eq!(modifiers.jump_power, 50.0);
+
+    settings.violence_district.player.jump_mode = ViolenceDistrictJumpMode::Height;
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+    assert_eq!(modifiers.jump, PlayerJump::Height(9.5));
+
+    settings.violence_district.player.jump_mode = ViolenceDistrictJumpMode::Disabled;
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+    assert_eq!(modifiers.jump, PlayerJump::Disabled);
 
     settings.violence_district.player.third_person = true;
     settings.violence_district.player.no_camera_shake = true;

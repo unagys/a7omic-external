@@ -62,13 +62,23 @@ pub struct ViolenceDistrictAlertSettings {
     pub generator_completed: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictJumpMode {
+    #[default]
+    Disabled,
+    Power,
+    Height,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictPlayerSettings {
     pub auto_sprint: bool,
     pub walk_speed: bool,
     pub speed: f32,
-    pub jump_power: bool,
+    pub jump_mode: ViolenceDistrictJumpMode,
+    pub jump_power: f32,
     pub jump_height: f32,
     pub no_slow: bool,
     pub no_stun: bool,
@@ -85,8 +95,9 @@ impl Default for ViolenceDistrictPlayerSettings {
             auto_sprint: false,
             walk_speed: false,
             speed: 32.0,
-            jump_power: false,
-            jump_height: 50.0,
+            jump_mode: ViolenceDistrictJumpMode::Disabled,
+            jump_power: 50.0,
+            jump_height: 7.2,
             no_slow: false,
             no_stun: false,
             no_fall_damage: false,
@@ -191,7 +202,8 @@ pub struct ViolenceDistrictPlayerPatch {
     pub auto_sprint: Option<bool>,
     pub walk_speed: Option<bool>,
     pub speed: Option<f32>,
-    pub jump_power: Option<bool>,
+    pub jump_mode: Option<ViolenceDistrictJumpMode>,
+    pub jump_power: Option<f32>,
     pub jump_height: Option<f32>,
     pub no_slow: Option<bool>,
     pub no_stun: Option<bool>,
