@@ -219,12 +219,22 @@ fn opacity(value: f32) -> u8 {
 }
 
 fn has_complete_skeleton(player: &PlayerSnapshot) -> bool {
-    __R6_SKELETON
+    let r6_complete = __R6_SKELETON
         .iter()
-        .all(|part| player.parts.contains_key(*part))
-        || __R15_SKELETON
-            .iter()
-            .all(|part| player.parts.contains_key(*part))
+        .all(|part| player.parts.contains_key(*part));
+    let r15_complete = __R15_SKELETON
+        .iter()
+        .all(|part| player.parts.contains_key(*part));
+    let r6_exclusive = __R15_SKELETON
+        .iter()
+        .filter(|part| **part != "Head")
+        .all(|part| !player.parts.contains_key(*part));
+    let r15_exclusive = __R6_SKELETON
+        .iter()
+        .filter(|part| **part != "Head")
+        .all(|part| !player.parts.contains_key(*part));
+
+    (r6_complete && r6_exclusive) || (r15_complete && r15_exclusive)
 }
 
 fn roster_is_fresh(roster: &PlayerRosterSnapshot, now_ms: u64) -> bool {

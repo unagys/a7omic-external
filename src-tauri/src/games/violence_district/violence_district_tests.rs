@@ -205,7 +205,6 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     );
     survivor.parts.extend([
         ("HumanoidRootPart".to_string(), Vec3::default()),
-        ("UpperTorso".to_string(), Vec3::default()),
         ("Torso".to_string(), Vec3::default()),
         ("Left Arm".to_string(), Vec3::default()),
         ("Right Arm".to_string(), Vec3::default()),
