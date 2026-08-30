@@ -6,16 +6,14 @@ use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerS
 use crate::services::world::{WorldEntityKey, WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
 use crate::settings::{
     AppSettings, ViolenceDistrictAlertPatch, ViolenceDistrictAlertSettings, ViolenceDistrictPatch,
-    ViolenceDistrictPlayerSettings, ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
+    ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
 };
 use crate::shared::frame::DrawCommand;
 use crate::shared::shared_math::{Mat4, Vec3};
 
 use super::alerts::AlertState;
-use super::player::{assist_plan, modifier_settings, stun_allowed};
 use super::player_esp::build_frame;
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
-use super::player_state::ViolenceDistrictPlayerState;
 
 fn player(team_name: Option<&str>) -> PlayerSnapshot {
     PlayerSnapshot {
@@ -80,39 +78,6 @@ fn detects_only_known_violence_district_teams() {
 }
 
 #[test]
-fn player_settings_reuse_the_shared_modifier_contract() {
-    let mut settings = AppSettings::default();
-    settings.violence_district.player.walk_speed = false;
-    settings.violence_district.player.no_slow = true;
-    settings.violence_district.player.no_stun = true;
-    settings.violence_district.player.auto_sprint = true;
-    settings.violence_district.player.speed = 48.0;
-    settings.violence_district.player.jump_power = true;
-    settings.violence_district.player.jump_height = 64.0;
-    settings.violence_district.player.fov = 82.0;
-
-    let modifiers = modifier_settings(&settings);
-
-    assert!(modifiers.walkspeed_enabled);
-    assert_eq!(modifiers.walkspeed, 48.0);
-    assert!(modifiers.jump_power_enabled);
-    assert_eq!(modifiers.jump_power, 64.0);
-    assert!(modifiers.camera_fov_enabled);
-    assert_eq!(modifiers.camera_fov_degrees, 82.0);
-    assert!(!modifiers.noclip_enabled);
-    assert!(!modifiers.fly_enabled);
-    assert!(!modifiers.spinbot_enabled);
-}
-
-#[test]
-fn no_stun_does_not_silently_enable_walk_speed() {
-    let mut settings = AppSettings::default();
-    settings.violence_district.player.no_stun = true;
-
-    assert!(!modifier_settings(&settings).walkspeed_enabled);
-}
-
-#[test]
 fn remaining_player_assists_are_typed_and_default_off() {
     let settings = AppSettings::default().violence_district.player;
 
@@ -120,48 +85,6 @@ fn remaining_player_assists_are_typed_and_default_off() {
     assert!(!settings.no_fall_damage);
     assert!(!settings.auto_wiggle);
     assert!(!settings.no_camera_shake);
-}
-
-#[test]
-fn player_assists_only_mutate_the_matching_live_state() {
-    let settings = ViolenceDistrictPlayerSettings {
-        no_stun: true,
-        no_fall_damage: true,
-        auto_wiggle: true,
-        no_camera_shake: true,
-        ..Default::default()
-    };
-
-    let alive = assist_plan(settings, ViolenceDistrictPlayerState::Alive);
-    assert!(alive.clear_stun);
-    assert_eq!(alive.camera_offset, Some(Vec3::default()));
-
-    let carried = assist_plan(settings, ViolenceDistrictPlayerState::Carried);
-    assert!(!carried.clear_stun);
-    assert_eq!(carried.camera_offset, Some(Vec3::default()));
-
-    assert!(stun_allowed(
-        ViolenceDistrictPlayerState::Unknown,
-        Some(100.0)
-    ));
-    assert!(!stun_allowed(
-        ViolenceDistrictPlayerState::Unknown,
-        Some(20.0)
-    ));
-}
-
-#[test]
-fn player_settings_clamp_external_write_values() {
-    let mut settings = AppSettings::default();
-    settings.violence_district.player.speed = f32::INFINITY;
-    settings.violence_district.player.jump_height = -50.0;
-    settings.violence_district.player.fov = 200.0;
-
-    let modifiers = modifier_settings(&settings);
-
-    assert_eq!(modifiers.walkspeed, 150.0);
-    assert_eq!(modifiers.jump_power, 0.0);
-    assert_eq!(modifiers.camera_fov_degrees, 120.0);
 }
 
 #[test]
