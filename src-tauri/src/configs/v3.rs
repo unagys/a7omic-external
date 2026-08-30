@@ -182,12 +182,12 @@ pub fn delete_v3(name: &str, scope: ConfigScope) -> Result<(), String> {
     if !path.is_file() {
         return Err("config does not exist for this scope".to_string());
     }
-    fs::remove_file(path).map_err(|error| error.to_string())?;
     let mut meta = read_meta()?.unwrap_or_default();
     if meta.auto_load.get(&scope).map(String::as_str) == Some(name) {
         meta.auto_load.remove(&scope);
         write_meta(&meta)?;
     }
+    fs::remove_file(path).map_err(|error| error.to_string())?;
     Ok(())
 }
 
