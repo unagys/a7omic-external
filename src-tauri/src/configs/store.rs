@@ -207,7 +207,9 @@ pub fn delete(name: &str, profile: GameProfile) -> Result<(), String> {
 
 pub fn set_auto_load(name: Option<&str>, profile: GameProfile) -> Result<(), String> {
     if let Some(name) = name {
-        load(name, profile)?;
+        let mut settings = AppSettings::default();
+        load(name, profile)?.apply_to(&mut settings);
+        settings.validate_for_persistence()?;
     }
     write_meta(&ConfigMeta {
         auto_load: name.map(str::to_string),
