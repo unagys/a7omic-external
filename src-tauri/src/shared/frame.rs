@@ -64,6 +64,7 @@ pub enum DrawCommand {
         size: f32,
         font: TextFont,
         centered: bool,
+        outline: bool,
     },
     Line {
         start: Vec2,

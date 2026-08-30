@@ -8,7 +8,7 @@ pub(crate) mod icons;
 mod text;
 
 pub(crate) use color::{parse_color, with_alpha};
-pub(crate) use text::push_text;
+pub(crate) use text::{push_text, push_text_with_outline};
 
 pub(crate) fn draw_health_bar(
     commands: &mut Vec<DrawCommand>,

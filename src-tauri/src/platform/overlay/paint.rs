@@ -12,6 +12,7 @@ pub(super) fn paint(
             size,
             font,
             centered,
+            outline,
         } => {
             let medium = matches!(font, TextFont::InterMedium);
             let family = FontFamily::Name(__inter.into());
@@ -36,16 +37,18 @@ pub(super) fn paint(
                 (position.y - height).round(),
             );
 
-            let stroke_offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
-            for &(offset_x, offset_y) in &stroke_offsets {
-                let mut x = start.x;
-                for galley in &galleys {
-                    painter.galley_with_override_text_color(
-                        Pos2::new(x + offset_x, start.y + offset_y),
-                        galley.clone(),
-                        Color32::BLACK,
-                    );
-                    x += galley.size().x;
+            if *outline {
+                let stroke_offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
+                for &(offset_x, offset_y) in &stroke_offsets {
+                    let mut x = start.x;
+                    for galley in &galleys {
+                        painter.galley_with_override_text_color(
+                            Pos2::new(x + offset_x, start.y + offset_y),
+                            galley.clone(),
+                            Color32::BLACK,
+                        );
+                        x += galley.size().x;
+                    }
                 }
             }
 
