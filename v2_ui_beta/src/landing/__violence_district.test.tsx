@@ -95,8 +95,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_visuals: {
 
-    actionable: 0,
-    disabled: 37,
+    actionable: 13,
+    disabled: 24,
     labels: [
 
       "Players", "ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Max Distance",
@@ -106,9 +106,10 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: player ESP persistence and renderer receipt are not connected", 12],
+      ["Unavailable: Corner box mode is not supported by the VD renderer", 1],
+      ["Unavailable: this Player ESP primitive is not supported by the VD renderer", 4],
       ["Unavailable: world ESP persistence and renderer receipt are not connected", 8],
-      ["Unavailable: ESP rendering settings persistence and renderer receipt are not connected", 7],
+      ["Unavailable: this ESP setting is not supported by the VD renderer", 4],
 
     ],
 
@@ -179,7 +180,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 16, disabled: 96 });
+    expect(__totals).toEqual({ actionable: 29, disabled: 83 });
 
     for (const __control of __disabled) {
 
@@ -232,7 +233,7 @@ describe("Violence District V2 structure", () => {
 
   });
 
-  it("keeps locked Player ESP values on the shared settings read-back", () => {
+  it("wires supported Player ESP controls to the shared settings read-back", () => {
 
     const update          = vi.fn().mockResolvedValue(undefined);
     const snapshot        = {
@@ -302,6 +303,14 @@ describe("Violence District V2 structure", () => {
     expect(screen.getByRole("slider", { name: "Violence District Text Size" })).toHaveValue("18");
     expect(screen.getByRole("slider", { name: "Violence District ESP Opacity" })).toHaveValue("65");
 
+    for (const label of ["ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Distance", "Role"]) {
+
+      const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
+      expect(toggle).toBeChecked();
+      expect(toggle).toBeEnabled();
+
+    }
+
     for (const [color, toggle] of __inline_colors) {
 
       const __picker = screen.getByRole("button", { name: new RegExp(`^Violence District ${color}: #`) });
@@ -310,16 +319,30 @@ describe("Violence District V2 structure", () => {
       expect(__picker.textContent).toBe("");
       expect(__picker.parentElement).toBe(__toggle.parentElement);
       expect(__picker.compareDocumentPosition(__toggle) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-      expect(__picker).toBeDisabled();
-      expect(__toggle).not.toBeChecked();
-      expect(__toggle).toBeDisabled();
-      fireEvent.click(__picker);
-      fireEvent.click(__toggle);
+      if (toggle === "Survivor ESP" || toggle === "Killer ESP") {
+
+        expect(__picker).toBeEnabled();
+        expect(__toggle).toBeChecked();
+        expect(__toggle).toBeEnabled();
+
+      } else {
+
+        expect(__picker).toBeDisabled();
+        expect(__toggle).not.toBeChecked();
+        expect(__toggle).toBeDisabled();
+        fireEvent.click(__picker);
+        fireEvent.click(__toggle);
+
+      }
 
     }
 
     expect(screen.queryByRole("dialog", { name: "Violence District Survivor Color picker" })).toBeNull();
-    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("switch", { name: "Violence District ESP" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Violence District Max Distance" }), { target: { value: "2400" } });
+    expect(update).toHaveBeenNthCalledWith(1, { violence_district: { visuals: { esp: false } } });
+    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { visuals: { player_max_distance: 2400 } } });
+    expect(update).toHaveBeenCalledTimes(2);
 
   });
 
