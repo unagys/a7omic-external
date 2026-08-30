@@ -196,7 +196,8 @@ pub fn set_auto_load_v3(name: Option<&str>, scope: ConfigScope) -> Result<(), St
         return Err("bundle auto-load is disabled by default".to_string());
     }
     if let Some(name) = name {
-        read_envelope(&config_path(name, scope)?)?;
+        let envelope = read_envelope(&config_path(name, scope)?)?;
+        validate_envelope(&envelope)?;
     }
     let mut meta = read_meta()?.unwrap_or_default();
     if let Some(name) = name {
