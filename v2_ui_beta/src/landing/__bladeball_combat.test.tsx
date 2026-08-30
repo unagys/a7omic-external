@@ -41,7 +41,8 @@ const __auto_parry = {
 
 function make_store() {
 
-  const update = vi.fn().mockResolvedValue(undefined);
+  const queue_slider = vi.fn();
+  const update       = vi.fn().mockResolvedValue(undefined);
   const snapshot = {
 
     error: null,
@@ -55,12 +56,13 @@ function make_store() {
   const store = {
 
     get_snapshot: () => snapshot,
+    queue_slider,
     subscribe: () => () => undefined,
     update,
 
   } as unknown as settings_store;
 
-  return { store, update };
+  return { queue_slider, store, update };
 
 }
 
@@ -126,7 +128,7 @@ describe("Blade Ball Auto Parry settings", () => {
 
   it("loads persisted Auto Curve controls and sends the nested binding patch", async () => {
 
-    const { store, update } = make_store();
+    const { queue_slider, store, update } = make_store();
 
     render(<__BladeBallCombat page="blade_auto_curve" store={store} />);
 
@@ -147,6 +149,10 @@ describe("Blade Ball Auto Parry settings", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Auto Curve enabled" }));
 
     await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { auto_parry: { auto_curve: { binding: { enabled: true } } } } }));
+
+    fireEvent.change(screen.getByRole("slider", { name: "Backwards Y" }), { target: { value: "421" } });
+
+    expect(queue_slider).toHaveBeenCalledWith({ blade_ball: { auto_parry: { auto_curve: { backwards_y: 421 } } } });
 
   });
 

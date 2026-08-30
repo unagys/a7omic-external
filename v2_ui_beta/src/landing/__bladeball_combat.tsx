@@ -276,10 +276,19 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
 
   } : null;
 
-  function save(values: bladeball_auto_parry_patch) {
+  function save(values: bladeball_auto_parry_patch, delayed = false) {
 
     if (!store || __disabled) return;
-    void store.update({ blade_ball: { auto_parry: values } });
+    const patch = { blade_ball: { auto_parry: values } };
+
+    if (delayed) {
+
+      store.queue_slider(patch);
+      return;
+
+    }
+
+    void store.update(patch);
 
   }
 
@@ -317,9 +326,9 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
           <__Card>
             <__SettingRow description="Choose the movement pattern used around the parry" label="Curve Mode"><__Select disabled={__disabled} label="Curve mode" on_change={(value) => save({ auto_curve: { mode: option_value(__curve_mode_labels, value, "backwards") } })} options={Object.values(__curve_mode_labels)} value={__curve_mode_labels[settings.auto_curve.mode]} /></__SettingRow>
             <__SettingRow description="Use the configured raw vertical counts" label="Customize Angle"><__Toggle checked={settings.auto_curve.customize_angle} disabled={__disabled} label="Customize angle enabled" on_change={(customize_angle) => save({ auto_curve: { customize_angle } })} /></__SettingRow>
-            <__SettingRow description="Raw vertical counts used by Backwards mode" label="Backwards Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Backwards Y" max={2000} min={-2000} on_change={(backwards_y) => save({ auto_curve: { backwards_y } })} step={1} suffix=" counts" value={settings.auto_curve.backwards_y} /></__SettingRow>
-            <__SettingRow description="Raw vertical counts used by Accelerated mode" label="Accelerated Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Accelerated Y" max={2000} min={-2000} on_change={(accelerated_y) => save({ auto_curve: { accelerated_y } })} step={1} suffix=" counts" value={settings.auto_curve.accelerated_y} /></__SettingRow>
-            <__SettingRow description="Scale movement against the Roblox camera sensitivity" label="Camera Sensitivity"><__Slider disabled={__disabled} label="Camera sensitivity" max={2} min={0.01} on_change={(camera_sensitivity) => save({ auto_curve: { camera_sensitivity } })} step={0.01} suffix="x" value={settings.auto_curve.camera_sensitivity} /></__SettingRow>
+            <__SettingRow description="Raw vertical counts used by Backwards mode" label="Backwards Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Backwards Y" max={2000} min={-2000} on_change={(backwards_y) => save({ auto_curve: { backwards_y } }, true)} step={1} suffix=" counts" value={settings.auto_curve.backwards_y} /></__SettingRow>
+            <__SettingRow description="Raw vertical counts used by Accelerated mode" label="Accelerated Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Accelerated Y" max={2000} min={-2000} on_change={(accelerated_y) => save({ auto_curve: { accelerated_y } }, true)} step={1} suffix=" counts" value={settings.auto_curve.accelerated_y} /></__SettingRow>
+            <__SettingRow description="Scale movement against the Roblox camera sensitivity" label="Camera Sensitivity"><__Slider disabled={__disabled} label="Camera sensitivity" max={2} min={0.01} on_change={(camera_sensitivity) => save({ auto_curve: { camera_sensitivity } }, true)} step={0.01} suffix="x" value={settings.auto_curve.camera_sensitivity} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
       </div>
@@ -344,7 +353,7 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
       <__SettingsGroup label="Parry Settings">
         <__Card>
           <__SettingRow description="Choose the physical input sent when the parry window is confirmed" label="Parry Type"><__Select disabled={__disabled} label="Parry type" on_change={(value) => save({ parry_type: option_value(__parry_type_labels, value, "keyboard") })} options={Object.values(__parry_type_labels)} value={__parry_type_labels[settings.parry_type]} /></__SettingRow>
-          <__SettingRow description="Scale the recovered speed, distance, and ping trigger window" label="Curve Multiplier"><__Slider disabled={__disabled} label="Curve multiplier" max={3} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier })} step={0.01} suffix="x" value={settings.curve_multiplier} /></__SettingRow>
+          <__SettingRow description="Scale the recovered speed, distance, and ping trigger window" label="Curve Multiplier"><__Slider disabled={__disabled} label="Curve multiplier" max={3} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier }, true)} step={0.01} suffix="x" value={settings.curve_multiplier} /></__SettingRow>
           <__SettingRow description="Reject unsafe directional changes before dispatching the parry" label="Dot Protection"><__Toggle checked={settings.dot_protection} disabled={__disabled} label="Dot protection enabled" on_change={(dot_protection) => save({ dot_protection })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
@@ -359,8 +368,8 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
       <__SettingsGroup label="Curve Randomization">
         <__Card>
           <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Sample one multiplier per ball generation from the configured range" disabled={__disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
-          <__SettingRow description="Lowest multiplier available to the randomized window" label="Minimum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Minimum curve multiplier" max={settings.max_curve_multiplier} min={0.1} on_change={(min_curve_multiplier) => save({ min_curve_multiplier })} step={0.01} suffix="x" value={settings.min_curve_multiplier} /></__SettingRow>
-          <__SettingRow description="Highest multiplier available to the randomized window" label="Maximum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Maximum curve multiplier" max={3} min={settings.min_curve_multiplier} on_change={(max_curve_multiplier) => save({ max_curve_multiplier })} step={0.01} suffix="x" value={settings.max_curve_multiplier} /></__SettingRow>
+          <__SettingRow description="Lowest multiplier available to the randomized window" label="Minimum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Minimum curve multiplier" max={settings.max_curve_multiplier} min={0.1} on_change={(min_curve_multiplier) => save({ min_curve_multiplier }, true)} step={0.01} suffix="x" value={settings.min_curve_multiplier} /></__SettingRow>
+          <__SettingRow description="Highest multiplier available to the randomized window" label="Maximum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Maximum curve multiplier" max={3} min={settings.min_curve_multiplier} on_change={(max_curve_multiplier) => save({ max_curve_multiplier }, true)} step={0.01} suffix="x" value={settings.max_curve_multiplier} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
     </div>
