@@ -226,14 +226,24 @@ impl ViolenceDistrictSettings {
         if let Some(player) = patch.player {
             set(&mut next.player.auto_sprint, player.auto_sprint);
             set(&mut next.player.walk_speed, player.walk_speed);
-            set(&mut next.player.speed, player.speed);
+            if let Some(speed) = player.speed {
+                if !speed.is_finite() {
+                    return Err("Violence District player speed must be finite".to_string());
+                }
+                next.player.speed = speed.clamp(10.0, 150.0);
+            }
             set(&mut next.player.jump_power, player.jump_power);
             set(&mut next.player.jump_height, player.jump_height);
             set(&mut next.player.no_slow, player.no_slow);
             set(&mut next.player.no_stun, player.no_stun);
             set(&mut next.player.no_fall_damage, player.no_fall_damage);
             set(&mut next.player.auto_wiggle, player.auto_wiggle);
-            set(&mut next.player.fov, player.fov);
+            if let Some(fov) = player.fov {
+                if !fov.is_finite() {
+                    return Err("Violence District field of view must be finite".to_string());
+                }
+                next.player.fov = fov.clamp(50.0, 120.0);
+            }
             set(&mut next.player.no_camera_shake, player.no_camera_shake);
             set(&mut next.player.third_person, player.third_person);
         }

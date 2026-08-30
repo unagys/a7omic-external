@@ -59,10 +59,11 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
             violence_district: Some(ViolenceDistrictPatch {
                 player: Some(ViolenceDistrictPlayerPatch {
                     walk_speed: Some(true),
-                    speed: Some(48.0),
+                    speed: Some(200.0),
                     no_stun: Some(true),
                     no_fall_damage: Some(true),
                     auto_wiggle: Some(true),
+                    fov: Some(10.0),
                     no_camera_shake: Some(true),
                     third_person: Some(true),
                     ..Default::default()
@@ -74,13 +75,32 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
         .unwrap();
 
     assert!(settings.violence_district.player.walk_speed);
-    assert_eq!(settings.violence_district.player.speed, 48.0);
+    assert_eq!(settings.violence_district.player.speed, 150.0);
     assert!(settings.violence_district.player.no_stun);
     assert!(settings.violence_district.player.no_fall_damage);
     assert!(settings.violence_district.player.auto_wiggle);
+    assert_eq!(settings.violence_district.player.fov, 50.0);
     assert!(settings.violence_district.player.no_camera_shake);
     assert!(settings.violence_district.player.third_person);
     assert!(settings.violence_district.visuals.no_fog);
+
+    let before = settings.clone();
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                speed: Some(f32::NAN),
+                fov: Some(82.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District player speed must be finite"
+    );
+    assert_eq!(settings, before);
 }
 
 #[test]
