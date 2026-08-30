@@ -1,0 +1,152 @@
+use crate::games::esp::{point_on_screen, project_player_core, projected_avatar_bounds};
+use crate::process::WindowBounds;
+use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
+use crate::settings::ViolenceDistrictVisualSettings;
+use crate::shared::frame::{DrawCommand, RenderFrame};
+use crate::shared::render::{parse_color, push_text, with_alpha};
+use crate::shared::shared_math::{Mat4, Vec2};
+
+use super::player_role::{ViolenceDistrictRole, detect_player_role};
+
+const __PLAYER_MAX_AGE_MS: u64 = 1_000;
+
+pub(super) fn build_frame(
+    roster: &PlayerRosterSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &ViolenceDistrictVisualSettings,
+    now_ms: u64,
+) -> RenderFrame {
+    let mut frame = RenderFrame {
+        width: bounds.width,
+        height: bounds.height,
+        ..Default::default()
+    };
+    if !settings.esp || !roster_is_fresh(roster, now_ms) {
+        return frame;
+    }
+
+    for player in roster.players.iter() {
+        draw_player(&mut frame, player, roster, matrix, bounds, settings);
+    }
+    frame
+}
+
+fn draw_player(
+    frame: &mut RenderFrame,
+    player: &PlayerSnapshot,
+    roster: &PlayerRosterSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &ViolenceDistrictVisualSettings,
+) {
+    if player.key.player_address == 0
+        || player.character_address == 0
+        || player.sequence != roster.sequence
+        || player.updated_at_ms != roster.updated_at_ms
+        || !player.distance.is_finite()
+        || player.distance < 0.0
+        || player.distance > settings.player_max_distance
+    {
+        return;
+    }
+
+    let (role, color, enabled) = match detect_player_role(player) {
+        ViolenceDistrictRole::Survivor => (
+            "Survivor",
+            parse_color(&settings.survivor_color),
+            settings.survivor_esp,
+        ),
+        ViolenceDistrictRole::Killer => (
+            "Killer",
+            parse_color(&settings.killer_color),
+            settings.killer_esp,
+        ),
+        ViolenceDistrictRole::Unknown => return,
+    };
+    if !enabled {
+        return;
+    }
+
+    let Some(projection) = project_player_core(player, matrix, bounds) else {
+        return;
+    };
+    if !point_on_screen(projection.center, bounds) {
+        return;
+    }
+    let Some((min, max)) = projected_avatar_bounds(player, matrix, bounds) else {
+        return;
+    };
+    let color = with_alpha(color, opacity(settings.esp_opacity));
+
+    if settings.box_enabled {
+        frame.commands.push(DrawCommand::Rect {
+            min,
+            max,
+            color,
+            thickness: settings.box_thickness,
+        });
+    }
+    draw_labels(frame, player, role, min, max, color, settings);
+}
+
+fn draw_labels(
+    frame: &mut RenderFrame,
+    player: &PlayerSnapshot,
+    role: &str,
+    min: Vec2,
+    max: Vec2,
+    color: [u8; 4],
+    settings: &ViolenceDistrictVisualSettings,
+) {
+    let center = (min.x + max.x) * 0.5;
+    if settings.name {
+        push_text(
+            &mut frame.commands,
+            Vec2 {
+                x: center,
+                y: min.y - 4.0,
+            },
+            player.name.clone(),
+            color,
+            true,
+            settings.text_size,
+        );
+    }
+
+    let mut line = 0.0;
+    for text in [
+        settings.role.then(|| role.to_string()),
+        settings
+            .player_distance
+            .then(|| format!("{:.0} studs", player.distance)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        line += settings.text_size + 2.0;
+        push_text(
+            &mut frame.commands,
+            Vec2 {
+                x: center,
+                y: max.y + line,
+            },
+            text,
+            color,
+            true,
+            settings.text_size,
+        );
+    }
+}
+
+fn opacity(value: f32) -> u8 {
+    (value.clamp(0.0, 100.0) * 2.55).round() as u8
+}
+
+fn roster_is_fresh(roster: &PlayerRosterSnapshot, now_ms: u64) -> bool {
+    roster.status == PlayerRosterStatus::Ready
+        && roster.sequence != 0
+        && roster.updated_at_ms != 0
+        && roster.updated_at_ms <= now_ms
+        && now_ms - roster.updated_at_ms <= __PLAYER_MAX_AGE_MS
+}

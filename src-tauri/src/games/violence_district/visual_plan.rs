@@ -22,7 +22,7 @@ pub(crate) struct ViolenceDistrictVisualOverrides {
 pub(crate) fn settings_from_app(
     settings: &crate::settings::AppSettings,
 ) -> ViolenceDistrictVisualSettings {
-    let visuals = settings.violence_district.visuals;
+    let visuals = &settings.violence_district.visuals;
     ViolenceDistrictVisualSettings {
         full_bright: visuals.full_bright,
         no_fog: visuals.no_fog,
