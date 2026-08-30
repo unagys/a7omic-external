@@ -80,6 +80,13 @@ impl GameRuntime for Runtime {
         FastFlagSettings::default()
     }
 
+    fn control(&mut self, settings: &AppSettings, _now: Instant) -> Result<(), String> {
+        if !settings.violence_district.alerts.generator_completed {
+            self.alerts.clear();
+        }
+        Ok(())
+    }
+
     fn player_mods(&self, settings: &AppSettings) -> Option<PlayerModsSettings> {
         let player = settings.violence_district.player;
         Some(PlayerModsSettings {

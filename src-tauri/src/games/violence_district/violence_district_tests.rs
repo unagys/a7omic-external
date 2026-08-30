@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::games::game_runtime::{GameNotificationKind, GameRuntime};
 use crate::process::WindowBounds;
@@ -365,10 +366,19 @@ fn generator_completed_persists_and_latches_one_fresh_transition() {
     runtime
         .world_committed(
             &app_settings,
-            &generator_world(3, 1_020, 7, Some(1.0)),
+            &generator_world(3, 1_020, 8, Some(0.5)),
             1_020,
         )
         .unwrap();
+    runtime
+        .world_committed(
+            &app_settings,
+            &generator_world(4, 1_030, 8, Some(1.0)),
+            1_030,
+        )
+        .unwrap();
+    app_settings.violence_district.alerts.generator_completed = false;
+    runtime.control(&app_settings, Instant::now()).unwrap();
     assert_eq!(runtime.take_notice(), None);
 }
 
