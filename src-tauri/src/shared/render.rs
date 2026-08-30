@@ -10,6 +10,83 @@ mod text;
 pub(crate) use color::{parse_color, with_alpha};
 pub(crate) use text::{push_text, push_text_with_outline};
 
+pub(crate) fn draw_corner_box(
+    commands: &mut Vec<DrawCommand>,
+    min: Vec2,
+    max: Vec2,
+    color: [u8; 4],
+    thickness: f32,
+) {
+    let horizontal = (max.x - min.x).abs() * 0.3;
+    let vertical = (max.y - min.y).abs() * 0.2;
+    let segments = [
+        (
+            min,
+            Vec2 {
+                x: min.x + horizontal,
+                y: min.y,
+            },
+        ),
+        (
+            min,
+            Vec2 {
+                x: min.x,
+                y: min.y + vertical,
+            },
+        ),
+        (
+            Vec2 { x: max.x, y: min.y },
+            Vec2 {
+                x: max.x - horizontal,
+                y: min.y,
+            },
+        ),
+        (
+            Vec2 { x: max.x, y: min.y },
+            Vec2 {
+                x: max.x,
+                y: min.y + vertical,
+            },
+        ),
+        (
+            Vec2 { x: min.x, y: max.y },
+            Vec2 {
+                x: min.x + horizontal,
+                y: max.y,
+            },
+        ),
+        (
+            Vec2 { x: min.x, y: max.y },
+            Vec2 {
+                x: min.x,
+                y: max.y - vertical,
+            },
+        ),
+        (
+            max,
+            Vec2 {
+                x: max.x - horizontal,
+                y: max.y,
+            },
+        ),
+        (
+            max,
+            Vec2 {
+                x: max.x,
+                y: max.y - vertical,
+            },
+        ),
+    ];
+    for (start, end) in segments {
+        commands.push(DrawCommand::Line {
+            start,
+            end,
+            color,
+            thickness,
+        });
+    }
+}
+
 pub(crate) fn draw_health_bar(
     commands: &mut Vec<DrawCommand>,
     min: Vec2,
