@@ -490,6 +490,7 @@ fn generate_offsets() {
             ("ROOT_PART", "Humanoid", "HumanoidRootPart"),
             ("CAMERA_OFFSET", "Humanoid", "CameraOffset"),
             ("AUTO_ROTATE", "Humanoid", "AutoRotate"),
+            ("PLATFORM_STAND", "Humanoid", "PlatformStand"),
         ],
     );
     add_module(
