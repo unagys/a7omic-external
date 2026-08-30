@@ -79,6 +79,20 @@ fn draw_player(
     };
     let color = with_alpha(color, opacity(settings.esp_opacity));
 
+    if settings.tracer {
+        frame.commands.push(DrawCommand::Line {
+            start: Vec2 {
+                x: bounds.width as f32 * 0.5,
+                y: bounds.height as f32,
+            },
+            end: Vec2 {
+                x: (min.x + max.x) * 0.5,
+                y: max.y,
+            },
+            color,
+            thickness: settings.tracer_thickness,
+        });
+    }
     if settings.box_enabled {
         frame.commands.push(DrawCommand::Rect {
             min,

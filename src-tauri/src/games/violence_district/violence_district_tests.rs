@@ -117,9 +117,11 @@ fn player_esp_settings_apply_atomically() {
                     survivor_esp: Some(true),
                     box_enabled: Some(true),
                     player_distance: Some(true),
+                    tracer: Some(true),
                     player_max_distance: Some(1_250.0),
                     survivor_color: Some("#57c786".to_string()),
                     box_thickness: Some(2.0),
+                    tracer_thickness: Some(2.5),
                     text_size: Some(16.0),
                     esp_opacity: Some(80.0),
                     ..Default::default()
@@ -135,6 +137,7 @@ fn player_esp_settings_apply_atomically() {
     assert!(visuals.survivor_esp);
     assert!(visuals.box_enabled);
     assert!(visuals.player_distance);
+    assert!(visuals.tracer && visuals.tracer_thickness == 2.5);
     assert_eq!(visuals.player_max_distance, 1_250.0);
     assert_eq!(visuals.survivor_color, "#57C786");
     assert_eq!(visuals.box_thickness, 2.0);
@@ -146,8 +149,8 @@ fn player_esp_settings_apply_atomically() {
         .apply(crate::settings::SettingsPatch {
             violence_district: Some(ViolenceDistrictPatch {
                 visuals: Some(ViolenceDistrictVisualPatch {
-                    killer_esp: Some(true),
-                    killer_color: Some("red".to_string()),
+                    tracer: Some(false),
+                    tracer_thickness: Some(f32::NAN),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -156,7 +159,7 @@ fn player_esp_settings_apply_atomically() {
         })
         .unwrap_err();
 
-    assert_eq!(error, "color must use #RRGGBB");
+    assert!(error.contains("tracer thickness"));
     assert_eq!(settings.violence_district.visuals, before);
 }
 
@@ -266,15 +269,21 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     assert!(texts.contains(&"Killer"));
 
     settings.killer_esp = false;
+    settings.tracer = true;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    assert_eq!(
-        frame
-            .commands
-            .iter()
-            .filter(|command| matches!(command, DrawCommand::Rect { .. }))
-            .count(),
-        1
-    );
+    let rectangles = frame
+        .commands
+        .iter()
+        .filter(|command| matches!(command, DrawCommand::Rect { .. }))
+        .count();
+    assert_eq!(rectangles, 1);
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line { start, end, color, thickness }
+            if *start == crate::shared::shared_math::Vec2 { x: 400.0, y: 500.0 }
+                && *end == crate::shared::shared_math::Vec2 { x: 400.0, y: 275.0 }
+                && (*color, *thickness) == ([87, 199, 134, 204], 1.5)
+    )));
 }
 
 #[test]

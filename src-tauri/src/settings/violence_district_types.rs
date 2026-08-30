@@ -9,11 +9,13 @@ pub struct ViolenceDistrictVisualSettings {
     pub box_enabled: bool,
     pub name: bool,
     pub player_distance: bool,
+    pub tracer: bool,
     pub role: bool,
     pub player_max_distance: f32,
     pub survivor_color: String,
     pub killer_color: String,
     pub box_thickness: f32,
+    pub tracer_thickness: f32,
     pub text_size: f32,
     pub esp_opacity: f32,
     pub full_bright: bool,
@@ -30,11 +32,13 @@ impl Default for ViolenceDistrictVisualSettings {
             box_enabled: false,
             name: false,
             player_distance: false,
+            tracer: false,
             role: false,
             player_max_distance: 1_000.0,
             survivor_color: "#57C786".to_string(),
             killer_color: "#E66B61".to_string(),
             box_thickness: 1.5,
+            tracer_thickness: 1.5,
             text_size: 14.0,
             esp_opacity: 100.0,
             full_bright: false,
@@ -156,11 +160,13 @@ pub struct ViolenceDistrictVisualPatch {
     pub box_enabled: Option<bool>,
     pub name: Option<bool>,
     pub player_distance: Option<bool>,
+    pub tracer: Option<bool>,
     pub role: Option<bool>,
     pub player_max_distance: Option<f32>,
     pub survivor_color: Option<String>,
     pub killer_color: Option<String>,
     pub box_thickness: Option<f32>,
+    pub tracer_thickness: Option<f32>,
     pub text_size: Option<f32>,
     pub esp_opacity: Option<f32>,
     pub full_bright: Option<bool>,
@@ -254,6 +260,7 @@ impl ViolenceDistrictSettings {
             set(&mut next.visuals.box_enabled, visuals.box_enabled);
             set(&mut next.visuals.name, visuals.name);
             set(&mut next.visuals.player_distance, visuals.player_distance);
+            set(&mut next.visuals.tracer, visuals.tracer);
             set(&mut next.visuals.role, visuals.role);
             set(
                 &mut next.visuals.player_max_distance,
@@ -262,6 +269,7 @@ impl ViolenceDistrictSettings {
             set_color(&mut next.visuals.survivor_color, visuals.survivor_color)?;
             set_color(&mut next.visuals.killer_color, visuals.killer_color)?;
             set(&mut next.visuals.box_thickness, visuals.box_thickness);
+            set(&mut next.visuals.tracer_thickness, visuals.tracer_thickness);
             set(&mut next.visuals.text_size, visuals.text_size);
             set(&mut next.visuals.esp_opacity, visuals.esp_opacity);
             set(&mut next.visuals.full_bright, visuals.full_bright);
@@ -276,6 +284,12 @@ impl ViolenceDistrictSettings {
             validate_float(
                 "Violence District player ESP box thickness",
                 next.visuals.box_thickness,
+                0.5,
+                5.0,
+            )?;
+            validate_float(
+                "Violence District player ESP tracer thickness",
+                next.visuals.tracer_thickness,
                 0.5,
                 5.0,
             )?;
