@@ -91,8 +91,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_settings: {
 
-    actionable: 4,
-    disabled: 10,
+    actionable: 3,
+    disabled: 11,
     labels: [
 
       "Menu", "Menu Key", "UI Scale", "Menu Opacity", "Accent Color",
@@ -202,7 +202,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 34, disabled: 79 });
+    expect(__totals).toEqual({ actionable: 33, disabled: 80 });
 
     for (const __control of __disabled) {
 
@@ -289,6 +289,10 @@ describe("Violence District V2 structure", () => {
       const auto_attach = screen.getByRole("switch", { name: "Violence District Auto Attach" });
       expect(auto_attach).not.toBeChecked();
       expect(auto_attach).toBeEnabled();
+      const unload_template = screen.getByRole("button", { name: "Unload" });
+      expect(unload_template).toBeDisabled();
+      fireEvent.click(unload_template);
+      expect(__bridge.invoke_backend).not.toHaveBeenCalled();
 
       fireEvent.click(menu_key);
       fireEvent.keyDown(window, { key: "M", keyCode: 77 });
@@ -305,15 +309,15 @@ describe("Violence District V2 structure", () => {
 
       __bridge.mode = "app";
       rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
-      expect(screen.getByRole("button", { name: "Unload" })).toBeDisabled();
+      const unload_app = screen.getByRole("button", { name: "Unload" });
+      expect(unload_app).toBeDisabled();
 
       __bridge.mode = "native";
       rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
-      const unload = screen.getByRole("button", { name: "Unload" });
-      expect(unload).toBeEnabled();
-      fireEvent.click(unload);
-      expect(__bridge.invoke_backend).toHaveBeenCalledTimes(1);
-      expect(__bridge.invoke_backend).toHaveBeenCalledWith("shutdown");
+      const unload_native = screen.getByRole("button", { name: "Unload" });
+      expect(unload_native).toBeDisabled();
+      fireEvent.click(unload_native);
+      expect(__bridge.invoke_backend).not.toHaveBeenCalled();
 
     }
 

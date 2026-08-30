@@ -13,7 +13,7 @@ import {
   __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
-import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
+import { invoke_backend } from "../lib/__bridge";
 import type { settings_store, violence_district_settings as persisted_violence_district_settings } from "../lib/__settings_state";
 
 export type violence_district_page =
@@ -371,7 +371,6 @@ function __ButtonRow({ disabled = true, label, note, on_click, tone = "default" 
 export function __ViolenceDistrict({ page, store }: { page: violence_district_page; store?: settings_store | undefined }) {
 
   const [settings, set_settings] = useState<violence_district_settings>(__defaults);
-  const __mode                   = get_runtime_mode();
   const __snapshot               = useSyncExternalStore(
     store?.subscribe ?? __empty_subscribe,
     store?.get_snapshot ?? __empty_snapshot,
@@ -665,7 +664,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         <__ToggleRow checked={false} disabled label="Auto Reattach" note={__settings_unavailable.application} on_change={(value) => update_value("auto_reattach", value)} />
         <__ToggleRow checked={false} disabled label="Start Minimized" note={__settings_unavailable.application} on_change={(value) => update_value("start_minimized", value)} />
         <__ToggleRow checked={false} disabled label="Always On Top" note={__settings_unavailable.application} on_change={(value) => update_value("always_on_top", value)} />
-        <__ButtonRow disabled={__mode !== "native"} label="Unload" note={__mode === "native" ? "" : __settings_unavailable.application} on_click={() => { void invoke_backend("shutdown"); }} tone="danger" />
+        <__ButtonRow disabled label="Unload" note={__settings_unavailable.application} on_click={() => { void invoke_backend("shutdown"); }} tone="danger" />
       </__Card></__SettingsGroup>
     </div>
 
