@@ -85,7 +85,7 @@ const __defaults = {
   killer_nearby: true,
   lunge_assist: false,
   lunge_distance: 18,
-  menu_key: "Insert",
+  menu_key: 45,
   menu_opacity: 96,
   name: true,
   no_blur: false,
@@ -246,13 +246,13 @@ type color_row_props = {
 
 };
 
-type keybind_row_props = {
+type keybind_row_props<value_type extends number | string> = {
 
   disabled?: boolean;
   label: string;
   note?: string;
-  on_change: (value: string) => void;
-  value: string;
+  on_change: (value: value_type) => void;
+  value: value_type;
 
 };
 
@@ -337,7 +337,7 @@ function __ColorRow({ disabled = false, label, note, on_change, value }: color_r
 
 }
 
-function __KeybindRow({ disabled = false, label, note, on_change, value }: keybind_row_props) {
+function __KeybindRow<value_type extends number | string>({ disabled = false, label, note, on_change, value }: keybind_row_props<value_type>) {
 
   return (
 
@@ -378,6 +378,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
   const __alerts                 = __snapshot?.state?.settings.violence_district.alerts;
   const __player                 = __snapshot?.state?.settings.violence_district.player;
   const __world                  = __snapshot?.state?.settings.violence_district.world;
+  const __application            = __snapshot?.state?.settings.application;
   const __jump_mode              = __player?.jump_mode ?? settings.jump_mode;
   const __jump_receipt           = __snapshot?.state?.player_mods_state;
   const __jump_note              = !__jump_receipt
@@ -644,10 +645,10 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
 
     <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="settings">
       <__SettingsGroup label="Menu"><__Card>
-        <__KeybindRow disabled label="Menu Key" note={__settings_unavailable.menu} on_change={(value) => update_value("menu_key", value)} value={settings.menu_key} />
-        <__SliderRow disabled label="UI Scale" max={150} min={75} note={__settings_unavailable.menu} on_change={(value) => update_value("ui_scale", value)} step={5} suffix="%" value={settings.ui_scale} />
+        <__KeybindRow label="Menu Key" on_change={(value) => { if (store) void store.update({ application: { preferences: { keybinds: { menu_keybind: value } } } }); }} value={__application?.preferences.keybinds.menu_keybind ?? settings.menu_key} />
+        <__SliderRow label="UI Scale" max={150} min={75} on_change={(value) => { if (store) void store.update({ application: { preferences: { interface: { scale: value / 100 } } } }); }} step={5} suffix="%" value={Math.round((__application?.preferences.interface.scale ?? 1) * 100)} />
         <__SliderRow disabled label="Menu Opacity" max={100} min={20} note={__settings_unavailable.menu} on_change={(value) => update_value("menu_opacity", value)} suffix="%" value={settings.menu_opacity} />
-        <__ColorRow disabled label="Accent Color" note={__settings_unavailable.menu} on_change={(value) => update_value("accent_color", value)} value={settings.accent_color} />
+        <__ColorRow label="Accent Color" on_change={(value) => { if (store) void store.update({ application: { preferences: { interface: { accent_color: value } } } }); }} value={__application?.preferences.interface.accent_color ?? settings.accent_color} />
       </__Card></__SettingsGroup>
       <__SettingsGroup label="Config"><__Card>
         <__SelectRow disabled label="Config" note={__settings_unavailable.config} on_change={(value) => update_value("config", value)} options={["Default"]} value={settings.config} />
@@ -657,7 +658,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         <__ButtonRow label="Reset Config" note={__settings_unavailable.config} />
       </__Card></__SettingsGroup>
       <__SettingsGroup label="Application"><__Card>
-        <__ToggleRow checked={false} disabled label="Auto Attach" note={__settings_unavailable.application} on_change={(value) => update_value("auto_attach", value)} />
+        <__ToggleRow checked={__application?.launch.auto_attach ?? settings.auto_attach} label="Auto Attach" on_change={(value) => { if (store) void store.update({ application: { launch: { auto_attach: value } } }); }} />
         <__ToggleRow checked={false} disabled label="Auto Reattach" note={__settings_unavailable.application} on_change={(value) => update_value("auto_reattach", value)} />
         <__ToggleRow checked={false} disabled label="Start Minimized" note={__settings_unavailable.application} on_change={(value) => update_value("start_minimized", value)} />
         <__ToggleRow checked={false} disabled label="Always On Top" note={__settings_unavailable.application} on_change={(value) => update_value("always_on_top", value)} />
