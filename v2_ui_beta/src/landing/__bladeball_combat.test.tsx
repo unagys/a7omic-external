@@ -96,6 +96,7 @@ describe("Blade Ball Auto Parry settings", () => {
     render(<__BladeBallCombat page="blade_ability_detection" store={store} />);
 
     await waitFor(() => expect(screen.getByRole("switch", { name: "Anti Phantom enabled" }).getAttribute("aria-checked")).toBe("false"));
+    expect(screen.queryByLabelText("Ability Detection binding controls")).toBeNull();
     expect(screen.getByRole("switch", { name: "Stationary Ball Protection enabled" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByText("Telekinesis Detection")).toBeNull();
     expect(screen.queryByText("Freeze Detection")).toBeNull();

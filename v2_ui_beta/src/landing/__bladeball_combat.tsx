@@ -426,9 +426,6 @@ function __BladeBallOtherCombat({ anti_phantom, anti_phantom_notice, disabled = 
 
 }) {
 
-  const [ability_detection_enabled, set_ability_detection_enabled]     = useState(false);
-  const [ability_detection_keybind, set_ability_detection_keybind]     = useState("Q");
-  const [ability_detection_mode, set_ability_detection_mode]           = useState("Hold");
   const [detections, set_detections]                                   = useState<Record<detection_key, boolean>>({
 
     aerodynamic_slash: true,
@@ -477,11 +474,6 @@ function __BladeBallOtherCombat({ anti_phantom, anti_phantom_notice, disabled = 
         <AnimatePresence>
           {anti_phantom_notice && <__Notice description={anti_phantom_notice.description} key={anti_phantom_notice.title} on_close={() => on_anti_phantom_notice_close?.()} title={anti_phantom_notice.title} tone="warning" />}
         </AnimatePresence>
-        <__SettingsGroup label="Ability Detection">
-          <__Card>
-            <__BladeBallFeatureControl description="Watch for ability-related timing states around the active ball" enabled={ability_detection_enabled} keybind={ability_detection_keybind} label="Ability Detection" mode={ability_detection_mode} on_enabled_change={set_ability_detection_enabled} on_keybind_change={set_ability_detection_keybind} on_mode_change={set_ability_detection_mode} />
-          </__Card>
-        </__SettingsGroup>
         <__SettingsGroup label="Detectors">
           <__Card>
             {__detection_items.map(({ description, key, label }) => {
