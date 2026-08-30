@@ -92,7 +92,7 @@ export function __BladeBallVisuals({ store }: { store?: settings_store | undefin
 
       <__SettingsGroup label="Ability ESP">
         <__Card>
-          <__SettingRow description="Draw the target's equipped ability and icon" label="Ability ESP"><__Toggle checked={__enabled} disabled={__disabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ ability_esp: enabled, enabled })} /></__SettingRow>
+          <__SettingRow description="Draw each player's equipped ability and icon" label="Ability ESP"><__Toggle checked={__enabled} disabled={__disabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ ability_esp: enabled, enabled })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
