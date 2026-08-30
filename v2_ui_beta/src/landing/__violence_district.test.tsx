@@ -111,8 +111,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_visuals: {
 
-    actionable: 19,
-    disabled: 18,
+    actionable: 20,
+    disabled: 17,
     labels: [
 
       "Players", "ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Max Distance",
@@ -122,7 +122,6 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: Corner box mode is not supported by the VD renderer", 1],
       ["Unavailable: this Player ESP primitive is not supported by the VD renderer", 1],
       ["Unavailable: world ESP persistence and renderer receipt are not connected", 8],
       ["Unavailable: this ESP setting is not supported by the VD renderer", 1],
@@ -203,7 +202,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 33, disabled: 80 });
+    expect(__totals).toEqual({ actionable: 34, disabled: 79 });
 
     for (const __control of __disabled) {
 
@@ -334,6 +333,7 @@ describe("Violence District V2 structure", () => {
             visuals: {
 
               box_enabled: true,
+              box_mode: "corner",
               box_thickness: 2.5,
               esp: true,
               esp_opacity: 65,
@@ -391,6 +391,9 @@ describe("Violence District V2 structure", () => {
     expect(screen.queryByText("ESP Colors")).toBeNull();
     expect(screen.getByRole("button", { name: "Violence District Survivor Color: #2C9B68" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Violence District Killer Color: #8A3B43" })).toBeDisabled();
+    const box_mode = screen.getByRole("button", { name: "Violence District Box Mode" });
+    expect(box_mode).toHaveTextContent("Corner");
+    expect(box_mode).toBeEnabled();
     expect(screen.getByRole("slider", { name: "Violence District Max Distance" })).toHaveValue("2350");
     expect(screen.getByRole("slider", { name: "Violence District Box Thickness" })).toHaveValue("2.5");
     expect(screen.getByRole("slider", { name: "Violence District Skeleton Thickness" })).toHaveValue("2.5");
@@ -434,6 +437,8 @@ describe("Violence District V2 structure", () => {
 
     expect(screen.queryByRole("dialog", { name: "Violence District Survivor Color picker" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Violence District ESP" }));
+    fireEvent.click(box_mode);
+    fireEvent.click(screen.getByRole("option", { name: "Full" }));
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Max Distance" }), { target: { value: "2400" } });
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Health Bar" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Skeleton" }));
@@ -442,14 +447,15 @@ describe("Violence District V2 structure", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Tracer Thickness" }), { target: { value: "3.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Text Outline" }));
     expect(update).toHaveBeenNthCalledWith(1, { violence_district: { visuals: { esp: false } } });
-    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { visuals: { player_max_distance: 2400 } } });
-    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { visuals: { health_bar: false } } });
-    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { visuals: { skeleton: false } } });
-    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { visuals: { tracer: false } } });
-    expect(update).toHaveBeenNthCalledWith(6, { violence_district: { visuals: { skeleton_thickness: 3 } } });
-    expect(update).toHaveBeenNthCalledWith(7, { violence_district: { visuals: { tracer_thickness: 3.5 } } });
-    expect(update).toHaveBeenNthCalledWith(8, { violence_district: { visuals: { text_outline: false } } });
-    expect(update).toHaveBeenCalledTimes(8);
+    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { visuals: { box_mode: "full" } } });
+    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { visuals: { player_max_distance: 2400 } } });
+    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { visuals: { health_bar: false } } });
+    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { visuals: { skeleton: false } } });
+    expect(update).toHaveBeenNthCalledWith(6, { violence_district: { visuals: { tracer: false } } });
+    expect(update).toHaveBeenNthCalledWith(7, { violence_district: { visuals: { skeleton_thickness: 3 } } });
+    expect(update).toHaveBeenNthCalledWith(8, { violence_district: { visuals: { tracer_thickness: 3.5 } } });
+    expect(update).toHaveBeenNthCalledWith(9, { violence_district: { visuals: { text_outline: false } } });
+    expect(update).toHaveBeenCalledTimes(9);
 
   });
 

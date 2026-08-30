@@ -51,6 +51,7 @@ impl ViolenceDistrictSettings {
             set(&mut next.visuals.survivor_esp, visuals.survivor_esp);
             set(&mut next.visuals.killer_esp, visuals.killer_esp);
             set(&mut next.visuals.box_enabled, visuals.box_enabled);
+            set(&mut next.visuals.box_mode, visuals.box_mode);
             set(&mut next.visuals.name, visuals.name);
             set(&mut next.visuals.player_distance, visuals.player_distance);
             set(&mut next.visuals.health_bar, visuals.health_bar);

@@ -196,6 +196,7 @@ export type violence_district_settings = {
   visuals: {
 
     box_enabled: boolean;
+    box_mode: "corner" | "full";
     box_thickness: number;
     esp: boolean;
     esp_opacity: number;
@@ -416,6 +417,7 @@ export const __violence_district_defaults: violence_district_settings = {
   visuals: {
 
     box_enabled: false,
+    box_mode: "full",
     box_thickness: 1.5,
     esp: false,
     esp_opacity: 100,

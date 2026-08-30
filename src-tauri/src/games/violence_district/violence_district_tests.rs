@@ -7,8 +7,8 @@ use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerS
 use crate::services::world::{WorldEntityKey, WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
 use crate::settings::{
     AppSettings, PlayerJump, ViolenceDistrictAlertPatch, ViolenceDistrictAlertSettings,
-    ViolenceDistrictJumpMode, ViolenceDistrictPatch, ViolenceDistrictSettings,
-    ViolenceDistrictVisualPatch,
+    ViolenceDistrictBoxMode, ViolenceDistrictJumpMode, ViolenceDistrictPatch,
+    ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
 };
 use crate::shared::frame::DrawCommand;
 use crate::shared::shared_math::{Mat4, Vec2, Vec3};
@@ -118,6 +118,10 @@ fn supported_player_modifiers_have_exact_contracts() {
 #[test]
 fn player_esp_settings_apply_atomically() {
     let mut settings = AppSettings::default();
+    assert_eq!(
+        settings.violence_district.visuals.box_mode,
+        ViolenceDistrictBoxMode::Full
+    );
     assert!(settings.violence_district.visuals.text_outline);
     assert_eq!(settings.violence_district.visuals.skeleton_thickness, 1.5);
 
@@ -128,6 +132,7 @@ fn player_esp_settings_apply_atomically() {
                     esp: Some(true),
                     survivor_esp: Some(true),
                     box_enabled: Some(true),
+                    box_mode: Some(ViolenceDistrictBoxMode::Corner),
                     player_distance: Some(true),
                     health_bar: Some(true),
                     skeleton: Some(true),
@@ -151,6 +156,7 @@ fn player_esp_settings_apply_atomically() {
     let visuals = &settings.violence_district.visuals;
     assert!(visuals.esp && visuals.survivor_esp);
     assert!(visuals.box_enabled && visuals.player_distance);
+    assert_eq!(visuals.box_mode, ViolenceDistrictBoxMode::Corner);
     assert!(visuals.health_bar && visuals.skeleton && visuals.tracer);
     assert!(super::Runtime::default().demand(&settings).full_skeleton);
     assert_eq!(visuals.skeleton_thickness, 2.5);
@@ -246,6 +252,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
         survivor_esp: true,
         killer_esp: true,
         box_enabled: true,
+        box_mode: ViolenceDistrictBoxMode::Corner,
         name: true,
         player_distance: true,
         role: true,
@@ -259,19 +266,36 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     };
 
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    let boxes = frame
+    assert!(
+        !frame
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Rect { .. }))
+    );
+    let corner_lines = frame
         .commands
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::Rect {
+            DrawCommand::Line {
                 color, thickness, ..
-            } => Some((*color, *thickness)),
+            } if *thickness == 2.0 => Some(*color),
             _ => None,
         })
         .collect::<Vec<_>>();
+    assert_eq!(corner_lines.len(), 16);
     assert_eq!(
-        boxes,
-        vec![([87, 199, 134, 204], 2.0), ([230, 107, 97, 204], 2.0)]
+        corner_lines
+            .iter()
+            .filter(|color| **color == [87, 199, 134, 204])
+            .count(),
+        8
+    );
+    assert_eq!(
+        corner_lines
+            .iter()
+            .filter(|color| **color == [230, 107, 97, 204])
+            .count(),
+        8
     );
     for text in ["Ada", "Survivor", "24 studs", "Killer"] {
         assert!(frame.commands.iter().any(|command| matches!(
@@ -282,6 +306,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     }
 
     settings.killer_esp = false;
+    settings.box_mode = ViolenceDistrictBoxMode::Full;
     settings.tracer = true;
     settings.text_outline = false;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);

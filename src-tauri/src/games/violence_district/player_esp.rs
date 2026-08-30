@@ -1,10 +1,11 @@
 use crate::games::esp::{point_on_screen, project_player_core, projected_avatar_bounds};
 use crate::process::WindowBounds;
 use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
-use crate::settings::ViolenceDistrictVisualSettings;
+use crate::settings::{ViolenceDistrictBoxMode, ViolenceDistrictVisualSettings};
 use crate::shared::frame::{DrawCommand, RenderFrame};
 use crate::shared::render::{
-    draw_health_bar, draw_skeleton_with_thickness, parse_color, push_text_with_outline, with_alpha,
+    draw_corner_box, draw_health_bar, draw_skeleton_with_thickness, parse_color,
+    push_text_with_outline, with_alpha,
 };
 use crate::shared::shared_math::{Mat4, Vec2};
 
@@ -122,12 +123,17 @@ fn draw_player(
         });
     }
     if settings.box_enabled {
-        frame.commands.push(DrawCommand::Rect {
-            min,
-            max,
-            color,
-            thickness: settings.box_thickness,
-        });
+        match settings.box_mode {
+            ViolenceDistrictBoxMode::Full => frame.commands.push(DrawCommand::Rect {
+                min,
+                max,
+                color,
+                thickness: settings.box_thickness,
+            }),
+            ViolenceDistrictBoxMode::Corner => {
+                draw_corner_box(&mut frame.commands, min, max, color, settings.box_thickness)
+            }
+        }
     }
     draw_labels(frame, player, role, min, max, color, settings);
 }

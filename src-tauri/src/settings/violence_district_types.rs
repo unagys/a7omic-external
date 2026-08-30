@@ -1,5 +1,13 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictBoxMode {
+    #[default]
+    Full,
+    Corner,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictVisualSettings {
@@ -7,6 +15,7 @@ pub struct ViolenceDistrictVisualSettings {
     pub survivor_esp: bool,
     pub killer_esp: bool,
     pub box_enabled: bool,
+    pub box_mode: ViolenceDistrictBoxMode,
     pub name: bool,
     pub player_distance: bool,
     pub health_bar: bool,
@@ -34,6 +43,7 @@ impl Default for ViolenceDistrictVisualSettings {
             survivor_esp: false,
             killer_esp: false,
             box_enabled: false,
+            box_mode: ViolenceDistrictBoxMode::Full,
             name: false,
             player_distance: false,
             health_bar: false,
@@ -195,6 +205,7 @@ pub struct ViolenceDistrictVisualPatch {
     pub survivor_esp: Option<bool>,
     pub killer_esp: Option<bool>,
     pub box_enabled: Option<bool>,
+    pub box_mode: Option<ViolenceDistrictBoxMode>,
     pub name: Option<bool>,
     pub player_distance: Option<bool>,
     pub health_bar: Option<bool>,

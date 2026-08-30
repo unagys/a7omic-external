@@ -49,7 +49,7 @@ const __defaults = {
   auto_vault: false,
   auto_wiggle: false,
   box: true,
-  box_mode: "Full",
+  box_mode: "full",
   box_thickness: 1.5,
   config: "Default",
   distance_culling: 1500,
@@ -170,7 +170,6 @@ const __combat_unavailable = {
 
 const __visual_unavailable = {
 
-  box_mode: "Unavailable: Corner box mode is not supported by the VD renderer",
   player: "Unavailable: this Player ESP primitive is not supported by the VD renderer",
   settings: "Unavailable: this ESP setting is not supported by the VD renderer",
   world: "Unavailable: world ESP persistence and renderer receipt are not connected",
@@ -498,10 +497,10 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
             <__ToggleRow checked={__visuals?.esp ?? false} label="ESP" on_change={(value) => update_visual("esp", value)} />
             <__ColorToggleRow checked={__visuals?.survivor_esp ?? false} color_label="Survivor Color" color_value={__visuals?.survivor_color ?? settings.survivor_color} label="Survivor ESP" on_change={(value) => update_visual("survivor_esp", value)} on_color_change={(value) => update_visual("survivor_color", value)} />
             <__ColorToggleRow checked={__visuals?.killer_esp ?? false} color_label="Killer Color" color_value={__visuals?.killer_color ?? settings.killer_color} label="Killer ESP" on_change={(value) => update_visual("killer_esp", value)} on_color_change={(value) => update_visual("killer_color", value)} />
-            <__Row description={__visual_unavailable.box_mode} label="Box">
+            <__Row label="Box">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2">
-                  <__Select disabled label="Violence District Box Mode" on_change={() => undefined} options={["Full", "Corner"]} value={settings.box_mode} />
+                  <__Select label="Violence District Box Mode" on_change={(value) => update_visual("box_mode", value === "Corner" ? "corner" : "full")} options={["Full", "Corner"]} value={(__visuals?.box_mode ?? settings.box_mode) === "corner" ? "Corner" : "Full"} />
                   <__Toggle checked={__visuals?.box_enabled ?? false} label="Violence District Box" on_change={(value) => update_visual("box_enabled", value)} />
                 </div>
               </div>
