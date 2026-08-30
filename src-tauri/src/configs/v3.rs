@@ -235,12 +235,14 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
 
 pub(super) fn load_v3_auto(settings: &mut AppSettings) -> Result<(), String> {
     let meta = read_meta()?.unwrap_or_default();
+    let mut next = settings.clone();
     for scope in [ConfigScope::Settings, ConfigScope::Universal] {
         let Some(name) = meta.auto_load.get(&scope) else {
             continue;
         };
-        *settings = load_v3(name, scope, settings)?;
+        next = load_v3(name, scope, &next)?;
     }
+    *settings = next;
     Ok(())
 }
 
