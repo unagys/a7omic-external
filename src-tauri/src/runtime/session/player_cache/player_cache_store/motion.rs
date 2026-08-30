@@ -74,6 +74,7 @@ pub(super) fn scan_motion(
             max_health: player.max_health,
             forcefield: player.forcefield,
             grounded: player.grounded,
+            full_pose: request.selection.full,
             parts,
             part_rotations,
         });

@@ -175,19 +175,26 @@ impl PlayerService {
                 player.distance = sample.distance;
                 changed = true;
             }
-            if player.parts != sample.parts {
-                for (name, position) in &sample.parts {
-                    if player.parts.get(name) != Some(position) {
-                        player.parts.insert(name.clone(), *position);
-                        changed = true;
+            if sample.full_pose {
+                changed |= player.parts != sample.parts;
+                changed |= player.part_rotations != sample.part_rotations;
+                player.parts.clone_from(&sample.parts);
+                player.part_rotations.clone_from(&sample.part_rotations);
+            } else {
+                if player.parts != sample.parts {
+                    for (name, position) in &sample.parts {
+                        if player.parts.get(name) != Some(position) {
+                            player.parts.insert(name.clone(), *position);
+                            changed = true;
+                        }
                     }
                 }
-            }
-            if player.part_rotations != sample.part_rotations {
-                for (name, rotation) in &sample.part_rotations {
-                    if player.part_rotations.get(name) != Some(rotation) {
-                        player.part_rotations.insert(name.clone(), *rotation);
-                        changed = true;
+                if player.part_rotations != sample.part_rotations {
+                    for (name, rotation) in &sample.part_rotations {
+                        if player.part_rotations.get(name) != Some(rotation) {
+                            player.part_rotations.insert(name.clone(), *rotation);
+                            changed = true;
+                        }
                     }
                 }
             }
