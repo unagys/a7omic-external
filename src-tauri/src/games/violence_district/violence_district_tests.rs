@@ -378,23 +378,25 @@ fn generator_completed_persists_and_latches_one_fresh_transition() {
         serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
     assert!(settings.alerts.generator_completed);
 
-    let mut alerts = AlertState::default();
-    alerts.update(
-        settings.alerts,
-        &generator_world(1, 1_000, 7, Some(0.5)),
-        1_000,
-    );
-    assert_eq!(alerts.take_generator_completed(), None);
+    let mut app_settings = AppSettings::default();
+    app_settings.violence_district = settings;
+    let mut runtime = super::Runtime::default();
+    runtime
+        .world_committed(
+            &app_settings,
+            &generator_world(1, 1_000, 7, Some(0.5)),
+            1_000,
+        )
+        .unwrap();
+    assert_eq!(runtime.take_notice(), None);
 
-    alerts.update(
-        settings.alerts,
-        &generator_world(2, 1_010, 7, Some(1.0)),
-        1_010,
-    );
-    let mut runtime = super::Runtime {
-        alerts,
-        ..Default::default()
-    };
+    runtime
+        .world_committed(
+            &app_settings,
+            &generator_world(2, 1_010, 7, Some(1.0)),
+            1_010,
+        )
+        .unwrap();
     let notice = runtime
         .take_notice()
         .expect("fresh incomplete-to-complete transition should latch");
@@ -410,11 +412,13 @@ fn generator_completed_persists_and_latches_one_fresh_transition() {
     assert_eq!(notice.observed_at_ms, 1_010);
     assert_eq!(runtime.take_notice(), None);
 
-    runtime.alerts.update(
-        settings.alerts,
-        &generator_world(3, 1_020, 7, Some(1.0)),
-        1_020,
-    );
+    runtime
+        .world_committed(
+            &app_settings,
+            &generator_world(3, 1_020, 7, Some(1.0)),
+            1_020,
+        )
+        .unwrap();
     assert_eq!(runtime.take_notice(), None);
 }
 

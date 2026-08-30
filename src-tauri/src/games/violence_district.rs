@@ -28,7 +28,7 @@ use crate::games::game_runtime::{
     GameNotificationRequest, GameRuntime,
 };
 use crate::process::WindowBounds;
-use crate::services::world::WorldEntityObservation;
+use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
@@ -75,6 +75,17 @@ impl GameRuntime for Runtime {
             source_sequence: token.sequence,
             observed_at_ms: token.observed_at_ms,
         })
+    }
+
+    fn world_committed(
+        &mut self,
+        settings: &AppSettings,
+        snapshot: &WorldSnapshot,
+        now_ms: u64,
+    ) -> Result<(), String> {
+        self.alerts
+            .update(settings.violence_district.alerts, snapshot, now_ms);
+        Ok(())
     }
 
     fn update_modifiers(
