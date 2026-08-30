@@ -244,7 +244,7 @@ pub(super) fn scan_players(
         }
     }
     if let Some(enrichment) = enrichment {
-        enrichment(process, addresses, settings, &mut updated);
+        enrichment(process, addresses, settings, &mut updated)?;
     }
     Ok(RosterScan {
         local_preview,
