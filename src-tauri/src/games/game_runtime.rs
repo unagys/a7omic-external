@@ -5,7 +5,7 @@ use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
 use crate::process::WindowBounds;
 use crate::services::players::PlayerSnapshot;
-use crate::services::world::WorldEntityObservation;
+use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
@@ -130,6 +130,15 @@ pub(crate) trait GameRuntime: Send {
         _now: Instant,
     ) -> Result<Option<Vec<WorldEntityObservation>>, String> {
         Ok(None)
+    }
+
+    fn world_committed(
+        &mut self,
+        _settings: &AppSettings,
+        _snapshot: &WorldSnapshot,
+        _now_ms: u64,
+    ) -> Result<(), String> {
+        Ok(())
     }
 
     fn restore_modifiers(&mut self, _host: &mut dyn GameModifierHost) -> Result<(), String> {
