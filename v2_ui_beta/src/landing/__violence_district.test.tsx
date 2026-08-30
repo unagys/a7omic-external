@@ -232,12 +232,48 @@ describe("Violence District V2 structure", () => {
 
   });
 
-  it("keeps ESP colors inline before their switches without visible hex text", () => {
+  it("keeps locked Player ESP values on the shared settings read-back", () => {
 
     const update          = vi.fn().mockResolvedValue(undefined);
+    const snapshot        = {
+
+      state: {
+
+        settings: {
+
+          violence_district: {
+
+            visuals: {
+
+              box_enabled: true,
+              box_thickness: 2.5,
+              esp: true,
+              esp_opacity: 65,
+              full_bright: false,
+              killer_color: "#8A3B43",
+              killer_esp: true,
+              name: true,
+              no_blur: false,
+              no_fog: false,
+              player_distance: true,
+              player_max_distance: 2350,
+              role: true,
+              survivor_color: "#2C9B68",
+              survivor_esp: true,
+              text_size: 18,
+
+            },
+
+          },
+
+        },
+
+      },
+
+    };
     const store           = {
 
-      get_snapshot: () => null,
+      get_snapshot: () => snapshot,
       subscribe: () => () => undefined,
       update,
 
@@ -259,6 +295,12 @@ describe("Violence District V2 structure", () => {
     render(<__ViolenceDistrict page="vd_visuals" store={store} />);
 
     expect(screen.queryByText("ESP Colors")).toBeNull();
+    expect(screen.getByRole("button", { name: "Violence District Survivor Color: #2C9B68" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Violence District Killer Color: #8A3B43" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Violence District Max Distance" })).toHaveValue("2350");
+    expect(screen.getByRole("slider", { name: "Violence District Box Thickness" })).toHaveValue("2.5");
+    expect(screen.getByRole("slider", { name: "Violence District Text Size" })).toHaveValue("18");
+    expect(screen.getByRole("slider", { name: "Violence District ESP Opacity" })).toHaveValue("65");
 
     for (const [color, toggle] of __inline_colors) {
 

@@ -137,7 +137,7 @@ const __defaults = {
 
 type violence_district_settings = typeof __defaults;
 type violence_district_player_key = keyof persisted_violence_district_settings["player"];
-type violence_district_visual_key = "full_bright" | "no_blur" | "no_fog";
+type violence_district_visual_key = keyof persisted_violence_district_settings["visuals"];
 type violence_district_world_key = keyof persisted_violence_district_settings["world"];
 
 const __empty_subscribe = () => () => undefined;
@@ -395,9 +395,9 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
 
   }
 
-  function update_visual(key: violence_district_visual_key, value: boolean) {
+  function update_visual<key extends violence_district_visual_key>(key: key, value: persisted_violence_district_settings["visuals"][key]) {
 
-    update_value(key, value);
+    set_settings((current) => ({ ...current, [key]: value }));
     if (store) void store.update({ violence_district: { visuals: { [key]: value } } });
 
   }
@@ -474,25 +474,25 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
       <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="visuals">
         <__SettingsGroup label="Players">
           <__Card>
-            <__ToggleRow checked={false} disabled label="ESP" note={__visual_unavailable.player} on_change={(value) => update_value("esp", value)} />
-            <__ColorToggleRow checked={false} color_label="Survivor Color" color_value={settings.survivor_color} disabled label="Survivor ESP" note={__visual_unavailable.player} on_change={(value) => update_value("survivor_esp", value)} on_color_change={(value) => update_value("survivor_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Killer Color" color_value={settings.killer_color} disabled label="Killer ESP" note={__visual_unavailable.player} on_change={(value) => update_value("killer_esp", value)} on_color_change={(value) => update_value("killer_color", value)} />
+            <__ToggleRow checked={false} disabled label="ESP" note={__visual_unavailable.player} on_change={(value) => update_visual("esp", value)} />
+            <__ColorToggleRow checked={false} color_label="Survivor Color" color_value={__visuals?.survivor_color ?? settings.survivor_color} disabled label="Survivor ESP" note={__visual_unavailable.player} on_change={(value) => update_visual("survivor_esp", value)} on_color_change={(value) => update_visual("survivor_color", value)} />
+            <__ColorToggleRow checked={false} color_label="Killer Color" color_value={__visuals?.killer_color ?? settings.killer_color} disabled label="Killer ESP" note={__visual_unavailable.player} on_change={(value) => update_visual("killer_esp", value)} on_color_change={(value) => update_visual("killer_color", value)} />
             <__Row description={__visual_unavailable.player} label="Box">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2">
                   <__Select disabled label="Violence District Box Mode" on_change={() => undefined} options={["Full", "Corner"]} value={settings.box_mode} />
-                  <__Toggle checked={false} disabled label="Violence District Box" on_change={() => undefined} />
+                  <__Toggle checked={false} disabled label="Violence District Box" on_change={(value) => update_visual("box_enabled", value)} />
                 </div>
               </div>
             </__Row>
-            <__ToggleRow checked={false} disabled label="Name" note={__visual_unavailable.player} on_change={(value) => update_value("name", value)} />
-            <__ToggleRow checked={false} disabled label="Distance" note={__visual_unavailable.player} on_change={(value) => update_value("player_distance", value)} />
+            <__ToggleRow checked={false} disabled label="Name" note={__visual_unavailable.player} on_change={(value) => update_visual("name", value)} />
+            <__ToggleRow checked={false} disabled label="Distance" note={__visual_unavailable.player} on_change={(value) => update_visual("player_distance", value)} />
             <__ToggleRow checked={false} disabled label="Health Bar" note={__visual_unavailable.player} on_change={(value) => update_value("health_bar", value)} />
             <__ToggleRow checked={false} disabled label="Skeleton" note={__visual_unavailable.player} on_change={(value) => update_value("skeleton", value)} />
             <__ToggleRow checked={false} disabled label="Tracer" note={__visual_unavailable.player} on_change={(value) => update_value("tracer", value)} />
-            <__ToggleRow checked={false} disabled label="Role" note={__visual_unavailable.player} on_change={(value) => update_value("role", value)} />
+            <__ToggleRow checked={false} disabled label="Role" note={__visual_unavailable.player} on_change={(value) => update_visual("role", value)} />
             <__ColorToggleRow checked={false} color_label="Downed Survivor Color" color_value={settings.downed_survivor_color} disabled label="Downed Indicator" note={__visual_unavailable.player} on_change={(value) => update_value("downed_indicator", value)} on_color_change={(value) => update_value("downed_survivor_color", value)} />
-            <__SliderRow disabled label="Max Distance" max={5000} min={50} note={__visual_unavailable.player} on_change={(value) => update_value("player_max_distance", value)} step={50} suffix=" studs" value={settings.player_max_distance} />
+            <__SliderRow disabled label="Max Distance" max={5000} min={50} note={__visual_unavailable.player} on_change={(value) => update_visual("player_max_distance", value)} step={50} suffix=" studs" value={__visuals?.player_max_distance ?? settings.player_max_distance} />
           </__Card>
         </__SettingsGroup>
         <__SettingsGroup label="World">
@@ -509,12 +509,12 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__SettingsGroup>
         <__SettingsGroup label="ESP Settings">
           <__Card>
-            <__SliderRow disabled label="Box Thickness" max={5} min={0.5} note={__visual_unavailable.settings} on_change={(value) => update_value("box_thickness", value)} step={0.5} suffix=" px" value={settings.box_thickness} />
+            <__SliderRow disabled label="Box Thickness" max={5} min={0.5} note={__visual_unavailable.settings} on_change={(value) => update_visual("box_thickness", value)} step={0.5} suffix=" px" value={__visuals?.box_thickness ?? settings.box_thickness} />
             <__SliderRow disabled label="Skeleton Thickness" max={5} min={0.5} note={__visual_unavailable.settings} on_change={(value) => update_value("skeleton_thickness", value)} step={0.5} suffix=" px" value={settings.skeleton_thickness} />
             <__SliderRow disabled label="Tracer Thickness" max={5} min={0.5} note={__visual_unavailable.settings} on_change={(value) => update_value("tracer_thickness", value)} step={0.5} suffix=" px" value={settings.tracer_thickness} />
-            <__SliderRow disabled label="Text Size" max={24} min={10} note={__visual_unavailable.settings} on_change={(value) => update_value("text_size", value)} suffix=" px" value={settings.text_size} />
+            <__SliderRow disabled label="Text Size" max={24} min={10} note={__visual_unavailable.settings} on_change={(value) => update_visual("text_size", value)} suffix=" px" value={__visuals?.text_size ?? settings.text_size} />
             <__ToggleRow checked={false} disabled label="Text Outline" note={__visual_unavailable.settings} on_change={(value) => update_value("text_outline", value)} />
-            <__SliderRow disabled label="ESP Opacity" max={100} min={10} note={__visual_unavailable.settings} on_change={(value) => update_value("esp_opacity", value)} suffix="%" value={settings.esp_opacity} />
+            <__SliderRow disabled label="ESP Opacity" max={100} min={10} note={__visual_unavailable.settings} on_change={(value) => update_visual("esp_opacity", value)} suffix="%" value={__visuals?.esp_opacity ?? settings.esp_opacity} />
             <__ToggleRow checked={false} disabled label="Fade by Distance" note={__visual_unavailable.settings} on_change={(value) => update_value("fade_by_distance", value)} />
           </__Card>
         </__SettingsGroup>
