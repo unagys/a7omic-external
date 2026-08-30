@@ -112,7 +112,7 @@ const __feature_groups: Record<game_id, readonly settings_frame_group<feature_se
 
           ],
           icon: RiFocus3Line,
-          label: "TriggerBot",
+          label: "Triggerbot",
 
         },
         {

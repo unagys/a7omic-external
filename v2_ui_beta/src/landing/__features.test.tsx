@@ -255,7 +255,7 @@ describe("Universal v2 Combat", () => {
 
     expect(screen.getByRole("button", { expanded: true, name: "Auto Parry" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Ability Detection" })).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { expanded: false, name: "TriggerBot" }));
+    fireEvent.click(screen.getByRole("button", { expanded: false, name: "Triggerbot" }));
     expect(screen.getByRole("button", { name: "Ability Triggerbot" })).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ability Triggerbot" }));
     expect(screen.getByRole("heading", { name: "Ability Triggerbot" })).not.toBeNull();
