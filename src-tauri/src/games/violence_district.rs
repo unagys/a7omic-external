@@ -27,9 +27,12 @@ use std::time::{Duration, Instant};
 
 use crate::games::game_runtime::{
     GameCapabilities, GameDemand, GameFrameHost, GameModifierHost, GameNotificationKind,
-    GameNotificationRequest, GameRuntime,
+    GameNotificationRequest, GameRuntime, PlayerEnrichment,
 };
-use crate::process::WindowBounds;
+use crate::platform::process_session::ResolvedAddresses;
+use crate::process::{TargetProcess, WindowBounds};
+use crate::sdk::Instance;
+use crate::services::players::{PlayerSnapshot, read_character_health};
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{
     AppSettings, FastFlagSettings, PlayerJump, PlayerModsSettings, ViolenceDistrictJumpMode,
@@ -44,6 +47,35 @@ use self::visuals::ViolenceDistrictVisuals;
 use self::world_observer::WorldObserver;
 
 const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
+
+fn enrich_player_health(
+    process: &TargetProcess,
+    _addresses: &ResolvedAddresses,
+    _settings: &AppSettings,
+    players: &mut [PlayerSnapshot],
+) -> Result<(), String> {
+    for player in players {
+        let health =
+            read_character_health(process, Instance::new(process, player.character_address));
+        match (health.current, health.maximum) {
+            (Some(current), Some(maximum))
+                if current.is_finite()
+                    && maximum.is_finite()
+                    && current >= 0.0
+                    && maximum > 0.0
+                    && current <= maximum =>
+            {
+                player.health = current;
+                player.max_health = maximum;
+            }
+            _ => {
+                player.health = f32::NAN;
+                player.max_health = f32::NAN;
+            }
+        }
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 pub(crate) struct Runtime {
@@ -76,6 +108,10 @@ impl GameRuntime for Runtime {
                 && (visuals.survivor_esp || visuals.killer_esp),
             ..Default::default()
         }
+    }
+
+    fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
+        Some(enrich_player_health)
     }
 
     fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {

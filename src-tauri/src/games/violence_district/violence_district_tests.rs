@@ -333,6 +333,20 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
             .iter()
             .any(|command| matches!(command, DrawCommand::TextLine { outline: false, .. }))
     );
+
+    let mut unreadable = roster.clone();
+    let survivor = Arc::make_mut(&mut unreadable.players)
+        .first_mut()
+        .expect("survivor snapshot");
+    survivor.health = f32::NAN;
+    survivor.max_health = f32::NAN;
+    let frame = build_frame(&unreadable, matrix, bounds, &settings, 1_000);
+    assert!(
+        !frame
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::FilledRoundedRect { .. }))
+    );
 }
 
 #[test]
