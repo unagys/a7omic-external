@@ -270,6 +270,24 @@ pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
     let _ = app.emit("app://state", state.snapshot());
 }
 
+pub(crate) fn emit_player_mods(app: &AppHandle, receipt: &PlayerModsStateDto) {
+    let state = app.state::<SharedState>();
+    let changed = state.update(|current| {
+        let mut comparable = receipt.clone();
+        comparable.updated_at_ms = current.player_mods_state.updated_at_ms;
+        let changed = current.player_mods_state != comparable;
+        if !changed {
+            return false;
+        }
+        current.player_mods_state.clone_from(receipt);
+        true
+    });
+    if changed {
+        emit(app, &state);
+    }
+    let _ = app.emit("app://player-mods-state", receipt);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

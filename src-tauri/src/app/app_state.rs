@@ -6,6 +6,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
 use crate::app::notifications::NotificationReceiptDto;
+use crate::services::player_mods::PlayerModsStateDto;
 use crate::settings::AppSettings;
 
 const __MAX_STATE_REVISION: u64 = 9_007_199_254_740_991;
@@ -69,6 +70,7 @@ pub struct AppStateDto {
     pub menu_open: bool,
     pub error: Option<String>,
     pub notification_receipt: NotificationReceiptDto,
+    pub player_mods_state: PlayerModsStateDto,
     pub settings: AppSettings,
     pub(crate) settings_revision: u64,
     pub streamproof: StreamproofStatus,
@@ -92,6 +94,7 @@ impl Default for AppStateDto {
             menu_open: false,
             error: None,
             notification_receipt: NotificationReceiptDto::default(),
+            player_mods_state: PlayerModsStateDto::default(),
             settings: AppSettings::default(),
             settings_revision: 0,
             streamproof: StreamproofStatus::default(),

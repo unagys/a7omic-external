@@ -39,6 +39,24 @@ export type notification_receipt = {
 
 };
 
+export type player_mods_state = {
+
+  camera_fov_applied: boolean;
+  fly_applied: boolean;
+  foreground: boolean;
+  jump_applied: boolean;
+  jump_power_applied: boolean;
+  last_error: string | null;
+  noclip_applied: boolean;
+  requested_jump: "disabled" | "height" | "power";
+  spinbot_applied: boolean;
+  status: string;
+  updated_at_ms: number;
+  walkspeed_applied: boolean;
+  writes: number;
+
+};
+
 export type application_settings = {
 
   client: {
@@ -233,6 +251,7 @@ export type app_state = {
   error: string | null;
   menu_open: boolean;
   notification_receipt: notification_receipt;
+  player_mods_state: player_mods_state;
   profile_error: string | null;
   profile_status: "active" | "error" | "idle" | "switching";
   selected_game: "universal" | "violence_district" | null;
@@ -741,6 +760,23 @@ function create_template_settings_port(): settings_port {
       source_sequence: null,
       status: "idle",
       visible: false,
+
+    },
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
 
     },
     profile_error: null,

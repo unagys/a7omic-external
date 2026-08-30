@@ -71,7 +71,7 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
         let _ = crate::games::game_runtime::restore_game_modifiers(active_game, active);
         active.clear_universal_input();
         let restored = active.restore_player_mods();
-        let _ = app.emit("app://player-mods-state", restored);
+        emit_player_mods(app, &restored);
         let fastflags = active.restore_fastflags();
         let _ = app.emit("app://fastflags-state", fastflags);
     }

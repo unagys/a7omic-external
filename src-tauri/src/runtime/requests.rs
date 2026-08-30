@@ -185,11 +185,12 @@ pub(crate) fn cleanup_profile(
     renderer: &mut Option<PresentationWorker>,
 ) -> Option<String> {
     let mut cleanup_error = session.as_mut().and_then(|active| {
-        let visual_error = crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
+        let visual_error =
+            crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
         active.clear_universal_input();
         let home_error = active.clear_home_player_actions().err();
         let player_mods = active.restore_player_mods();
-        let _ = app.emit("app://player-mods-state", &player_mods);
+        emit_player_mods(app, &player_mods);
         let fastflags = active.restore_fastflags();
         let _ = app.emit("app://fastflags-state", &fastflags);
         let error = visual_error
