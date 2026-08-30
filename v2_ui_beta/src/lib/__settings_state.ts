@@ -192,6 +192,8 @@ export type violence_district_settings = {
     survivor_color: string;
     survivor_esp: boolean;
     text_size: number;
+    tracer: boolean;
+    tracer_thickness: number;
 
     };
     world: {
@@ -404,6 +406,8 @@ export const __violence_district_defaults: violence_district_settings = {
     survivor_color: "#57C786",
     survivor_esp: false,
     text_size: 14,
+    tracer: false,
+    tracer_thickness: 1.5,
 
   },
   world: {
