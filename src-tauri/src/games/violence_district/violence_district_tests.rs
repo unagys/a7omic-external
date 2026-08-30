@@ -9,7 +9,7 @@ use crate::settings::{
     ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
 };
 use crate::shared::frame::DrawCommand;
-use crate::shared::shared_math::{Mat4, Vec3};
+use crate::shared::shared_math::{Mat4, Vec2, Vec3};
 
 use super::alerts::AlertState;
 use super::player_camera::camera_plan;
@@ -117,6 +117,7 @@ fn player_esp_settings_apply_atomically() {
                     survivor_esp: Some(true),
                     box_enabled: Some(true),
                     player_distance: Some(true),
+                    health_bar: Some(true),
                     tracer: Some(true),
                     player_max_distance: Some(1_250.0),
                     survivor_color: Some("#57c786".to_string()),
@@ -137,7 +138,7 @@ fn player_esp_settings_apply_atomically() {
     assert!(visuals.survivor_esp);
     assert!(visuals.box_enabled);
     assert!(visuals.player_distance);
-    assert!(visuals.tracer && visuals.tracer_thickness == 2.5);
+    assert!(visuals.health_bar && visuals.tracer && visuals.tracer_thickness == 2.5);
     assert_eq!(visuals.player_max_distance, 1_250.0);
     assert_eq!(visuals.survivor_color, "#57C786");
     assert_eq!(visuals.box_thickness, 2.0);
@@ -158,7 +159,6 @@ fn player_esp_settings_apply_atomically() {
             ..Default::default()
         })
         .unwrap_err();
-
     assert!(error.contains("tracer thickness"));
     assert_eq!(settings.violence_district.visuals, before);
 }
@@ -169,7 +169,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     survivor.key.player_address = 1;
     survivor.character_address = 11;
     survivor.name = "Ada".to_string();
-    survivor.distance = 24.0;
+    (survivor.distance, survivor.health, survivor.max_health) = (24.0, 60.0, 100.0);
     survivor.sequence = 7;
     survivor.updated_at_ms = 1_000;
     survivor.parts.insert(
@@ -231,6 +231,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
         name: true,
         player_distance: true,
         role: true,
+        health_bar: true,
         box_thickness: 2.0,
         text_size: 16.0,
         esp_opacity: 80.0,
@@ -271,17 +272,16 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     settings.killer_esp = false;
     settings.tracer = true;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    let rectangles = frame
-        .commands
-        .iter()
-        .filter(|command| matches!(command, DrawCommand::Rect { .. }))
-        .count();
-    assert_eq!(rectangles, 1);
+    assert_eq!(frame.commands.len(), 8);
+    let DrawCommand::FilledRoundedRect { color, .. } = &frame.commands[2] else {
+        panic!("expected health bar fill");
+    };
+    assert_eq!(*color, [87, 199, 134, 204]);
     assert!(frame.commands.iter().any(|command| matches!(
         command,
         DrawCommand::Line { start, end, color, thickness }
-            if *start == crate::shared::shared_math::Vec2 { x: 400.0, y: 500.0 }
-                && *end == crate::shared::shared_math::Vec2 { x: 400.0, y: 275.0 }
+            if *start == Vec2 { x: 400.0, y: 500.0 }
+                && *end == Vec2 { x: 400.0, y: 275.0 }
                 && (*color, *thickness) == ([87, 199, 134, 204], 1.5)
     )));
 }

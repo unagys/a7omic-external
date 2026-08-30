@@ -181,6 +181,7 @@ export type violence_district_settings = {
     esp: boolean;
     esp_opacity: number;
     full_bright: boolean;
+    health_bar: boolean;
     killer_color: string;
     killer_esp: boolean;
     name: boolean;
@@ -395,6 +396,7 @@ export const __violence_district_defaults: violence_district_settings = {
     esp: false,
     esp_opacity: 100,
     full_bright: false,
+    health_bar: false,
     killer_color: "#E66B61",
     killer_esp: false,
     name: false,

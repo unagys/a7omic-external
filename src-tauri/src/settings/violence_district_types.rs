@@ -9,6 +9,7 @@ pub struct ViolenceDistrictVisualSettings {
     pub box_enabled: bool,
     pub name: bool,
     pub player_distance: bool,
+    pub health_bar: bool,
     pub tracer: bool,
     pub role: bool,
     pub player_max_distance: f32,
@@ -32,6 +33,7 @@ impl Default for ViolenceDistrictVisualSettings {
             box_enabled: false,
             name: false,
             player_distance: false,
+            health_bar: false,
             tracer: false,
             role: false,
             player_max_distance: 1_000.0,
@@ -160,6 +162,7 @@ pub struct ViolenceDistrictVisualPatch {
     pub box_enabled: Option<bool>,
     pub name: Option<bool>,
     pub player_distance: Option<bool>,
+    pub health_bar: Option<bool>,
     pub tracer: Option<bool>,
     pub role: Option<bool>,
     pub player_max_distance: Option<f32>,
@@ -260,6 +263,7 @@ impl ViolenceDistrictSettings {
             set(&mut next.visuals.box_enabled, visuals.box_enabled);
             set(&mut next.visuals.name, visuals.name);
             set(&mut next.visuals.player_distance, visuals.player_distance);
+            set(&mut next.visuals.health_bar, visuals.health_bar);
             set(&mut next.visuals.tracer, visuals.tracer);
             set(&mut next.visuals.role, visuals.role);
             set(

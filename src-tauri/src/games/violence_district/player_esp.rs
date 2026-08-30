@@ -3,7 +3,7 @@ use crate::process::WindowBounds;
 use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
 use crate::settings::ViolenceDistrictVisualSettings;
 use crate::shared::frame::{DrawCommand, RenderFrame};
-use crate::shared::render::{parse_color, push_text, with_alpha};
+use crate::shared::render::{draw_health_bar, parse_color, push_text, with_alpha};
 use crate::shared::shared_math::{Mat4, Vec2};
 
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
@@ -79,6 +79,22 @@ fn draw_player(
     };
     let color = with_alpha(color, opacity(settings.esp_opacity));
 
+    if settings.health_bar
+        && player.health.is_finite()
+        && player.max_health.is_finite()
+        && player.health >= 0.0
+        && player.max_health > 0.0
+        && player.health <= player.max_health
+    {
+        draw_health_bar(
+            &mut frame.commands,
+            min,
+            max,
+            player.health,
+            player.max_health,
+            color,
+        );
+    }
     if settings.tracer {
         frame.commands.push(DrawCommand::Line {
             start: Vec2 {
