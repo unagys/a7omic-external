@@ -53,7 +53,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         *last_player_mods = active.restore_player_mods();
         *last_fastflags = active.restore_fastflags();
         *active_fastflags = FastFlagSettings::default();
-        let _ = app.emit("app://player-mods-state", &last_player_mods);
+        emit_player_mods(app, last_player_mods);
         let _ = app.emit("app://fastflags-state", &last_fastflags);
         if let Some(error) = visual_error {
             state.update(|current| {
@@ -124,7 +124,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             || now.duration_since(*last_player_mods_emit) >= Duration::from_millis(250)
         {
             *last_player_mods_emit = now;
-            let _ = app.emit("app://player-mods-state", &last_player_mods);
+            emit_player_mods(app, last_player_mods);
         }
     }
     let profile_fastflags = active_game
@@ -138,7 +138,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             *last_player_mods = active.restore_player_mods();
             *last_fastflags = active.restore_fastflags();
             *active_fastflags = FastFlagSettings::default();
-            let _ = app.emit("app://player-mods-state", &last_player_mods);
+            emit_player_mods(app, last_player_mods);
             let _ = app.emit("app://fastflags-state", &last_fastflags);
             return false;
         }

@@ -28,6 +28,23 @@ function state(): app_state {
     connection: "searching",
     error: null,
     menu_open: true,
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "idle",
     selected_game: null,

@@ -65,6 +65,10 @@ impl PlayerModsEngine {
         jump: PlayerJump,
         due: bool,
     ) {
+        if due {
+            self.state.jump_applied = false;
+            self.state.jump_power_applied = false;
+        }
         match jump {
             PlayerJump::Disabled if self.previous_jump != PlayerJump::Disabled => {
                 self.restore_jump(process);
@@ -104,6 +108,7 @@ impl PlayerModsEngine {
             1,
         );
         let applied = self.record(selector);
+        self.state.jump_applied = applied;
         self.state.jump_power_applied = applied;
         applied
     }
@@ -131,7 +136,9 @@ impl PlayerModsEngine {
             addresses.humanoid + offsets::humanoid::USE_JUMP_POWER,
             0,
         );
-        self.record(selector)
+        let applied = self.record(selector);
+        self.state.jump_applied = applied;
+        applied
     }
 
     fn restore_jump(&mut self, process: &dyn ProcessMemory) -> bool {

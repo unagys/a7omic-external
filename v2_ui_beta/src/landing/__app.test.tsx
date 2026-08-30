@@ -22,6 +22,23 @@ function backend_state(menu_open = true): app_state {
     connection: "attached",
     error: null,
     menu_open,
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "active",
     selected_game: "universal",

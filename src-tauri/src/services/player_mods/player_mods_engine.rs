@@ -16,6 +16,10 @@ impl PlayerModsEngine {
     ) -> PlayerModsStateDto {
         let previous_state = self.state.clone();
         let demand = mod_demand(settings, &self.last_settings, self.last_verify, now);
+        let requested_jump = PlayerJumpMode::from(settings.jump);
+        let retain_jump = !demand.static_due
+            && previous_state.requested_jump == requested_jump
+            && previous_state.jump_applied;
         self.state = PlayerModsStateDto {
             status: if foreground {
                 "ready".to_string()
@@ -23,12 +27,16 @@ impl PlayerModsEngine {
                 "background".to_string()
             },
             foreground,
+            requested_jump,
+            jump_applied: retain_jump,
+            jump_power_applied: retain_jump && requested_jump == PlayerJumpMode::Power,
             updated_at_ms: unix_ms(),
             ..Default::default()
         };
         if !foreground {
             self.restore(process);
             self.state.foreground = false;
+            self.state.requested_jump = requested_jump;
             return self.state();
         }
         let needs_update = settings.walkspeed_enabled

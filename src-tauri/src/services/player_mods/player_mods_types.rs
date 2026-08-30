@@ -8,10 +8,31 @@ pub struct MovementKeys {
     pub down: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerJumpMode {
+    #[default]
+    Disabled,
+    Power,
+    Height,
+}
+
+impl From<PlayerJump> for PlayerJumpMode {
+    fn from(jump: PlayerJump) -> Self {
+        match jump {
+            PlayerJump::Disabled => Self::Disabled,
+            PlayerJump::Power(_) => Self::Power,
+            PlayerJump::Height(_) => Self::Height,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct PlayerModsStateDto {
     pub status: String,
     pub foreground: bool,
+    pub requested_jump: PlayerJumpMode,
+    pub jump_applied: bool,
     pub walkspeed_applied: bool,
     pub jump_power_applied: bool,
     pub camera_fov_applied: bool,
