@@ -1,5 +1,7 @@
 #[path = "violence_district/alerts.rs"]
 mod alerts;
+#[path = "violence_district/player_camera.rs"]
+mod player_camera;
 #[path = "violence_district/player_esp.rs"]
 mod player_esp;
 #[allow(dead_code)]
@@ -34,6 +36,7 @@ use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
 use self::alerts::AlertState;
+use self::player_camera::PlayerCamera;
 use self::visual_plan::{ViolenceDistrictVisualSettings, settings_from_app};
 use self::visuals::ViolenceDistrictVisuals;
 use self::world_observer::WorldObserver;
@@ -43,6 +46,7 @@ const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 #[derive(Default)]
 pub(crate) struct Runtime {
     alerts: AlertState,
+    player_camera: PlayerCamera,
     visuals: ViolenceDistrictVisuals,
     world_observer: Option<WorldObserver>,
     requested_visuals: Option<ViolenceDistrictVisualSettings>,
@@ -113,6 +117,9 @@ impl GameRuntime for Runtime {
         settings: &AppSettings,
         now: Instant,
     ) -> Result<(), String> {
+        self.player_camera
+            .update(host, settings.violence_district.player, now)?;
+
         let requested = settings_from_app(settings);
         let changed = self.requested_visuals != Some(requested);
         let refresh_due = self
@@ -136,10 +143,16 @@ impl GameRuntime for Runtime {
 
     fn restore_modifiers(&mut self, host: &mut dyn GameModifierHost) -> Result<(), String> {
         self.alerts.clear();
-        self.visuals.restore(host.process())?;
+        let results = [
+            self.player_camera.restore(host.process()),
+            self.visuals.restore(host.process()),
+        ];
         self.requested_visuals = None;
         self.last_visual_attempt = None;
-        Ok(())
+        results
+            .into_iter()
+            .find_map(Result::err)
+            .map_or(Ok(()), Err)
     }
 
     fn render(

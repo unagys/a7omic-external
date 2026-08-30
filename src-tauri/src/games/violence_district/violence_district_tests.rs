@@ -12,6 +12,7 @@ use crate::shared::frame::DrawCommand;
 use crate::shared::shared_math::{Mat4, Vec3};
 
 use super::alerts::AlertState;
+use super::player_camera::camera_plan;
 use super::player_esp::build_frame;
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
 
@@ -78,7 +79,7 @@ fn detects_only_known_violence_district_teams() {
 }
 
 #[test]
-fn player_modifiers_expose_only_walk_speed_and_fov() {
+fn supported_player_modifiers_have_exact_contracts() {
     let mut settings = AppSettings::default();
     settings.violence_district.player.walk_speed = true;
     settings.violence_district.player.speed = 48.0;
@@ -94,6 +95,14 @@ fn player_modifiers_expose_only_walk_speed_and_fov() {
     assert_eq!(modifiers.camera_fov_degrees, 82.0);
     assert!(!modifiers.jump_power_enabled);
     assert_eq!(modifiers.jump_power, 50.0);
+
+    settings.violence_district.player.third_person = true;
+    settings.violence_district.player.no_camera_shake = true;
+    let camera = camera_plan(settings.violence_district.player);
+    assert_eq!(camera.min_zoom, Some(8.0));
+    assert_eq!(camera.max_zoom, Some(30.0));
+    assert_eq!(camera.camera_mode, Some(0));
+    assert_eq!(camera.camera_offset, Some(Vec3::default()));
 }
 
 #[test]
