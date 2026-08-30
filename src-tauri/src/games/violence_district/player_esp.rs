@@ -3,7 +3,9 @@ use crate::process::WindowBounds;
 use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
 use crate::settings::ViolenceDistrictVisualSettings;
 use crate::shared::frame::{DrawCommand, RenderFrame};
-use crate::shared::render::{draw_health_bar, draw_skeleton, parse_color, push_text, with_alpha};
+use crate::shared::render::{
+    draw_health_bar, draw_skeleton, parse_color, push_text_with_outline, with_alpha,
+};
 use crate::shared::shared_math::{Mat4, Vec2};
 
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
@@ -134,7 +136,7 @@ fn draw_labels(
 ) {
     let center = (min.x + max.x) * 0.5;
     if settings.name {
-        push_text(
+        push_text_with_outline(
             &mut frame.commands,
             Vec2 {
                 x: center,
@@ -144,6 +146,7 @@ fn draw_labels(
             color,
             true,
             settings.text_size,
+            settings.text_outline,
         );
     }
 
@@ -158,7 +161,7 @@ fn draw_labels(
     .flatten()
     {
         line += settings.text_size + 2.0;
-        push_text(
+        push_text_with_outline(
             &mut frame.commands,
             Vec2 {
                 x: center,
@@ -168,6 +171,7 @@ fn draw_labels(
             color,
             true,
             settings.text_size,
+            settings.text_outline,
         );
     }
 }

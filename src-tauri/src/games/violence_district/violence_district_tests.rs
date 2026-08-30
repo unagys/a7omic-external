@@ -109,6 +109,7 @@ fn supported_player_modifiers_have_exact_contracts() {
 #[test]
 fn player_esp_settings_apply_atomically() {
     let mut settings = AppSettings::default();
+    assert!(settings.violence_district.visuals.text_outline);
 
     settings
         .apply(crate::settings::SettingsPatch {
@@ -126,6 +127,7 @@ fn player_esp_settings_apply_atomically() {
                     box_thickness: Some(2.0),
                     tracer_thickness: Some(2.5),
                     text_size: Some(16.0),
+                    text_outline: Some(false),
                     esp_opacity: Some(80.0),
                     ..Default::default()
                 }),
@@ -145,6 +147,7 @@ fn player_esp_settings_apply_atomically() {
     assert_eq!(visuals.survivor_color, "#57C786");
     assert_eq!(visuals.box_thickness, 2.0);
     assert_eq!(visuals.text_size, 16.0);
+    assert!(!visuals.text_outline);
     assert_eq!(visuals.esp_opacity, 80.0);
 
     let before = visuals.clone();
@@ -260,13 +263,14 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     for text in ["Ada", "Survivor", "24 studs", "Killer"] {
         assert!(frame.commands.iter().any(|command| matches!(
             command,
-            DrawCommand::TextLine { segments, size, .. }
-                if *size == 16.0 && segments[0].text == text
+            DrawCommand::TextLine { segments, size, outline, .. }
+                if *size == 16.0 && *outline && segments[0].text == text
         )));
     }
 
     settings.killer_esp = false;
     settings.tracer = true;
+    settings.text_outline = false;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
     assert_eq!(frame.commands.len(), 9);
     let DrawCommand::FilledRoundedRect { color, .. } = &frame.commands[2] else {
@@ -285,6 +289,12 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
                 && *end == Vec2 { x: 400.0, y: 275.0 }
                 && (*color, *thickness) == ([87, 199, 134, 204], 1.5)
     )));
+    assert!(
+        frame
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::TextLine { outline: false, .. }))
+    );
 }
 
 #[test]

@@ -193,6 +193,7 @@ export type violence_district_settings = {
     skeleton: boolean;
     survivor_color: string;
     survivor_esp: boolean;
+    text_outline: boolean;
     text_size: number;
     tracer: boolean;
     tracer_thickness: number;
@@ -409,6 +410,7 @@ export const __violence_district_defaults: violence_district_settings = {
     skeleton: false,
     survivor_color: "#57C786",
     survivor_esp: false,
+    text_outline: true,
     text_size: 14,
     tracer: false,
     tracer_thickness: 1.5,

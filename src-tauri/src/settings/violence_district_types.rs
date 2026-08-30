@@ -19,6 +19,7 @@ pub struct ViolenceDistrictVisualSettings {
     pub box_thickness: f32,
     pub tracer_thickness: f32,
     pub text_size: f32,
+    pub text_outline: bool,
     pub esp_opacity: f32,
     pub full_bright: bool,
     pub no_fog: bool,
@@ -44,6 +45,7 @@ impl Default for ViolenceDistrictVisualSettings {
             box_thickness: 1.5,
             tracer_thickness: 1.5,
             text_size: 14.0,
+            text_outline: true,
             esp_opacity: 100.0,
             full_bright: false,
             no_fog: false,
@@ -174,6 +176,7 @@ pub struct ViolenceDistrictVisualPatch {
     pub box_thickness: Option<f32>,
     pub tracer_thickness: Option<f32>,
     pub text_size: Option<f32>,
+    pub text_outline: Option<bool>,
     pub esp_opacity: Option<f32>,
     pub full_bright: Option<bool>,
     pub no_fog: Option<bool>,
@@ -279,6 +282,7 @@ impl ViolenceDistrictSettings {
             set(&mut next.visuals.box_thickness, visuals.box_thickness);
             set(&mut next.visuals.tracer_thickness, visuals.tracer_thickness);
             set(&mut next.visuals.text_size, visuals.text_size);
+            set(&mut next.visuals.text_outline, visuals.text_outline);
             set(&mut next.visuals.esp_opacity, visuals.esp_opacity);
             set(&mut next.visuals.full_bright, visuals.full_bright);
             set(&mut next.visuals.no_fog, visuals.no_fog);
