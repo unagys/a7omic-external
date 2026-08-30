@@ -91,12 +91,14 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
   const __mode                                  = get_runtime_mode();
   const [settings, set_settings]                = useState<universal_esp_settings>(__universal_defaults.esp);
   const [notice, set_notice]                    = useState<notice_state | null>(null);
+  const [settings_ready, set_settings_ready]    = useState(__mode === "template");
   const [preview_host, set_preview_host]        = useState<HTMLElement | null>(null);
   const __settings_ref                          = useRef(settings);
   const __revision_ref                          = useRef(0);
   const __dirty_ref                             = useRef(false);
   const __slider_patch_ref                      = useRef<universal_patch>({});
   const __slider_timer_ref                      = useRef<number | null>(null);
+  const __active_ref                            = useRef(true);
   const __reload_ref                            = useRef<() => Promise<void>>(async () => undefined);
   const __sender_ref                            = useRef<ReturnType<typeof create_patch_sender<universal_app_state>> | null>(null);
 
@@ -126,10 +128,16 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
         set_settings(__state.settings.universal.esp);
 
       }
+      set_settings_ready(true);
       set_notice(null);
 
     } catch (error) {
 
+      if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+      __dirty_ref.current        = false;
+      __slider_patch_ref.current = {};
+      __slider_timer_ref.current = null;
+      set_settings_ready(false);
       set_notice({
 
         description: error_text(error),
@@ -151,7 +159,7 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
 
         on_error: (error, revision) => {
 
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
+          if (!__active_ref.current || revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
 
           __dirty_ref.current = false;
           const __save_notice = {
@@ -166,7 +174,7 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
         },
         on_success: (state, revision) => {
 
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
+          if (!__active_ref.current || revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
 
           __dirty_ref.current    = false;
           __settings_ref.current = state.settings.universal.esp;
@@ -197,6 +205,7 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
 
         __settings_ref.current = event.payload.settings.universal.esp;
         set_settings(event.payload.settings.universal.esp);
+        set_settings_ready(true);
 
       }).then((unlisten) => __unlisten.push(unlisten));
 
@@ -218,11 +227,23 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
 
   useEffect(() => () => {
 
-    if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+    if (__slider_timer_ref.current !== null) {
+
+      window.clearTimeout(__slider_timer_ref.current);
+      __slider_timer_ref.current = null;
+      __sender_ref.current?.enqueue(__slider_patch_ref.current, __revision_ref.current);
+      __slider_patch_ref.current = {};
+
+    }
+    __active_ref.current = false;
 
   }, []);
 
+  const __controls_ready = __mode === "template" || settings_ready;
+
   function save(values: Partial<universal_esp_settings>, delayed = false) {
+
+    if (!__controls_ready) return;
 
     const __revision = ++__revision_ref.current;
     const __next     = { ...__settings_ref.current, ...values };
@@ -274,6 +295,7 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
         <AnimatePresence>
           {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice(null)} title={notice.title} tone="warning" />}
         </AnimatePresence>
+        <fieldset aria-label="Universal visual controls" className="contents" disabled={!__controls_ready}>
         <__SettingsGroup label="General">
           <__Card>
             <__SettingRow description="Show the player overlay in Roblox." label="Enabled"><__Toggle checked={settings.enabled} label="ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
@@ -315,6 +337,15 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
           </__Card>
         </__SettingsGroup>
 
+        <__SettingsGroup label="Advanced Player ESP">
+          <__Card>
+            <__SettingRow description="Draw the tracked avatar rig." label="Skeleton"><__Toggle checked={settings.skeleton} label="Player skeleton" on_change={(skeleton) => save({ skeleton })} /></__SettingRow>
+            <__SettingRow description="Draw a line from the screen edge to each player." label="Tracers"><__Toggle checked={settings.tracers} label="Player tracers" on_change={(tracers) => save({ tracers })} /></__SettingRow>
+            <__SettingRow description="Point toward players outside the viewport." label="Off-screen Indicator"><__Toggle checked={settings.indicator} label="Player offscreen indicator" on_change={(indicator) => save({ indicator })} /></__SettingRow>
+            <__SettingRow description="Include detected bot characters." label="Render Bots"><__Toggle checked={settings.render_bots} label="ESP render bots" on_change={(render_bots) => save({ render_bots })} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+
         <__SettingsGroup label="Appearance">
           <__Card>
             <__SettingRow label="ESP Color"><__ColorPicker label="ESP color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
@@ -323,6 +354,7 @@ export function __UniversalVisuals({ preview_host_id }: { preview_host_id: strin
             <__SettingRow label="Health Color"><__ColorPicker disabled={!settings.health_bar} label="Player health color" on_change={(health_bar_color) => save({ health_bar_color })} value={settings.health_bar_color} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
+        </fieldset>
       </div>
       {preview_host ? createPortal(
 

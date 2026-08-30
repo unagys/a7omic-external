@@ -1,0 +1,171 @@
+use std::sync::Mutex;
+
+use crate::games::game_runtime::{GameModifierHost, GameRuntime};
+use crate::process::{ProcessError, ProcessIo, ProcessWrite, TargetProcess, read_value};
+use crate::settings::{
+    AppSettings, UniversalFogSettings, UniversalWorldColorSettings, UniversalWorldValueSettings,
+};
+
+use super::*;
+
+const __TEST_LIGHTING: usize = 0x100;
+
+struct FakeMemory {
+    bytes: Mutex<Vec<u8>>,
+    fail_once: Mutex<Option<usize>>,
+}
+
+impl FakeMemory {
+    fn new(size: usize) -> Self {
+        Self {
+            bytes: Mutex::new(vec![0; size]),
+            fail_once: Mutex::new(None),
+        }
+    }
+
+    fn set<T: Pod>(&self, address: usize, value: T) {
+        let bytes = bytemuck::bytes_of(&value);
+        self.bytes.lock().unwrap()[address..address + bytes.len()].copy_from_slice(bytes);
+    }
+}
+
+impl ProcessIo for FakeMemory {
+    fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
+        let bytes = self.bytes.lock().unwrap();
+        let Some(source) = bytes.get(address..address + buffer.len()) else {
+            return Err(ProcessError::PartialTransfer {
+                address,
+                actual: 0,
+                expected: buffer.len(),
+            });
+        };
+        buffer.copy_from_slice(source);
+        Ok(())
+    }
+}
+
+impl ProcessWrite for FakeMemory {
+    fn write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
+        {
+            let mut fail_once = self.fail_once.lock().unwrap();
+            if *fail_once == Some(address) {
+                *fail_once = None;
+                return Err(ProcessError::WriteUnavailable);
+            }
+        }
+        let mut bytes = self.bytes.lock().unwrap();
+        let Some(target) = bytes.get_mut(address..address + buffer.len()) else {
+            return Err(ProcessError::PartialTransfer {
+                address,
+                actual: 0,
+                expected: buffer.len(),
+            });
+        };
+        target.copy_from_slice(buffer);
+        Ok(())
+    }
+}
+
+impl GameModifierHost for FakeMemory {
+    fn process(&self) -> &dyn ProcessMemory {
+        self
+    }
+
+    fn data_model(&self) -> usize {
+        0x80
+    }
+
+    fn lighting(&self) -> usize {
+        __TEST_LIGHTING
+    }
+
+    fn workspace(&self) -> usize {
+        0
+    }
+
+    fn clone_reader(&self) -> Result<TargetProcess, String> {
+        Err("test host has no process reader".to_string())
+    }
+}
+
+fn settings() -> UniversalWorldSettings {
+    UniversalWorldSettings {
+        time: UniversalWorldValueSettings {
+            enabled: true,
+            value: 18.0,
+        },
+        brightness: UniversalWorldValueSettings {
+            enabled: true,
+            value: 4.0,
+        },
+        ambient: UniversalWorldColorSettings {
+            enabled: true,
+            color: "#336699".to_string(),
+        },
+        fog: UniversalFogSettings {
+            enabled: true,
+            start: 25.0,
+            end: 500.0,
+        },
+    }
+}
+
+fn control(memory: &FakeMemory, lighting: usize) -> WorldControls {
+    memory.set(lighting + offsets::lighting::CLOCK_TIME, 12.0_f32);
+    memory.set(lighting + offsets::lighting::BRIGHTNESS, 2.0_f32);
+    memory.set(lighting + offsets::lighting::AMBIENT, [0.5_f32; 3]);
+    memory.set(lighting + offsets::lighting::FOG_START, 0.0_f32);
+    memory.set(lighting + offsets::lighting::FOG_END, 1_000.0_f32);
+    WorldControls {
+        lighting,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn menu_path_applies_read_back_and_restores_the_original_world() {
+    let mut memory = FakeMemory::new(0x1000);
+    let mut runtime = crate::games::universal::Runtime::default();
+    runtime.world_controls = control(&memory, __TEST_LIGHTING);
+    let mut app_settings = AppSettings::default();
+    app_settings.universal.world = settings();
+
+    runtime
+        .update_menu_modifiers(&mut memory, &app_settings, Instant::now())
+        .unwrap();
+    assert_eq!(
+        read_value::<f32>(&memory, __TEST_LIGHTING + offsets::lighting::CLOCK_TIME,).unwrap(),
+        18.0
+    );
+    assert_eq!(
+        read_value::<[f32; 3]>(&memory, __TEST_LIGHTING + offsets::lighting::AMBIENT,).unwrap(),
+        [0.2, 0.4, 0.6]
+    );
+    runtime.restore_modifiers(&mut memory).unwrap();
+    assert_eq!(
+        read_value::<f32>(&memory, __TEST_LIGHTING + offsets::lighting::BRIGHTNESS,).unwrap(),
+        2.0
+    );
+    assert_eq!(
+        read_value::<f32>(&memory, __TEST_LIGHTING + offsets::lighting::FOG_END).unwrap(),
+        1_000.0
+    );
+}
+
+#[test]
+fn partial_write_failure_rolls_back_every_captured_value() {
+    let memory = FakeMemory::new(0x1000);
+    let lighting = 0x100;
+    let mut control = control(&memory, lighting);
+    *memory.fail_once.lock().unwrap() = Some(lighting + offsets::lighting::BRIGHTNESS);
+
+    assert!(control.apply_with_rollback(&memory, &settings()).is_err());
+    assert_eq!(
+        read_value::<f32>(&memory, lighting + offsets::lighting::CLOCK_TIME).unwrap(),
+        12.0
+    );
+    assert_eq!(
+        read_value::<f32>(&memory, lighting + offsets::lighting::BRIGHTNESS).unwrap(),
+        2.0
+    );
+}

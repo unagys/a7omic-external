@@ -895,4 +895,48 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn blocked_input_drops_pending_down_and_replays_only_safe_release() {
+        let reasons = [
+            CombatDropReason::FocusLost,
+            CombatDropReason::AuthenticationLost,
+            CombatDropReason::InputBlocked,
+            CombatDropReason::MenuOpen,
+            CombatDropReason::InvalidProcess,
+        ];
+
+        for reason in reasons {
+            let mut dispatcher = CombatDispatcher::default();
+            dispatcher
+                .pending_events
+                .extend([PhysicalButtonEvent::Down, PhysicalButtonEvent::Up]);
+            let mut backend = FakeBackend::default();
+            let blocked = frame(&[PhysicalButtonEvent::Down]);
+
+            dispatcher.dispatch(
+                &CombatDecision {
+                    drop_reason: Some(reason),
+                    ..Default::default()
+                },
+                &blocked,
+                &UniversalCombatSettingsV2::default(),
+                &mut backend,
+            );
+
+            let mut recovered = blocked.clone();
+            recovered.frame_id = 2;
+            recovered.physical_events = Arc::from([]);
+            dispatcher.dispatch(
+                &CombatDecision::default(),
+                &recovered,
+                &UniversalCombatSettingsV2::default(),
+                &mut backend,
+            );
+
+            assert!(!backend.operations.contains(&Operation::Button(true)));
+            assert_eq!(backend.operations, vec![Operation::Button(false)]);
+            assert!(dispatcher.pending_events.is_empty());
+        }
+    }
 }

@@ -186,11 +186,15 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
   const [settings, set_settings]                = useState<universal_settings>(__universal_defaults);
   const [runtime, set_runtime]                  = useState<universal_state>(__runtime_default);
   const [notice, set_notice]                    = useState<notice_state | null>(null);
+  const [runtime_error, set_runtime_error]      = useState<notice_state | null>(null);
+  const [settings_ready, set_settings_ready]    = useState(__mode === "template");
+  const [runtime_ready, set_runtime_ready]      = useState(__mode === "template");
   const __settings_ref                          = useRef(settings);
   const __revision_ref                          = useRef(0);
   const __dirty_ref                             = useRef(false);
   const __slider_patch_ref                      = useRef<universal_patch>({});
   const __slider_timer_ref                      = useRef<number | null>(null);
+  const __active_ref                            = useRef(true);
   const __reload_ref                            = useRef<() => Promise<void>>(async () => undefined);
   const __sender_ref                            = useRef<ReturnType<typeof create_patch_sender<universal_app_state>> | null>(null);
 
@@ -215,10 +219,16 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
         set_settings(__next);
 
       }
+      set_settings_ready(true);
       set_notice(null);
 
     } catch (error) {
 
+      if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+      __dirty_ref.current        = false;
+      __slider_patch_ref.current = {};
+      __slider_timer_ref.current = null;
+      set_settings_ready(false);
       set_notice({ description: error_text(error), title: "Combat settings could not be loaded", tone: "warning" });
 
     }
@@ -235,7 +245,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
         on_error: (error, revision) => {
 
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
+          if (!__active_ref.current || revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
           __dirty_ref.current = false;
           const __save_notice = { description: error_text(error), title: "Combat settings were not saved", tone: "warning" as const };
 
@@ -244,7 +254,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
         },
         on_success: (state, revision) => {
 
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
+          if (!__active_ref.current || revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
           const __next           = normalized_settings(state.settings.universal);
 
           __dirty_ref.current    = false;
@@ -274,11 +284,26 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
         const __state = await invoke_backend<universal_state>("get_universal_state");
 
-        if (__active) set_runtime({ ...__runtime_default, ...__state });
+        if (__active) {
+
+          set_runtime({ ...__runtime_default, ...__state });
+          set_runtime_error(null);
+          set_runtime_ready(true);
+
+        }
 
       } catch (error) {
 
-        if (__active) set_notice({ description: error_text(error), title: "Universal runtime is unavailable", tone: "warning" });
+        if (__active) {
+
+          if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+          __dirty_ref.current        = false;
+          __slider_patch_ref.current = {};
+          __slider_timer_ref.current = null;
+          set_runtime_error({ description: error_text(error), title: "Universal runtime is unavailable", tone: "warning" });
+          set_runtime_ready(false);
+
+        }
 
       }
 
@@ -293,11 +318,18 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
         __settings_ref.current = __next;
         set_settings(__next);
+        set_settings_ready(true);
 
       }).then((unlisten) => __unlisten.push(unlisten));
       void listen<universal_state>("app://universal-state", (event) => {
 
-        if (__active) set_runtime({ ...__runtime_default, ...event.payload });
+        if (__active) {
+
+          set_runtime({ ...__runtime_default, ...event.payload });
+          set_runtime_error(null);
+          set_runtime_ready(true);
+
+        }
 
       }).then((unlisten) => __unlisten.push(unlisten));
 
@@ -326,11 +358,23 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
   useEffect(() => () => {
 
-    if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+    if (__slider_timer_ref.current !== null) {
+
+      window.clearTimeout(__slider_timer_ref.current);
+      __slider_timer_ref.current = null;
+      __sender_ref.current?.enqueue(__slider_patch_ref.current, __revision_ref.current);
+      __slider_patch_ref.current = {};
+
+    }
+    __active_ref.current = false;
 
   }, []);
 
+  const __controls_ready = __mode === "template" || (settings_ready && runtime_ready);
+
   function save_combat(values: universal_patch, delayed = false) {
+
+    if (!__controls_ready) return;
 
     const __revision = ++__revision_ref.current;
     const __combat   = merge_patch(__settings_ref.current.combat_v2 as unknown as universal_patch, values) as unknown as universal_combat_v2_settings;
@@ -423,19 +467,37 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
   function set_aimbot_enabled(enabled: boolean) {
 
-    save_combat({ aimbot: { binding: { enabled } }, ...(enabled ? { runtime_mode: "v2" } : {}) });
+    save_aimbot_binding({ enabled });
+
+  }
+
+  function save_aimbot_binding(values: universal_patch) {
+
+    save_combat({ aimbot: { binding: values }, runtime_mode: "v2" });
 
   }
 
   function set_silent_enabled(enabled: boolean) {
 
-    save_combat({ silent: { binding: { enabled } }, ...(enabled ? { runtime_mode: "v2" } : {}) });
+    save_silent_binding({ enabled });
+
+  }
+
+  function save_silent_binding(values: universal_patch) {
+
+    save_combat({ runtime_mode: "v2", silent: { binding: values } });
 
   }
 
   function set_trigger_enabled(enabled: boolean) {
 
-    save_combat({ trigger: { binding: { enabled } }, ...(enabled ? { runtime_mode: "v2" } : {}) });
+    save_trigger_binding({ enabled });
+
+  }
+
+  function save_trigger_binding(values: universal_patch) {
+
+    save_combat({ runtime_mode: "v2", trigger: { binding: values } });
 
   }
 
@@ -445,7 +507,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
   const __trigger            = __combat.trigger;
   const __capabilities       = runtime.combat_v2_capabilities;
   const __runtime_notice     = runtime.silent_aim_restore_error === null ? null : { description: runtime.silent_aim_restore_error, title: "Silent Aim restore stopped", tone: "warning" as const };
-  const __notice             = notice ?? __runtime_notice;
+  const __notice             = runtime_error ?? notice ?? __runtime_notice;
   const __camera_disabled    = [__output_labels.camera_smooth, __output_labels.camera_snap];
   const __camera_ready       = __capabilities.camera_read && __capabilities.camera_write;
   const __output_disabled    = [...(__capabilities.relative_mouse ? [] : [__output_labels.mouse_relative]), ...(__camera_ready ? [] : __camera_disabled)];
@@ -461,13 +523,19 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
 
     <div className="flex w-full flex-col gap-6" data-layout="grouped-rows">
       <AnimatePresence>
-        {__notice && <__Notice description={__notice.description} key={__notice.title} on_close={() => set_notice(null)} title={__notice.title} tone={__notice.tone} />}
+        {__notice && <__Notice description={__notice.description} key={__notice.title} on_close={() => {
+
+          set_notice(null);
+          set_runtime_error(null);
+
+        }} title={__notice.title} tone={__notice.tone} />}
       </AnimatePresence>
 
+      <fieldset aria-label="Universal combat controls" className="contents" disabled={!__controls_ready}>
       {page === "universal_aimbot" && <>
         <__SettingsGroup label="Aimbot">
           <__Card>
-            <__BindingRow binding={__aim.binding} feature="Aimbot" on_enabled={set_aimbot_enabled} on_keybind={(keybind) => save_aimbot({ binding: { keybind } })} on_mode={(mode) => save_aimbot({ binding: { mode } })} />
+            <__BindingRow binding={__aim.binding} feature="Aimbot" on_enabled={set_aimbot_enabled} on_keybind={(keybind) => save_aimbot_binding({ keybind })} on_mode={(mode) => save_aimbot_binding({ mode })} />
             <__SettingRow description="Sets aim method, smoothing, and prediction together." label="Profile"><__Select disabled_options={__preset_disabled} label="Aimbot profile" on_change={(value) => apply_preset(option_value(__preset_labels, value, "legit_mouse"))} option_reasons={__preset_reasons} options={Object.values(__preset_labels)} /></__SettingRow>
             <__SettingRow label="Aim Method"><__Select disabled_options={__output_disabled} label="Aimbot aim method" on_change={(value) => save_aimbot({ output: { mode: option_value(__output_labels, value, "mouse_relative") } })} option_reasons={{ [__output_labels.mouse_relative]: "Mouse input is unavailable", [__output_labels.camera_smooth]: "Camera access is unavailable", [__output_labels.camera_snap]: "Camera access is unavailable" }} options={Object.values(__output_labels)} value={__output_labels[__aim.output.mode]} /></__SettingRow>
             <__SettingRow label="Target Part"><__Select label="Aimbot target part" on_change={(value) => save_aimbot({ targeting: { fixed_part: option_value(__fixed_part_labels, value, "head"), hit_part_mode: "fixed" } })} options={Object.values(__fixed_part_labels)} value={__part_labels[__aim.targeting.fixed_part]} /></__SettingRow>
@@ -496,7 +564,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
       {page === "universal_silent_aim" && <>
         <__SettingsGroup label="Silent Aim">
           <__Card>
-            <__BindingRow binding={__silent.binding} feature="Silent Aim" on_enabled={set_silent_enabled} on_keybind={(keybind) => save_silent({ binding: { keybind } })} on_mode={(mode) => save_silent({ binding: { mode } })} />
+            <__BindingRow binding={__silent.binding} feature="Silent Aim" on_enabled={set_silent_enabled} on_keybind={(keybind) => save_silent_binding({ keybind })} on_mode={(mode) => save_silent_binding({ mode })} />
             <__SettingRow label="Target Part"><__Select label="Silent Aim target part" on_change={(value) => save_silent({ targeting: { fixed_part: option_value(__fixed_part_labels, value, "head"), hit_part_mode: "fixed" } })} options={Object.values(__fixed_part_labels)} value={__part_labels[__silent.targeting.fixed_part]} /></__SettingRow>
             <__SettingRow label="Team Check"><__Toggle checked={__silent.targeting.team_check} label="Silent Aim team check" on_change={(team_check) => save_silent({ targeting: { team_check } })} /></__SettingRow>
             <__SettingRow description="Ignore targets behind walls." label="Visible Check"><__Toggle checked={__silent.targeting.wallcheck} label="Silent Aim visible check" on_change={(wallcheck) => save_silent({ targeting: { wallcheck } })} /></__SettingRow>
@@ -516,7 +584,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
       {page === "universal_trigger_bot" && <>
         <__SettingsGroup label="Trigger Bot">
           <__Card>
-            <__BindingRow binding={__trigger.binding} feature="Trigger Bot" on_enabled={set_trigger_enabled} on_keybind={(keybind) => save_trigger({ binding: { keybind } })} on_mode={(mode) => save_trigger({ binding: { mode } })} />
+            <__BindingRow binding={__trigger.binding} feature="Trigger Bot" on_enabled={set_trigger_enabled} on_keybind={(keybind) => save_trigger_binding({ keybind })} on_mode={(mode) => save_trigger_binding({ mode })} />
             <__SettingRow label="Target Part"><__Select label="Trigger Bot target part" on_change={(value) => save_trigger({ targeting: { fixed_part: option_value(__fixed_part_labels, value, "head"), hit_part_mode: "fixed" } })} options={Object.values(__fixed_part_labels)} value={__part_labels[__trigger.targeting.fixed_part]} /></__SettingRow>
             <__SettingRow label="Hit Area"><__Select label="Trigger Bot hit area" on_change={(value) => save_trigger({ hit_test: option_value(__hit_test_labels, value, "selected_part") })} options={Object.values(__hit_test_labels)} value={__hit_test_labels[__trigger.hit_test]} /></__SettingRow>
             <__SettingRow label="Team Check"><__Toggle checked={__trigger.targeting.team_check} label="Trigger Bot team check" on_change={(team_check) => save_trigger({ targeting: { team_check } })} /></__SettingRow>
@@ -539,6 +607,7 @@ export function __UniversalCombat({ page = "universal_aimbot" }: { page?: univer
           </__Card>
         </__SettingsGroup>
       </>}
+      </fieldset>
     </div>
 
   );

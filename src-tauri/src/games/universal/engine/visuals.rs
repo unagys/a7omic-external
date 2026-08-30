@@ -117,6 +117,7 @@ pub(crate) fn build_runtime_frame(
     process: &TargetProcess,
     render_engine: usize,
     players: &[PlayerData],
+    player_roster_status: crate::services::players::PlayerRosterStatus,
     local_preview: Option<&PlayerData>,
     settings: &UniversalSettings,
     ability_esp: &crate::settings::BladeBallEspSettings,
@@ -159,6 +160,7 @@ pub(crate) fn build_runtime_frame(
     crate::games::bladeball::ability_esp::draw_frame(
         &mut frame,
         players,
+        player_roster_status,
         matrix,
         bounds,
         ability_esp,
