@@ -70,6 +70,17 @@ pub(crate) fn draw_skeleton(
     bounds: WindowBounds,
     color: [u8; 4],
 ) {
+    draw_skeleton_with_thickness(commands, player, matrix, bounds, color, 1.0);
+}
+
+pub(crate) fn draw_skeleton_with_thickness(
+    commands: &mut Vec<DrawCommand>,
+    player: &PlayerSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    color: [u8; 4],
+    thickness: f32,
+) {
     const BONES: &[(&str, &str)] = &[
         ("Head", "UpperTorso"),
         ("UpperTorso", "LowerTorso"),
@@ -106,7 +117,7 @@ pub(crate) fn draw_skeleton(
             start: from,
             end: to,
             color,
-            thickness: 1.0,
+            thickness,
         });
     }
 }
