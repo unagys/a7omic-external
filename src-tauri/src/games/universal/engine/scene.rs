@@ -118,10 +118,6 @@ impl ExactSceneCache {
             self.refresh_one_part(process, players, local_preview, settings);
             self.request_pose(players, local_preview, settings);
         }
-        if local_preview.is_some() {
-            crate::shared::esp_preview_scene::mark(4);
-        }
-        preview::capture(self, local_preview, settings);
     }
 
     pub(super) fn stats(&self) -> ExactSceneStats {

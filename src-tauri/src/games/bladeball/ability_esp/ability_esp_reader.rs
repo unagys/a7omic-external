@@ -15,7 +15,7 @@ use crate::{
 };
 
 use super::icon_cache;
-use crate::services::players::{PlayerRosterStatus, PlayerSnapshot as PlayerData};
+use crate::services::players::PlayerSnapshot as PlayerData;
 
 const __PILL_BACKGROUND: [u8; 4] = [17, 17, 17, 246];
 const __PILL_WHITE: [u8; 4] = [255, 255, 255, 255];
@@ -65,9 +65,9 @@ pub(crate) fn enrich_players(
     addresses: &ResolvedAddresses,
     settings: &AppSettings,
     players: &mut [PlayerData],
-) -> Result<(), String> {
+) {
     if !settings.blade_ball.esp.enabled || !settings.blade_ball.esp.ability_esp {
-        return Ok(());
+        return;
     }
     refresh_ability_icons(Instance::new(process, addresses.data_model));
     for player in players {
@@ -79,7 +79,6 @@ pub(crate) fn enrich_players(
             addresses.local_player,
         );
     }
-    Ok(())
 }
 
 fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String> {
@@ -114,18 +113,11 @@ fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String
 pub(crate) fn draw_frame(
     frame: &mut RenderFrame,
     players: &[PlayerData],
-    roster_status: PlayerRosterStatus,
     matrix: Mat4,
     bounds: WindowBounds,
     settings: &BladeBallEspSettings,
 ) {
-    if !settings.enabled
-        || !settings.ability_esp
-        || !matches!(
-            roster_status,
-            PlayerRosterStatus::Ready | PlayerRosterStatus::Empty
-        )
-    {
+    if !settings.enabled || !settings.ability_esp {
         return;
     }
     for player in players {

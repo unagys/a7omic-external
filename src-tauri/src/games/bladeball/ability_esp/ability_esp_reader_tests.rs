@@ -62,7 +62,6 @@ fn disabled_ability_esp_does_not_draw() {
     draw_frame(
         &mut frame,
         &[player],
-        PlayerRosterStatus::Ready,
         Mat4::default(),
         WindowBounds {
             width: 800,

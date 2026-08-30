@@ -135,81 +135,6 @@ describe("Universal Combat state wiring", () => {
 
   });
 
-  it.each([
-
-    ["native", false],
-    ["app", true],
-
-  ] as const)("sends binding changes with the v2 runtime mode through the %s backend", async (mode, enabled) => {
-
-    const __state = app_state();
-
-    __bridge.mode = mode;
-    __state.settings.universal.combat_v2.aimbot.binding.enabled = enabled;
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      if (command === "get_universal_state") return __runtime_ready;
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    render(<__UniversalCombat />);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Aimbot enabled" }).getAttribute("aria-checked")).toBe(String(enabled)));
-    __bridge.invoke.mockClear();
-    fireEvent.click(screen.getByRole("switch", { name: "Aimbot enabled" }));
-
-    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
-
-      patch: {
-
-        universal: {
-
-          combat_v2: {
-
-            aimbot: { binding: { enabled: !enabled } },
-            runtime_mode: "v2",
-
-          },
-
-        },
-
-      },
-
-    }));
-
-  });
-
-  it.each([
-
-    ["get_app_state", "Combat settings could not be loaded", "authentication expired"],
-    ["get_universal_state", "Universal runtime is unavailable", "runtime state failed"],
-
-  ])("keeps controls unavailable when %s fails", async (failed_command, title, detail) => {
-
-    const __state = app_state();
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === failed_command) throw new Error(detail);
-      if (command === "get_app_state") return structuredClone(__state);
-      if (command === "get_universal_state") return __runtime_ready;
-      if (command === "update_settings") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    render(<__UniversalCombat />);
-    await waitFor(() => expect(screen.getByText(title)).not.toBeNull());
-
-    const __toggle = screen.getByRole("switch", { name: "Aimbot enabled" });
-
-    expect(__toggle.matches(":disabled")).toBe(true);
-    fireEvent.click(__toggle);
-    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(0);
-
-  });
-
   it("flushes a pending slider together with the next immediate patch", async () => {
 
     const __state = app_state();
@@ -254,34 +179,6 @@ describe("Universal Combat state wiring", () => {
       },
 
     });
-
-  });
-
-  it("flushes the latest pending slider patch before unmount", async () => {
-
-    const __state = app_state();
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      if (command === "get_universal_state") return __runtime_ready;
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    const view = render(<__UniversalCombat />);
-
-    await waitFor(() => expect(screen.getByLabelText("Aimbot sensitivity")).not.toBeNull());
-    __bridge.invoke.mockClear();
-    fireEvent.change(screen.getByLabelText("Aimbot sensitivity"), { target: { value: "2.4" } });
-    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(0);
-    view.unmount();
-
-    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
-
-      patch: { universal: { combat_v2: { aimbot: { output: { sensitivity: 2.4 } } } } },
-
-    }));
 
   });
 

@@ -30,7 +30,7 @@ impl PlayerService {
     }
 
     pub(crate) fn clear(&mut self, updated_at_ms: u64) {
-        if self.players.is_empty() && self.snapshot.status == PlayerRosterStatus::Loading {
+        if self.players.is_empty() {
             return;
         }
 
@@ -48,7 +48,7 @@ impl PlayerService {
                 sequence,
             });
         }
-        self.publish(updated_at_ms, PlayerRosterStatus::Loading, None);
+        self.publish(updated_at_ms);
     }
 
     pub(crate) fn commit_roster(
@@ -83,24 +83,9 @@ impl PlayerService {
         for player in &mut players {
             self.commit_player(player, updated_at_ms, sequence);
         }
-        let status = if players.is_empty() {
-            PlayerRosterStatus::Empty
-        } else {
-            PlayerRosterStatus::Ready
-        };
-        self.publish(updated_at_ms, status, None);
+        self.publish(updated_at_ms);
 
         Ok(())
-    }
-
-    pub(crate) fn fail(&mut self, error: String, updated_at_ms: u64) {
-        self.sequence = self.sequence.wrapping_add(1);
-        let status = if self.players.is_empty() {
-            PlayerRosterStatus::Error
-        } else {
-            PlayerRosterStatus::Stale
-        };
-        self.publish(updated_at_ms, status, Some(error));
     }
 
     pub(crate) fn commit_motion(&mut self, samples: &[PlayerMotionSample], updated_at_ms: u64) {
@@ -196,11 +181,7 @@ impl PlayerService {
         }
 
         if changed || sampled {
-            self.publish(
-                updated_at_ms,
-                self.snapshot.status,
-                self.snapshot.error.clone(),
-            );
+            self.publish(updated_at_ms);
         }
     }
 
@@ -311,14 +292,12 @@ impl PlayerService {
         );
     }
 
-    fn publish(&mut self, updated_at_ms: u64, status: PlayerRosterStatus, error: Option<String>) {
+    fn publish(&mut self, updated_at_ms: u64) {
         let mut players = self.players.values().cloned().collect::<Vec<_>>();
         players.sort_by_key(|player| player.key.player_address);
         self.snapshot = PlayerRosterSnapshot {
             sequence: self.sequence,
             updated_at_ms,
-            status,
-            error,
             players: Arc::from(players),
         };
         self.on_snapshot_updated.emit(&self.snapshot);

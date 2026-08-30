@@ -69,21 +69,10 @@ pub(crate) struct PlayerMotionSample {
     pub part_rotations: HashMap<String, Mat3>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum PlayerRosterStatus {
-    #[default]
-    Loading,
-    Ready,
-    Empty,
-    Stale,
-    Error,
-}
-
 #[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
 pub(crate) struct PlayerRosterSnapshot {
     pub sequence: u64,
     pub updated_at_ms: u64,
-    pub status: PlayerRosterStatus,
-    pub error: Option<String>,
     pub players: Arc<[PlayerSnapshot]>,
 }

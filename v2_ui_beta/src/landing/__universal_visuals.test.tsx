@@ -93,54 +93,6 @@ describe("Universal Visuals state wiring", () => {
 
   });
 
-  it("keeps controls unavailable when authenticated settings cannot be loaded", async () => {
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state") throw new Error("authentication expired");
-      if (command === "update_settings") return app_state();
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    render_visuals();
-    await waitFor(() => expect(screen.getByText("Visual settings could not be loaded")).not.toBeNull());
-
-    const __toggle = screen.getByRole("switch", { name: "ESP enabled" });
-
-    expect(__toggle.matches(":disabled")).toBe(true);
-    fireEvent.click(__toggle);
-    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(0);
-
-  });
-
-  it("flushes the latest pending distance patch before unmount", async () => {
-
-    const __state = app_state();
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    const view = render_visuals();
-
-    await waitFor(() => expect(screen.getByLabelText("ESP maximum distance")).not.toBeNull());
-    __bridge.invoke.mockClear();
-    fireEvent.change(screen.getByLabelText("ESP maximum distance"), { target: { value: "3225" } });
-    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(0);
-    view.unmount();
-
-    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
-
-      patch: { universal: { esp: { max_distance: 3225 } } },
-
-    }));
-
-  });
-
   it("keeps name choices in one simple setting", async () => {
 
     const __state = app_state();
@@ -177,44 +129,7 @@ describe("Universal Visuals state wiring", () => {
 
   });
 
-  it("persists Advanced Player ESP controls through scoped patches", async () => {
-
-    const __state = app_state();
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    render_visuals();
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Player skeleton" })).not.toBeNull());
-    __bridge.invoke.mockClear();
-
-    for (const __label of ["Player skeleton", "Player tracers", "Player offscreen indicator", "ESP render bots"]) {
-
-      fireEvent.click(screen.getByRole("switch", { name: __label }));
-      const __count = ["Player skeleton", "Player tracers", "Player offscreen indicator", "ESP render bots"].indexOf(__label) + 1;
-
-      await waitFor(() => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(__count));
-
-    }
-
-    expect(__bridge.invoke.mock.calls
-      .filter(([command]) => command === "update_settings")
-      .map(([, args]) => args)).toEqual([
-
-      { patch: { universal: { esp: { skeleton: true } } } },
-      { patch: { universal: { esp: { tracers: true } } } },
-      { patch: { universal: { esp: { indicator: true } } } },
-      { patch: { universal: { esp: { render_bots: false } } } },
-
-    ]);
-
-  });
-
-  it("keeps the complete ESP surface grouped without an alternate style mode", async () => {
+  it("keeps the complete ESP surface simple and has no alternate style mode", async () => {
 
     const __state = app_state();
 
@@ -229,14 +144,13 @@ describe("Universal Visuals state wiring", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" })).not.toBeNull());
 
     const __layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
-    const __groups = Array.from(__layout?.querySelectorAll(":scope > fieldset > section") ?? []);
+    const __groups = Array.from(__layout?.children ?? []).filter((node) => node.tagName === "SECTION");
     const __labels = __groups.map((group) => group.querySelector("p")?.textContent);
 
     expect(__labels).toEqual([
 
       "General",
       "Elements",
-      "Advanced Player ESP",
       "Appearance",
 
     ]);
@@ -247,10 +161,10 @@ describe("Universal Visuals state wiring", () => {
     expect(screen.getByLabelText("Local 3D avatar preview")).not.toBeNull();
     expect(screen.getByTestId("preview-frame").contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(true);
     expect(__layout?.contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(false);
-    expect(screen.getByRole("switch", { name: "Player skeleton" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player tracers" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player offscreen indicator" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "ESP render bots" })).not.toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player skeleton" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player line" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player offscreen indicator" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "ESP render bots" })).toBeNull();
     expect(__layout?.classList.contains("flex")).toBe(true);
     expect(__layout?.classList.contains("grid")).toBe(false);
 

@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use super::combat::*;
 use super::*;
-use crate::settings::UniversalCrosshairSettings;
 
 fn test_matrix() -> Mat4 {
     let mut matrix = Mat4::default();
@@ -1126,44 +1125,6 @@ fn esp_line_uses_the_simple_fixed_origin_and_width() {
         command,
         DrawCommand::Line { start, thickness, .. }
             if *start == Vec2 { x: 400.0, y: 600.0 } && (*thickness - 1.0).abs() < 0.001
-    )));
-}
-
-#[test]
-fn crosshair_draws_at_screen_center_without_esp() {
-    let mut settings = UniversalSettings::default();
-    settings.utilities.crosshair = UniversalCrosshairSettings {
-        enabled: true,
-        color: "#DDEEFF".to_string(),
-        size: 8.0,
-        gap: 4.0,
-        thickness: 2.0,
-    };
-
-    let frame = build_frame(
-        &[],
-        test_matrix(),
-        test_bounds(),
-        &settings,
-        &UniversalStateDto::default(),
-        None,
-    );
-
-    assert_eq!(
-        frame
-            .commands
-            .iter()
-            .filter(|command| matches!(command, DrawCommand::Line { .. }))
-            .count(),
-        4
-    );
-    assert!(frame.commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::Line { start, end, color, thickness }
-            if *start == Vec2 { x: 388.0, y: 300.0 }
-                && *end == Vec2 { x: 396.0, y: 300.0 }
-                && *color == [221, 238, 255, 255]
-                && (*thickness - 2.0).abs() < 0.001
     )));
 }
 

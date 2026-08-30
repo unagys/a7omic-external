@@ -52,14 +52,7 @@ impl EngineSession {
         let Some(scan) = self.roster_worker.poll() else {
             return Ok(false);
         };
-        let scan = match scan {
-            Ok(scan) => scan,
-            Err(error) => {
-                self.services.players.fail(error.clone(), unix_ms());
-                return Err(error);
-            }
-        };
-        self.apply_player_scan(scan)?;
+        self.apply_player_scan(scan?)?;
         Ok(true)
     }
 
