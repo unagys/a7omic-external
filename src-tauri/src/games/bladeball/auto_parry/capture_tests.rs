@@ -121,7 +121,7 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert_eq!(status.publication_sha256.as_deref().map(str::len), Some(64));
 
     let artifact = artifact_root.join(status.artifact_path.as_deref().unwrap());
-    let publications = fs::read_to_string(artifact.join("publications.v1.jsonl")).unwrap();
+    let publications = fs::read_to_string(artifact.join("publications.v2.jsonl")).unwrap();
     let rows = publications
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -133,6 +133,8 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert_eq!(rows[1]["decision"]["sequence"], 8);
     assert_eq!(rows[0]["decision"]["speed_bits"], 3.5_f32.to_bits());
     assert_eq!(rows[1]["decision"]["speed_bits"], 7.25_f32.to_bits());
+    assert!(rows[0]["decision"].get("curve_inverse_inserted").is_some());
+    assert!(rows[0]["decision"].get("curve_restored").is_none());
     assert!(!publications.contains("sensitive_player_name"));
 
     let start = fs::read_to_string(artifact.join("manifest.start.json")).unwrap();
@@ -140,7 +142,11 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert!(!start.contains("session_id"));
     assert!(!start.contains("device_id"));
     assert!(!start.contains("release_id"));
-    assert!(serde_json::from_str::<Value>(&end).unwrap()["complete"] == true);
+    let start = serde_json::from_str::<Value>(&start).unwrap();
+    let end = serde_json::from_str::<Value>(&end).unwrap();
+    assert_eq!(start["schema_version"], 2);
+    assert_eq!(end["schema_version"], 2);
+    assert_eq!(end["complete"], true);
 
     fs::remove_dir_all(&artifact_root).unwrap();
 }
@@ -192,7 +198,7 @@ fn observer_disables_after_one_nonblocking_capacity_drop_without_synthesizing_ro
     assert_eq!(status.writer_errors, 0);
 
     let artifact = artifact_root.join(status.artifact_path.as_deref().unwrap());
-    let publications = fs::read_to_string(artifact.join("publications.v1.jsonl")).unwrap();
+    let publications = fs::read_to_string(artifact.join("publications.v2.jsonl")).unwrap();
     let rows = publications
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())

@@ -16,7 +16,7 @@ use crate::games::game_observer::{
 
 use super::capture::CaptureCounters;
 
-const __SCHEMA_VERSION: u16 = 1;
+const __SCHEMA_VERSION: u16 = 2;
 
 pub(super) struct CaptureWriter {
     stop: Sender<bool>,
@@ -78,7 +78,7 @@ impl CaptureWriter {
         let data = match OpenOptions::new()
             .create_new(true)
             .write(true)
-            .open(artifact.join("publications.v1.jsonl"))
+            .open(artifact.join("publications.v2.jsonl"))
         {
             Ok(data) => data,
             Err(_) => {
