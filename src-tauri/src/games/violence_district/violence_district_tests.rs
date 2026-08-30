@@ -110,6 +110,7 @@ fn supported_player_modifiers_have_exact_contracts() {
 fn player_esp_settings_apply_atomically() {
     let mut settings = AppSettings::default();
     assert!(settings.violence_district.visuals.text_outline);
+    assert_eq!(settings.violence_district.visuals.skeleton_thickness, 1.5);
 
     settings
         .apply(crate::settings::SettingsPatch {
@@ -121,6 +122,7 @@ fn player_esp_settings_apply_atomically() {
                     player_distance: Some(true),
                     health_bar: Some(true),
                     skeleton: Some(true),
+                    skeleton_thickness: Some(2.5),
                     tracer: Some(true),
                     player_max_distance: Some(1_250.0),
                     survivor_color: Some("#57c786".to_string()),
@@ -142,6 +144,7 @@ fn player_esp_settings_apply_atomically() {
     assert!(visuals.box_enabled && visuals.player_distance);
     assert!(visuals.health_bar && visuals.skeleton && visuals.tracer);
     assert!(super::Runtime::default().demand(&settings).full_skeleton);
+    assert_eq!(visuals.skeleton_thickness, 2.5);
     assert_eq!(visuals.tracer_thickness, 2.5);
     assert_eq!(visuals.player_max_distance, 1_250.0);
     assert_eq!(visuals.survivor_color, "#57C786");
@@ -156,7 +159,7 @@ fn player_esp_settings_apply_atomically() {
             violence_district: Some(ViolenceDistrictPatch {
                 visuals: Some(ViolenceDistrictVisualPatch {
                     tracer: Some(false),
-                    tracer_thickness: Some(f32::NAN),
+                    skeleton_thickness: Some(f32::NAN),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -164,7 +167,7 @@ fn player_esp_settings_apply_atomically() {
             ..Default::default()
         })
         .unwrap_err();
-    assert!(error.contains("tracer thickness"));
+    assert!(error.contains("skeleton thickness"));
     assert_eq!(settings.violence_district.visuals, before);
 }
 
@@ -239,6 +242,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
         role: true,
         health_bar: true,
         skeleton: true,
+        skeleton_thickness: 2.5,
         box_thickness: 2.0,
         text_size: 16.0,
         esp_opacity: 80.0,
@@ -280,7 +284,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     assert!(matches!(
         &frame.commands[3],
         DrawCommand::Line { color, thickness, .. }
-            if (*color, *thickness) == ([87, 199, 134, 204], 1.0)
+            if (*color, *thickness) == ([87, 199, 134, 204], 2.5)
     ));
     assert!(frame.commands.iter().any(|command| matches!(
         command,

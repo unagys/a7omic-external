@@ -4,7 +4,7 @@ use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerS
 use crate::settings::ViolenceDistrictVisualSettings;
 use crate::shared::frame::{DrawCommand, RenderFrame};
 use crate::shared::render::{
-    draw_health_bar, draw_skeleton, parse_color, push_text_with_outline, with_alpha,
+    draw_health_bar, draw_skeleton_with_thickness, parse_color, push_text_with_outline, with_alpha,
 };
 use crate::shared::shared_math::{Mat4, Vec2};
 
@@ -98,7 +98,14 @@ fn draw_player(
         );
     }
     if settings.skeleton {
-        draw_skeleton(&mut frame.commands, player, matrix, bounds, color);
+        draw_skeleton_with_thickness(
+            &mut frame.commands,
+            player,
+            matrix,
+            bounds,
+            color,
+            settings.skeleton_thickness,
+        );
     }
     if settings.tracer {
         frame.commands.push(DrawCommand::Line {

@@ -26,6 +26,7 @@ mod universal_patches;
 mod universal_types;
 mod universal_visual_apply;
 mod validate;
+mod violence_district_apply;
 mod violence_district_types;
 
 pub(crate) use application_types::*;
