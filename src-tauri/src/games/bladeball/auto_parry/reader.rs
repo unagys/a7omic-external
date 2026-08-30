@@ -196,7 +196,7 @@ impl BallReader {
         let stale = self
             .cooldown_checked_at
             .is_none_or(|checked| now.saturating_duration_since(checked) >= __COOLDOWN_REFRESH);
-        if self.cooldown_gradient == 0 && stale {
+        if stale {
             self.cooldown_gradient =
                 find_block_gradient(process, self.local_player).unwrap_or_default();
             self.cooldown_checked_at = Some(now);
@@ -204,16 +204,19 @@ impl BallReader {
         if self.cooldown_gradient == 0 {
             return None;
         }
-        let component = self
-            .cooldown_gradient
-            .checked_add(offsets::ui_gradient::OFFSET + size_of::<f32>())
-            .and_then(|address| process.read::<f32>(address).ok())
-            .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value));
-        let Some(component) = component else {
+        let Some(active) = read_cooldown_gradient(process, self.cooldown_gradient) else {
             self.cooldown_gradient = 0;
             return None;
         };
-        Some(component < __COOLDOWN_THRESHOLD)
+        Some(active)
+    }
+
+    pub(super) fn recheck_cooldown(&self, process: &TargetProcess, enabled: bool) -> Option<bool> {
+        if !enabled {
+            return None;
+        }
+        let gradient = find_block_gradient(process, self.local_player)?;
+        read_cooldown_gradient(process, gradient)
     }
 }
 
@@ -306,6 +309,14 @@ fn find_block_gradient(process: &TargetProcess, local_player: usize) -> Option<u
         .ok()
         .flatten()
         .map(|gradient| gradient.address)
+}
+
+fn read_cooldown_gradient(process: &TargetProcess, gradient: usize) -> Option<bool> {
+    gradient
+        .checked_add(offsets::ui_gradient::OFFSET + size_of::<f32>())
+        .and_then(|address| process.read::<f32>(address).ok())
+        .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value))
+        .map(|component| component < __COOLDOWN_THRESHOLD)
 }
 
 pub(super) fn blade_ball_loaded(process: &TargetProcess, data_model: usize) -> bool {

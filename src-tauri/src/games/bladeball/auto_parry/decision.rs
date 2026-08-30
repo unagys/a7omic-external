@@ -182,11 +182,6 @@ pub(super) fn scan_and_dispatch(
     if decision.status != CoreDecisionStatus::Ready {
         return receipt;
     }
-    if cooldown_protection_active && generation.cooldown_active.is_none() {
-        receipt.status = AutoParryDecisionStatus::SignalUnavailable;
-        receipt.error = Some("cooldown signal is unavailable".to_string());
-        return receipt;
-    }
     if let Err((status, error)) = recheck_candidate(
         process,
         request,
@@ -271,8 +266,18 @@ pub(super) fn scan_and_dispatch(
         return receipt;
     }
 
+    let cooldown_protection_active = bindings
+        .cooldown
+        .active_bound(&settings.cooldown_protection);
+    receipt.cooldown_protection_active = cooldown_protection_active;
+    receipt.cooldown_active = reader.recheck_cooldown(process, cooldown_protection_active);
+    if cooldown_protection_active && receipt.cooldown_active.is_none() {
+        receipt.status = AutoParryDecisionStatus::SignalUnavailable;
+        receipt.error = Some("cooldown signal is unavailable".to_string());
+        return receipt;
+    }
     let current_observation = observation(&input_snapshot, generation);
-    let cooldown_q = cooldown_protection_active && generation.cooldown_active == Some(true);
+    let cooldown_q = cooldown_protection_active && receipt.cooldown_active == Some(true);
     receipt.input_kind = Some(
         if cooldown_q {
             "cooldown_q"
