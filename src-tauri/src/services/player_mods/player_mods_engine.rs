@@ -32,13 +32,13 @@ impl PlayerModsEngine {
             return self.state();
         }
         let needs_update = settings.walkspeed_enabled
-            || settings.jump_power_enabled
+            || settings.jump != PlayerJump::Disabled
             || settings.camera_fov_enabled
             || settings.noclip_enabled
             || settings.fly_enabled
             || settings.spinbot_enabled
             || self.previous_walkspeed
-            || self.previous_jump_power
+            || self.previous_jump != PlayerJump::Disabled
             || self.previous_fov
             || self.previous_fly
             || self.previous_noclip
@@ -154,7 +154,7 @@ impl PlayerModsEngine {
         if self.state.last_error.is_some() {
             self.state.status = "error".to_string();
         } else if settings.walkspeed_enabled
-            || settings.jump_power_enabled
+            || settings.jump != PlayerJump::Disabled
             || settings.camera_fov_enabled
             || settings.noclip_enabled
             || settings.fly_enabled

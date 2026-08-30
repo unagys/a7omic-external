@@ -29,18 +29,7 @@ impl PlayerModsEngine {
         }
         self.previous_walkspeed = self.walkspeed.active() || self.walkspeed_check.active();
 
-        if settings.jump_power_enabled && due {
-            let result = self.jump_power.apply(
-                process,
-                addresses.humanoid + offsets::humanoid::JUMP_POWER,
-                settings.jump_power.round(),
-            );
-            self.state.jump_power_applied = self.record(result);
-        } else if !settings.jump_power_enabled && self.previous_jump_power {
-            let result = self.jump_power.restore(process);
-            self.record(result);
-        }
-        self.previous_jump_power = self.jump_power.active();
+        self.update_jump(process, addresses, settings.jump, due);
 
         if settings.camera_fov_enabled && due {
             let result = self.camera_fov.apply(
@@ -59,16 +48,111 @@ impl PlayerModsEngine {
     pub(super) fn restore_static(&mut self, process: &dyn ProcessMemory) -> bool {
         let walkspeed = self.walkspeed.restore(process);
         let walkspeed_check = self.walkspeed_check.restore(process);
-        let jump_power = self.jump_power.restore(process);
+        let mut restored = self.record(walkspeed) & self.record(walkspeed_check);
+        restored &= self.restore_jump(process);
         let camera_fov = self.camera_fov.restore(process);
-        let restored = self.record(walkspeed)
-            & self.record(walkspeed_check)
-            & self.record(jump_power)
-            & self.record(camera_fov);
+        restored &= self.record(camera_fov);
         self.previous_walkspeed = self.walkspeed.active() || self.walkspeed_check.active();
-        self.previous_jump_power = self.jump_power.active();
+        self.sync_jump_ownership(PlayerJump::Disabled);
         self.previous_fov = self.camera_fov.active();
         restored
+    }
+
+    fn update_jump(
+        &mut self,
+        process: &dyn ProcessMemory,
+        addresses: &PlayerAddresses,
+        jump: PlayerJump,
+        due: bool,
+    ) {
+        match jump {
+            PlayerJump::Disabled if self.previous_jump != PlayerJump::Disabled => {
+                self.restore_jump(process);
+            }
+            PlayerJump::Power(value) if due => {
+                self.apply_jump_power(process, addresses, value);
+            }
+            PlayerJump::Height(value) if due => {
+                self.apply_jump_height(process, addresses, value);
+            }
+            _ => {}
+        }
+        self.sync_jump_ownership(jump);
+    }
+
+    fn apply_jump_power(
+        &mut self,
+        process: &dyn ProcessMemory,
+        addresses: &PlayerAddresses,
+        value: f32,
+    ) -> bool {
+        let height = self.jump_height.restore(process);
+        if !self.record(height) {
+            return false;
+        }
+        let power = self.jump_power.apply(
+            process,
+            addresses.humanoid + offsets::humanoid::JUMP_POWER,
+            value.round(),
+        );
+        if !self.record(power) {
+            return false;
+        }
+        let selector = self.use_jump_power.apply(
+            process,
+            addresses.humanoid + offsets::humanoid::USE_JUMP_POWER,
+            1,
+        );
+        let applied = self.record(selector);
+        self.state.jump_power_applied = applied;
+        applied
+    }
+
+    fn apply_jump_height(
+        &mut self,
+        process: &dyn ProcessMemory,
+        addresses: &PlayerAddresses,
+        value: f32,
+    ) -> bool {
+        let power = self.jump_power.restore(process);
+        if !self.record(power) {
+            return false;
+        }
+        let height = self.jump_height.apply(
+            process,
+            addresses.humanoid + offsets::humanoid::JUMP_HEIGHT,
+            value,
+        );
+        if !self.record(height) {
+            return false;
+        }
+        let selector = self.use_jump_power.apply(
+            process,
+            addresses.humanoid + offsets::humanoid::USE_JUMP_POWER,
+            0,
+        );
+        self.record(selector)
+    }
+
+    fn restore_jump(&mut self, process: &dyn ProcessMemory) -> bool {
+        let power = self.jump_power.restore(process);
+        let height = self.jump_height.restore(process);
+        let numerics = self.record(power) & self.record(height);
+        if !numerics {
+            return false;
+        }
+        let selector = self.use_jump_power.restore(process);
+        self.record(selector)
+    }
+
+    fn sync_jump_ownership(&mut self, requested: PlayerJump) {
+        if self.use_jump_power.active() || self.jump_power.active() || self.jump_height.active() {
+            if requested != PlayerJump::Disabled {
+                self.previous_jump = requested;
+            }
+        } else {
+            self.previous_jump = PlayerJump::Disabled;
+        }
     }
 
     pub(super) fn record(&mut self, result: Result<bool, String>) -> bool {

@@ -8,7 +8,7 @@ use crate::auth_services::AuthControl;
 use crate::runtime::RuntimeControl;
 use crate::runtime::session::{HomePlayerAction, HomePlayerActions, HomePlayerSelector};
 use crate::settings::{
-    AppSettings, BoundFeaturePatch, PlayerModsPatch, PlayerModsSettings, UniversalModifierPatch,
+    AppSettings, BoundFeaturePatch, PlayerModsPatch, UniversalModifierPatch,
     UniversalPlayerModsPatch,
 };
 use crate::state::{GameProfile, SharedState};
@@ -24,9 +24,24 @@ pub(crate) struct V2HomeStateDto {
     player_count: Option<usize>,
     server_capacity: Option<u32>,
     ping_ms: Option<f32>,
-    player_mods: PlayerModsSettings,
+    player_mods: V2HomePlayerModsDto,
     server_players: Vec<V2ServerPlayerDto>,
     player_actions: V2PlayerActionsDto,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct V2HomePlayerModsDto {
+    walkspeed_enabled: bool,
+    walkspeed: f32,
+    jump_power_enabled: bool,
+    jump_power: f32,
+    camera_fov_enabled: bool,
+    camera_fov_degrees: f32,
+    noclip_enabled: bool,
+    fly_enabled: bool,
+    fly_speed: f32,
+    spinbot_enabled: bool,
+    spinbot_speed: f32,
 }
 
 #[derive(Serialize)]
@@ -111,7 +126,7 @@ pub(crate) fn update_v2_home_mods(
     auth: tauri::State<'_, AuthControl>,
     state: tauri::State<'_, SharedState>,
     patch: PlayerModsPatch,
-) -> Result<PlayerModsSettings, String> {
+) -> Result<V2HomePlayerModsDto, String> {
     auth.require_active()?;
     let player_mods = state.update(|current| {
         current
@@ -120,7 +135,7 @@ pub(crate) fn update_v2_home_mods(
             .player_mods
             .apply(to_universal_mods_patch(patch))?;
         current.settings_revision = current.settings_revision.wrapping_add(1).max(1);
-        Ok::<PlayerModsSettings, String>(get_home_player_mods(
+        Ok::<V2HomePlayerModsDto, String>(get_home_player_mods(
             &current.settings,
             current.selected_game,
         ))
@@ -174,9 +189,22 @@ fn parse_player_action(value: &str) -> Result<HomePlayerAction, String> {
 fn get_home_player_mods(
     settings: &AppSettings,
     profile: Option<GameProfile>,
-) -> PlayerModsSettings {
+) -> V2HomePlayerModsDto {
     let _ = profile;
-    settings.universal.player_mods.as_player_mods()
+    let mods = &settings.universal.player_mods;
+    V2HomePlayerModsDto {
+        walkspeed_enabled: mods.walkspeed.binding.enabled,
+        walkspeed: mods.walkspeed.value,
+        jump_power_enabled: mods.jump_power.binding.enabled,
+        jump_power: mods.jump_power.value,
+        camera_fov_enabled: mods.camera_fov.binding.enabled,
+        camera_fov_degrees: mods.camera_fov.value,
+        noclip_enabled: mods.noclip.enabled,
+        fly_enabled: mods.fly.binding.enabled,
+        fly_speed: mods.fly.value,
+        spinbot_enabled: mods.spinbot.binding.enabled,
+        spinbot_speed: mods.spinbot.value,
+    }
 }
 
 fn to_universal_mods_patch(patch: PlayerModsPatch) -> UniversalPlayerModsPatch {
@@ -267,6 +295,12 @@ mod tests {
         assert_eq!(mods.walkspeed, 64.0);
         assert!(!mods.fly_enabled);
         assert_eq!(mods.fly_speed, 80.0);
+        assert!(!mods.jump_power_enabled);
         assert_eq!(mods.jump_power, 50.0);
+        let value = serde_json::to_value(&mods).unwrap();
+        assert_eq!(value["jump_power_enabled"], false);
+        assert_eq!(value["jump_power"], 50.0);
+        assert!(value.get("jump").is_none());
+        assert!(value.get("jump_mode").is_none());
     }
 }

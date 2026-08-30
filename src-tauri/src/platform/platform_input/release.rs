@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::PhysicalKey;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
+
+use super::{PhysicalKey, send_count};
 
 const __GENERATION_MASK: u64 = (1 << 46) - 1;
 const __GENERATION_SHIFT: u32 = 17;
@@ -70,6 +72,24 @@ pub(super) fn record_error(error: &Mutex<Option<String>>, message: &str) {
     if let Ok(mut current) = error.lock() {
         *current = Some(message.to_string());
     }
+}
+
+pub(super) fn release_input(input: INPUT, error: &Mutex<Option<String>>) -> bool {
+    if send_count(&[input]) == 1 || send_count(&[input]) == 1 {
+        return true;
+    }
+    record_error(error, "SendInput transferred 0/1 release events");
+    false
+}
+
+pub(super) fn release_keyboard_input(input: INPUT, error: &Mutex<Option<String>>) -> bool {
+    if send_count(&[input]) == 0 && send_count(&[input]) == 0 {
+        if let Ok(mut current) = error.lock() {
+            *current = Some("SendInput transferred 0/1 keyboard release events".to_string());
+        }
+        return false;
+    }
+    true
 }
 
 fn encode(claim: KeyboardClaim) -> u64 {

@@ -67,6 +67,17 @@ mod tests {
         assert!(!steady.noclip_due);
         assert!(verify.static_due);
         assert!(verify.noclip_due);
+
+        let power = PlayerModsSettings {
+            jump: PlayerJump::Power(50.0),
+            ..settings.clone()
+        };
+        let height = PlayerModsSettings {
+            jump: PlayerJump::Height(7.2),
+            ..settings
+        };
+        let switched = mod_demand(&height, &power, Some(now), now + Duration::from_millis(16));
+        assert!(switched.static_due);
     }
 
     #[test]
