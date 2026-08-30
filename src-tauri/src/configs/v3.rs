@@ -182,12 +182,12 @@ pub fn delete_v3(name: &str, scope: ConfigScope) -> Result<(), String> {
     if !path.is_file() {
         return Err("config does not exist for this scope".to_string());
     }
-    fs::remove_file(path).map_err(|error| error.to_string())?;
     let mut meta = read_meta()?.unwrap_or_default();
     if meta.auto_load.get(&scope).map(String::as_str) == Some(name) {
         meta.auto_load.remove(&scope);
         write_meta(&meta)?;
     }
+    fs::remove_file(path).map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -196,7 +196,8 @@ pub fn set_auto_load_v3(name: Option<&str>, scope: ConfigScope) -> Result<(), St
         return Err("bundle auto-load is disabled by default".to_string());
     }
     if let Some(name) = name {
-        read_envelope(&config_path(name, scope)?)?;
+        let envelope = read_envelope(&config_path(name, scope)?)?;
+        validate_envelope(&envelope)?;
     }
     let mut meta = read_meta()?.unwrap_or_default();
     if let Some(name) = name {
@@ -223,8 +224,22 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
     if existed && !replace {
         return Err("a config with this name and scope already exists".to_string());
     }
-    write_envelope(&envelope)?;
-    let entry = entry_for(&path, &envelope)?;
+    let meta = read_meta()?.unwrap_or_default();
+    let bytes = serde_json::to_vec_pretty(&envelope).map_err(|error| error.to_string())?;
+    let entry = ConfigEntryDto {
+        id: format!("{}:{}", envelope.scope.directory(), envelope.name),
+        name: envelope.name.clone(),
+        scope: envelope.scope,
+        profile: envelope.scope.profile(),
+        modified_at_ms: unix_ms(),
+        size: bytes.len() as u64,
+        version: __VERSION,
+        auto_load: meta.auto_load.get(&envelope.scope) == Some(&envelope.name),
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    write_atomic(&path, &bytes)?;
     Ok(ConfigImportResultDto {
         entry,
         migrated,
@@ -234,12 +249,14 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
 
 pub(super) fn load_v3_auto(settings: &mut AppSettings) -> Result<(), String> {
     let meta = read_meta()?.unwrap_or_default();
+    let mut next = settings.clone();
     for scope in [ConfigScope::Settings, ConfigScope::Universal] {
         let Some(name) = meta.auto_load.get(&scope) else {
             continue;
         };
-        *settings = load_v3(name, scope, settings)?;
+        next = load_v3(name, scope, &next)?;
     }
+    *settings = next;
     Ok(())
 }
 

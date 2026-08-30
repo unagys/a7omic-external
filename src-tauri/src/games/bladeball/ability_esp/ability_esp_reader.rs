@@ -264,6 +264,7 @@ fn push_pill_text(
         size,
         font: TextFont::InterMedium,
         centered: false,
+        outline: true,
     });
 }
 

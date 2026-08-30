@@ -1,12 +1,14 @@
+use crate::process::WindowBounds;
+use crate::services::players::PlayerSnapshot;
 use crate::shared::frame::DrawCommand;
-use crate::shared::shared_math::Vec2;
+use crate::shared::shared_math::{Mat4, Vec2, world_to_screen};
 
 mod color;
 pub(crate) mod icons;
 mod text;
 
 pub(crate) use color::{parse_color, with_alpha};
-pub(crate) use text::push_text;
+pub(crate) use text::{push_text, push_text_with_outline};
 
 pub(crate) fn draw_health_bar(
     commands: &mut Vec<DrawCommand>,
@@ -59,4 +61,52 @@ pub(crate) fn draw_health_bar(
         radius: (width - inset * 2.0) * 0.5,
         color,
     });
+}
+
+pub(crate) fn draw_skeleton(
+    commands: &mut Vec<DrawCommand>,
+    player: &PlayerSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    color: [u8; 4],
+) {
+    const BONES: &[(&str, &str)] = &[
+        ("Head", "UpperTorso"),
+        ("UpperTorso", "LowerTorso"),
+        ("UpperTorso", "LeftUpperArm"),
+        ("LeftUpperArm", "LeftLowerArm"),
+        ("LeftLowerArm", "LeftHand"),
+        ("UpperTorso", "RightUpperArm"),
+        ("RightUpperArm", "RightLowerArm"),
+        ("RightLowerArm", "RightHand"),
+        ("LowerTorso", "LeftUpperLeg"),
+        ("LeftUpperLeg", "LeftLowerLeg"),
+        ("LeftLowerLeg", "LeftFoot"),
+        ("LowerTorso", "RightUpperLeg"),
+        ("RightUpperLeg", "RightLowerLeg"),
+        ("RightLowerLeg", "RightFoot"),
+        ("Head", "Torso"),
+        ("Torso", "Left Arm"),
+        ("Torso", "Right Arm"),
+        ("Torso", "Left Leg"),
+        ("Torso", "Right Leg"),
+    ];
+    for (from, to) in BONES {
+        let Some(from) = player.parts.get(*from).and_then(|position| {
+            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
+        }) else {
+            continue;
+        };
+        let Some(to) = player.parts.get(*to).and_then(|position| {
+            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
+        }) else {
+            continue;
+        };
+        commands.push(DrawCommand::Line {
+            start: from,
+            end: to,
+            color,
+            thickness: 1.0,
+        });
+    }
 }

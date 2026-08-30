@@ -51,16 +51,16 @@ struct ConfigMeta {
 }
 
 pub fn load_startup() -> AppSettings {
-    let mut settings = AppSettings::load();
-    if let Some(loaded) = read_meta()
-        .ok()
-        .flatten()
-        .and_then(|meta| meta.auto_load.and_then(|name| load(&name, GameProfile::Universal).ok()))
-    {
-        loaded.apply_to(&mut settings);
-    }
-    let _ = load_v3_auto(&mut settings);
-    settings
+    let settings = AppSettings::load();
+    let mut next = settings.clone();
+    let result = (|| {
+        if let Some(name) = read_meta()?.unwrap_or_default().auto_load {
+            load(&name, GameProfile::Universal)?.apply_to(&mut next);
+        }
+        load_v3_auto(&mut next)?;
+        next.validate_for_persistence()
+    })();
+    if result.is_ok() { next } else { settings }
 }
 
 pub fn list() -> Result<Vec<ConfigEntryDto>, String> {
@@ -193,14 +193,14 @@ fn require_profile(loaded: LoadedConfig, profile: GameProfile) -> Result<LoadedC
 
 pub fn delete(name: &str, profile: GameProfile) -> Result<(), String> {
     let path = config_path(name, profile)?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
     let mut meta = read_meta()?.unwrap_or_default();
     if meta.auto_load.as_deref() == Some(name) {
         meta.auto_load = None;
         meta.auto_load_profile = None;
         write_meta(&meta)?;
+    }
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
