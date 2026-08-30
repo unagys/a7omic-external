@@ -57,7 +57,8 @@ pub fn load_startup() -> AppSettings {
         if let Some(name) = read_meta()?.unwrap_or_default().auto_load {
             load(&name, GameProfile::Universal)?.apply_to(&mut next);
         }
-        load_v3_auto(&mut next)
+        load_v3_auto(&mut next)?;
+        next.validate_for_persistence()
     })();
     if result.is_ok() { next } else { settings }
 }
