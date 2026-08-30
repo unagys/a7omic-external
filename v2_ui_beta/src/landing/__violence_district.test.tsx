@@ -182,7 +182,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 17, disabled: 95 });
+    expect(__totals).toEqual({ actionable: 26, disabled: 86 });
 
     for (const __control of __disabled) {
 
