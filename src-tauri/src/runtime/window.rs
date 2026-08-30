@@ -8,66 +8,33 @@ pub(crate) fn toggle_menu(
     app: &AppHandle,
     state: &SharedState,
     allowed: bool,
-    key: &mut MenuKey,
+    settings: &AppSettings,
+    sample: HotkeySample,
 ) -> Option<bool> {
-    let (enabled, keybind, mode, notify) = state.read(|current| {
-        (
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_enabled,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_keybind,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_mode,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_notify,
-        )
-    });
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = false;
-    }
-    let down = enabled && keybind != 0 && key_down(keybind);
-    let pressed = down && !key.down;
-    key.down = down;
-    if !allowed || !enabled {
+    let keybinds = &settings.application.preferences.keybinds;
+    if !allowed || !keybinds.menu_key_enabled {
         return None;
     }
-    let open = match mode {
-        FeatureMode::Toggle if pressed => state.update(|current| {
+    let open = match keybinds.menu_key_mode {
+        FeatureMode::Toggle if sample.menu_pressed => state.update(|current| {
             current.menu_open = !current.menu_open;
             current.menu_open
         }),
         FeatureMode::Hold => {
             let changed = state.update(|current| {
-                let changed = current.menu_open != down;
-                current.menu_open = down;
+                let changed = current.menu_open != sample.menu_down;
+                current.menu_open = sample.menu_down;
                 changed
             });
             if !changed {
                 return None;
             }
-            down
+            sample.menu_down
         }
         FeatureMode::Toggle => return None,
     };
     emit(app, state);
-    if notify {
+    if keybinds.menu_key_notify {
         emit_feature_notice(
             app,
             state,
@@ -318,5 +285,32 @@ mod tests {
 
         assert!(!focused);
         assert_eq!(polls, 0);
+
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 45;
+        let mut hotkeys = HotkeyState::default();
+
+        let first = hotkeys.sample_with(&settings, |_| {
+            polls += 1;
+            true
+        });
+        assert_eq!(polls, 1);
+        assert!(!first.menu_pressed);
+        assert!(!first.panic_pressed);
+
+        hotkeys.sample_with(&settings, |_| {
+            polls += 1;
+            false
+        });
+        let pressed = hotkeys.sample_with(&settings, |_| {
+            polls += 1;
+            true
+        });
+
+        assert_eq!(polls, 3);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
     }
 }

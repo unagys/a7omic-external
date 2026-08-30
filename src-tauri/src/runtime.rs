@@ -8,9 +8,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Window};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
-};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     ClipCursor, GetForegroundWindow, GetWindowThreadProcessId, SW_RESTORE, SW_SHOWNOACTIVATE,
@@ -52,6 +50,7 @@ mod cadence;
 mod control;
 mod gameplay;
 mod gates;
+mod hotkeys;
 mod keys;
 mod metrics;
 mod modifiers;
@@ -73,6 +72,7 @@ pub use control::RuntimeControl;
 use control::*;
 use gameplay::*;
 use gates::*;
+use hotkeys::*;
 use keys::*;
 use metrics::*;
 pub use metrics::{RuntimePerfDto, RuntimeTraceEventDto};
