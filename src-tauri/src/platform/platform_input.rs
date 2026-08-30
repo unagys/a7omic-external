@@ -18,6 +18,8 @@ mod cursor;
 mod keyboard;
 #[path = "platform_input/pulse.rs"]
 mod pulse;
+#[path = "platform_input/quiesce.rs"]
+mod quiesce;
 #[path = "platform_input/release.rs"]
 mod release;
 #[path = "platform_input/types.rs"]
@@ -25,24 +27,15 @@ mod types;
 
 pub(crate) use cursor::client_position as cursor_position;
 pub(crate) use keyboard::physical_key;
+pub(crate) use quiesce::InputQuiescenceReceipt;
+use quiesce::finish_quiescence;
 use release::{
-    KeyboardClaim, KeyboardRelease, record_error, release_input, release_keyboard_input,
+    KeyboardClaim, KeyboardRelease, ReleaseCommand, record_error, release_input,
+    release_keyboard_input,
 };
 pub(crate) use types::*;
 
 pub(crate) const __SYNTHETIC_MOUSE_MARKER: usize = 0x4641_544F_4D49_4302;
-
-enum ReleaseCommand {
-    Mouse {
-        hold: Duration,
-        generation: u64,
-    },
-    Keyboard {
-        claim: KeyboardClaim,
-        hold: Duration,
-    },
-    Stop,
-}
 
 const __KEYBOARD_RELEASE_RETRY: Duration = Duration::from_millis(8);
 
@@ -54,6 +47,7 @@ pub(crate) struct WindowsInput {
     release_error: Arc<Mutex<Option<String>>>,
     mouse_pressed: Arc<AtomicBool>,
     keyboard_release: KeyboardRelease,
+    quiesce_active: Arc<AtomicBool>,
     sequence: u64,
 }
 
@@ -70,6 +64,7 @@ impl WindowsInput {
         let release_error = Arc::new(Mutex::new(None));
         let mouse_pressed = Arc::new(AtomicBool::new(false));
         let keyboard_release = KeyboardRelease::default();
+        let quiesce_active = Arc::new(AtomicBool::new(false));
         let worker_generation = release_generation.clone();
         let worker_error = release_error.clone();
         let worker_mouse_pressed = mouse_pressed.clone();
@@ -79,6 +74,7 @@ impl WindowsInput {
             .name("universal-input-release".to_string())
             .spawn(move || {
                 let timer = HighResolutionTimer::new();
+                let mut quiescence = None;
                 while let Ok(command) = release_receiver.recv() {
                     match command {
                         ReleaseCommand::Mouse { hold, generation } => {
@@ -121,6 +117,10 @@ impl WindowsInput {
                                 }
                             }
                         }
+                        ReleaseCommand::Quiesce { waiter } => {
+                            debug_assert!(quiescence.is_none());
+                            quiescence = Some(waiter);
+                        }
                         ReleaseCommand::Stop => {
                             while let Some(claim) = worker_keyboard_release.current() {
                                 if !worker_keyboard_release.begin_release(claim) {
@@ -147,6 +147,12 @@ impl WindowsInput {
                             break;
                         }
                     }
+                    finish_quiescence(
+                        &mut quiescence,
+                        &worker_keyboard_release,
+                        &worker_mouse_pressed,
+                        &worker_error,
+                    );
                 }
             })
             .ok();
@@ -159,25 +165,12 @@ impl WindowsInput {
             release_error,
             mouse_pressed,
             sequence: 0,
+            quiesce_active,
         }
     }
 
     pub(crate) fn auth(&self) -> AuthService {
         self.auth.clone()
-    }
-
-    pub(crate) fn quiesce_owned(&mut self) -> Result<(), String> {
-        self.release_keyboard();
-        self.release_mouse();
-        let pending =
-            self.keyboard_release.current().is_some() || self.mouse_pressed.load(Ordering::Acquire);
-        if let Some(error) = self.take_error() {
-            return Err(error);
-        }
-        if pending {
-            return Err("input release is still pending".to_string());
-        }
-        Ok(())
     }
 
     fn permit(&self) -> Result<CorePermit, String> {
