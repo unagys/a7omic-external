@@ -57,8 +57,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_player: {
 
-    actionable: 0,
-    disabled: 12,
+    actionable: 3,
+    disabled: 9,
     labels: [
 
       "Movement", "Walk Speed", "Speed", "Jump Power", "Jump Height",
@@ -68,7 +68,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 11],
+      ["Unavailable: VD player modifier runtime and rollback receipt are not connected", 8],
       ["Unavailable: exact Carried binding is not calibrated", 1],
 
     ],
@@ -444,7 +444,7 @@ describe("Violence District V2 structure", () => {
 
   });
 
-  it("keeps persisted VD player settings read-only without a runtime consumer", () => {
+  it("updates only supported VD player modifiers", () => {
 
     const update   = vi.fn().mockResolvedValue(undefined);
     const snapshot = {
@@ -501,7 +501,11 @@ describe("Violence District V2 structure", () => {
 
     render(<__ViolenceDistrict page="vd_player" store={store} />);
 
-    for (const label of ["Walk Speed", "Jump Power", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint", "No Camera Shake", "Third Person"]) {
+    const walk_speed = screen.getByRole("switch", { name: "Violence District Walk Speed" });
+    expect(walk_speed).toBeChecked();
+    expect(walk_speed).not.toBeDisabled();
+
+    for (const label of ["Jump Power", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint", "No Camera Shake", "Third Person"]) {
 
       const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
       expect(toggle).not.toBeChecked();
@@ -509,22 +513,27 @@ describe("Violence District V2 structure", () => {
       fireEvent.click(toggle);
 
     }
-    expect(screen.getByRole("slider", { name: "Violence District Speed" })).toHaveValue("48");
+    const speed = screen.getByRole("slider", { name: "Violence District Speed" });
+    expect(speed).toHaveValue("48");
+    expect(speed).not.toBeDisabled();
     expect(screen.getByRole("slider", { name: "Violence District Jump Height" })).toHaveValue("64");
-    expect(screen.getByRole("slider", { name: "Violence District FOV" })).toHaveValue("82");
-    for (const label of ["Speed", "Jump Height", "FOV"]) {
-
-      expect(screen.getByRole("slider", { name: `Violence District ${label}` })).toBeDisabled();
-
-    }
+    const fov = screen.getByRole("slider", { name: "Violence District FOV" });
+    expect(fov).toHaveValue("82");
+    expect(fov).not.toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Violence District Jump Height" })).toBeDisabled();
     const auto_wiggle = screen.getByRole("switch", { name: "Violence District Auto Wiggle" });
     expect(auto_wiggle).not.toBeChecked();
     expect(auto_wiggle).toBeDisabled();
     expect(screen.getByText("Unavailable: exact Carried binding is not calibrated")).toBeTruthy();
 
     fireEvent.click(auto_wiggle);
-    fireEvent.change(screen.getByRole("slider", { name: "Violence District Speed" }), { target: { value: "56" } });
-    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(walk_speed);
+    fireEvent.change(speed, { target: { value: "56" } });
+    fireEvent.change(fov, { target: { value: "90" } });
+    expect(update).toHaveBeenNthCalledWith(1, { violence_district: { player: { walk_speed: false } } });
+    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { player: { speed: 56 } } });
+    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { fov: 90 } } });
+    expect(update).toHaveBeenCalledTimes(3);
 
   });
 
