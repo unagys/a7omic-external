@@ -63,7 +63,7 @@ pub(crate) enum AutoParryDecisionStatus {
     InputRejected,
     CooldownQSent,
     ParrySent,
-    CurveRestoreFailed,
+    CurveInverseFailed,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -100,7 +100,7 @@ pub(crate) struct AutoParryDecisionReceipt {
     pub(crate) curve_y: Option<i32>,
     pub(crate) curve_moved: bool,
     pub(crate) curve_wait_ns: Option<u64>,
-    pub(crate) curve_restored: bool,
+    pub(crate) curve_inverse_inserted: bool,
     pub(crate) curve_error: Option<String>,
     pub(crate) speed: Option<f32>,
     pub(crate) distance: Option<f32>,

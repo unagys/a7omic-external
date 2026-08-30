@@ -27,9 +27,9 @@ pub(super) struct CurveOutcome<S, V> {
     pub(super) blocked: Option<S>,
     pub(super) revalidated: Option<V>,
     pub(super) parry_accepted: bool,
-    pub(super) restored: bool,
+    pub(super) inverse_inserted: bool,
     error: Option<String>,
-    restore_error: Option<String>,
+    inverse_error: Option<String>,
 }
 
 impl<S, V> CurveOutcome<S, V> {
@@ -41,17 +41,19 @@ impl<S, V> CurveOutcome<S, V> {
             blocked: None,
             revalidated: None,
             parry_accepted: false,
-            restored: false,
+            inverse_inserted: false,
             error: None,
-            restore_error: None,
+            inverse_error: None,
         }
     }
 
     pub(super) fn error(&self) -> Option<String> {
-        match (&self.error, &self.restore_error) {
-            (Some(error), Some(restore)) => Some(format!("{error}; restore failed: {restore}")),
+        match (&self.error, &self.inverse_error) {
+            (Some(error), Some(inverse)) => {
+                Some(format!("{error}; curve inverse failed: {inverse}"))
+            }
             (Some(error), None) => Some(error.clone()),
-            (None, Some(restore)) => Some(format!("curve restore failed: {restore}")),
+            (None, Some(inverse)) => Some(format!("curve inverse failed: {inverse}")),
             (None, None) => None,
         }
     }
@@ -59,21 +61,21 @@ impl<S, V> CurveOutcome<S, V> {
 
 pub(super) struct CurveRuntime {
     timer: Option<HighResolutionTimer>,
-    restore_fault: bool,
+    inverse_fault: bool,
 }
 
 impl Default for CurveRuntime {
     fn default() -> Self {
         Self {
             timer: HighResolutionTimer::new(),
-            restore_fault: false,
+            inverse_fault: false,
         }
     }
 }
 
 impl CurveRuntime {
     pub(super) fn reset(&mut self) {
-        self.restore_fault = false;
+        self.inverse_fault = false;
     }
 
     pub(super) fn observe_active(&mut self, active: bool) {
@@ -95,8 +97,8 @@ impl CurveRuntime {
         P: FnOnce(&mut I) -> Result<bool, String>,
     {
         let mut outcome = CurveOutcome::empty();
-        if self.restore_fault {
-            outcome.error = Some("curve restore fault is latched".to_string());
+        if self.inverse_fault {
+            outcome.error = Some("curve inverse fault is latched".to_string());
             return outcome;
         }
         let plan = match curve_plan(settings) {
@@ -131,17 +133,17 @@ impl CurveRuntime {
             }
         }
 
-        let restore = plan
+        let inverse = plan
             .x
             .checked_neg()
             .zip(plan.y.checked_neg())
             .ok_or_else(|| "curve inverse exceeds the input range".to_string())
             .and_then(|(x, y)| move_mouse(input, x, y));
-        match restore {
-            Ok(()) => outcome.restored = true,
+        match inverse {
+            Ok(()) => outcome.inverse_inserted = true,
             Err(error) => {
-                self.restore_fault = true;
-                outcome.restore_error = Some(error);
+                self.inverse_fault = true;
+                outcome.inverse_error = Some(error);
             }
         }
         outcome
@@ -313,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn curve_moves_parries_and_restores_in_order() {
+    fn curve_moves_parries_and_inserts_inverse_in_order() {
         let mut runtime = CurveRuntime::default();
         let mut input = FakeInput::default();
         let outcome = runtime.execute(
@@ -328,12 +330,12 @@ mod tests {
 
         assert_eq!(input.events, ["move:0,-100", "parry", "move:0,100"]);
         assert!(outcome.parry_accepted);
-        assert!(outcome.restored);
+        assert!(outcome.inverse_inserted);
         assert!(outcome.wait_ns.is_some_and(|elapsed| elapsed >= 10_000_000));
     }
 
     #[test]
-    fn curve_restores_after_parry_rejection() {
+    fn curve_inserts_inverse_after_parry_rejection() {
         let mut runtime = CurveRuntime::default();
         let mut input = FakeInput::default();
         let outcome = runtime.execute(
@@ -348,7 +350,7 @@ mod tests {
 
         assert_eq!(input.events, ["move:0,-100", "parry", "move:0,100"]);
         assert!(!outcome.parry_accepted);
-        assert!(outcome.restored);
+        assert!(outcome.inverse_inserted);
         assert_eq!(outcome.error().as_deref(), Some("parry rejected"));
     }
 }

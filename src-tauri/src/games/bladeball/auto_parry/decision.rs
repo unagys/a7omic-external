@@ -343,7 +343,7 @@ pub(super) fn scan_and_dispatch(
         }
         receipt.curve_moved = outcome.moved;
         receipt.curve_wait_ns = outcome.wait_ns;
-        receipt.curve_restored = outcome.restored;
+        receipt.curve_inverse_inserted = outcome.inverse_inserted;
         receipt.curve_error = outcome.error();
         if let Some(status) = outcome.blocked {
             receipt.status = status;
@@ -358,10 +358,10 @@ pub(super) fn scan_and_dispatch(
                 return receipt;
             };
             core.mark_dispatched(observation(snapshot, generation), Instant::now());
-            receipt.status = if outcome.restored {
+            receipt.status = if outcome.inverse_inserted {
                 AutoParryDecisionStatus::ParrySent
             } else {
-                AutoParryDecisionStatus::CurveRestoreFailed
+                AutoParryDecisionStatus::CurveInverseFailed
             };
             receipt.error = outcome.error();
         } else {
