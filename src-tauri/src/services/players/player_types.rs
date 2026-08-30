@@ -65,6 +65,7 @@ pub(crate) struct PlayerMotionSample {
     pub max_health: f32,
     pub forcefield: bool,
     pub grounded: Option<bool>,
+    pub full_pose: bool,
     pub parts: HashMap<String, Vec3>,
     pub part_rotations: HashMap<String, Mat3>,
 }
