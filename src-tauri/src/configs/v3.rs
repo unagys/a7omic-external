@@ -224,8 +224,22 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
     if existed && !replace {
         return Err("a config with this name and scope already exists".to_string());
     }
-    write_envelope(&envelope)?;
-    let entry = entry_for(&path, &envelope)?;
+    let meta = read_meta()?.unwrap_or_default();
+    let bytes = serde_json::to_vec_pretty(&envelope).map_err(|error| error.to_string())?;
+    let entry = ConfigEntryDto {
+        id: format!("{}:{}", envelope.scope.directory(), envelope.name),
+        name: envelope.name.clone(),
+        scope: envelope.scope,
+        profile: envelope.scope.profile(),
+        modified_at_ms: unix_ms(),
+        size: bytes.len() as u64,
+        version: __VERSION,
+        auto_load: meta.auto_load.get(&envelope.scope) == Some(&envelope.name),
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    write_atomic(&path, &bytes)?;
     Ok(ConfigImportResultDto {
         entry,
         migrated,
