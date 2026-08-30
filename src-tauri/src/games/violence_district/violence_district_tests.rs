@@ -206,6 +206,11 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     survivor.parts.extend([
         ("HumanoidRootPart".to_string(), Vec3::default()),
         ("UpperTorso".to_string(), Vec3::default()),
+        ("Torso".to_string(), Vec3::default()),
+        ("Left Arm".to_string(), Vec3::default()),
+        ("Right Arm".to_string(), Vec3::default()),
+        ("Left Leg".to_string(), Vec3::default()),
+        ("Right Leg".to_string(), Vec3::default()),
     ]);
     survivor.part_sizes.insert(
         "Head".to_string(),
@@ -310,7 +315,7 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
     settings.tracer = true;
     settings.text_outline = false;
     let frame = build_frame(&roster, matrix, bounds, &settings, 1_000);
-    assert_eq!(frame.commands.len(), 9);
+    assert_eq!(frame.commands.len(), 13);
     let DrawCommand::FilledRoundedRect { color, .. } = &frame.commands[2] else {
         panic!("expected health bar fill");
     };
@@ -333,6 +338,18 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
             .iter()
             .any(|command| matches!(command, DrawCommand::TextLine { outline: false, .. }))
     );
+
+    let mut incomplete = roster.clone();
+    Arc::make_mut(&mut incomplete.players)
+        .first_mut()
+        .expect("survivor snapshot")
+        .parts
+        .remove("Left Arm");
+    let frame = build_frame(&incomplete, matrix, bounds, &settings, 1_000);
+    assert!(!frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line { thickness, .. } if *thickness == settings.skeleton_thickness
+    )));
 
     let mut unreadable = roster.clone();
     let survivor = Arc::make_mut(&mut unreadable.players)

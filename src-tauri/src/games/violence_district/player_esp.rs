@@ -12,6 +12,31 @@ use crate::shared::shared_math::{Mat4, Vec2};
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
 
 const __PLAYER_MAX_AGE_MS: u64 = 1_000;
+const __R6_SKELETON: &[&str] = &[
+    "Head",
+    "Torso",
+    "Left Arm",
+    "Right Arm",
+    "Left Leg",
+    "Right Leg",
+];
+const __R15_SKELETON: &[&str] = &[
+    "Head",
+    "UpperTorso",
+    "LowerTorso",
+    "LeftUpperArm",
+    "LeftLowerArm",
+    "LeftHand",
+    "RightUpperArm",
+    "RightLowerArm",
+    "RightHand",
+    "LeftUpperLeg",
+    "LeftLowerLeg",
+    "LeftFoot",
+    "RightUpperLeg",
+    "RightLowerLeg",
+    "RightFoot",
+];
 
 pub(super) fn build_frame(
     roster: &PlayerRosterSnapshot,
@@ -98,7 +123,7 @@ fn draw_player(
             color,
         );
     }
-    if settings.skeleton {
+    if settings.skeleton && has_complete_skeleton(player) {
         draw_skeleton_with_thickness(
             &mut frame.commands,
             player,
@@ -191,6 +216,15 @@ fn draw_labels(
 
 fn opacity(value: f32) -> u8 {
     (value.clamp(0.0, 100.0) * 2.55).round() as u8
+}
+
+fn has_complete_skeleton(player: &PlayerSnapshot) -> bool {
+    __R6_SKELETON
+        .iter()
+        .all(|part| player.parts.contains_key(*part))
+        || __R15_SKELETON
+            .iter()
+            .all(|part| player.parts.contains_key(*part))
 }
 
 fn roster_is_fresh(roster: &PlayerRosterSnapshot, now_ms: u64) -> bool {
