@@ -42,6 +42,14 @@ impl<T> LatestSlot<T> {
         current.take()
     }
 
+    pub(crate) fn wait_blocking(&self) -> T {
+        let mut current = self.value.lock();
+        while current.is_none() {
+            self.ready.wait(&mut current);
+        }
+        current.take().expect("latest slot wake lost its value")
+    }
+
     pub(crate) fn wake(&self) {
         self.ready.notify_one();
     }
