@@ -127,6 +127,7 @@ impl EngineSession {
     pub(crate) fn update_world(
         &mut self,
         active_game: &mut Option<Box<dyn crate::games::game_runtime::GameRuntime>>,
+        settings: &crate::settings::AppSettings,
         now: std::time::Instant,
     ) -> Result<(), String> {
         let Some(game) = active_game.as_mut() else {
@@ -135,11 +136,12 @@ impl EngineSession {
         let Some(observations) = game.observe_world(self, now)? else {
             return Ok(());
         };
-        self.services.world.commit_observations(
-            observations,
-            self.local_position,
-            crate::shared::time::unix_ms(),
-        )
+        let now_ms = crate::shared::time::unix_ms();
+        self.services
+            .world
+            .commit_observations(observations, self.local_position, now_ms)?;
+        let snapshot = self.services.world.snapshot();
+        game.world_committed(settings, &snapshot, now_ms)
     }
 
     pub fn update_player_mods_profile(
