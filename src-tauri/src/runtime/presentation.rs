@@ -82,14 +82,21 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         active.update_metrics();
     }
     match active.poll_player_scan() {
-        Ok(true) => sync_staff_notices(
-            app,
-            state,
-            active,
-            settings.application.preferences.behavior.staff_detection,
-            announced_staff,
-        ),
-        Ok(false) => {}
+        Ok(Some(snapshot)) => {
+            if let Some(game) = active_game.as_mut() {
+                if let Err(error) = game.player_roster_committed(settings, &snapshot) {
+                    record_runtime_result(app, state, Err(error));
+                }
+            }
+            sync_staff_notices(
+                app,
+                state,
+                active,
+                settings.application.preferences.behavior.staff_detection,
+                announced_staff,
+            );
+        }
+        Ok(None) => {}
         Err(error) => record_runtime_result(app, state, Err(error)),
     }
     let update_players = now.duration_since(*last_players) >= ROSTER_POLL_INTERVAL;

@@ -4,7 +4,7 @@ use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
 use crate::process::WindowBounds;
-use crate::services::players::PlayerSnapshot;
+use crate::services::players::{PlayerRosterSnapshot, PlayerSnapshot};
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
 use crate::shared::frame::RenderFrame;
@@ -92,6 +92,14 @@ pub(crate) trait GameRuntime: Send {
 
     fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
         None
+    }
+
+    fn player_roster_committed(
+        &mut self,
+        _settings: &AppSettings,
+        _snapshot: &PlayerRosterSnapshot,
+    ) -> Result<(), String> {
+        Ok(())
     }
 
     fn player_mods(&self, _settings: &AppSettings) -> Option<PlayerModsSettings> {

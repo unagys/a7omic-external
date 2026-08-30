@@ -48,9 +48,9 @@ impl EngineSession {
         );
     }
 
-    pub fn poll_player_scan(&mut self) -> Result<bool, String> {
+    pub fn poll_player_scan(&mut self) -> Result<Option<PlayerRosterSnapshot>, String> {
         let Some(scan) = self.roster_worker.poll() else {
-            return Ok(false);
+            return Ok(None);
         };
         let scan = match scan {
             Ok(scan) => scan,
@@ -60,7 +60,7 @@ impl EngineSession {
             }
         };
         self.apply_player_scan(scan)?;
-        Ok(true)
+        Ok(Some(self.services.players.snapshot()))
     }
 
     fn apply_player_scan(&mut self, scan: RosterScan) -> Result<(), String> {
