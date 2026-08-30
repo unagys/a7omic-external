@@ -58,54 +58,6 @@ pub(super) fn draw_offscreen_indicator(
     });
 }
 
-pub(super) fn draw_skeleton(
-    commands: &mut Vec<DrawCommand>,
-    player: &PlayerData,
-    matrix: Mat4,
-    bounds: WindowBounds,
-    color: [u8; 4],
-) {
-    const BONES: &[(&str, &str)] = &[
-        ("Head", "UpperTorso"),
-        ("UpperTorso", "LowerTorso"),
-        ("UpperTorso", "LeftUpperArm"),
-        ("LeftUpperArm", "LeftLowerArm"),
-        ("LeftLowerArm", "LeftHand"),
-        ("UpperTorso", "RightUpperArm"),
-        ("RightUpperArm", "RightLowerArm"),
-        ("RightLowerArm", "RightHand"),
-        ("LowerTorso", "LeftUpperLeg"),
-        ("LeftUpperLeg", "LeftLowerLeg"),
-        ("LeftLowerLeg", "LeftFoot"),
-        ("LowerTorso", "RightUpperLeg"),
-        ("RightUpperLeg", "RightLowerLeg"),
-        ("RightLowerLeg", "RightFoot"),
-        ("Head", "Torso"),
-        ("Torso", "Left Arm"),
-        ("Torso", "Right Arm"),
-        ("Torso", "Left Leg"),
-        ("Torso", "Right Leg"),
-    ];
-    for (from, to) in BONES {
-        let Some(from) = player.parts.get(*from).and_then(|position| {
-            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
-        }) else {
-            continue;
-        };
-        let Some(to) = player.parts.get(*to).and_then(|position| {
-            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
-        }) else {
-            continue;
-        };
-        commands.push(DrawCommand::Line {
-            start: from,
-            end: to,
-            color,
-            thickness: 1.0,
-        });
-    }
-}
-
 pub(super) fn draw_tracer(
     commands: &mut Vec<DrawCommand>,
     top: Vec2,
