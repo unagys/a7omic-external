@@ -20,20 +20,19 @@ pub(crate) struct ViolenceDistrictStateEvidence {
 }
 
 pub(crate) fn detect_state(evidence: ViolenceDistrictStateEvidence) -> ViolenceDistrictPlayerState {
-    if evidence.hooked == Some(true) {
+    let (Some(knocked), Some(hooked), Some(carried)) =
+        (evidence.knocked, evidence.hooked, evidence.carried)
+    else {
+        return ViolenceDistrictPlayerState::Unknown;
+    };
+    if hooked {
         return ViolenceDistrictPlayerState::Hooked;
     }
-    if evidence.carried == Some(true) {
+    if carried {
         return ViolenceDistrictPlayerState::Carried;
     }
-    if evidence.knocked == Some(true) {
+    if knocked {
         return ViolenceDistrictPlayerState::Downed;
-    }
-    if evidence.hooked != Some(false)
-        || evidence.carried != Some(false)
-        || evidence.knocked != Some(false)
-    {
-        return ViolenceDistrictPlayerState::Unknown;
     }
 
     let (Some(health), Some(max_health)) = (evidence.health, evidence.max_health) else {
@@ -105,6 +104,14 @@ mod tests {
         missing_signal.carried = None;
         assert_eq!(
             detect_state(missing_signal),
+            ViolenceDistrictPlayerState::Unknown
+        );
+
+        let mut downed_with_missing_higher_state = survivor();
+        downed_with_missing_higher_state.knocked = Some(true);
+        downed_with_missing_higher_state.hooked = None;
+        assert_eq!(
+            detect_state(downed_with_missing_higher_state),
             ViolenceDistrictPlayerState::Unknown
         );
 
