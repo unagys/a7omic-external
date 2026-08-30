@@ -4,6 +4,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { settings_store } from "../lib/__settings_state";
 import { __ViolenceDistrict, type violence_district_page } from "./__violence_district";
 
+const __bridge = vi.hoisted(() => ({
+
+  invoke_backend: vi.fn(),
+  mode: "template" as "app" | "native" | "template",
+
+}));
+
+vi.mock("../lib/__bridge", () => ({
+
+  get_runtime_mode: () => __bridge.mode,
+  invoke_backend: __bridge.invoke_backend,
+
+}));
+
 type page_contract = {
 
   actionable: number;
@@ -149,7 +163,13 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 
 describe("Violence District V2 structure", () => {
 
-  afterEach(cleanup);
+  afterEach(() => {
+
+    cleanup();
+    __bridge.invoke_backend.mockReset();
+    __bridge.mode = "template";
+
+  });
 
   it.each(Object.entries(__page_contract) as [violence_district_page, page_contract][])("renders %s with its complete control contract", (page, contract) => {
 
@@ -283,6 +303,18 @@ describe("Violence District V2 structure", () => {
       expect(update).toHaveBeenNthCalledWith(3, { application: { preferences: { interface: { accent_color: "#E66B61" } } } });
       expect(update).toHaveBeenNthCalledWith(4, { application: { launch: { auto_attach: true } } });
       expect(update).toHaveBeenCalledTimes(4);
+
+      __bridge.mode = "app";
+      rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
+      expect(screen.getByRole("button", { name: "Unload" })).toBeDisabled();
+
+      __bridge.mode = "native";
+      rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
+      const unload = screen.getByRole("button", { name: "Unload" });
+      expect(unload).toBeEnabled();
+      fireEvent.click(unload);
+      expect(__bridge.invoke_backend).toHaveBeenCalledTimes(1);
+      expect(__bridge.invoke_backend).toHaveBeenCalledWith("shutdown");
 
     }
 

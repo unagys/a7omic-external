@@ -13,6 +13,7 @@ import {
   __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
+import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { settings_store, violence_district_settings as persisted_violence_district_settings } from "../lib/__settings_state";
 
 export type violence_district_page =
@@ -258,8 +259,10 @@ type keybind_row_props<value_type extends number | string> = {
 
 type button_row_props = {
 
+  disabled?: boolean;
   label: string;
-  note: string;
+  note?: string;
+  on_click?: () => void;
   tone?: "danger" | "default";
 
 };
@@ -351,13 +354,13 @@ function __KeybindRow<value_type extends number | string>({ disabled = false, la
 
 }
 
-function __ButtonRow({ label, note, tone = "default" }: button_row_props) {
+function __ButtonRow({ disabled = true, label, note, on_click, tone = "default" }: button_row_props) {
 
   return (
 
-    <__Row description={note} label={label}>
+    <__Row {...(note ? { description: note } : {})} label={label}>
       <div className="flex items-center gap-3">
-        <__Button disabled label={label} tone={tone} />
+        <__Button {...(!disabled && on_click ? { on_click } : {})} disabled={disabled} label={label} tone={tone} />
       </div>
     </__Row>
 
@@ -369,6 +372,7 @@ function __ButtonRow({ label, note, tone = "default" }: button_row_props) {
 export function __ViolenceDistrict({ page, store }: { page: violence_district_page; store?: settings_store | undefined }) {
 
   const [settings, set_settings] = useState<violence_district_settings>(__defaults);
+  const __mode                   = get_runtime_mode();
   const __snapshot               = useSyncExternalStore(
     store?.subscribe ?? __empty_subscribe,
     store?.get_snapshot ?? __empty_snapshot,
@@ -662,7 +666,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         <__ToggleRow checked={false} disabled label="Auto Reattach" note={__settings_unavailable.application} on_change={(value) => update_value("auto_reattach", value)} />
         <__ToggleRow checked={false} disabled label="Start Minimized" note={__settings_unavailable.application} on_change={(value) => update_value("start_minimized", value)} />
         <__ToggleRow checked={false} disabled label="Always On Top" note={__settings_unavailable.application} on_change={(value) => update_value("always_on_top", value)} />
-        <__ButtonRow label="Unload" note={__settings_unavailable.application} tone="danger" />
+        <__ButtonRow disabled={__mode !== "native"} label="Unload" note={__mode === "native" ? "" : __settings_unavailable.application} on_click={() => { void invoke_backend("shutdown"); }} tone="danger" />
       </__Card></__SettingsGroup>
     </div>
 
