@@ -118,6 +118,7 @@ fn player_esp_settings_apply_atomically() {
                     box_enabled: Some(true),
                     player_distance: Some(true),
                     health_bar: Some(true),
+                    skeleton: Some(true),
                     tracer: Some(true),
                     player_max_distance: Some(1_250.0),
                     survivor_color: Some("#57c786".to_string()),
@@ -134,11 +135,11 @@ fn player_esp_settings_apply_atomically() {
         .unwrap();
 
     let visuals = &settings.violence_district.visuals;
-    assert!(visuals.esp);
-    assert!(visuals.survivor_esp);
-    assert!(visuals.box_enabled);
-    assert!(visuals.player_distance);
-    assert!(visuals.health_bar && visuals.tracer && visuals.tracer_thickness == 2.5);
+    assert!(visuals.esp && visuals.survivor_esp);
+    assert!(visuals.box_enabled && visuals.player_distance);
+    assert!(visuals.health_bar && visuals.skeleton && visuals.tracer);
+    assert!(super::Runtime::default().demand(&settings).full_skeleton);
+    assert_eq!(visuals.tracer_thickness, 2.5);
     assert_eq!(visuals.player_max_distance, 1_250.0);
     assert_eq!(visuals.survivor_color, "#57C786");
     assert_eq!(visuals.box_thickness, 2.0);

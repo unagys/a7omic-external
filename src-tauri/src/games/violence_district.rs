@@ -26,7 +26,7 @@ mod world_observer;
 use std::time::{Duration, Instant};
 
 use crate::games::game_runtime::{
-    GameCapabilities, GameFrameHost, GameModifierHost, GameNotificationKind,
+    GameCapabilities, GameDemand, GameFrameHost, GameModifierHost, GameNotificationKind,
     GameNotificationRequest, GameRuntime,
 };
 use crate::process::WindowBounds;
@@ -61,6 +61,17 @@ impl GameRuntime for Runtime {
     fn capabilities(&self) -> GameCapabilities {
         GameCapabilities {
             dynamic_world: true,
+            ..Default::default()
+        }
+    }
+
+    fn demand(&self, settings: &AppSettings) -> GameDemand {
+        let visuals = &settings.violence_district.visuals;
+        GameDemand {
+            dynamic_world: true,
+            full_skeleton: visuals.esp
+                && visuals.skeleton
+                && (visuals.survivor_esp || visuals.killer_esp),
             ..Default::default()
         }
     }
