@@ -10,7 +10,7 @@ impl CombatDispatcher {
     ) -> DispatchReceipt {
         let started = backend.now_qpc();
         let process_changed = self.sync_context(frame, settings);
-        if matches!(
+        let input_blocked = matches!(
             decision.drop_reason,
             Some(
                 CombatDropReason::FocusLost
@@ -19,11 +19,25 @@ impl CombatDispatcher {
                     | CombatDropReason::MenuOpen
                     | CombatDropReason::InvalidProcess
             )
-        ) {
+        );
+        if input_blocked {
             self.reset_output_tracking(self.sensitivity);
         }
         self.update_mouse_calibration(frame);
-        self.queue_events(frame);
+        if input_blocked {
+            self.last_event_frame = Some(frame.frame_id);
+            self.pending_events
+                .retain(|event| *event == PhysicalButtonEvent::Up);
+            self.pending_events.extend(
+                frame
+                    .physical_events
+                    .iter()
+                    .copied()
+                    .filter(|event| *event == PhysicalButtonEvent::Up),
+            );
+        } else {
+            self.queue_events(frame);
+        }
         let mut receipt = DispatchReceipt {
             silent_phase: self.silent_phase,
             blocked: self.silent_blocked,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings::UniversalCrosshairSettings;
 
 #[cfg(test)]
 pub(in super::super) fn build_frame(
@@ -36,6 +37,7 @@ pub(super) fn build_frame_with_exact(
         exact_scene: None,
     };
     let center = cursor.unwrap_or_else(|| screen_center(bounds));
+    draw_crosshair(&mut frame, bounds, &settings.utilities.crosshair);
     let legacy_combat_overlay = settings.combat_v2.runtime_mode != UniversalCombatRuntimeMode::V2;
     if legacy_combat_overlay && settings.aimbot.show_fov_circle {
         if settings.aimbot.fov_filled {
@@ -117,6 +119,68 @@ pub(super) fn build_frame_with_exact(
         );
     }
     frame
+}
+
+fn draw_crosshair(
+    frame: &mut RenderFrame,
+    bounds: WindowBounds,
+    settings: &UniversalCrosshairSettings,
+) {
+    if !settings.enabled {
+        return;
+    }
+    let center = screen_center(bounds);
+    let color = parse_color(&settings.color);
+    let outer = settings.gap + settings.size;
+    for (start, end) in [
+        (
+            Vec2 {
+                x: center.x - outer,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x - settings.gap,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x + settings.gap,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x + outer,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y - outer,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y - settings.gap,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y + settings.gap,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y + outer,
+            },
+        ),
+    ] {
+        frame.commands.push(DrawCommand::Line {
+            start,
+            end,
+            color,
+            thickness: settings.thickness,
+        });
+    }
 }
 
 pub(in super::super) fn draw_combat_v2_overlay(

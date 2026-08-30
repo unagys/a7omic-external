@@ -1,6 +1,20 @@
 use super::silent::project_silent_target;
 use super::*;
 
+fn replay_legacy_events(
+    events: &[PhysicalMouseEvent],
+    input_allowed: bool,
+    mut replay: impl FnMut(bool),
+) {
+    for event in events {
+        let pressed = *event == PhysicalMouseEvent::Down;
+        if pressed && !input_allowed {
+            continue;
+        }
+        replay(pressed);
+    }
+}
+
 impl UniversalEngine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn update_silent_aim(
@@ -39,7 +53,7 @@ impl UniversalEngine {
         }
         if !active {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_legacy_input(&events, input_allowed);
             self.silent_target = None;
             self.state.silent_aim_status = "disabled".to_string();
             self.state.silent_aim_transaction_phase = if self.silent_transaction.is_some() {
@@ -52,14 +66,14 @@ impl UniversalEngine {
         }
         if settings.wallcheck && !self.state.wallcheck_supported {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_legacy_input(&events, input_allowed);
             self.silent_target = None;
             self.state.silent_aim_status = "wallcheck_unavailable".to_string();
             return;
         }
         let Some(camera) = camera else {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_legacy_input(&events, input_allowed);
             self.state.silent_aim_status = "camera_unavailable".to_string();
             return;
         };
@@ -111,7 +125,7 @@ impl UniversalEngine {
         });
         let Some(selected) = selected else {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_legacy_input(&events, input_allowed);
             self.silent_target = None;
             self.state.silent_aim_status = "no_target".to_string();
             return;
@@ -122,7 +136,7 @@ impl UniversalEngine {
         self.state.silent_aim_redirect_point = Some(selected.predicted_world);
         if self.silent_restore_blocked {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_legacy_input(&events, input_allowed);
             self.state.silent_aim_status = "restore_error".to_string();
             return;
         }
@@ -160,7 +174,7 @@ impl UniversalEngine {
             match event {
                 PhysicalMouseEvent::Down => {
                     if !armed {
-                        self.replay_silent_button(true);
+                        self.replay_legacy_input(std::slice::from_ref(&event), input_allowed);
                     } else {
                         self.start_silent_transaction(
                             players,
@@ -171,8 +185,38 @@ impl UniversalEngine {
                         );
                     }
                 }
-                PhysicalMouseEvent::Up => self.replay_silent_button(false),
+                PhysicalMouseEvent::Up => {
+                    self.replay_legacy_input(std::slice::from_ref(&event), input_allowed);
+                }
             }
         }
+    }
+
+    fn replay_legacy_input(&mut self, events: &[PhysicalMouseEvent], input_allowed: bool) {
+        if input_allowed {
+            self.replay_physical_events(events);
+            return;
+        }
+        replay_legacy_events(events, false, |pressed| {
+            self.replay_silent_button(pressed);
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocked_legacy_input_discards_down_and_keeps_release() {
+        let mut replayed = Vec::new();
+
+        replay_legacy_events(
+            &[PhysicalMouseEvent::Down, PhysicalMouseEvent::Up],
+            false,
+            |pressed| replayed.push(pressed),
+        );
+
+        assert_eq!(replayed, vec![false]);
     }
 }
