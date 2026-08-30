@@ -15,11 +15,10 @@ use crate::{
 };
 
 use super::icon_cache;
-use crate::services::players::PlayerSnapshot as PlayerData;
+use crate::services::players::{PlayerRosterStatus, PlayerSnapshot as PlayerData};
 
 const __PILL_BACKGROUND: [u8; 4] = [17, 17, 17, 246];
 const __PILL_WHITE: [u8; 4] = [255, 255, 255, 255];
-const __equipped_ability: &str = "EquippedAbility";
 const __current_ability: &str = "CurrentlyEquippedAbility";
 
 #[derive(Clone, Copy)]
@@ -34,22 +33,19 @@ struct PillStyle {
 pub(crate) fn read_target_ability(
     player: Instance<'_>,
     local_player_address: usize,
-) -> Option<String> {
+) -> Result<Option<String>, String> {
     if player.address == 0 || player.address == local_player_address {
-        return None;
+        return Ok(None);
     }
 
-    for name in [__current_ability, __equipped_ability] {
-        let Some(value) = player.attribute_string(name).ok().flatten() else {
-            continue;
-        };
-        let value = value.trim();
-        if !value.is_empty() {
-            return Some(value.to_string());
-        }
-    }
-
-    None
+    player
+        .attribute_string(__current_ability)
+        .map(|value| {
+            value
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .map_err(|error| format!("ability ESP attribute is unavailable: {error}"))
 }
 
 pub(crate) fn refresh_ability_icons(data_model: Instance<'_>) {
@@ -65,20 +61,22 @@ pub(crate) fn enrich_players(
     addresses: &ResolvedAddresses,
     settings: &AppSettings,
     players: &mut [PlayerData],
-) {
+) -> Result<(), String> {
     if !settings.blade_ball.esp.enabled || !settings.blade_ball.esp.ability_esp {
-        return;
+        return Ok(());
     }
     refresh_ability_icons(Instance::new(process, addresses.data_model));
     for player in players {
-        if player.bot {
-            continue;
-        }
-        player.equipped_ability = read_target_ability(
-            Instance::new(process, player.key.player_address),
-            addresses.local_player,
-        );
+        player.equipped_ability = if player.bot {
+            None
+        } else {
+            read_target_ability(
+                Instance::new(process, player.key.player_address),
+                addresses.local_player,
+            )?
+        };
     }
+    Ok(())
 }
 
 fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String> {
@@ -113,11 +111,18 @@ fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String
 pub(crate) fn draw_frame(
     frame: &mut RenderFrame,
     players: &[PlayerData],
+    roster_status: PlayerRosterStatus,
     matrix: Mat4,
     bounds: WindowBounds,
     settings: &BladeBallEspSettings,
 ) {
-    if !settings.enabled || !settings.ability_esp {
+    if !settings.enabled
+        || !settings.ability_esp
+        || !matches!(
+            roster_status,
+            PlayerRosterStatus::Ready | PlayerRosterStatus::Empty
+        )
+    {
         return;
     }
     for player in players {
