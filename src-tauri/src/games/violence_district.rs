@@ -1,3 +1,7 @@
+#[path = "violence_district/alerts.rs"]
+mod alerts;
+#[path = "violence_district/player_esp.rs"]
+mod player_esp;
 #[allow(dead_code)]
 #[path = "violence_district/player_role.rs"]
 pub(crate) mod player_role;
@@ -19,11 +23,17 @@ mod world_observer;
 
 use std::time::{Duration, Instant};
 
-use crate::games::game_runtime::{GameCapabilities, GameModifierHost, GameRuntime};
+use crate::games::game_runtime::{
+    GameCapabilities, GameFrameHost, GameModifierHost, GameNotificationKind,
+    GameNotificationRequest, GameRuntime,
+};
+use crate::process::WindowBounds;
 use crate::services::world::WorldEntityObservation;
 use crate::settings::{AppSettings, FastFlagSettings};
+use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
+use self::alerts::AlertState;
 use self::visual_plan::{ViolenceDistrictVisualSettings, settings_from_app};
 use self::visuals::ViolenceDistrictVisuals;
 use self::world_observer::WorldObserver;
@@ -32,6 +42,7 @@ const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub(crate) struct Runtime {
+    alerts: AlertState,
     visuals: ViolenceDistrictVisuals,
     world_observer: Option<WorldObserver>,
     requested_visuals: Option<ViolenceDistrictVisualSettings>,
@@ -52,6 +63,18 @@ impl GameRuntime for Runtime {
 
     fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
         FastFlagSettings::default()
+    }
+
+    fn take_notice(&mut self) -> Option<GameNotificationRequest> {
+        let token = self.alerts.take_generator_completed()?;
+        Some(GameNotificationRequest {
+            title: "Generator completed",
+            description: "A generator reached 100% repair progress",
+            kind: GameNotificationKind::Success,
+            source_key: token.key,
+            source_sequence: token.sequence,
+            observed_at_ms: token.observed_at_ms,
+        })
     }
 
     fn update_modifiers(
@@ -82,10 +105,45 @@ impl GameRuntime for Runtime {
     }
 
     fn restore_modifiers(&mut self, host: &mut dyn GameModifierHost) -> Result<(), String> {
+        self.alerts.clear();
         self.visuals.restore(host.process())?;
         self.requested_visuals = None;
         self.last_visual_attempt = None;
         Ok(())
+    }
+
+    fn render(
+        &mut self,
+        host: &mut dyn GameFrameHost,
+        settings: &AppSettings,
+        bounds: WindowBounds,
+    ) -> Result<RenderFrame, String> {
+        let Some(source) = host.frame_source(GameProfile::ViolenceDistrict, bounds)? else {
+            return Ok(RenderFrame {
+                width: bounds.width,
+                height: bounds.height,
+                ..Default::default()
+            });
+        };
+        if source.profile != GameProfile::ViolenceDistrict
+            || source.roster_sequence == 0
+            || source.roster.sequence != source.roster_sequence
+            || source.bounds != bounds
+        {
+            return Ok(RenderFrame {
+                width: bounds.width,
+                height: bounds.height,
+                ..Default::default()
+            });
+        }
+
+        Ok(player_esp::build_frame(
+            &source.roster,
+            source.view_projection,
+            source.bounds,
+            &settings.violence_district.visuals,
+            crate::shared::time::unix_ms(),
+        ))
     }
 
     fn observe_world(
