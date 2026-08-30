@@ -93,12 +93,15 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         }
     }
 
-    let player_mods_interval =
-        if universal_player_mods.fly_enabled || universal_player_mods.spinbot_enabled {
-            cadence.control_interval(false, true, false, None)
-        } else {
-            Duration::from_millis(50)
-        };
+    let game_player_mods = active_game
+        .as_ref()
+        .and_then(|game| game.player_mods(settings));
+    let player_mods = game_player_mods.as_ref().unwrap_or(universal_player_mods);
+    let player_mods_interval = if player_mods.fly_enabled || player_mods.spinbot_enabled {
+        cadence.control_interval(false, true, false, None)
+    } else {
+        Duration::from_millis(50)
+    };
     if now.duration_since(*last_player_mods_update) >= player_mods_interval {
         *last_player_mods_update = now;
         let movement_keys = MovementKeys {
@@ -110,7 +113,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             down: target_focused && key_down(0x10),
         };
         let next_player_mods = active.update_player_mods_profile(
-            universal_player_mods,
+            player_mods,
             auth.is_active() && game_active && target_focused && !menu_focused,
             movement_keys,
             now,
