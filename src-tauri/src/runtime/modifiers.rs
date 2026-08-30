@@ -78,12 +78,19 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         emit(app, state);
         return false;
     }
-    if let Err(error) = active.update_world(active_game, now) {
-        state.update(|current| {
-            current.profile_status = ProfileStatus::Error;
-            current.profile_error = Some(error);
-        });
-        emit(app, state);
+    match active.update_world(active_game, settings, now) {
+        Ok(()) => {
+            if let Some(request) = active_game.as_mut().and_then(|game| game.take_notice()) {
+                let _ = crate::app::notifications::submit_game_notice(app, request);
+            }
+        }
+        Err(error) => {
+            state.update(|current| {
+                current.profile_status = ProfileStatus::Error;
+                current.profile_error = Some(error);
+            });
+            emit(app, state);
+        }
     }
 
     let player_mods_interval =
