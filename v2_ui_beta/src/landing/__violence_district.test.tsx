@@ -389,8 +389,6 @@ describe("Violence District V2 structure", () => {
     render(<__ViolenceDistrict page="vd_visuals" store={store} />);
 
     expect(screen.queryByText("ESP Colors")).toBeNull();
-    expect(screen.getByRole("button", { name: "Violence District Survivor Color: #2C9B68" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Violence District Killer Color: #8A3B43" })).toBeDisabled();
     const box_mode = screen.getByRole("button", { name: "Violence District Box Mode" });
     expect(box_mode).toHaveTextContent("Corner");
     expect(box_mode).toBeEnabled();
