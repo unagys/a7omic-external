@@ -21,7 +21,7 @@ use crate::settings::{
     UniversalTriggerbotSettings,
 };
 use crate::shared::frame::{DrawCommand, RenderFrame};
-use crate::shared::render::{icons, parse_color, push_text, with_alpha};
+use crate::shared::render::{draw_health_bar, icons, parse_color, push_text, with_alpha};
 use crate::shared::shared_math::{Mat3, Mat4, Vec2, Vec3, world_to_screen};
 use crate::shared::time::unix_ms;
 
