@@ -52,15 +52,12 @@ impl PlayerCamera {
     ) -> Result<(), String> {
         let plan = camera_plan(settings);
         let changed = self.requested != Some(plan);
-        self.requested = Some(plan);
         if plan == PlayerCameraPlan::default() {
-            if !changed {
-                return Ok(());
-            }
             self.restore(host.process())?;
             self.requested = Some(plan);
             return Ok(());
         }
+        self.requested = Some(plan);
 
         let refresh_due = self
             .last_refresh
@@ -70,8 +67,9 @@ impl PlayerCamera {
         }
 
         self.refresh(host)?;
+        self.apply(host.process(), plan)?;
         self.last_refresh = Some(now);
-        self.apply(host.process(), plan)
+        Ok(())
     }
 
     pub(super) fn restore(&mut self, process: &dyn ProcessMemory) -> Result<(), String> {
@@ -164,7 +162,7 @@ impl PlayerCamera {
         };
         let (character, humanoid) = humanoid.unwrap_or_default();
         if self.character != character {
-            self.camera_offset = ValueLease::default();
+            self.camera_offset.restore(process)?;
         }
         self.character = character;
         self.humanoid = humanoid;
@@ -176,6 +174,7 @@ impl PlayerCamera {
             self.min_zoom.restore(process),
             self.max_zoom.restore(process),
             self.camera_mode.restore(process),
+            self.camera_offset.restore(process),
         ];
         results
             .into_iter()
