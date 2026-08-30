@@ -123,7 +123,16 @@ fn every_cached_field_emits_only_on_an_actual_diff() {
 #[test]
 fn motion_updates_ignore_unknown_or_stale_characters() {
     let mut service = PlayerService::default();
-    service.commit_roster(vec![player(10, 100)], 1).unwrap();
+    let mut current = player(10, 100);
+    current.parts = std::collections::HashMap::from([
+        ("Head".to_string(), Vec3::default()),
+        ("StalePart".to_string(), Vec3::default()),
+    ]);
+    current.part_rotations = std::collections::HashMap::from([
+        ("Head".to_string(), Default::default()),
+        ("StalePart".to_string(), Default::default()),
+    ]);
+    service.commit_roster(vec![current], 1).unwrap();
     let calls = Arc::new(Mutex::new(0));
     let motion_calls = Arc::clone(&calls);
     let _connection = service
@@ -165,12 +174,23 @@ fn motion_updates_ignore_unknown_or_stale_characters() {
                 y: 0.0,
                 z: 0.0,
             }),
+            full_pose: true,
+            parts: std::collections::HashMap::from([("Head".to_string(), Vec3::default())]),
+            part_rotations: std::collections::HashMap::from([(
+                "Head".to_string(),
+                Default::default(),
+            )]),
             ..Default::default()
         }],
         4,
     );
 
     assert_eq!(*calls.lock(), 1);
+    let snapshot = service.snapshot();
+    assert_eq!(snapshot.players[0].parts.len(), 1);
+    assert_eq!(snapshot.players[0].part_rotations.len(), 1);
+    assert!(!snapshot.players[0].parts.contains_key("StalePart"));
+    assert!(!snapshot.players[0].part_rotations.contains_key("StalePart"));
 }
 
 #[test]
