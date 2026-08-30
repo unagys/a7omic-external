@@ -159,6 +159,38 @@ impl<'a> Instance<'a> {
         read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
     }
 
+    pub fn attribute_bool_string(
+        &self,
+        bool_name: &str,
+        string_name: &str,
+    ) -> Result<(Option<bool>, Option<String>), ProcessError> {
+        let mut bool_value = None;
+        let mut string_value = None;
+        for address in self.attribute_addresses()? {
+            let key: usize = read_value(self.process, address)?;
+            let Some(key_name) = key.checked_add(__ATTRIBUTE_KEY_NAME) else {
+                continue;
+            };
+            let Ok(name) = read_string(self.process, key_name) else {
+                continue;
+            };
+            if name == bool_name {
+                bool_value = match read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?)?
+                {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                };
+            } else if name == string_name {
+                string_value = Some(read_string(self.process, add(address, __ATTRIBUTE_VALUE)?)?);
+            }
+            if bool_value.is_some() && string_value.is_some() {
+                break;
+            }
+        }
+        Ok((bool_value, string_value))
+    }
+
     pub fn attribute_names(&self) -> Result<Vec<String>, ProcessError> {
         let mut names = Vec::new();
         for address in self.attribute_addresses()? {

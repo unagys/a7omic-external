@@ -62,13 +62,15 @@ mod tests {
     }
 
     #[test]
-    fn decodes_a_boolean_attribute() {
+    fn decodes_boolean_and_string_attributes_in_one_scan() {
         let fake = FakeProcess::default();
         let instance = 0x1000;
         let component = 0x2000;
         let entry = 0x3000;
         let listing = 0x4000;
         let key = 0x5000;
+        let target_key = 0x6000;
+        let target_attribute = listing + __ATTRIBUTE_SIZE;
         fake.set(instance + __ATTRIBUTE_COMPONENT_MAP, component);
         fake.set(component, 0x2100_usize);
         fake.set(component + 0x8, 0x2110_usize);
@@ -82,12 +84,29 @@ mod tests {
             8_u64,
         );
         fake.set(listing + __ATTRIBUTE_VALUE, 1_u8);
+        fake.set(target_attribute, target_key);
+        fake.set_bytes(target_key + __ATTRIBUTE_KEY_NAME, b"target");
+        fake.set(
+            target_key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            6_u64,
+        );
+        fake.set_bytes(target_attribute + __ATTRIBUTE_VALUE, b"LocalPlayer");
+        fake.set(
+            target_attribute + __ATTRIBUTE_VALUE + offsets::misc::STRING_LENGTH,
+            11_u64,
+        );
 
         assert_eq!(
             Instance::new(&fake, instance)
                 .attribute_bool("realBall")
                 .unwrap(),
             Some(true)
+        );
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .attribute_bool_string("realBall", "target")
+                .unwrap(),
+            (Some(true), Some("LocalPlayer".to_string()))
         );
     }
 
