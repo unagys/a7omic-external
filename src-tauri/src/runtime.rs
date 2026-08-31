@@ -8,7 +8,9 @@ use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Window};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     ClipCursor, GetForegroundWindow, GetWindowThreadProcessId, SW_RESTORE, SW_SHOWNOACTIVATE,
@@ -21,10 +23,10 @@ use crate::diagnostics::{
 };
 pub(crate) mod session;
 
+pub use crate::games::game_observer::{GameObserverStartDto, GameObserverStatusDto};
 use crate::games::game_runtime::{GameDemand, GameRuntime};
 pub use crate::games::universal::engine::UniversalStateDto;
 use crate::games::universal::engine::{UniversalActivity, ViewportAnchorMode};
-use crate::shared::time::unix_ms;
 use crate::process::WindowBounds;
 use crate::services::fastflags::FastFlagStateDto;
 use crate::services::player_mods::{MovementKeys, PlayerModsStateDto};
@@ -33,6 +35,7 @@ use crate::settings::{
     AppSettings, BoundFeatureSettings, FastFlagSettings, FeatureMode, PlayerModsSettings,
 };
 use crate::shared::frame::RenderFrame;
+use crate::shared::time::unix_ms;
 use crate::shared::timer::HighResolutionTimer;
 use crate::state::{
     AffinityStatus, AppStateDto, ConnectionStatus, GameProfile, ProfileStatus, SharedState,
@@ -58,11 +61,11 @@ mod presentation;
 mod presentation_worker;
 mod requests;
 mod run;
-mod shutdown;
-mod system_telemetry;
 #[cfg(test)]
 #[path = "runtime/runtime_tests.rs"]
 mod runtime_tests;
+mod shutdown;
+mod system_telemetry;
 mod window;
 mod worker_panic;
 
