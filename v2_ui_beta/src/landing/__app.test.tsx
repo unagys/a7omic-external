@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, __violence_district_defaults, type app_state } from "../lib/__settings_state";
+import { __universal_defaults } from "../lib/__universal";
 
 const __tauri = vi.hoisted(() => ({
 
@@ -19,9 +20,23 @@ function backend_state(menu_open = true): app_state {
 
   return {
 
+    state_epoch: "test",
+    state_revision: 1,
     connection: "attached",
     error: null,
     menu_open,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
     player_mods_state: {
 
       camera_fov_applied: false,
@@ -47,6 +62,7 @@ function backend_state(menu_open = true): app_state {
     settings: {
 
       application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 
     },

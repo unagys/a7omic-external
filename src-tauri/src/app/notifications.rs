@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
-use crate::games::game_runtime::GameNotificationRequest;
+use crate::services::notification::GameNotificationRequest;
 use crate::state::SharedState;
 
 #[path = "notification_transaction.rs"]
@@ -26,7 +26,7 @@ const __NOTIFICATION_WIDTH: f64 = 275.0;
 const __NOTIFICATION_HEIGHT: f64 = 62.0;
 const __NOTIFICATION_MAX_HEIGHT: f64 = 240.0;
 
-pub(crate) use crate::games::game_runtime::GameNotificationKind as NotificationKind;
+pub(crate) use crate::services::notification::GameNotificationKind as NotificationKind;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub(crate) struct TestNotificationDto {

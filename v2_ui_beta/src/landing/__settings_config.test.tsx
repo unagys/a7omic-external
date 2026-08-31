@@ -8,6 +8,7 @@ import {
   type app_state,
   type settings_port,
 } from "../lib/__settings_state";
+import { __universal_defaults } from "../lib/__universal";
 import { __Settings } from "./__settings";
 
 const { invoke_backend } = vi.hoisted(() => ({ invoke_backend: vi.fn() }));
@@ -25,9 +26,23 @@ function state(): app_state {
 
   return {
 
+    state_epoch: "test",
+    state_revision: 1,
     connection: "searching",
     error: null,
     menu_open: true,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
     player_mods_state: {
 
       camera_fov_applied: false,
@@ -53,6 +68,7 @@ function state(): app_state {
     settings: {
 
       application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 
     },

@@ -55,7 +55,7 @@ describe("desktop notifications", () => {
     render(<__NotificationHost />);
     act(() => submit_notice(41, "Universal Aimbot", "Enabled", "success"));
 
-    const __notification = screen.getByRole("status", { name: "Desktop notification" });
+    const __notification = await screen.findByRole("status", { name: "Desktop notification" });
 
     expect(__notification.textContent).toContain("Universal Aimbot");
     expect(__notification.textContent).toContain("Enabled");
@@ -126,7 +126,7 @@ describe("desktop notifications", () => {
 
     render(<__NotificationHost />);
     act(() => submit_notice(43, "Universal Aimbot", "Enabled", "success"));
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss desktop notification" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss desktop notification" }));
 
     await waitFor(() => expect(screen.queryByRole("status", { name: "Desktop notification" })).toBeNull());
     await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith(

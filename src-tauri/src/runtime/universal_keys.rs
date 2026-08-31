@@ -235,12 +235,27 @@ pub(crate) fn update_universal_keys(
         )
     };
     if state_changed {
-        let revision = state.replace_settings((*settings_snapshot).clone());
-        keys.settings_revision = Some(revision);
-        if let Err(error) = settings_snapshot.save() {
-            state.update(|current| {
-                current.error = Some(format!("failed to save Universal feature toggle: {error}"));
-            });
+        let settings = (*settings_snapshot).clone();
+        match state.commit_settings(keys.settings_revision, |_| Ok((settings, ()))) {
+            Ok((revision, ())) => {
+                keys.settings_revision = Some(revision);
+            }
+            Err(error) => {
+                state.update(|current| {
+                    current.error =
+                        Some(format!("failed to save Universal feature toggle: {error}"));
+                });
+                let current = state.snapshot();
+                settings_snapshot = Arc::new(current.settings);
+                keys.settings_revision = Some(current.settings_revision);
+                keys.settings = Some(settings_snapshot.clone());
+                emit(app, state);
+                return (
+                    UniversalActivity::default(),
+                    PlayerModsSettings::default(),
+                    settings_snapshot,
+                );
+            }
         }
         emit(app, state);
     }

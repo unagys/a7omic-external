@@ -298,8 +298,8 @@ mod tests {
         let memory = FakeMemory::new([0.25, 0.75]);
         let mut leases = HashMap::new();
 
-        apply_values(&mut leases, &memory, &[0, 4], 0, Some(0.0)).unwrap();
-        apply_values(&mut leases, &memory, &[0], 0, Some(0.0)).unwrap();
+        apply_values(&mut leases, &memory, &[0, 4], 0, Some(0.0_f32)).unwrap();
+        apply_values(&mut leases, &memory, &[0], 0, Some(0.0_f32)).unwrap();
 
         assert_eq!(read_value::<f32>(&memory, 4).unwrap(), 0.75);
         assert!(!leases.contains_key(&4));

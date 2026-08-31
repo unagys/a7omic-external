@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::services::players::PlayerKey;
-use crate::services::world::WorldEntityKey;
+use super::players::PlayerKey;
+use super::world::WorldEntityKey;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

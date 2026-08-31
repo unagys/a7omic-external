@@ -97,17 +97,20 @@ pub(crate) fn load_config(
     scope: Option<ConfigScope>,
 ) -> Result<AppStateDto, String> {
     auth.require_active()?;
-    let mut settings = state.read(|current| current.settings.clone());
-    if let Some(scope) = scope {
-        settings = configs::load_v3(&name, scope, &settings)?;
-    } else {
-        let selected = state.read(|current| current.selected_game);
-        let profile =
-            selected.ok_or_else(|| "select a game profile before loading a config".to_string())?;
-        configs::load(&name, profile)?.apply_to(&mut settings);
-    }
-    settings.save()?;
-    state.replace_settings(settings);
+    state
+        .commit_settings(None, |current| {
+            let mut settings = current.settings.clone();
+            if let Some(scope) = scope {
+                settings = configs::load_v3(&name, scope, &settings)?;
+            } else {
+                let profile = current
+                    .selected_game
+                    .ok_or_else(|| "select a game profile before loading a config".to_string())?;
+                configs::load(&name, profile)?.apply_to(&mut settings);
+            }
+            Ok((settings, ()))
+        })
+        .map_err(|error| error.to_string())?;
     crate::apply_streamproof(&app, &state);
     crate::apply_stealth(&state);
     let snapshot = state.snapshot();
@@ -236,20 +239,30 @@ pub(crate) fn shutdown(
 pub(crate) fn take_test_notifications(
     queue: tauri::State<'_, NotificationQueue>,
 ) -> Vec<TestNotificationDto> {
-    std::mem::take(&mut *queue.0.lock())
+    queue.take_tests()
 }
 
 #[tauri::command]
-pub(crate) fn show_notification_window(app: tauri::AppHandle) -> Result<(), String> {
-    crate::app::notifications::show_window(app)
+pub(crate) fn show_notification_window(
+    app: tauri::AppHandle,
+    notification_id: u64,
+) -> crate::app::notifications::NotificationReceiptDto {
+    crate::app::notifications::present_notice(&app, notification_id)
 }
 
 #[tauri::command]
-pub(crate) fn hide_notification_window(app: tauri::AppHandle) -> Result<(), String> {
-    crate::app::notifications::hide_window(app)
+pub(crate) fn hide_notification_window(
+    app: tauri::AppHandle,
+    notification_id: u64,
+) -> crate::app::notifications::NotificationReceiptDto {
+    crate::app::notifications::dismiss_notice(&app, notification_id)
 }
 
 #[tauri::command]
-pub(crate) fn resize_notification_window(app: tauri::AppHandle, height: f64) -> Result<(), String> {
-    crate::app::notifications::resize_window(app, height)
+pub(crate) fn resize_notification_window(
+    app: tauri::AppHandle,
+    notification_id: u64,
+    height: f64,
+) -> Result<(), String> {
+    crate::app::notifications::resize_notice(&app, notification_id, height)
 }

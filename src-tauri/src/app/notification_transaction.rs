@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
-use crate::games::game_runtime::GameNotificationSourceKey;
+use crate::services::notification::GameNotificationSourceKey;
 use crate::state::SharedState;
 
 use super::TestNotificationDto;

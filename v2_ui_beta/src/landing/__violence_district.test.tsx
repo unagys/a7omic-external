@@ -63,7 +63,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     notes: [
 
       ["Unavailable: alert event sources and notification receipts are not connected", 2],
-      ["Latest backend notification receipt: app state unavailable", 1],
+      ["Latest backend notification receipt: app state unavailable", 2],
       ["Unavailable: VD ESP and entity performance controls are not connected to runtime", 3],
 
     ],
@@ -83,7 +83,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     notes: [
 
       ["Runtime state unavailable", 1],
-      ["Disabled", 4],
+      ["Disabled", 8],
       ["Unavailable: exact Carried binding is not calibrated", 1],
 
     ],
@@ -91,8 +91,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_settings: {
 
-    actionable: 4,
-    disabled: 10,
+    actionable: 5,
+    disabled: 9,
     labels: [
 
       "Menu", "Menu Key", "UI Scale", "Menu Opacity", "Accent Color",
@@ -200,7 +200,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 55, disabled: 58 });
+    expect(__totals).toEqual({ actionable: 56, disabled: 57 });
 
     for (const __control of __disabled) {
 
@@ -472,7 +472,7 @@ describe("Violence District V2 structure", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Exit Gates" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Hooks" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Hatch" }));
-    fireEvent.click(__distance_toggles[1]);
+    fireEvent.click(__distance_toggles[1]!);
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Generator Progress" }));
     fireEvent.click(screen.getByRole("button", { name: "Violence District Generator Color: #E5AC55" }));
     fireEvent.click(screen.getByRole("button", { name: "Use color #35D7B3" }));
@@ -569,7 +569,7 @@ describe("Violence District V2 structure", () => {
     expect(__generator_completed).not.toBeDisabled();
     expect(__survivor_downed).toBeChecked();
     expect(__survivor_downed).not.toBeDisabled();
-    expect(screen.getByText("Latest backend notification receipt: presented · id 41 · source 0000000000001000:7 · sequence 2 · observed 1010 ms · visible true · focused false")).toBeTruthy();
+    expect(screen.getAllByText("Latest backend notification receipt: presented · id 41 · source 0000000000001000:7 · sequence 2 · observed 1010 ms · visible true · focused false")).toHaveLength(2);
     fireEvent.click(__generator_completed);
     fireEvent.click(__survivor_downed);
 

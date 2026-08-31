@@ -69,6 +69,110 @@ impl UniversalPlayerModsSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldValueSettings {
+    pub enabled: bool,
+    pub value: f32,
+}
+
+impl Default for UniversalWorldValueSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            value: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldColorSettings {
+    pub enabled: bool,
+    pub color: String,
+}
+
+impl Default for UniversalWorldColorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#808080".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFogSettings {
+    pub enabled: bool,
+    pub start: f32,
+    pub end: f32,
+}
+
+impl Default for UniversalFogSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            start: 0.0,
+            end: 1_000.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldSettings {
+    pub time: UniversalWorldValueSettings,
+    pub brightness: UniversalWorldValueSettings,
+    pub ambient: UniversalWorldColorSettings,
+    pub fog: UniversalFogSettings,
+}
+
+impl Default for UniversalWorldSettings {
+    fn default() -> Self {
+        Self {
+            time: UniversalWorldValueSettings {
+                value: 12.0,
+                ..Default::default()
+            },
+            brightness: UniversalWorldValueSettings {
+                value: 2.0,
+                ..Default::default()
+            },
+            ambient: UniversalWorldColorSettings::default(),
+            fog: UniversalFogSettings::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalCrosshairSettings {
+    pub enabled: bool,
+    pub color: String,
+    pub size: f32,
+    pub gap: f32,
+    pub thickness: f32,
+}
+
+impl Default for UniversalCrosshairSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#FFFFFF".to_string(),
+            size: 6.0,
+            gap: 3.0,
+            thickness: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalUtilitiesSettings {
+    pub crosshair: UniversalCrosshairSettings,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct UniversalFastFlagSettings {
@@ -134,5 +238,7 @@ pub struct UniversalSettings {
     pub triggerbot: UniversalTriggerbotSettings,
     pub esp: UniversalEspSettings,
     pub player_mods: UniversalPlayerModsSettings,
+    pub world: UniversalWorldSettings,
+    pub utilities: UniversalUtilitiesSettings,
     pub fastflags: UniversalFastFlagSettings,
 }

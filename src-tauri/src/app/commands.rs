@@ -202,15 +202,17 @@ pub(crate) fn update_settings(
     patch: SettingsPatch,
 ) -> Result<AppStateDto, String> {
     auth.require_active()?;
-    let current = state.read(|current| current.settings.clone());
-    let mut next = current.clone();
-    next.apply(patch)?;
-    next.save()?;
-    let streamproof_changed =
-        current.application.security.stream_proof != next.application.security.stream_proof;
-    let stealth_changed =
-        current.application.security.stealth_mode != next.application.security.stealth_mode;
-    state.replace_settings(next);
+    let (_, (streamproof_changed, stealth_changed)) = state
+        .commit_settings(None, |current| {
+            let mut next = current.settings.clone();
+            next.apply(patch)?;
+            let streamproof_changed = current.settings.application.security.stream_proof
+                != next.application.security.stream_proof;
+            let stealth_changed = current.settings.application.security.stealth_mode
+                != next.application.security.stealth_mode;
+            Ok((next, (streamproof_changed, stealth_changed)))
+        })
+        .map_err(|error| error.to_string())?;
     if streamproof_changed {
         crate::apply_streamproof(&app, &state);
     }
@@ -230,9 +232,9 @@ pub(crate) fn reset_settings(
     state: tauri::State<'_, SharedState>,
 ) -> Result<AppStateDto, String> {
     auth.require_active()?;
-    let settings = crate::settings::AppSettings::default();
-    settings.save()?;
-    state.replace_settings(settings);
+    state
+        .commit_settings(None, |_| Ok((crate::settings::AppSettings::default(), ())))
+        .map_err(|error| error.to_string())?;
     crate::apply_streamproof(&app, &state);
     crate::apply_stealth(&state);
     let snapshot = state.snapshot();

@@ -267,7 +267,7 @@ impl PlayerModsEngine {
         restored
     }
 
-    fn write<T: bytemuck::Pod>(
+    pub(super) fn write<T: bytemuck::Pod>(
         &mut self,
         process: &dyn ProcessMemory,
         address: usize,

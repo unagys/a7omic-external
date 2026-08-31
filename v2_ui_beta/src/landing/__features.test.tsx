@@ -272,7 +272,7 @@ describe("Universal v2 Combat", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { ball_stats: { targeting: { enabled: true } } } }));
     fireEvent.click(screen.getByRole("button", { expanded: false, name: "Spam" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto Spam" }));
-    expect(screen.getByRole("switch", { name: "Auto Spam dribble detection enabled" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto Spam dribble detection enabled" })).toBeDisabled());
 
   });
 
@@ -330,7 +330,7 @@ describe("Universal v2 Combat", () => {
     expect(screen.getByRole("heading", { name: "Ability ESP" })).not.toBeNull();
     await waitFor(() => {
 
-      expect(screen.getByRole("switch", { name: "Blade Ball ability" })).not.toBeNull();
+      expect(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" })).not.toBeNull();
 
     });
     expect(screen.queryByRole("button", { name: "Combat" })).toBeNull();

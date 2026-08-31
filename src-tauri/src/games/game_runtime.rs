@@ -12,13 +12,8 @@ use crate::state::GameProfile;
 
 #[path = "game_runtime_frame.rs"]
 mod game_runtime_frame;
-#[path = "game_runtime_notice.rs"]
-mod game_runtime_notice;
-
+pub(crate) use crate::services::notification::{GameNotificationKind, GameNotificationRequest};
 pub(crate) use game_runtime_frame::{GameFrameSource, GameFrameSourceHost};
-pub(crate) use game_runtime_notice::{
-    GameNotificationKind, GameNotificationRequest, GameNotificationSourceKey,
-};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct GameCapabilities {

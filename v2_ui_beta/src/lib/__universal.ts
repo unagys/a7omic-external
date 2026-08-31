@@ -427,6 +427,22 @@ export type universal_esp_settings = {
 
 };
 
+export type universal_crosshair_settings = {
+
+  color: string;
+  enabled: boolean;
+  gap: number;
+  size: number;
+  thickness: number;
+
+};
+
+export type universal_utilities_settings = {
+
+  crosshair: universal_crosshair_settings;
+
+};
+
 export type universal_settings = {
 
   aimbot: universal_aimbot_settings;
@@ -434,6 +450,7 @@ export type universal_settings = {
   esp: universal_esp_settings;
   silent_aim: universal_silent_settings;
   triggerbot: universal_trigger_settings;
+  utilities: universal_utilities_settings;
 
 };
 
@@ -790,6 +807,19 @@ export const __universal_defaults: universal_settings = {
     team_check: true,
     threshold: 12,
     wallcheck: false,
+
+  },
+  utilities: {
+
+    crosshair: {
+
+      color: "#FFFFFF",
+      enabled: false,
+      gap: 3,
+      size: 6,
+      thickness: 1,
+
+    },
 
   },
 

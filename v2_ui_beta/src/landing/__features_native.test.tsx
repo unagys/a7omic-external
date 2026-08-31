@@ -43,7 +43,7 @@ describe("v2 feature profile wiring", () => {
         return Promise.resolve({ game_name: null, thumbnail_url: null });
 
       }
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -58,7 +58,7 @@ describe("v2 feature profile wiring", () => {
     __bridge.invoke_backend.mockImplementation((command: string) => {
 
       if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -87,7 +87,7 @@ describe("v2 feature profile wiring", () => {
     __bridge.invoke_backend.mockImplementation((command: string) => {
 
       if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -115,7 +115,7 @@ describe("v2 feature profile wiring", () => {
     __bridge.invoke_backend.mockImplementation((command: string) => {
 
       if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -125,7 +125,7 @@ describe("v2 feature profile wiring", () => {
     expect(await screen.findByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    fireEvent.click(screen.getByRole("button", { name: "Ability ESP" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ability ESP" }));
 
     await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
 
@@ -145,7 +145,7 @@ describe("v2 feature profile wiring", () => {
     __bridge.invoke_backend.mockImplementation((command: string) => {
 
       if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Violence District", thumbnail_url: null });
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "violence_district" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -158,7 +158,7 @@ describe("v2 feature profile wiring", () => {
 
     for (const __tab of ["Combat", "Visuals", "World", "Player", "Misc", "Settings"]) {
 
-      expect(screen.getByRole("button", { name: `Violence District ${__tab}` })).not.toBeNull();
+      expect(await screen.findByRole("button", { name: `Violence District ${__tab}` })).not.toBeNull();
 
     }
     fireEvent.click(screen.getByRole("button", { name: "Violence District Combat" }));
