@@ -53,7 +53,7 @@ const __defaults = {
   box_thickness: 1.5,
   config: "Default",
   distance_culling: 1500,
-  downed_indicator: true,
+  downed_indicator: false,
   downed_survivor_color: "#E5AC55",
   entity_update_rate: 60,
   esp: false,
@@ -170,7 +170,6 @@ const __combat_unavailable = {
 
 const __visual_unavailable = {
 
-  player: "Unavailable: this Player ESP primitive is not supported by the VD renderer",
   settings: "Unavailable: this ESP setting is not supported by the VD renderer",
 
 } as const;
@@ -509,7 +508,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
             <__ToggleRow checked={__visuals?.skeleton ?? false} label="Skeleton" on_change={(value) => update_visual("skeleton", value)} />
             <__ToggleRow checked={__visuals?.tracer ?? false} label="Tracer" on_change={(value) => update_visual("tracer", value)} />
             <__ToggleRow checked={__visuals?.role ?? false} label="Role" on_change={(value) => update_visual("role", value)} />
-            <__ColorToggleRow checked={false} color_label="Downed Survivor Color" color_value={settings.downed_survivor_color} disabled label="Downed Indicator" note={__visual_unavailable.player} on_change={(value) => update_value("downed_indicator", value)} on_color_change={(value) => update_value("downed_survivor_color", value)} />
+            <__ColorToggleRow checked={__visuals?.downed_indicator ?? settings.downed_indicator} color_label="Downed Survivor Color" color_value={__visuals?.downed_survivor_color ?? settings.downed_survivor_color} label="Downed Indicator" on_change={(value) => update_visual("downed_indicator", value)} on_color_change={(value) => update_visual("downed_survivor_color", value)} />
             <__SliderRow label="Max Distance" max={5000} min={50} on_change={(value) => update_visual("player_max_distance", value)} step={50} suffix=" studs" value={__visuals?.player_max_distance ?? settings.player_max_distance} />
           </__Card>
         </__SettingsGroup>

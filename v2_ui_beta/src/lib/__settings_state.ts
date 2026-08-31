@@ -198,6 +198,8 @@ export type violence_district_settings = {
     box_enabled: boolean;
     box_mode: "corner" | "full";
     box_thickness: number;
+    downed_indicator: boolean;
+    downed_survivor_color: string;
     esp: boolean;
     esp_opacity: number;
     exit_gate_color: string;
@@ -433,6 +435,8 @@ export const __violence_district_defaults: violence_district_settings = {
     box_enabled: false,
     box_mode: "full",
     box_thickness: 1.5,
+    downed_indicator: false,
+    downed_survivor_color: "#E5AC55",
     esp: false,
     esp_opacity: 100,
     exit_gate_color: "#478AF7",

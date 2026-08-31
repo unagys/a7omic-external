@@ -1,6 +1,8 @@
 use crate::games::esp::{point_on_screen, project_player_core, projected_avatar_bounds};
 use crate::process::WindowBounds;
-use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
+use crate::services::players::{
+    PlayerLifeState, PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot,
+};
 use crate::settings::{ViolenceDistrictBoxMode, ViolenceDistrictVisualSettings};
 use crate::shared::frame::{DrawCommand, RenderFrame};
 use crate::shared::render::{
@@ -80,11 +82,15 @@ fn draw_player(
     }
 
     let (role, color, enabled) = match detect_player_role(player) {
-        ViolenceDistrictRole::Survivor => (
-            "Survivor",
-            parse_color(&settings.survivor_color),
-            settings.survivor_esp,
-        ),
+        ViolenceDistrictRole::Survivor => {
+            let color = if settings.downed_indicator && player.life_state == PlayerLifeState::Downed
+            {
+                parse_color(&settings.downed_survivor_color)
+            } else {
+                parse_color(&settings.survivor_color)
+            };
+            ("Survivor", color, settings.survivor_esp)
+        }
         ViolenceDistrictRole::Killer => (
             "Killer",
             parse_color(&settings.killer_color),

@@ -3,7 +3,9 @@ use std::time::Instant;
 
 use crate::games::game_runtime::{GameNotificationKind, GameRuntime};
 use crate::process::WindowBounds;
-use crate::services::players::{PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot};
+use crate::services::players::{
+    PlayerLifeState, PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot,
+};
 use crate::services::world::{WorldEntityKey, WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
 use crate::settings::{
     AppSettings, PlayerJump, ViolenceDistrictAlertPatch, ViolenceDistrictAlertSettings,
@@ -139,8 +141,10 @@ fn player_esp_settings_apply_atomically() {
                     skeleton: Some(true),
                     skeleton_thickness: Some(2.5),
                     tracer: Some(true),
+                    downed_indicator: Some(true),
                     player_max_distance: Some(1_250.0),
                     survivor_color: Some("#57c786".to_string()),
+                    downed_survivor_color: Some("#e5ac55".to_string()),
                     box_thickness: Some(2.0),
                     tracer_thickness: Some(2.5),
                     text_size: Some(16.0),
@@ -173,11 +177,13 @@ fn player_esp_settings_apply_atomically() {
     assert!(visuals.box_enabled && visuals.player_distance);
     assert_eq!(visuals.box_mode, ViolenceDistrictBoxMode::Corner);
     assert!(visuals.health_bar && visuals.skeleton && visuals.tracer);
+    assert!(visuals.downed_indicator);
     assert!(super::Runtime::default().demand(&settings).full_skeleton);
     assert_eq!(visuals.skeleton_thickness, 2.5);
     assert_eq!(visuals.tracer_thickness, 2.5);
     assert_eq!(visuals.player_max_distance, 1_250.0);
     assert_eq!(visuals.survivor_color, "#57C786");
+    assert_eq!(visuals.downed_survivor_color, "#E5AC55");
     assert_eq!(visuals.box_thickness, 2.0);
     assert_eq!(visuals.text_size, 16.0);
     assert!(!visuals.text_outline);
@@ -348,6 +354,29 @@ fn player_esp_builds_role_filtered_commands_from_one_fresh_roster() {
             .count(),
         8
     );
+
+    let mut downed_roster = roster.clone();
+    Arc::make_mut(&mut downed_roster.players)
+        .first_mut()
+        .expect("survivor snapshot")
+        .life_state = PlayerLifeState::Downed;
+    settings.downed_indicator = true;
+    settings.downed_survivor_color = "#E5AC55".to_string();
+    let downed_frame = build_frame(&downed_roster, matrix, bounds, &settings, 1_000);
+    assert_eq!(
+        downed_frame
+            .commands
+            .iter()
+            .filter(|command| matches!(
+                command,
+                DrawCommand::Line { color, thickness, .. }
+                    if (*color, *thickness) == ([229, 172, 85, 204], 2.0)
+            ))
+            .count(),
+        8
+    );
+    settings.downed_indicator = false;
+
     for text in ["Ada", "Survivor", "24 studs", "Killer"] {
         assert!(frame.commands.iter().any(|command| matches!(
             command,

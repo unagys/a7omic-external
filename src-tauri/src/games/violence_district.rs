@@ -34,7 +34,7 @@ use crate::games::game_runtime::{
 use crate::platform::process_session::ResolvedAddresses;
 use crate::process::{TargetProcess, WindowBounds};
 use crate::sdk::Instance;
-use crate::services::players::{PlayerSnapshot, read_character_health};
+use crate::services::players::{PlayerLifeState, PlayerSnapshot, read_character_health};
 use crate::services::world::{WorldEntityObservation, WorldSnapshot};
 use crate::settings::{
     AppSettings, FastFlagSettings, PlayerJump, PlayerModsSettings, ViolenceDistrictJumpMode,
@@ -50,7 +50,7 @@ use self::world_observer::WorldObserver;
 
 const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 
-fn enrich_player_health(
+fn enrich_players(
     process: &TargetProcess,
     _addresses: &ResolvedAddresses,
     _settings: &AppSettings,
@@ -75,6 +75,30 @@ fn enrich_player_health(
                 player.max_health = f32::NAN;
             }
         }
+        player.life_state = if self::player_role::detect_player_role(player)
+            == self::player_role::ViolenceDistrictRole::Survivor
+        {
+            match self::status_reader::read_survivor_state(
+                process,
+                player.character_address,
+                health,
+            ) {
+                self::player_state::ViolenceDistrictPlayerState::Alive => PlayerLifeState::Alive,
+                self::player_state::ViolenceDistrictPlayerState::Injured => {
+                    PlayerLifeState::Injured
+                }
+                self::player_state::ViolenceDistrictPlayerState::Downed => PlayerLifeState::Downed,
+                self::player_state::ViolenceDistrictPlayerState::Carried => {
+                    PlayerLifeState::Carried
+                }
+                self::player_state::ViolenceDistrictPlayerState::Hooked => PlayerLifeState::Hooked,
+                self::player_state::ViolenceDistrictPlayerState::Unknown => {
+                    PlayerLifeState::Unknown
+                }
+            }
+        } else {
+            PlayerLifeState::Unknown
+        };
     }
     Ok(())
 }
@@ -114,7 +138,7 @@ impl GameRuntime for Runtime {
     }
 
     fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
-        Some(enrich_player_health)
+        Some(enrich_players)
     }
 
     fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {

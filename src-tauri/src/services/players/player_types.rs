@@ -23,6 +23,17 @@ pub(crate) struct PlayerHealth {
     pub maximum: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum PlayerLifeState {
+    Alive,
+    Injured,
+    Downed,
+    Carried,
+    Hooked,
+    #[default]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PlayerSnapshot {
     pub key: PlayerKey,
@@ -36,6 +47,7 @@ pub(crate) struct PlayerSnapshot {
     pub bot: bool,
     pub health: f32,
     pub max_health: f32,
+    pub life_state: PlayerLifeState,
     pub forcefield: bool,
     pub grounded: Option<bool>,
     pub visible: Option<bool>,

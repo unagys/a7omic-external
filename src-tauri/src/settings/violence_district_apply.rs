@@ -62,11 +62,16 @@ impl ViolenceDistrictSettings {
             );
             set(&mut next.visuals.tracer, visuals.tracer);
             set(&mut next.visuals.role, visuals.role);
+            set(&mut next.visuals.downed_indicator, visuals.downed_indicator);
             set(
                 &mut next.visuals.player_max_distance,
                 visuals.player_max_distance,
             );
             set_color(&mut next.visuals.survivor_color, visuals.survivor_color)?;
+            set_color(
+                &mut next.visuals.downed_survivor_color,
+                visuals.downed_survivor_color,
+            )?;
             set_color(&mut next.visuals.killer_color, visuals.killer_color)?;
             set(&mut next.visuals.box_thickness, visuals.box_thickness);
             set(&mut next.visuals.tracer_thickness, visuals.tracer_thickness);

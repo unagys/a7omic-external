@@ -111,8 +111,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_visuals: {
 
-    actionable: 34,
-    disabled: 3,
+    actionable: 36,
+    disabled: 1,
     labels: [
 
       "Players", "ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Max Distance",
@@ -122,7 +122,6 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: this Player ESP primitive is not supported by the VD renderer", 1],
       ["Unavailable: this ESP setting is not supported by the VD renderer", 1],
 
     ],
@@ -201,7 +200,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 48, disabled: 65 });
+    expect(__totals).toEqual({ actionable: 50, disabled: 63 });
 
     for (const __control of __disabled) {
 
@@ -344,6 +343,8 @@ describe("Violence District V2 structure", () => {
               box_enabled: true,
               box_mode: "corner",
               box_thickness: 2.5,
+              downed_indicator: true,
+              downed_survivor_color: "#E5AC55",
               esp: true,
               esp_opacity: 65,
               exit_gate_color: "#478AF7",
@@ -422,7 +423,7 @@ describe("Violence District V2 structure", () => {
     expect(screen.getByRole("slider", { name: "Violence District Text Size" })).toHaveValue("18");
     expect(screen.getByRole("slider", { name: "Violence District ESP Opacity" })).toHaveValue("65");
 
-    for (const label of ["ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Health Bar", "Skeleton", "Tracer", "Role", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress", "Text Outline"]) {
+    for (const label of ["ESP", "Survivor ESP", "Killer ESP", "Box", "Name", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress", "Text Outline"]) {
 
       const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
       expect(toggle).toBeChecked();
@@ -447,21 +448,9 @@ describe("Violence District V2 structure", () => {
       expect(__picker.textContent).toBe("");
       expect(__picker.parentElement).toBe(__toggle.parentElement);
       expect(__picker.compareDocumentPosition(__toggle) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-      if (toggle !== "Downed Indicator") {
-
-        expect(__picker).toBeEnabled();
-        expect(__toggle).toBeChecked();
-        expect(__toggle).toBeEnabled();
-
-      } else {
-
-        expect(__picker).toBeDisabled();
-        expect(__toggle).not.toBeChecked();
-        expect(__toggle).toBeDisabled();
-        fireEvent.click(__picker);
-        fireEvent.click(__toggle);
-
-      }
+      expect(__picker).toBeEnabled();
+      expect(__toggle).toBeChecked();
+      expect(__toggle).toBeEnabled();
 
     }
 
@@ -476,6 +465,7 @@ describe("Violence District V2 structure", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Skeleton Thickness" }), { target: { value: "3" } });
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Tracer Thickness" }), { target: { value: "3.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Text Outline" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Violence District Downed Indicator" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Generators" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Pallets" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Windows" }));
@@ -495,16 +485,17 @@ describe("Violence District V2 structure", () => {
     expect(update).toHaveBeenNthCalledWith(7, { violence_district: { visuals: { skeleton_thickness: 3 } } });
     expect(update).toHaveBeenNthCalledWith(8, { violence_district: { visuals: { tracer_thickness: 3.5 } } });
     expect(update).toHaveBeenNthCalledWith(9, { violence_district: { visuals: { text_outline: false } } });
-    expect(update).toHaveBeenNthCalledWith(10, { violence_district: { visuals: { generators: false } } });
-    expect(update).toHaveBeenNthCalledWith(11, { violence_district: { visuals: { pallets: false } } });
-    expect(update).toHaveBeenNthCalledWith(12, { violence_district: { visuals: { windows: false } } });
-    expect(update).toHaveBeenNthCalledWith(13, { violence_district: { visuals: { exit_gates: false } } });
-    expect(update).toHaveBeenNthCalledWith(14, { violence_district: { visuals: { hooks: false } } });
-    expect(update).toHaveBeenNthCalledWith(15, { violence_district: { visuals: { hatch: false } } });
-    expect(update).toHaveBeenNthCalledWith(16, { violence_district: { visuals: { world_distance: false } } });
-    expect(update).toHaveBeenNthCalledWith(17, { violence_district: { visuals: { generator_progress: false } } });
-    expect(update).toHaveBeenNthCalledWith(18, { violence_district: { visuals: { generator_color: "#35D7B3" } } });
-    expect(update).toHaveBeenCalledTimes(18);
+    expect(update).toHaveBeenNthCalledWith(10, { violence_district: { visuals: { downed_indicator: false } } });
+    expect(update).toHaveBeenNthCalledWith(11, { violence_district: { visuals: { generators: false } } });
+    expect(update).toHaveBeenNthCalledWith(12, { violence_district: { visuals: { pallets: false } } });
+    expect(update).toHaveBeenNthCalledWith(13, { violence_district: { visuals: { windows: false } } });
+    expect(update).toHaveBeenNthCalledWith(14, { violence_district: { visuals: { exit_gates: false } } });
+    expect(update).toHaveBeenNthCalledWith(15, { violence_district: { visuals: { hooks: false } } });
+    expect(update).toHaveBeenNthCalledWith(16, { violence_district: { visuals: { hatch: false } } });
+    expect(update).toHaveBeenNthCalledWith(17, { violence_district: { visuals: { world_distance: false } } });
+    expect(update).toHaveBeenNthCalledWith(18, { violence_district: { visuals: { generator_progress: false } } });
+    expect(update).toHaveBeenNthCalledWith(19, { violence_district: { visuals: { generator_color: "#35D7B3" } } });
+    expect(update).toHaveBeenCalledTimes(19);
 
   });
 

@@ -1,6 +1,6 @@
 use crate::process::ProcessIo;
 use crate::sdk::Instance;
-use crate::services::players::read_character_health;
+use crate::services::players::CharacterHealth;
 
 use super::player_state::{
     ViolenceDistrictPlayerState, ViolenceDistrictStateEvidence, detect_state,
@@ -9,13 +9,13 @@ use super::player_state::{
 pub(crate) fn read_survivor_state(
     process: &dyn ProcessIo,
     character_address: usize,
+    health: CharacterHealth,
 ) -> ViolenceDistrictPlayerState {
     if character_address == 0 {
         return ViolenceDistrictPlayerState::Unknown;
     }
 
     let character = Instance::new(process, character_address);
-    let health = read_character_health(process, character);
     let root = character.find_child("HumanoidRootPart").ok().flatten();
 
     detect_state(ViolenceDistrictStateEvidence {
