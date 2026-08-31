@@ -380,7 +380,9 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
   const __player                 = __snapshot?.state?.settings.violence_district.player;
   const __world                  = __snapshot?.state?.settings.violence_district.world;
   const __application            = __snapshot?.state?.settings.application;
+  const __auto_sprint            = __player?.auto_sprint ?? settings.auto_sprint;
   const __jump_mode              = __player?.jump_mode ?? settings.jump_mode;
+  const __no_slow                = __player?.no_slow ?? settings.no_slow;
   const __jump_receipt           = __snapshot?.state?.player_mods_state;
   const __jump_note              = !__jump_receipt
     ? "Runtime state unavailable"
@@ -389,6 +391,15 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
       : __jump_mode === "disabled"
         ? "Disabled"
         : __jump_receipt.requested_jump === __jump_mode && __jump_receipt.jump_applied
+          ? "Applied"
+          : "Not applied";
+  const __walkspeed_note         = (requested: boolean) => !requested
+    ? "Disabled"
+    : !__jump_receipt
+      ? "Runtime state unavailable"
+      : __jump_receipt.last_error !== null
+        ? __jump_receipt.last_error
+        : __jump_receipt.walkspeed_applied
           ? "Applied"
           : "Not applied";
   const __notification           = __snapshot?.state?.notification_receipt;
@@ -596,10 +607,10 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
           <__SliderRow disabled={__jump_mode !== "height"} label="Jump Height" max={200} min={0} on_change={(value) => update_player("jump_height", value)} step={0.1} suffix=" studs" value={__player?.jump_height ?? settings.jump_height} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Movement Assist"><__Card>
-          <__ToggleRow checked={false} disabled label="No Slow" note={__player_unavailable} on_change={(value) => update_player("no_slow", value)} />
+          <__ToggleRow checked={__no_slow} label="No Slow" note={__walkspeed_note(__no_slow)} on_change={(value) => update_player("no_slow", value)} />
           <__ToggleRow checked={false} disabled label="No Stun" note={__player_unavailable} on_change={(value) => update_player("no_stun", value)} />
           <__ToggleRow checked={false} disabled label="No Fall Damage" note={__player_unavailable} on_change={(value) => update_player("no_fall_damage", value)} />
-          <__ToggleRow checked={false} disabled label="Auto Sprint" note={__player_unavailable} on_change={(value) => update_player("auto_sprint", value)} />
+          <__ToggleRow checked={__auto_sprint} label="Auto Sprint" note={__walkspeed_note(__auto_sprint)} on_change={(value) => update_player("auto_sprint", value)} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Hooked"><__Card>
           <__ToggleRow checked={false} disabled label="Auto Wiggle" note="Unavailable: exact Carried binding is not calibrated" on_change={(value) => update_player("auto_wiggle", value)} />

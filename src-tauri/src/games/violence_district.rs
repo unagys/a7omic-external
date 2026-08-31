@@ -183,7 +183,7 @@ impl GameRuntime for Runtime {
             _ => PlayerJump::Disabled,
         };
         Some(PlayerModsSettings {
-            walkspeed_enabled: player.walk_speed,
+            walkspeed_enabled: player.walk_speed || player.no_slow || player.auto_sprint,
             walkspeed: if player.speed.is_finite() {
                 player.speed.clamp(10.0, 150.0)
             } else {

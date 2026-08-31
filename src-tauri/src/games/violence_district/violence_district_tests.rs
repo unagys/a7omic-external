@@ -116,6 +116,15 @@ fn supported_player_modifiers_have_exact_contracts() {
     assert_eq!(camera.max_zoom, Some(30.0));
     assert_eq!(camera.camera_mode, Some(0));
     assert_eq!(camera.camera_offset, Some(Vec3::default()));
+
+    settings.violence_district.player.walk_speed = false;
+    settings.violence_district.player.no_slow = true;
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+    assert!(modifiers.walkspeed_enabled);
+    settings.violence_district.player.no_slow = false;
+    settings.violence_district.player.auto_sprint = true;
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+    assert!(modifiers.walkspeed_enabled);
 }
 
 #[test]
