@@ -8,6 +8,7 @@ impl ViolenceDistrictSettings {
                 &mut next.alerts.generator_completed,
                 alerts.generator_completed,
             );
+            set(&mut next.alerts.survivor_downed, alerts.survivor_downed);
         }
         if let Some(player) = patch.player {
             set(&mut next.player.auto_sprint, player.auto_sprint);

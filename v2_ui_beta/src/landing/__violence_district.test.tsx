@@ -51,8 +51,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_misc: {
 
-    actionable: 4,
-    disabled: 6,
+    actionable: 5,
+    disabled: 5,
     labels: [
 
       "Visual", "Full Bright", "No Fog", "No Blur",
@@ -62,7 +62,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
     ],
     notes: [
 
-      ["Unavailable: alert event sources and notification receipts are not connected", 3],
+      ["Unavailable: alert event sources and notification receipts are not connected", 2],
       ["Latest backend notification receipt: app state unavailable", 1],
       ["Unavailable: VD ESP and entity performance controls are not connected to runtime", 3],
 
@@ -200,7 +200,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 50, disabled: 63 });
+    expect(__totals).toEqual({ actionable: 51, disabled: 62 });
 
     for (const __control of __disabled) {
 
@@ -518,6 +518,7 @@ describe("Violence District V2 structure", () => {
             alerts: {
 
               generator_completed: true,
+              survivor_downed: true,
 
             },
             visuals: {
@@ -562,13 +563,17 @@ describe("Violence District V2 structure", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Violence District No Blur" }));
 
     const __generator_completed = screen.getByRole("switch", { name: "Violence District Generator Completed" });
+    const __survivor_downed     = screen.getByRole("switch", { name: "Violence District Survivor Downed" });
 
     expect(__generator_completed).toBeChecked();
     expect(__generator_completed).not.toBeDisabled();
+    expect(__survivor_downed).toBeChecked();
+    expect(__survivor_downed).not.toBeDisabled();
     expect(screen.getByText("Latest backend notification receipt: presented · id 41 · source 0000000000001000:7 · sequence 2 · observed 1010 ms · visible true · focused false")).toBeTruthy();
     fireEvent.click(__generator_completed);
+    fireEvent.click(__survivor_downed);
 
-    for (const __label of ["Killer Nearby", "Exit Gates Powered", "Survivor Downed"]) {
+    for (const __label of ["Killer Nearby", "Exit Gates Powered"]) {
 
       const __toggle = screen.getByRole("switch", { name: `Violence District ${__label}` });
 
@@ -591,7 +596,8 @@ describe("Violence District V2 structure", () => {
     expect(update).toHaveBeenNthCalledWith(2, { violence_district: { visuals: { no_fog: true } } });
     expect(update).toHaveBeenNthCalledWith(3, { violence_district: { visuals: { no_blur: true } } });
     expect(update).toHaveBeenNthCalledWith(4, { violence_district: { alerts: { generator_completed: false } } });
-    expect(update).toHaveBeenCalledTimes(4);
+    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { alerts: { survivor_downed: false } } });
+    expect(update).toHaveBeenCalledTimes(5);
 
   });
 

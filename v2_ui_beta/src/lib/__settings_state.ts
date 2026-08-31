@@ -172,6 +172,7 @@ export type violence_district_settings = {
   alerts: {
 
     generator_completed: boolean;
+    survivor_downed: boolean;
 
   };
 
@@ -409,6 +410,7 @@ export const __violence_district_defaults: violence_district_settings = {
   alerts: {
 
     generator_completed: false,
+    survivor_downed: false,
 
   },
 

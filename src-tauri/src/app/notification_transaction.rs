@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
-use crate::services::world::WorldEntityKey;
+use crate::games::game_runtime::GameNotificationSourceKey;
 use crate::state::SharedState;
 
 use super::TestNotificationDto;
@@ -48,7 +48,7 @@ pub struct NotificationReceiptDto {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct NotificationSource {
-    pub(super) key: WorldEntityKey,
+    pub(super) key: GameNotificationSourceKey,
     pub(super) sequence: u64,
     pub(super) observed_at_ms: u64,
 }

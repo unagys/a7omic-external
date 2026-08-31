@@ -4,7 +4,7 @@ use std::time::Instant;
 use crate::games::game_runtime::{GameNotificationKind, GameRuntime};
 use crate::process::WindowBounds;
 use crate::services::players::{
-    PlayerLifeState, PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot,
+    PlayerKey, PlayerLifeState, PlayerRosterSnapshot, PlayerRosterStatus, PlayerSnapshot,
 };
 use crate::services::world::{WorldEntityKey, WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
 use crate::settings::{
@@ -529,21 +529,24 @@ fn world_overlay_emits_only_enabled_fresh_canonical_entities() {
 }
 
 #[test]
-fn generator_completed_persists_and_latches_one_fresh_transition() {
+fn alerts_persist_and_latch_fresh_transitions() {
     let mut settings = ViolenceDistrictSettings::default();
     assert!(!settings.alerts.generator_completed);
     settings
         .apply(ViolenceDistrictPatch {
             alerts: Some(ViolenceDistrictAlertPatch {
                 generator_completed: Some(true),
+                survivor_downed: Some(true),
             }),
             ..Default::default()
         })
         .unwrap();
     assert!(settings.alerts.generator_completed);
+    assert!(settings.alerts.survivor_downed);
     let settings: ViolenceDistrictSettings =
         serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
     assert!(settings.alerts.generator_completed);
+    assert!(settings.alerts.survivor_downed);
 
     let mut app_settings = AppSettings::default();
     app_settings.violence_district = settings;
@@ -596,12 +599,74 @@ fn generator_completed_persists_and_latches_one_fresh_transition() {
     app_settings.violence_district.alerts.generator_completed = false;
     runtime.control(&app_settings, Instant::now()).unwrap();
     assert_eq!(runtime.take_notice(), None);
+
+    let mut survivor = player(Some("Survivors"));
+    survivor.key = PlayerKey {
+        player_address: 0x2000,
+        generation: 3,
+    };
+    survivor.life_state = PlayerLifeState::Alive;
+    let mut roster = PlayerRosterSnapshot {
+        sequence: 10,
+        updated_at_ms: 2_000,
+        status: PlayerRosterStatus::Ready,
+        players: Arc::from([survivor.clone()]),
+        ..Default::default()
+    };
+    runtime
+        .player_roster_committed(&app_settings, &roster)
+        .unwrap();
+    assert_eq!(runtime.take_notice(), None);
+
+    survivor.life_state = PlayerLifeState::Downed;
+    roster.sequence = 11;
+    roster.updated_at_ms = 2_010;
+    roster.players = Arc::from([survivor.clone()]);
+    runtime
+        .player_roster_committed(&app_settings, &roster)
+        .unwrap();
+    let notice = runtime
+        .take_notice()
+        .expect("fresh alive-to-downed transition should latch");
+    assert_eq!(notice.title, "Survivor downed");
+    assert_eq!(notice.description, "A survivor entered the downed state");
+    assert_eq!(notice.kind, GameNotificationKind::Warning);
+    assert_eq!(notice.source_key.address, 0x2000);
+    assert_eq!(notice.source_key.generation, 3);
+    assert_eq!(notice.source_sequence, 11);
+    assert_eq!(notice.observed_at_ms, 2_010);
+
+    roster.sequence = 12;
+    roster.updated_at_ms = 2_020;
+    runtime
+        .player_roster_committed(&app_settings, &roster)
+        .unwrap();
+    assert_eq!(runtime.take_notice(), None);
+
+    survivor.life_state = PlayerLifeState::Alive;
+    roster.sequence = 13;
+    roster.updated_at_ms = 2_030;
+    roster.players = Arc::from([survivor.clone()]);
+    runtime
+        .player_roster_committed(&app_settings, &roster)
+        .unwrap();
+    survivor.life_state = PlayerLifeState::Downed;
+    roster.sequence = 14;
+    roster.updated_at_ms = 2_040;
+    roster.players = Arc::from([survivor]);
+    runtime
+        .player_roster_committed(&app_settings, &roster)
+        .unwrap();
+    app_settings.violence_district.alerts.survivor_downed = false;
+    runtime.control(&app_settings, Instant::now()).unwrap();
+    assert_eq!(runtime.take_notice(), None);
 }
 
 #[test]
-fn generator_completed_fails_closed_without_a_fresh_baseline() {
+fn alerts_fail_closed_without_a_fresh_baseline() {
     let enabled = ViolenceDistrictAlertSettings {
         generator_completed: true,
+        survivor_downed: true,
     };
     let mut alerts = AlertState::default();
 
@@ -622,4 +687,44 @@ fn generator_completed_fails_closed_without_a_fresh_baseline() {
         2_520,
     );
     assert_eq!(alerts.take_generator_completed(), None);
+
+    let mut survivor = player(Some("Survivors"));
+    survivor.key = PlayerKey {
+        player_address: 0x2000,
+        generation: 3,
+    };
+    survivor.life_state = PlayerLifeState::Downed;
+    let mut roster = PlayerRosterSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        status: PlayerRosterStatus::Ready,
+        players: Arc::from([survivor.clone()]),
+        ..Default::default()
+    };
+    alerts.update_players(enabled, &roster);
+    assert_eq!(alerts.take_survivor_downed(), None);
+
+    survivor.life_state = PlayerLifeState::Alive;
+    roster.sequence = 2;
+    roster.updated_at_ms = 1_010;
+    roster.players = Arc::from([survivor.clone()]);
+    alerts.update_players(enabled, &roster);
+    survivor.life_state = PlayerLifeState::Downed;
+    roster.sequence = 3;
+    roster.updated_at_ms = 2_500;
+    roster.players = Arc::from([survivor.clone()]);
+    alerts.update_players(enabled, &roster);
+    assert_eq!(alerts.take_survivor_downed(), None);
+
+    survivor.life_state = PlayerLifeState::Unknown;
+    roster.sequence = 4;
+    roster.updated_at_ms = 2_510;
+    roster.players = Arc::from([survivor.clone()]);
+    alerts.update_players(enabled, &roster);
+    survivor.life_state = PlayerLifeState::Downed;
+    roster.sequence = 5;
+    roster.updated_at_ms = 2_520;
+    roster.players = Arc::from([survivor]);
+    alerts.update_players(enabled, &roster);
+    assert_eq!(alerts.take_survivor_downed(), None);
 }

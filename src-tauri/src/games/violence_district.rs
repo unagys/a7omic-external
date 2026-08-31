@@ -147,8 +147,21 @@ impl GameRuntime for Runtime {
 
     fn control(&mut self, settings: &AppSettings, _now: Instant) -> Result<(), String> {
         if !settings.violence_district.alerts.generator_completed {
-            self.alerts.clear();
+            self.alerts.clear_generators();
         }
+        if !settings.violence_district.alerts.survivor_downed {
+            self.alerts.clear_survivors();
+        }
+        Ok(())
+    }
+
+    fn player_roster_committed(
+        &mut self,
+        settings: &AppSettings,
+        snapshot: &crate::services::players::PlayerRosterSnapshot,
+    ) -> Result<(), String> {
+        self.alerts
+            .update_players(settings.violence_district.alerts, snapshot);
         Ok(())
     }
 
@@ -188,12 +201,22 @@ impl GameRuntime for Runtime {
     }
 
     fn take_notice(&mut self) -> Option<GameNotificationRequest> {
-        let token = self.alerts.take_generator_completed()?;
+        if let Some(token) = self.alerts.take_generator_completed() {
+            return Some(GameNotificationRequest {
+                title: "Generator completed",
+                description: "A generator reached 100% repair progress",
+                kind: GameNotificationKind::Success,
+                source_key: token.key.into(),
+                source_sequence: token.sequence,
+                observed_at_ms: token.observed_at_ms,
+            });
+        }
+        let token = self.alerts.take_survivor_downed()?;
         Some(GameNotificationRequest {
-            title: "Generator completed",
-            description: "A generator reached 100% repair progress",
-            kind: GameNotificationKind::Success,
-            source_key: token.key,
+            title: "Survivor downed",
+            description: "A survivor entered the downed state",
+            kind: GameNotificationKind::Warning,
+            source_key: token.key.into(),
             source_sequence: token.sequence,
             observed_at_ms: token.observed_at_ms,
         })

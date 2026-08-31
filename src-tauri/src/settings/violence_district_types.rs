@@ -102,6 +102,7 @@ impl Default for ViolenceDistrictVisualSettings {
 #[serde(default)]
 pub struct ViolenceDistrictAlertSettings {
     pub generator_completed: bool,
+    pub survivor_downed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -229,6 +230,7 @@ pub struct ViolenceDistrictSettings {
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 pub struct ViolenceDistrictAlertPatch {
     pub generator_completed: Option<bool>,
+    pub survivor_downed: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -116,7 +116,7 @@ const __defaults = {
   speed: 32,
   start_minimized: false,
   survivor_color: "#57C786",
-  survivor_downed: true,
+  survivor_downed: false,
   survivor_esp: true,
   target_fov: 120,
   target_indicator: true,
@@ -138,6 +138,7 @@ const __defaults = {
 };
 
 type violence_district_settings = typeof __defaults;
+type violence_district_alert_key = keyof persisted_violence_district_settings["alerts"];
 type violence_district_player_key = keyof persisted_violence_district_settings["player"];
 type violence_district_visual_key = keyof persisted_violence_district_settings["visuals"];
 type violence_district_world_key = keyof persisted_violence_district_settings["world"];
@@ -419,10 +420,10 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
 
   }
 
-  function update_alert(value: boolean) {
+  function update_alert<key extends violence_district_alert_key>(key: key, value: persisted_violence_district_settings["alerts"][key]) {
 
-    update_value("generator_completed", value);
-    if (store) void store.update({ violence_district: { alerts: { generator_completed: value } } });
+    set_settings((current) => ({ ...current, [key]: value }));
+    if (store) void store.update({ violence_district: { alerts: { [key]: value } } });
 
   }
 
@@ -626,9 +627,9 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Alerts"><__Card>
           <__ToggleRow checked={false} disabled label="Killer Nearby" note={__misc_unavailable.alerts} on_change={(value) => update_value("killer_nearby", value)} />
-          <__ToggleRow checked={__alerts?.generator_completed ?? settings.generator_completed} label="Generator Completed" note={__notification_note} on_change={update_alert} />
+          <__ToggleRow checked={__alerts?.generator_completed ?? settings.generator_completed} label="Generator Completed" note={__notification_note} on_change={(value) => update_alert("generator_completed", value)} />
           <__ToggleRow checked={false} disabled label="Exit Gates Powered" note={__misc_unavailable.alerts} on_change={(value) => update_value("exit_gates_powered", value)} />
-          <__ToggleRow checked={false} disabled label="Survivor Downed" note={__misc_unavailable.alerts} on_change={(value) => update_value("survivor_downed", value)} />
+          <__ToggleRow checked={__alerts?.survivor_downed ?? settings.survivor_downed} label="Survivor Downed" note={__notification_note} on_change={(value) => update_alert("survivor_downed", value)} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Performance"><__Card>
           <__SliderRow disabled label="ESP Update Rate" max={360} min={30} note={__misc_unavailable.performance} on_change={(value) => update_value("esp_update_rate", value)} step={10} suffix=" Hz" value={settings.esp_update_rate} />

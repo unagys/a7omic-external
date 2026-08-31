@@ -16,7 +16,9 @@ mod game_runtime_frame;
 mod game_runtime_notice;
 
 pub(crate) use game_runtime_frame::{GameFrameSource, GameFrameSourceHost};
-pub(crate) use game_runtime_notice::{GameNotificationKind, GameNotificationRequest};
+pub(crate) use game_runtime_notice::{
+    GameNotificationKind, GameNotificationRequest, GameNotificationSourceKey,
+};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct GameCapabilities {
