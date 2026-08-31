@@ -11,6 +11,7 @@ mod core;
 mod curve;
 mod decision;
 mod reader;
+mod reader_types;
 mod recheck;
 mod worker;
 

@@ -2,7 +2,7 @@ use crate::offsets;
 use crate::process::{ProcessIo, read_value};
 use crate::sdk::Instance;
 
-use super::reader::ReaderRequest;
+use super::reader_types::ReaderRequest;
 
 const __MAX_DIRECT_CHILDREN: usize = 4096;
 const __CHILD_STRIDE: usize = 0x10;

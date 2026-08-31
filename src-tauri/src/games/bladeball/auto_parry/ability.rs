@@ -10,7 +10,8 @@ use crate::process::{ProcessError, TargetProcess, read_value};
 use crate::sdk::Instance;
 use crate::shared::latest_slot::LatestSlot;
 
-use super::reader::{ReaderRequest, blade_ball_loaded};
+use super::reader::blade_ball_loaded;
+use super::reader_types::ReaderRequest;
 
 const __SIGNAL_REFRESH: Duration = Duration::from_millis(100);
 const __AERODYNAMIC_CACHE: Duration = Duration::from_millis(100);

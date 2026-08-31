@@ -15,7 +15,7 @@ use crate::games::game_observer::{
 use super::AutoParryDecisionReceipt;
 use super::capture_schema::CaptureRecord;
 use super::capture_writer::{CaptureWriter, WriterResult};
-use super::reader::BallGeneration;
+use super::reader_types::BallGeneration;
 
 const __CAPACITY: usize = 512;
 const __MAX_RECORD_BYTES: usize = 64 * 1024;

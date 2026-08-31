@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::settings::BladeBallAutoCurveMode;
 
-use super::reader::BallGeneration;
+use super::reader_types::BallGeneration;
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus};
 
 #[derive(Serialize)]
@@ -44,6 +44,7 @@ impl From<&BallGeneration> for ReaderRecord {
                 .iter()
                 .map(|ball| ReaderBallRecord {
                     ball: ball.ball,
+                    source: ball.source.as_str(),
                     real_ball: ball.real_ball,
                     pulsed: ball.pulsed,
                     local_target: ball.target == generation.local_player,
@@ -61,6 +62,7 @@ impl From<&BallGeneration> for ReaderRecord {
 #[derive(Serialize)]
 struct ReaderBallRecord {
     ball: usize,
+    source: &'static str,
     real_ball: bool,
     pulsed: Option<bool>,
     local_target: bool,

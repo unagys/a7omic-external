@@ -9,7 +9,8 @@ use super::ability::{AbilitySignalWorker, AerodynamicRuntime};
 use super::binding::BindingSet;
 use super::core::{AutoParryCore, CoreDecisionStatus, CoreSettings};
 use super::curve::CurveRuntime;
-use super::reader::{BallReader, ReaderRequest, ReaderSignals};
+use super::reader::BallReader;
+use super::reader_types::{ReaderRequest, ReaderSignals};
 use super::recheck::recheck_candidate;
 use super::worker::{
     decision_precedes, dispatch, dispatch_key, observation, record_aerodynamic, record_candidate,
@@ -186,7 +187,7 @@ pub(super) fn scan_and_dispatch(
     if let Err((status, error)) = recheck_candidate(
         process,
         request,
-        snapshot.ball,
+        snapshot,
         generation,
         ability_signals.tornado,
         aerodynamic,
@@ -215,7 +216,7 @@ pub(super) fn scan_and_dispatch(
     let input_snapshot = match recheck_candidate(
         process,
         request,
-        snapshot.ball,
+        snapshot,
         generation,
         ability_signals.tornado,
         aerodynamic,
@@ -324,7 +325,7 @@ pub(super) fn scan_and_dispatch(
                 recheck_candidate(
                     process,
                     request,
-                    input_snapshot.ball,
+                    &input_snapshot,
                     generation,
                     ability_signals.tornado,
                     aerodynamic,

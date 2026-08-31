@@ -8,7 +8,8 @@ use crate::settings::BladeBallAntiPhantomProtection;
 use crate::shared::shared_math::{Mat3, Vec3};
 
 use super::anti_phantom_reader::detect;
-use super::reader::{BallReader, ReaderRequest, ReaderSignals, validate_candidate};
+use super::reader::{BallReader, validate_candidate};
+use super::reader_types::{ReaderRequest, ReaderSignals};
 use super::worker::dispatch_key;
 
 const __TELEPORT_DISTANCE: f32 = 1.5;
@@ -99,9 +100,10 @@ fn execute_inner(
         )
     })?;
     let ball = candidate.ball;
+    let source = candidate.source;
     let local_player = generation.local_player.clone();
-    let current =
-        validate_candidate(reader, request.workspace, ball, &local_player).ok_or_else(|| {
+    let current = validate_candidate(reader, request.workspace, ball, source, &local_player)
+        .ok_or_else(|| {
             (
                 ActionFailure::NoValidBall,
                 "Blade Ball Anti Phantom ball changed before dispatch".to_string(),

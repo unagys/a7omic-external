@@ -21,7 +21,8 @@ use super::capture::CapturePublisher;
 use super::core::{AutoParryCore, BallObservation, CoreDecision, CoreDecisionStatus};
 use super::curve::CurveRuntime;
 use super::decision::scan_and_dispatch;
-use super::reader::{BallGeneration, BallReader, BallSnapshot, ReaderRequest};
+use super::reader::BallReader;
+use super::reader_types::{BallGeneration, BallSnapshot, ReaderRequest};
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus, publish_decision};
 
 const __INPUT_HOLD_MS: u16 = 16;

@@ -5,7 +5,7 @@ use crate::shared::frame::{DrawCommand, RenderFrame, TextFont, TextSegment};
 use crate::shared::render::parse_color;
 use crate::shared::shared_math::Vec2;
 
-use super::reader::{BallGeneration, ReaderRequest};
+use super::reader_types::{BallGeneration, BallSource, ReaderRequest};
 use super::{AutoParryDecisionReceipt, publish_ball_stats};
 
 const __TEXT_SIZE: f32 = 14.0;
@@ -289,7 +289,7 @@ fn draw_value(
 mod tests {
     use crate::shared::shared_math::Vec3;
 
-    use super::super::reader::BallSnapshot;
+    use super::super::reader_types::BallSnapshot;
     use super::*;
 
     const __REQUEST: ReaderRequest = ReaderRequest {
@@ -312,6 +312,7 @@ mod tests {
         BallGeneration {
             balls: vec![BallSnapshot {
                 ball,
+                source: BallSource::Normal,
                 real_ball: true,
                 pulsed: None,
                 target: "local".to_string(),

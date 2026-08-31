@@ -13,7 +13,8 @@ use super::anti_phantom_action::{ActionFailure, execute};
 use super::anti_phantom_reader::detect;
 use super::binding::BindingGate;
 use super::publish_anti_phantom;
-use super::reader::{BallReader, ReaderRequest};
+use super::reader::BallReader;
+use super::reader_types::ReaderRequest;
 
 const __SCAN_INTERVAL: Duration = Duration::from_millis(50);
 

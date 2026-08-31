@@ -13,7 +13,7 @@ use crate::games::game_observer::{
 use crate::shared::shared_math::Vec3;
 
 use super::capture::CaptureRuntime;
-use super::reader::{BallGeneration, BallSnapshot};
+use super::reader_types::{BallGeneration, BallSnapshot, BallSource};
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus};
 
 fn test_artifact_root(label: &str) -> PathBuf {
@@ -55,6 +55,7 @@ fn generation() -> BallGeneration {
     BallGeneration {
         balls: vec![BallSnapshot {
             ball: 0x1234,
+            source: BallSource::Normal,
             real_ball: true,
             pulsed: Some(false),
             target: "sensitive_player_name".to_string(),
@@ -133,6 +134,7 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert_eq!(rows[1]["capture_sequence"], 2);
     assert_eq!(rows[0]["decision"]["sequence"], 7);
     assert_eq!(rows[1]["decision"]["sequence"], 8);
+    assert_eq!(rows[0]["reader"]["balls"][0]["source"], "normal");
     assert_eq!(rows[0]["reader"]["balls"][0]["pulsed"], false);
     assert_eq!(rows[0]["decision"]["pulsed"], false);
     assert_eq!(rows[0]["decision"]["speed_bits"], 3.5_f32.to_bits());

@@ -4,7 +4,8 @@ use crate::process::TargetProcess;
 
 use super::ability::AerodynamicRuntime;
 use super::core::{AutoParryCore, CoreDecisionStatus, CoreSettings};
-use super::reader::{BallGeneration, BallSnapshot, ReaderRequest, validate_candidate};
+use super::reader::validate_candidate;
+use super::reader_types::{BallGeneration, BallSnapshot, ReaderRequest};
 use super::worker::{observation, record_aerodynamic, record_decision};
 use super::{AutoParryDecisionReceipt, AutoParryDecisionStatus};
 
@@ -14,7 +15,7 @@ type RecheckError = (AutoParryDecisionStatus, Option<String>);
 pub(super) fn recheck_candidate(
     process: &TargetProcess,
     request: ReaderRequest,
-    ball: usize,
+    snapshot: &BallSnapshot,
     generation: &BallGeneration,
     tornado: Option<usize>,
     aerodynamic: &mut AerodynamicRuntime,
@@ -23,8 +24,14 @@ pub(super) fn recheck_candidate(
     receipt: &mut AutoParryDecisionReceipt,
     stage: &str,
 ) -> Result<BallSnapshot, RecheckError> {
-    let snapshot = validate_candidate(process, request.workspace, ball, &generation.local_player)
-        .ok_or_else(|| {
+    let snapshot = validate_candidate(
+        process,
+        request.workspace,
+        snapshot.ball,
+        snapshot.source,
+        &generation.local_player,
+    )
+    .ok_or_else(|| {
         (
             AutoParryDecisionStatus::InvalidObservation,
             Some(format!("selected ball changed {stage}")),

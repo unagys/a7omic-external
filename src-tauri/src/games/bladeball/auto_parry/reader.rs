@@ -8,39 +8,11 @@ use crate::process::{TargetProcess, read_value};
 use crate::sdk::Instance;
 use crate::shared::shared_math::Vec3;
 
+use super::reader_types::{BallGeneration, BallSnapshot, BallSource, ReaderRequest, ReaderSignals};
+
 const __BLADE_BALL_UNIVERSE_ID: u64 = 4_777_817_887;
 const __COOLDOWN_REFRESH: Duration = Duration::from_millis(100);
 const __COOLDOWN_THRESHOLD: f32 = 0.4;
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ReaderRequest {
-    pub(super) data_model: usize,
-    pub(super) workspace: usize,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct ReaderSignals {
-    pub(super) cooldown: bool,
-}
-
-#[derive(Debug)]
-pub(super) struct BallSnapshot {
-    pub(super) ball: usize,
-    pub(super) real_ball: bool,
-    pub(super) pulsed: Option<bool>,
-    pub(super) target: String,
-    pub(super) ball_position: Vec3,
-    pub(super) ball_velocity: Vec3,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct BallGeneration {
-    pub(super) balls: Vec<BallSnapshot>,
-    pub(super) local_player: String,
-    pub(super) player_position: Vec3,
-    pub(super) ping_ms: f32,
-    pub(super) cooldown_active: Option<bool>,
-}
 
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 #[repr(C)]
@@ -103,8 +75,17 @@ impl BallReader {
             "TrainingBalls",
         );
         let mut balls = std::mem::take(&mut self.generation.balls);
-        for ball in normal.into_iter().chain(training) {
-            if let Some(snapshot) = read_ball_snapshot(process, ball, &local_player) {
+        for ball in normal {
+            if let Some(snapshot) =
+                read_ball_snapshot(process, ball, BallSource::Normal, &local_player)
+            {
+                balls.push(snapshot);
+            }
+        }
+        for ball in training {
+            if let Some(snapshot) =
+                read_ball_snapshot(process, ball, BallSource::Training, &local_player)
+            {
                 balls.push(snapshot);
             }
         }
@@ -225,25 +206,19 @@ pub(super) fn validate_candidate(
     process: &TargetProcess,
     workspace: usize,
     ball: usize,
+    source: BallSource,
     local_player: &str,
 ) -> Option<BallSnapshot> {
     let workspace = Instance::new(process, workspace);
-    for name in ["Balls", "TrainingBalls"] {
-        let Some(container) = workspace.find_child(name).ok().flatten() else {
-            continue;
-        };
-        let Ok(children) = container.children() else {
-            continue;
-        };
-        let Some(candidate) = children
-            .into_iter()
-            .find(|candidate| candidate.address == ball)
-        else {
-            continue;
-        };
-        return read_ball_snapshot(process, candidate, local_player);
-    }
-    None
+    let container = workspace
+        .find_child(source.container_name())
+        .ok()
+        .flatten()?;
+    let children = container.children().ok()?;
+    let candidate = children
+        .into_iter()
+        .find(|candidate| candidate.address == ball)?;
+    read_ball_snapshot(process, candidate, source, local_player)
 }
 
 fn read_container_children<'a>(
@@ -275,6 +250,7 @@ fn read_container_children<'a>(
 fn read_ball_snapshot(
     process: &TargetProcess,
     ball: Instance<'_>,
+    source: BallSource,
     local_player: &str,
 ) -> Option<BallSnapshot> {
     let target = read_strict_target(&ball, local_player)?;
@@ -283,6 +259,7 @@ fn read_ball_snapshot(
     let (ball_position, ball_velocity) = read_motion(process, primitive)?;
     Some(BallSnapshot {
         ball: ball.address,
+        source,
         real_ball: true,
         pulsed,
         target,
