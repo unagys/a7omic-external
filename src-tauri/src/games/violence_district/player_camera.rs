@@ -83,7 +83,6 @@ impl PlayerCamera {
             .last_refresh
             .is_none_or(|last| now.saturating_duration_since(last) >= __REFRESH_INTERVAL);
         if !changed && !no_stun_changed && !refresh_due {
-            self.refresh_stun(host.process(), settings.no_stun);
             return Ok(());
         }
 
