@@ -200,13 +200,24 @@ export type violence_district_settings = {
     box_thickness: number;
     esp: boolean;
     esp_opacity: number;
+    exit_gate_color: string;
+    exit_gates: boolean;
     full_bright: boolean;
+    generator_color: string;
+    generator_progress: boolean;
+    generators: boolean;
+    hatch: boolean;
+    hatch_color: string;
     health_bar: boolean;
+    hook_color: string;
+    hooks: boolean;
     killer_color: string;
     killer_esp: boolean;
     name: boolean;
     no_blur: boolean;
     no_fog: boolean;
+    pallet_color: string;
+    pallets: boolean;
     player_distance: boolean;
     player_max_distance: number;
     role: boolean;
@@ -218,6 +229,9 @@ export type violence_district_settings = {
     text_size: number;
     tracer: boolean;
     tracer_thickness: number;
+    window_color: string;
+    windows: boolean;
+    world_distance: boolean;
 
     };
     world: {
@@ -421,13 +435,24 @@ export const __violence_district_defaults: violence_district_settings = {
     box_thickness: 1.5,
     esp: false,
     esp_opacity: 100,
+    exit_gate_color: "#478AF7",
+    exit_gates: false,
     full_bright: false,
+    generator_color: "#E5AC55",
+    generator_progress: false,
+    generators: false,
+    hatch: false,
+    hatch_color: "#A77BFF",
     health_bar: false,
+    hook_color: "#E66B61",
+    hooks: false,
     killer_color: "#E66B61",
     killer_esp: false,
     name: false,
     no_blur: false,
     no_fog: false,
+    pallet_color: "#35D7B3",
+    pallets: false,
     player_distance: false,
     player_max_distance: 1000,
     role: false,
@@ -439,6 +464,9 @@ export const __violence_district_defaults: violence_district_settings = {
     text_size: 14,
     tracer: false,
     tracer_thickness: 1.5,
+    window_color: "#F2F2F2",
+    windows: false,
+    world_distance: false,
 
   },
   world: {

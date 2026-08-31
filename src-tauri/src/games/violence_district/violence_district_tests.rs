@@ -17,6 +17,7 @@ use super::alerts::AlertState;
 use super::player_camera::camera_plan;
 use super::player_esp::build_frame;
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
+use super::world_overlay::build_commands as build_world_commands;
 
 fn player(team_name: Option<&str>) -> PlayerSnapshot {
     PlayerSnapshot {
@@ -145,6 +146,20 @@ fn player_esp_settings_apply_atomically() {
                     text_size: Some(16.0),
                     text_outline: Some(false),
                     esp_opacity: Some(80.0),
+                    generators: Some(true),
+                    pallets: Some(true),
+                    windows: Some(true),
+                    exit_gates: Some(true),
+                    hooks: Some(true),
+                    hatch: Some(true),
+                    world_distance: Some(true),
+                    generator_progress: Some(true),
+                    generator_color: Some("#e5ac55".to_string()),
+                    pallet_color: Some("#35d7b3".to_string()),
+                    window_color: Some("#f2f2f2".to_string()),
+                    exit_gate_color: Some("#478af7".to_string()),
+                    hook_color: Some("#e66b61".to_string()),
+                    hatch_color: Some("#a77bff".to_string()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -167,8 +182,40 @@ fn player_esp_settings_apply_atomically() {
     assert_eq!(visuals.text_size, 16.0);
     assert!(!visuals.text_outline);
     assert_eq!(visuals.esp_opacity, 80.0);
+    assert!(
+        visuals.generators
+            && visuals.pallets
+            && visuals.windows
+            && visuals.exit_gates
+            && visuals.hooks
+            && visuals.hatch
+            && visuals.world_distance
+            && visuals.generator_progress
+    );
+    assert_eq!(visuals.generator_color, "#E5AC55");
+    assert_eq!(visuals.pallet_color, "#35D7B3");
+    assert_eq!(visuals.window_color, "#F2F2F2");
+    assert_eq!(visuals.exit_gate_color, "#478AF7");
+    assert_eq!(visuals.hook_color, "#E66B61");
+    assert_eq!(visuals.hatch_color, "#A77BFF");
 
     let before = visuals.clone();
+    let error = settings
+        .apply(crate::settings::SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                visuals: Some(ViolenceDistrictVisualPatch {
+                    generators: Some(false),
+                    generator_color: Some("not-a-color".to_string()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert!(error.contains("#RRGGBB"));
+    assert_eq!(settings.violence_district.visuals, before);
+
     let error = settings
         .apply(crate::settings::SettingsPatch {
             violence_district: Some(ViolenceDistrictPatch {
@@ -388,6 +435,68 @@ fn player_esp_stale_roster_emits_no_commands() {
 
     assert_eq!((frame.width, frame.height), (800, 500));
     assert!(frame.commands.is_empty());
+}
+
+#[test]
+fn world_overlay_emits_only_enabled_fresh_canonical_entities() {
+    let world = WorldSnapshot {
+        sequence: 4,
+        updated_at_ms: 1_000,
+        entities: Arc::from([
+            WorldEntitySnapshot {
+                key: WorldEntityKey {
+                    address: 0x1000,
+                    generation: 2,
+                },
+                kind: WorldEntityKind::Generator,
+                name: "Generator".to_string(),
+                position: Vec3::default(),
+                distance: 24.0,
+                generator_progress: Some(0.25),
+            },
+            WorldEntitySnapshot {
+                key: WorldEntityKey {
+                    address: 0x2000,
+                    generation: 2,
+                },
+                kind: WorldEntityKind::Pallet,
+                name: "Pallet".to_string(),
+                position: Vec3::default(),
+                distance: 12.0,
+                generator_progress: None,
+            },
+        ]),
+    };
+    let mut matrix = Mat4::default();
+    matrix.data[0] = 1.0;
+    matrix.data[5] = 1.0;
+    matrix.data[15] = 1.0;
+    let bounds = WindowBounds {
+        width: 800,
+        height: 500,
+        ..Default::default()
+    };
+    let settings = crate::settings::ViolenceDistrictVisualSettings {
+        generators: true,
+        world_distance: true,
+        generator_progress: true,
+        text_size: 16.0,
+        text_outline: false,
+        esp_opacity: 80.0,
+        ..Default::default()
+    };
+
+    let commands = build_world_commands(&world, matrix, bounds, &settings, 1_000);
+    assert!(matches!(
+        commands.as_slice(),
+        [DrawCommand::TextLine { position, segments, size, outline, .. }]
+            if *position == Vec2 { x: 400.0, y: 250.0 }
+                && segments[0].text == "Generator · 24 studs · 25%"
+                && segments[0].color == [229, 172, 85, 204]
+                && *size == 16.0
+                && !*outline
+    ));
+    assert!(build_world_commands(&world, matrix, bounds, &settings, 2_001).is_empty());
 }
 
 #[test]

@@ -61,22 +61,22 @@ const __defaults = {
   esp_update_rate: 120,
   exit_gate_color: "#478AF7",
   exit_gate_range: 15,
-  exit_gates: true,
+  exit_gates: false,
   exit_gates_powered: true,
   fade_by_distance: false,
   fov: 70,
   full_bright: false,
   generator_color: "#E5AC55",
   generator_completed: false,
-  generator_progress: true,
+  generator_progress: false,
   generator_range: 12,
-  generators: true,
-  hatch: true,
+  generators: false,
+  hatch: false,
   hatch_color: "#A77BFF",
   heal_range: 10,
   health_bar: true,
   hook_color: "#E66B61",
-  hooks: true,
+  hooks: false,
   ignore_downed: true,
   jump_height: 7.2,
   jump_mode: "disabled",
@@ -97,7 +97,7 @@ const __defaults = {
   no_stun: false,
   pallet_color: "#35D7B3",
   pallet_range: 10,
-  pallets: true,
+  pallets: false,
   parry_cooldown: 650,
   parry_distance: 18,
   parry_key: "F",
@@ -132,8 +132,8 @@ const __defaults = {
   vault_range: 8,
   walk_speed: false,
   window_color: "#F2F2F2",
-  windows: true,
-  world_distance: true,
+  windows: false,
+  world_distance: false,
 
 };
 
@@ -172,7 +172,6 @@ const __visual_unavailable = {
 
   player: "Unavailable: this Player ESP primitive is not supported by the VD renderer",
   settings: "Unavailable: this ESP setting is not supported by the VD renderer",
-  world: "Unavailable: world ESP persistence and renderer receipt are not connected",
 
 } as const;
 
@@ -516,14 +515,14 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__SettingsGroup>
         <__SettingsGroup label="World">
           <__Card>
-            <__ColorToggleRow checked={false} color_label="Generator Color" color_value={settings.generator_color} disabled label="Generators" note={__visual_unavailable.world} on_change={(value) => update_value("generators", value)} on_color_change={(value) => update_value("generator_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Pallet Color" color_value={settings.pallet_color} disabled label="Pallets" note={__visual_unavailable.world} on_change={(value) => update_value("pallets", value)} on_color_change={(value) => update_value("pallet_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Window Color" color_value={settings.window_color} disabled label="Windows" note={__visual_unavailable.world} on_change={(value) => update_value("windows", value)} on_color_change={(value) => update_value("window_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Exit Gate Color" color_value={settings.exit_gate_color} disabled label="Exit Gates" note={__visual_unavailable.world} on_change={(value) => update_value("exit_gates", value)} on_color_change={(value) => update_value("exit_gate_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Hook Color" color_value={settings.hook_color} disabled label="Hooks" note={__visual_unavailable.world} on_change={(value) => update_value("hooks", value)} on_color_change={(value) => update_value("hook_color", value)} />
-            <__ColorToggleRow checked={false} color_label="Hatch Color" color_value={settings.hatch_color} disabled label="Hatch" note={__visual_unavailable.world} on_change={(value) => update_value("hatch", value)} on_color_change={(value) => update_value("hatch_color", value)} />
-            <__ToggleRow checked={false} disabled label="Distance" note={__visual_unavailable.world} on_change={(value) => update_value("world_distance", value)} />
-            <__ToggleRow checked={false} disabled label="Generator Progress" note={__visual_unavailable.world} on_change={(value) => update_value("generator_progress", value)} />
+            <__ColorToggleRow checked={__visuals?.generators ?? settings.generators} color_label="Generator Color" color_value={__visuals?.generator_color ?? settings.generator_color} label="Generators" on_change={(value) => update_visual("generators", value)} on_color_change={(value) => update_visual("generator_color", value)} />
+            <__ColorToggleRow checked={__visuals?.pallets ?? settings.pallets} color_label="Pallet Color" color_value={__visuals?.pallet_color ?? settings.pallet_color} label="Pallets" on_change={(value) => update_visual("pallets", value)} on_color_change={(value) => update_visual("pallet_color", value)} />
+            <__ColorToggleRow checked={__visuals?.windows ?? settings.windows} color_label="Window Color" color_value={__visuals?.window_color ?? settings.window_color} label="Windows" on_change={(value) => update_visual("windows", value)} on_color_change={(value) => update_visual("window_color", value)} />
+            <__ColorToggleRow checked={__visuals?.exit_gates ?? settings.exit_gates} color_label="Exit Gate Color" color_value={__visuals?.exit_gate_color ?? settings.exit_gate_color} label="Exit Gates" on_change={(value) => update_visual("exit_gates", value)} on_color_change={(value) => update_visual("exit_gate_color", value)} />
+            <__ColorToggleRow checked={__visuals?.hooks ?? settings.hooks} color_label="Hook Color" color_value={__visuals?.hook_color ?? settings.hook_color} label="Hooks" on_change={(value) => update_visual("hooks", value)} on_color_change={(value) => update_visual("hook_color", value)} />
+            <__ColorToggleRow checked={__visuals?.hatch ?? settings.hatch} color_label="Hatch Color" color_value={__visuals?.hatch_color ?? settings.hatch_color} label="Hatch" on_change={(value) => update_visual("hatch", value)} on_color_change={(value) => update_visual("hatch_color", value)} />
+            <__ToggleRow checked={__visuals?.world_distance ?? settings.world_distance} label="Distance" on_change={(value) => update_visual("world_distance", value)} />
+            <__ToggleRow checked={__visuals?.generator_progress ?? settings.generator_progress} label="Generator Progress" on_change={(value) => update_visual("generator_progress", value)} />
           </__Card>
         </__SettingsGroup>
         <__SettingsGroup label="ESP Settings">

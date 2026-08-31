@@ -73,6 +73,23 @@ impl ViolenceDistrictSettings {
             set(&mut next.visuals.text_size, visuals.text_size);
             set(&mut next.visuals.text_outline, visuals.text_outline);
             set(&mut next.visuals.esp_opacity, visuals.esp_opacity);
+            set(&mut next.visuals.generators, visuals.generators);
+            set(&mut next.visuals.pallets, visuals.pallets);
+            set(&mut next.visuals.windows, visuals.windows);
+            set(&mut next.visuals.exit_gates, visuals.exit_gates);
+            set(&mut next.visuals.hooks, visuals.hooks);
+            set(&mut next.visuals.hatch, visuals.hatch);
+            set(&mut next.visuals.world_distance, visuals.world_distance);
+            set(
+                &mut next.visuals.generator_progress,
+                visuals.generator_progress,
+            );
+            set_color(&mut next.visuals.generator_color, visuals.generator_color)?;
+            set_color(&mut next.visuals.pallet_color, visuals.pallet_color)?;
+            set_color(&mut next.visuals.window_color, visuals.window_color)?;
+            set_color(&mut next.visuals.exit_gate_color, visuals.exit_gate_color)?;
+            set_color(&mut next.visuals.hook_color, visuals.hook_color)?;
+            set_color(&mut next.visuals.hatch_color, visuals.hatch_color)?;
             set(&mut next.visuals.full_bright, visuals.full_bright);
             set(&mut next.visuals.no_fog, visuals.no_fog);
             set(&mut next.visuals.no_blur, visuals.no_blur);

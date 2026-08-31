@@ -22,6 +22,8 @@ pub(crate) mod visuals;
 #[allow(dead_code)]
 #[path = "violence_district/world_observer.rs"]
 mod world_observer;
+#[path = "violence_district/world_overlay.rs"]
+mod world_overlay;
 
 use std::time::{Duration, Instant};
 
@@ -81,6 +83,7 @@ fn enrich_player_health(
 pub(crate) struct Runtime {
     alerts: AlertState,
     player_camera: PlayerCamera,
+    latest_world: Option<WorldSnapshot>,
     visuals: ViolenceDistrictVisuals,
     world_observer: Option<WorldObserver>,
     requested_visuals: Option<ViolenceDistrictVisualSettings>,
@@ -180,6 +183,7 @@ impl GameRuntime for Runtime {
     ) -> Result<(), String> {
         self.alerts
             .update(settings.violence_district.alerts, snapshot, now_ms);
+        self.latest_world = Some(snapshot.clone());
         Ok(())
     }
 
@@ -215,6 +219,7 @@ impl GameRuntime for Runtime {
 
     fn restore_modifiers(&mut self, host: &mut dyn GameModifierHost) -> Result<(), String> {
         self.alerts.clear();
+        self.latest_world = None;
         let results = [
             self.player_camera.restore(host.process()),
             self.visuals.restore(host.process()),
@@ -252,13 +257,24 @@ impl GameRuntime for Runtime {
             });
         }
 
-        Ok(player_esp::build_frame(
+        let now_ms = crate::shared::time::unix_ms();
+        let mut frame = player_esp::build_frame(
             &source.roster,
             source.view_projection,
             source.bounds,
             &settings.violence_district.visuals,
-            crate::shared::time::unix_ms(),
-        ))
+            now_ms,
+        );
+        if let Some(world) = self.latest_world.as_ref() {
+            frame.commands.extend(world_overlay::build_commands(
+                world,
+                source.view_projection,
+                source.bounds,
+                &settings.violence_district.visuals,
+                now_ms,
+            ));
+        }
+        Ok(frame)
     }
 
     fn observe_world(

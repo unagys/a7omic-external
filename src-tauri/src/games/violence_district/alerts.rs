@@ -126,7 +126,7 @@ impl AlertState {
     }
 }
 
-fn snapshot_is_fresh(world: &WorldSnapshot, now_ms: u64) -> bool {
+pub(super) fn snapshot_is_fresh(world: &WorldSnapshot, now_ms: u64) -> bool {
     world.sequence != 0
         && world.updated_at_ms != 0
         && world.updated_at_ms <= now_ms
