@@ -56,6 +56,7 @@ impl UniversalPlayerModsSettings {
             } else {
                 PlayerJump::Disabled
             },
+            clear_stun: false,
             camera_fov_enabled: self.camera_fov.binding.enabled,
             camera_fov_degrees: self.camera_fov.value,
             noclip_enabled: self.noclip.enabled,

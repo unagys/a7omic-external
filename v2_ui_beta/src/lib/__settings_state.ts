@@ -51,6 +51,7 @@ export type player_mods_state = {
   requested_jump: "disabled" | "height" | "power";
   spinbot_applied: boolean;
   status: string;
+  stun_applied: boolean;
   updated_at_ms: number;
   walkspeed_applied: boolean;
   writes: number;
@@ -812,6 +813,7 @@ function create_template_settings_port(): settings_port {
       requested_jump: "disabled",
       spinbot_applied: false,
       status: "",
+      stun_applied: false,
       updated_at_ms: 0,
       walkspeed_applied: false,
       writes: 0,

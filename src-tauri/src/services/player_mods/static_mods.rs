@@ -31,6 +31,26 @@ impl PlayerModsEngine {
 
         self.update_jump(process, addresses, settings.jump, due);
 
+        if settings.clear_stun && due {
+            let platform_stand = self.platform_stand.apply(
+                process,
+                addresses.humanoid + offsets::humanoid::PLATFORM_STAND,
+                0,
+            );
+            let auto_rotate = self.auto_rotate.apply(
+                process,
+                addresses.humanoid + offsets::humanoid::AUTO_ROTATE,
+                1,
+            );
+            self.state.stun_applied = self.record(platform_stand) & self.record(auto_rotate);
+        } else if !settings.clear_stun && self.previous_stun {
+            let platform_stand = self.platform_stand.restore(process);
+            let auto_rotate = self.auto_rotate.restore(process);
+            self.record(platform_stand);
+            self.record(auto_rotate);
+        }
+        self.previous_stun = self.platform_stand.active() || self.auto_rotate.active();
+
         if settings.camera_fov_enabled && due {
             let result = self.camera_fov.apply(
                 process,
@@ -50,10 +70,14 @@ impl PlayerModsEngine {
         let walkspeed_check = self.walkspeed_check.restore(process);
         let mut restored = self.record(walkspeed) & self.record(walkspeed_check);
         restored &= self.restore_jump(process);
+        let platform_stand = self.platform_stand.restore(process);
+        let auto_rotate = self.auto_rotate.restore(process);
+        restored &= self.record(platform_stand) & self.record(auto_rotate);
         let camera_fov = self.camera_fov.restore(process);
         restored &= self.record(camera_fov);
         self.previous_walkspeed = self.walkspeed.active() || self.walkspeed_check.active();
         self.sync_jump_ownership(PlayerJump::Disabled);
+        self.previous_stun = self.platform_stand.active() || self.auto_rotate.active();
         self.previous_fov = self.camera_fov.active();
         restored
     }

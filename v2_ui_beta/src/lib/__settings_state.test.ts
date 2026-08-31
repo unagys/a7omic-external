@@ -35,6 +35,7 @@ function state(
       requested_jump,
       spinbot_applied: false,
       status: jump_applied ? "applied" : "idle",
+      stun_applied: false,
       updated_at_ms: state_revision,
       walkspeed_applied: false,
       writes: 0,

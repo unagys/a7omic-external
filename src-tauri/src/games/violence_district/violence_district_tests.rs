@@ -16,9 +16,10 @@ use crate::shared::frame::DrawCommand;
 use crate::shared::shared_math::{Mat4, Vec2, Vec3};
 
 use super::alerts::AlertState;
-use super::player_camera::camera_plan;
+use super::player_camera::{camera_plan, clear_stun_allowed};
 use super::player_esp::build_frame;
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
+use super::player_state::ViolenceDistrictPlayerState;
 use super::world_overlay::build_commands as build_world_commands;
 
 fn player(team_name: Option<&str>) -> PlayerSnapshot {
@@ -125,6 +126,23 @@ fn supported_player_modifiers_have_exact_contracts() {
     settings.violence_district.player.auto_sprint = true;
     let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
     assert!(modifiers.walkspeed_enabled);
+
+    settings.violence_district.player.no_stun = true;
+    let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
+    assert!(!modifiers.clear_stun);
+    assert!(clear_stun_allowed(true, ViolenceDistrictPlayerState::Alive));
+    assert!(clear_stun_allowed(
+        true,
+        ViolenceDistrictPlayerState::Injured
+    ));
+    assert!(!clear_stun_allowed(
+        true,
+        ViolenceDistrictPlayerState::Downed
+    ));
+    assert!(!clear_stun_allowed(
+        true,
+        ViolenceDistrictPlayerState::Unknown
+    ));
 }
 
 #[test]

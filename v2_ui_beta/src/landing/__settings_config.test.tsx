@@ -40,6 +40,7 @@ function state(): app_state {
       requested_jump: "disabled",
       spinbot_applied: false,
       status: "",
+      stun_applied: false,
       updated_at_ms: 0,
       walkspeed_applied: false,
       writes: 0,

@@ -190,6 +190,7 @@ impl GameRuntime for Runtime {
                 32.0
             },
             jump,
+            clear_stun: player.no_stun && self.player_camera.stun_allowed(),
             camera_fov_enabled: true,
             camera_fov_degrees: if player.fov.is_finite() {
                 player.fov.clamp(50.0, 120.0)
