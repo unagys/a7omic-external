@@ -56,6 +56,7 @@ fn generation() -> BallGeneration {
         balls: vec![BallSnapshot {
             ball: 0x1234,
             real_ball: true,
+            pulsed: Some(false),
             target: "sensitive_player_name".to_string(),
             ball_position: Vec3 {
                 x: 1.25,

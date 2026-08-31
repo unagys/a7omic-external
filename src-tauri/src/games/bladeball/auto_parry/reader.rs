@@ -27,6 +27,7 @@ pub(super) struct ReaderSignals {
 pub(super) struct BallSnapshot {
     pub(super) ball: usize,
     pub(super) real_ball: bool,
+    pub(super) pulsed: Option<bool>,
     pub(super) target: String,
     pub(super) ball_position: Vec3,
     pub(super) ball_velocity: Vec3,
@@ -277,11 +278,13 @@ fn read_ball_snapshot(
     local_player: &str,
 ) -> Option<BallSnapshot> {
     let target = read_strict_target(&ball, local_player)?;
+    let pulsed = ball.attribute_bool("Pulsed").ok().flatten();
     let primitive = ball.primitive().ok().flatten()?;
     let (ball_position, ball_velocity) = read_motion(process, primitive)?;
     Some(BallSnapshot {
         ball: ball.address,
         real_ball: true,
+        pulsed,
         target,
         ball_position,
         ball_velocity,

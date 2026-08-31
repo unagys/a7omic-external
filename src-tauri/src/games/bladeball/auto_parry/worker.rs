@@ -243,6 +243,7 @@ pub(super) fn record_candidate(
 ) {
     receipt.ball = Some(snapshot.ball);
     receipt.real_ball = Some(snapshot.real_ball);
+    receipt.pulsed = snapshot.pulsed;
     receipt.raw_target = Some(snapshot.target.clone());
     receipt.local_target = snapshot.target == generation.local_player;
 }

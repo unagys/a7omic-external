@@ -78,6 +78,7 @@ pub(crate) struct AutoParryDecisionReceipt {
     pub(crate) candidate_count: usize,
     pub(crate) ball: Option<usize>,
     pub(crate) real_ball: Option<bool>,
+    pub(crate) pulsed: Option<bool>,
     pub(crate) raw_target: Option<String>,
     pub(crate) local_player: Option<String>,
     pub(crate) local_target: bool,

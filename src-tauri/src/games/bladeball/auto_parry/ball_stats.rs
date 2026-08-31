@@ -313,6 +313,7 @@ mod tests {
             balls: vec![BallSnapshot {
                 ball,
                 real_ball: true,
+                pulsed: None,
                 target: "local".to_string(),
                 ball_position: Vec3::default(),
                 ball_velocity: Vec3::default(),
