@@ -10,6 +10,7 @@ use crate::shared::time::unix_ms;
 
 const __VERIFY_INTERVAL: Duration = Duration::from_millis(500);
 
+mod fall_guard;
 #[path = "player_mods/player_mods_tests.rs"]
 #[cfg(test)]
 mod player_mod_tests;

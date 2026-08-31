@@ -78,6 +78,19 @@ mod tests {
         };
         let switched = mod_demand(&height, &power, Some(now), now + Duration::from_millis(16));
         assert!(switched.static_due);
+
+        let fall_guard = PlayerModsSettings {
+            fall_guard_enabled: true,
+            ..Default::default()
+        };
+        let fall_tick = mod_demand(
+            &fall_guard,
+            &fall_guard,
+            Some(now),
+            now + Duration::from_millis(16),
+        );
+        assert!(fall_tick.dynamic);
+        assert!(!fall_tick.static_due);
     }
 
     #[test]

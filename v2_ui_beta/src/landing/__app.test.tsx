@@ -25,6 +25,7 @@ function backend_state(menu_open = true): app_state {
     player_mods_state: {
 
       camera_fov_applied: false,
+      fall_guard_ready: false,
       fly_applied: false,
       foreground: false,
       jump_applied: false,

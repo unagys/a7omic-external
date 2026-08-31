@@ -44,6 +44,7 @@ export type player_mods_state = {
   camera_fov_applied: boolean;
   fly_applied: boolean;
   foreground: boolean;
+  fall_guard_ready: boolean;
   jump_applied: boolean;
   jump_power_applied: boolean;
   last_error: string | null;
@@ -804,6 +805,7 @@ function create_template_settings_port(): settings_port {
     player_mods_state: {
 
       camera_fov_applied: false,
+      fall_guard_ready: false,
       fly_applied: false,
       foreground: false,
       jump_applied: false,

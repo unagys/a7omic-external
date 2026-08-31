@@ -42,6 +42,7 @@ impl PlayerModsEngine {
         let needs_update = settings.walkspeed_enabled
             || settings.jump != PlayerJump::Disabled
             || settings.clear_stun
+            || settings.fall_guard_enabled
             || settings.camera_fov_enabled
             || settings.noclip_enabled
             || settings.fly_enabled
@@ -49,6 +50,7 @@ impl PlayerModsEngine {
             || self.previous_walkspeed
             || self.previous_jump != PlayerJump::Disabled
             || self.previous_stun
+            || self.previous_fall_guard
             || self.previous_fov
             || self.previous_fly
             || self.previous_noclip
@@ -74,6 +76,9 @@ impl PlayerModsEngine {
         let addresses = if refresh_addresses {
             let resolved = resolve(process, workspace, local_player);
             let Ok(addresses) = resolved else {
+                if settings.fall_guard_enabled || self.previous_fall_guard {
+                    self.reset_fall_guard();
+                }
                 self.state.status = "unavailable".to_string();
                 self.state.last_error = resolved.err();
                 return self.state();
@@ -93,13 +98,19 @@ impl PlayerModsEngine {
         self.last_character = addresses.character;
         self.last_humanoid = addresses.humanoid;
         self.last_camera = addresses.camera;
-        if self.last_root_primitive != 0 && self.last_root_primitive != addresses.root_primitive {
+        let root_changed =
+            self.last_root_primitive != 0 && self.last_root_primitive != addresses.root_primitive;
+        if root_changed {
             self.spin_initial = None;
             self.spin_started = None;
+        }
+        if character_changed || root_changed {
+            self.reset_fall_guard();
         }
         self.last_root_primitive = addresses.root_primitive;
 
         self.update_static(process, &addresses, settings, demand.static_due);
+        self.update_fall_guard(process, &addresses, settings.fall_guard_enabled, now);
 
         if settings.noclip_enabled && (demand.noclip_due || character_changed) {
             self.state.noclip_applied = self.apply_noclip(process, addresses.character);
@@ -166,6 +177,7 @@ impl PlayerModsEngine {
         } else if settings.walkspeed_enabled
             || settings.jump != PlayerJump::Disabled
             || settings.clear_stun
+            || settings.fall_guard_enabled
             || settings.camera_fov_enabled
             || settings.noclip_enabled
             || settings.fly_enabled
@@ -300,6 +312,6 @@ pub(super) fn mod_demand(
     ModDemand {
         static_due: changed || verify,
         noclip_due: (settings.noclip_enabled || previous.noclip_enabled) && (changed || verify),
-        dynamic: settings.fly_enabled || settings.spinbot_enabled,
+        dynamic: settings.fall_guard_enabled || settings.fly_enabled || settings.spinbot_enabled,
     }
 }

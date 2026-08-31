@@ -35,6 +35,7 @@ pub struct PlayerModsStateDto {
     pub jump_applied: bool,
     pub walkspeed_applied: bool,
     pub stun_applied: bool,
+    pub fall_guard_ready: bool,
     pub jump_power_applied: bool,
     pub camera_fov_applied: bool,
     pub noclip_applied: bool,
@@ -50,6 +51,7 @@ pub struct PlayerModsEngine {
     pub(super) previous_walkspeed: bool,
     pub(super) previous_jump: PlayerJump,
     pub(super) previous_stun: bool,
+    pub(super) previous_fall_guard: bool,
     pub(super) previous_fov: bool,
     pub(super) previous_fly: bool,
     pub(super) previous_noclip: bool,
@@ -62,6 +64,7 @@ pub struct PlayerModsEngine {
     pub(super) jump_height: ValueLease<f32>,
     pub(super) platform_stand: ValueLease<u8>,
     pub(super) auto_rotate: ValueLease<u8>,
+    pub(super) fall_guard: FallGuard,
     pub(super) camera_fov: ValueLease<f32>,
     pub(super) fly_velocity: ValueLease<Vec3>,
     pub(super) spin_rotation: ValueLease<Mat3>,
@@ -83,3 +86,5 @@ use serde::{Deserialize, Serialize};
 use crate::services::value_lease::ValueLease;
 use crate::settings::{PlayerJump, PlayerModsSettings};
 use crate::shared::shared_math::{Mat3, Vec3};
+
+use super::fall_guard::FallGuard;

@@ -212,6 +212,7 @@ pub(crate) fn update_universal_keys(
                 crate::settings::PlayerJump::Disabled
             },
             clear_stun: false,
+            fall_guard_enabled: false,
             camera_fov_enabled: camera_fov,
             camera_fov_degrees: settings.camera_fov.value,
             noclip_enabled: noclip,

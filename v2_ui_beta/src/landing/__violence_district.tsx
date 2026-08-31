@@ -381,6 +381,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
   const __world                  = __snapshot?.state?.settings.violence_district.world;
   const __application            = __snapshot?.state?.settings.application;
   const __auto_sprint            = __player?.auto_sprint ?? settings.auto_sprint;
+  const __no_fall_damage         = __player?.no_fall_damage ?? settings.no_fall_damage;
   const __jump_mode              = __player?.jump_mode ?? settings.jump_mode;
   const __no_slow                = __player?.no_slow ?? settings.no_slow;
   const __no_stun                = __player?.no_stun ?? settings.no_stun;
@@ -412,6 +413,15 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         : __jump_receipt.stun_applied
           ? "Applied"
           : "Not applied";
+  const __fall_guard_note        = !__no_fall_damage
+    ? "Disabled"
+    : !__jump_receipt
+      ? "Runtime state unavailable"
+      : __jump_receipt.last_error !== null
+        ? __jump_receipt.last_error
+        : __jump_receipt.fall_guard_ready
+          ? "Ready"
+          : "Runtime state unavailable";
   const __notification           = __snapshot?.state?.notification_receipt;
   const __notification_note      = __notification
     ? [
@@ -619,7 +629,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         <__SettingsGroup label="Movement Assist"><__Card>
           <__ToggleRow checked={__no_slow} label="No Slow" note={__walkspeed_note(__no_slow)} on_change={(value) => update_player("no_slow", value)} />
           <__ToggleRow checked={__no_stun} label="No Stun" note={__stun_note} on_change={(value) => update_player("no_stun", value)} />
-          <__ToggleRow checked={false} disabled label="No Fall Damage" note={__player_unavailable} on_change={(value) => update_player("no_fall_damage", value)} />
+          <__ToggleRow checked={__no_fall_damage} label="No Fall Damage" note={__fall_guard_note} on_change={(value) => update_player("no_fall_damage", value)} />
           <__ToggleRow checked={__auto_sprint} label="Auto Sprint" note={__walkspeed_note(__auto_sprint)} on_change={(value) => update_player("auto_sprint", value)} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Hooked"><__Card>

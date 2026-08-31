@@ -73,6 +73,7 @@ impl PlayerModsEngine {
         let platform_stand = self.platform_stand.restore(process);
         let auto_rotate = self.auto_rotate.restore(process);
         restored &= self.record(platform_stand) & self.record(auto_rotate);
+        self.reset_fall_guard();
         let camera_fov = self.camera_fov.restore(process);
         restored &= self.record(camera_fov);
         self.previous_walkspeed = self.walkspeed.active() || self.walkspeed_check.active();

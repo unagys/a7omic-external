@@ -26,6 +26,7 @@ function state(
     player_mods_state: {
 
       camera_fov_applied: false,
+      fall_guard_ready: false,
       fly_applied: false,
       foreground: jump_applied,
       jump_applied,

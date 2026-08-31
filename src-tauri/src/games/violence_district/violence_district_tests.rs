@@ -128,8 +128,10 @@ fn supported_player_modifiers_have_exact_contracts() {
     assert!(modifiers.walkspeed_enabled);
 
     settings.violence_district.player.no_stun = true;
+    settings.violence_district.player.no_fall_damage = true;
     let modifiers = super::Runtime::default().player_mods(&settings).unwrap();
     assert!(!modifiers.clear_stun);
+    assert!(modifiers.fall_guard_enabled);
     assert!(clear_stun_allowed(true, ViolenceDistrictPlayerState::Alive));
     assert!(clear_stun_allowed(
         true,
