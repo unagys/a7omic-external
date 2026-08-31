@@ -39,7 +39,7 @@ use crate::shared::frame::RenderFrame;
 use anti_phantom::{AntiPhantomReceipt, AntiPhantomRuntime};
 use ball_stats::BallStatsReceipt;
 use capture::CaptureRuntime;
-use reader::ReaderRequest;
+use reader_types::ReaderRequest;
 use worker::AutoParryWorker;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
