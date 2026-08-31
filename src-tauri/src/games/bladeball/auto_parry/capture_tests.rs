@@ -88,6 +88,7 @@ fn receipt(sequence: u64, speed: f32) -> AutoParryDecisionReceipt {
         candidate_count: 1,
         ball: Some(0x1234),
         real_ball: Some(true),
+        pulsed: Some(false),
         raw_target: Some("sensitive_player_name".to_string()),
         local_player: Some("sensitive_player_name".to_string()),
         local_target: true,
@@ -132,6 +133,8 @@ fn observer_writes_ordered_redacted_publications_and_a_complete_artifact() {
     assert_eq!(rows[1]["capture_sequence"], 2);
     assert_eq!(rows[0]["decision"]["sequence"], 7);
     assert_eq!(rows[1]["decision"]["sequence"], 8);
+    assert_eq!(rows[0]["reader"]["balls"][0]["pulsed"], false);
+    assert_eq!(rows[0]["decision"]["pulsed"], false);
     assert_eq!(rows[0]["decision"]["speed_bits"], 3.5_f32.to_bits());
     assert_eq!(rows[1]["decision"]["speed_bits"], 7.25_f32.to_bits());
     assert!(rows[0]["decision"].get("curve_inverse_inserted").is_some());

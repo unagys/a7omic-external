@@ -45,6 +45,7 @@ impl From<&BallGeneration> for ReaderRecord {
                 .map(|ball| ReaderBallRecord {
                     ball: ball.ball,
                     real_ball: ball.real_ball,
+                    pulsed: ball.pulsed,
                     local_target: ball.target == generation.local_player,
                     position_bits: vec_bits(ball.ball_position),
                     velocity_bits: vec_bits(ball.ball_velocity),
@@ -61,6 +62,7 @@ impl From<&BallGeneration> for ReaderRecord {
 struct ReaderBallRecord {
     ball: usize,
     real_ball: bool,
+    pulsed: Option<bool>,
     local_target: bool,
     position_bits: [u32; 3],
     velocity_bits: [u32; 3],
@@ -76,6 +78,7 @@ struct DecisionRecord {
     candidate_count: usize,
     ball: Option<usize>,
     real_ball: Option<bool>,
+    pulsed: Option<bool>,
     local_target: bool,
     singularity_check_active: bool,
     singularity_active: Option<bool>,
@@ -121,6 +124,7 @@ impl From<&AutoParryDecisionReceipt> for DecisionRecord {
             candidate_count: receipt.candidate_count,
             ball: receipt.ball,
             real_ball: receipt.real_ball,
+            pulsed: receipt.pulsed,
             local_target: receipt.local_target,
             singularity_check_active: receipt.singularity_check_active,
             singularity_active: receipt.singularity_active,
