@@ -182,6 +182,9 @@ async fn invoke(
         }
         "get_universal_state" => json_result(commands::get_universal_state(app.state())),
         "get_runtime_performance" => json_result(commands::get_runtime_performance(app.state())),
+        "start_game_observer" | "stop_game_observer" | "get_game_observer_status" => {
+            web_bridge_observer::invoke(&app, &command, args)
+        }
         "get_v2_boot_state" => json_value(super::v2_home::get_v2_boot_state(app.state())),
         "get_v2_home_state" => json_result(
             super::v2_home::get_v2_home_state(app.state(), app.state(), app.state()).await,
@@ -371,6 +374,9 @@ async fn invoke(
 mod web_bridge_http;
 use web_bridge_http::{asset, authorize, json_value, logs};
 pub(super) use web_bridge_http::{json_result, parse};
+
+#[path = "web_bridge_observer.rs"]
+mod web_bridge_observer;
 
 #[cfg(test)]
 #[path = "web_bridge_tests.rs"]

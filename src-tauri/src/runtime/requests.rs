@@ -1,5 +1,10 @@
 use super::*;
 
+use std::path::Path;
+
+use crate::diagnostics::diagnostics_root;
+use crate::games::game_observer::{GameObserverProvenance, GameObserverStart};
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_requests(
     app: &AppHandle,
@@ -163,8 +168,97 @@ pub(crate) fn handle_requests(
                 });
                 let _ = reply.send(result);
             }
+            RuntimeRequest::StartObserver(request, reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    let session = session
+                        .as_ref()
+                        .ok_or_else(|| "game observer requires an attached target".to_string())?;
+                    let game = active_game
+                        .as_mut()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?;
+                    let start = observer_start(state, auth, session, game.profile(), request)?;
+                    game.start_observer(start)
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::StopObserver(reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    active_game
+                        .as_mut()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?
+                        .stop_observer()
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::ObserverStatus(reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    active_game
+                        .as_ref()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?
+                        .observer_status()
+                });
+                let _ = reply.send(result);
+            }
         }
     }
+}
+
+fn observer_start(
+    state: &SharedState,
+    auth: &AuthControl,
+    session: &EngineSession,
+    profile: GameProfile,
+    request: GameObserverStartDto,
+) -> Result<GameObserverStart, String> {
+    let current = state.snapshot();
+    let process = &session.process;
+    let target_matches = current.connection == ConnectionStatus::Attached
+        && current.target_identity_verified
+        && current.target_pid == Some(process.pid)
+        && current.target_version.as_deref() == Some(process.version.as_str())
+        && current
+            .target_path
+            .as_deref()
+            .is_some_and(|path| path.eq_ignore_ascii_case(&process.executable_path))
+        && current.selected_game == Some(profile)
+        && process.is_alive();
+    if !target_matches {
+        return Err("game observer target provenance is unavailable".to_string());
+    }
+    let (universe_id, place_id) = session.game_identity();
+    if current.target_universe_id != universe_id || current.target_place_id != place_id {
+        return Err("game observer target provenance is stale".to_string());
+    }
+    let target_executable = Path::new(&process.executable_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "game observer target executable is unavailable".to_string())?
+        .to_string();
+    auth.require_active()?;
+    let auth = auth.snapshot();
+    let auth_build_id = auth
+        .build_id
+        .ok_or_else(|| "game observer authentication provenance is unavailable".to_string())?;
+    let auth_generation = auth
+        .generation
+        .ok_or_else(|| "game observer authentication provenance is unavailable".to_string())?;
+    Ok(GameObserverStart {
+        request,
+        artifact_root: diagnostics_root()?,
+        provenance: GameObserverProvenance {
+            target_pid: process.pid,
+            target_version: process.version.clone(),
+            target_executable,
+            target_identity_verified: true,
+            universe_id,
+            place_id,
+            auth_active: true,
+            auth_build_id,
+            auth_generation,
+        },
+        target_hwnd: process.hwnd.0 as usize,
+        target_identity_token: process.identity_token(),
+    })
 }
 
 fn clear_target_state(current: &mut AppStateDto) {
@@ -185,7 +279,8 @@ pub(crate) fn cleanup_profile(
     renderer: &mut Option<PresentationWorker>,
 ) -> Option<String> {
     let mut cleanup_error = session.as_mut().and_then(|active| {
-        let visual_error = crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
+        let visual_error =
+            crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
         active.clear_universal_input();
         let home_error = active.clear_home_player_actions().err();
         let player_mods = active.restore_player_mods();

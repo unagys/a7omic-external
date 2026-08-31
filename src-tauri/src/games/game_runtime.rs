@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::games::game_observer::{GameObserverStart, GameObserverStatusDto};
 use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
@@ -108,6 +109,21 @@ pub(crate) trait GameRuntime: Send {
 
     fn take_notice(&mut self) -> Option<GameNotificationRequest> {
         None
+    }
+
+    fn start_observer(
+        &mut self,
+        _start: GameObserverStart,
+    ) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
+    }
+
+    fn stop_observer(&mut self) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
+    }
+
+    fn observer_status(&self) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
     }
 
     fn activate(&mut self) -> Result<(), String> {
