@@ -1,6 +1,6 @@
 use super::*;
 use crate::games::game_runtime::PlayerEnrichment;
-use crate::services::players::{CharacterHealth, read_character_health};
+use crate::services::players::{CharacterHealth, PlayerLifeState, read_character_health};
 
 pub(super) fn scan_players(
     process: &TargetProcess,
@@ -74,6 +74,7 @@ pub(super) fn scan_players(
             bot: false,
             health: local_health.current.unwrap_or(100.0),
             max_health: local_health.maximum.unwrap_or(100.0),
+            life_state: PlayerLifeState::Unknown,
             forcefield: local_character
                 .find_class("ForceField")
                 .ok()
@@ -152,6 +153,7 @@ pub(super) fn scan_players(
             bot: false,
             health: health.current.unwrap_or(100.0),
             max_health: health.maximum.unwrap_or(100.0),
+            life_state: PlayerLifeState::Unknown,
             forcefield: character.find_class("ForceField").ok().flatten().is_some(),
             grounded: None,
             visible: None,
@@ -219,6 +221,7 @@ pub(super) fn scan_players(
                 bot: true,
                 health: health.current.unwrap_or(100.0),
                 max_health: health.maximum.unwrap_or(100.0),
+                life_state: PlayerLifeState::Unknown,
                 forcefield: character.find_class("ForceField").ok().flatten().is_some(),
                 grounded: None,
                 visible: None,
