@@ -3,10 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import __logo from "../assets/__logo.svg";
-import __discord from "../assets/icons/central-icons-fill/discord.svg";
-import __hand_icon from "../assets/icons/central-icons-fill/hand-5-finger.svg";
-import __loader_icon from "../assets/icons/central-icons-fill/loader.svg";
 import { has_backend, invoke_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { __dock_items, type dock_item } from "../lib/__navigation";
 import { use_auto_size, use_frame_fit } from "../lib/__window";
 import { __Icon } from "./__icon";
@@ -25,6 +23,10 @@ type dock_props = {
 
 type boot_stage = "done" | "injecting" | "starting";
 type dock_stage = "dock" | "square" | "waiting" | boot_stage;
+
+const __discord     = get_icon("discord");
+const __hand_icon   = get_icon("hand-5-finger");
+const __loader_icon = get_icon("loader");
 
 type roblox_state = {
 

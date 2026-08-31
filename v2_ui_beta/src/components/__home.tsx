@@ -4,17 +4,19 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import __logo from "../assets/__logo.svg";
-import __arrow_icon from "../assets/icons/central-icons-fill/arrow-up-right.svg";
-import __camera_icon from "../assets/icons/central-icons-fill/camera-1.svg";
-import __eye_icon from "../assets/icons/central-icons-fill/eye-slash.svg";
-import __heart_icon from "../assets/icons/central-icons-fill/heart-2.svg";
-import __reset_icon from "../assets/icons/central-icons-fill/arrow-rotate-counter-clockwise.svg";
-import __refresh_icon from "../assets/icons/central-icons-fill/arrow-rotate-clockwise.svg";
-import __shuffle_icon from "../assets/icons/central-icons-fill/shuffle.svg";
-import __spin_icon from "../assets/icons/central-icons-fill/around.svg";
 import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { __Button } from "./__button";
 import { __Icon } from "./__icon";
+
+const __arrow_icon   = get_icon("arrow-up-right");
+const __camera_icon  = get_icon("camera-1");
+const __eye_icon     = get_icon("eye-slash");
+const __heart_icon   = get_icon("heart-2");
+const __reset_icon   = get_icon("arrow-rotate-counter-clockwise");
+const __refresh_icon = get_icon("arrow-rotate-clockwise");
+const __shuffle_icon = get_icon("shuffle");
+const __spin_icon    = get_icon("around");
 
 type home_state = {
 

@@ -2,11 +2,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 
-import __clock_icon from "../assets/icons/central-icons-fill/clock.svg";
-import __speed_icon from "../assets/icons/central-icons-fill/speed-high.svg";
-import __ping_icon from "../assets/icons/central-icons-fill/wifi-full.svg";
 import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { __Icon } from "./__icon";
+
+const __clock_icon = get_icon("clock");
+const __speed_icon = get_icon("speed-high");
+const __ping_icon  = get_icon("wifi-full");
 
 type runtime_metrics = {
 

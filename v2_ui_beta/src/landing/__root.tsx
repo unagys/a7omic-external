@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 
-import __discord from "../assets/icons/central-icons-fill/discord.svg";
 import __logo from "../assets/__logo.svg";
 import { __LoaderPanel } from "../components/__loader_panel";
 import {
@@ -15,11 +14,13 @@ import {
   type auth_state,
 } from "../lib/__auth";
 import { get_runtime_mode, has_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { report_launch_ready } from "../lib/__launch";
 import { use_auto_size, use_frame_fit, use_hit_regions } from "../lib/__window";
 import { __Login } from "./__login";
 
 const __App = lazy(() => import("./__app").then((module) => ({ default: module.__App })));
+const __discord = get_icon("discord");
 const __loader_height = 320;
 const __loader_width  = 600;
 const __restore_retry_delay_ms = 2_000;
