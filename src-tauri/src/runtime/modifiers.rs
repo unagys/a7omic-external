@@ -23,6 +23,13 @@ pub(super) struct ModifierContext<'a> {
     pub(super) last_fastflag_update: &'a mut Instant,
     pub(super) last_fastflag_emit: &'a mut Instant,
     pub(super) active_fastflags: &'a mut FastFlagSettings,
+    pub(super) profile_report: &'a mut ProfileReport,
+}
+
+#[derive(Default)]
+pub(super) struct ProfileReport {
+    published_error: Option<String>,
+    previous_error: Option<(ProfileStatus, Option<String>)>,
 }
 
 pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
@@ -48,6 +55,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         last_fastflag_update,
         last_fastflag_emit,
         active_fastflags,
+        profile_report,
     } = context;
     if !auth.is_active() {
         let camera_error = active.stop_freecam().err();
@@ -77,7 +85,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         .flatten()
         .collect::<Vec<_>>();
         let error = (!errors.is_empty()).then(|| errors.join("; "));
-        if record_profile(state, action_note, error) {
+        if profile_report.record(state, action_note, error) {
             emit(app, state);
         }
         return false;
@@ -96,7 +104,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         }
         Ok(false) => {}
         Err(error) => {
-            if record_profile(state, active_game.as_ref().and_then(|game| game.action_note()), Some(error)) {
+            if profile_report.record(state, active_game.as_ref().and_then(|game| game.action_note()), Some(error)) {
                 emit(app, state);
             }
             return false;
@@ -144,7 +152,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         Ok(())
     });
     let action_note = active_game.as_ref().and_then(|game| game.action_note());
-    if record_profile(state, action_note, profile_result.err()) { emit(app, state); }
+    if profile_report.record(state, action_note, profile_result.err()) { emit(app, state); }
     if modifier_failed { return false; }
 
     let game_player_mods = active_game
@@ -200,7 +208,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             let error = error.clone();
             let cleanup = active.stop_freecam().err();
             let error = cleanup.map_or(error.clone(), |cleanup| format!("{error}; {cleanup}"));
-            if record_profile(state, active_game.as_ref().and_then(|game| game.action_note()), Some(format!("Freecam movement release failed: {error}"))) {
+            if profile_report.record(state, active_game.as_ref().and_then(|game| game.action_note()), Some(format!("Freecam movement release failed: {error}"))) {
                 emit(app, state);
             }
             return false;
@@ -273,22 +281,52 @@ fn after_modifiers(
 
 }
 
-pub(super) fn record_profile(state: &SharedState, note: Option<&str>, error: Option<String>) -> bool {
+impl ProfileReport {
+    pub(super) fn record(
+        &mut self, state: &SharedState, note: Option<&str>, error: Option<String>,
+    ) -> bool {
 
-    let changed = state.read(|current| current.profile_note.as_deref() != note
-        || error.as_ref().is_some_and(|error| current.profile_status != ProfileStatus::Error
-            || current.profile_error.as_ref() != Some(error)));
-    if !changed { return false; }
-    state.update(|current| {
-        if current.profile_note.as_deref() != note { current.profile_note = note.map(str::to_owned); }
-        // success here cannot clear errors owned by other stages or lifecycle work.
-        if let Some(error) = error {
+        state.update(|current| {
+            let mut changed = false;
+            if current.profile_note.as_deref() != note {
+                current.profile_note = note.map(str::to_owned);
+                changed = true;
+            }
+            let Some(error) = error else {
+                let Some(published) = self.published_error.take() else { return changed; };
+                if current.profile_status != ProfileStatus::Error
+                    || current.profile_error.as_ref() != Some(&published)
+                {
+                    self.previous_error = None;
+                    return changed;
+                }
+                let Some((status, error)) = self.previous_error.take() else { return changed; };
+                current.profile_status = status;
+                current.profile_error = error;
+                return true;
+            };
+            let already_published = current.profile_status == ProfileStatus::Error
+                && current.profile_error.as_ref() == Some(&error);
+            if already_published {
+                return changed;
+            }
+            let owns_current = self.published_error.as_ref().is_some_and(|published| {
+                current.profile_status == ProfileStatus::Error
+                    && current.profile_error.as_ref() == Some(published)
+            });
+            if !owns_current {
+                self.previous_error = Some((
+                    current.profile_status.clone(),
+                    current.profile_error.clone(),
+                ));
+            }
             current.profile_status = ProfileStatus::Error;
-            current.profile_error = Some(error);
-        }
-    });
-    true
+            current.profile_error = Some(error.clone());
+            self.published_error = Some(error);
+            true
+        })
 
+    }
 }
 
 #[cfg(test)]
@@ -323,11 +361,12 @@ mod tests {
     fn identical_modifier_status_does_not_request_repeated_state_events() {
 
         let state = SharedState::default();
-        assert!(!record_profile(&state, None, None));
-        assert!(record_profile(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
+        let mut report = ProfileReport::default();
+        assert!(!report.record(&state, None, None));
+        assert!(report.record(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
         let revision = state.read(|current| current.state_revision);
         for _ in 0..16 {
-            assert!(!record_profile(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
+            assert!(!report.record(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
         }
         assert_eq!(state.read(|current| current.state_revision), revision);
 
@@ -337,14 +376,70 @@ mod tests {
     fn a_new_note_does_not_clear_an_error_from_another_producer() {
 
         let state = SharedState::default();
-        assert!(record_profile(&state, Some("Waiting"), Some("world reader failed".into())));
-        assert!(record_profile(&state, Some("Actions: Paused"), None));
+        state.update(|current| {
+            current.profile_status = ProfileStatus::Error;
+            current.profile_error = Some("world reader failed".into());
+        });
+        let mut report = ProfileReport::default();
+        assert!(report.record(&state, Some("Actions: Paused"), None));
         state.read(|current| {
             assert_eq!(current.profile_status, ProfileStatus::Error);
             assert_eq!(current.profile_error.as_deref(), Some("world reader failed"));
             assert_eq!(current.profile_note.as_deref(), Some("Actions: Paused"));
         });
-        assert!(!record_profile(&state, Some("Actions: Paused"), None));
+        assert!(!report.record(&state, Some("Actions: Paused"), None));
+
+    }
+
+    #[test]
+    fn successful_profile_pass_clears_the_transient_error_it_published() {
+
+        let state = SharedState::default();
+        state.update(|current| {
+            current.profile_status = ProfileStatus::Active;
+        });
+        let mut report = ProfileReport::default();
+        assert!(report.record(&state, Some("World: pending"), Some("World: hierarchy changed".into())));
+        assert!(report.record(&state, Some("World: ready"), None));
+        state.read(|current| {
+            assert_eq!(current.profile_status, ProfileStatus::Active);
+            assert!(current.profile_error.is_none());
+            assert_eq!(current.profile_note.as_deref(), Some("World: ready"));
+        });
+
+    }
+
+    #[test]
+    fn successful_profile_pass_preserves_a_newer_error_from_another_producer() {
+
+        let state = SharedState::default();
+        state.update(|current| current.profile_status = ProfileStatus::Active);
+        let mut report = ProfileReport::default();
+        assert!(report.record(&state, None, Some("World: hierarchy changed".into())));
+        state.update(|current| current.profile_error = Some("Input pause: release pending".into()));
+        assert!(!report.record(&state, None, None));
+        state.read(|current| {
+            assert_eq!(current.profile_status, ProfileStatus::Error);
+            assert_eq!(current.profile_error.as_deref(), Some("Input pause: release pending"));
+        });
+
+    }
+
+    #[test]
+    fn successful_profile_pass_restores_the_error_it_temporarily_displaced() {
+
+        let state = SharedState::default();
+        state.update(|current| {
+            current.profile_status = ProfileStatus::Error;
+            current.profile_error = Some("Input pause: release pending".into());
+        });
+        let mut report = ProfileReport::default();
+        assert!(report.record(&state, None, Some("World: hierarchy changed".into())));
+        assert!(report.record(&state, None, None));
+        state.read(|current| {
+            assert_eq!(current.profile_status, ProfileStatus::Error);
+            assert_eq!(current.profile_error.as_deref(), Some("Input pause: release pending"));
+        });
 
     }
 
@@ -352,13 +447,14 @@ mod tests {
     fn combined_note_and_error_changes_publish_one_revision() {
 
         let state = SharedState::default();
+        let mut report = ProfileReport::default();
         let revision = state.read(|current| current.state_revision);
-        assert!(record_profile(&state, Some("Parry: Input failed"), Some("parry release failed".into())));
+        assert!(report.record(&state, Some("Parry: Input failed"), Some("parry release failed".into())));
         assert_eq!(state.read(|current| current.state_revision), revision + 1);
-        assert!(record_profile(&state, None, None));
+        assert!(report.record(&state, None, None));
         state.read(|current| {
             assert!(current.profile_note.is_none());
-            assert_eq!(current.profile_error.as_deref(), Some("parry release failed"));
+            assert!(current.profile_error.is_none());
         });
 
     }

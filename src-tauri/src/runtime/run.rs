@@ -49,6 +49,7 @@ pub(crate) fn run(
     let mut hotkey_state = HotkeyState::default();
     let mut profile_stopped = false;
     let mut input_pause = InputPause::default();
+    let mut profile_report = ProfileReport::default();
     let mut attach_enabled = false;
     let mut was_authorized = false;
     let mut watcher_was_enabled = false;
@@ -190,7 +191,7 @@ pub(crate) fn run(
             if input_pause.publish(&state) { emit(&app, &state); }
             game_focus_armed = false;
             focus_lost_at = None;
-            if record_profile(&state, active_game.as_ref().and_then(|game| game.action_note()), None) {
+            if profile_report.record(&state, active_game.as_ref().and_then(|game| game.action_note()), None) {
                 emit(&app, &state);
             }
             sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
@@ -336,6 +337,7 @@ pub(crate) fn run(
             last_fastflag_update: &mut last_fastflag_update,
             last_fastflag_emit: &mut last_fastflag_emit,
             active_fastflags: &mut active_fastflags,
+            profile_report: &mut profile_report,
         }) {
             let error = state
                 .read(|current| current.profile_error.clone())
