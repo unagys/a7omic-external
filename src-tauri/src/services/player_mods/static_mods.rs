@@ -21,6 +21,8 @@ impl PlayerModsEngine {
                 value,
             );
             self.state.walkspeed_applied = self.record(primary) & self.record(check);
+        } else if settings.walkspeed_enabled {
+            self.state.walkspeed_applied = self.walkspeed.active() && self.walkspeed_check.active();
         } else if !settings.walkspeed_enabled && self.previous_walkspeed {
             let primary = self.walkspeed.restore(process);
             let check = self.walkspeed_check.restore(process);
@@ -43,6 +45,8 @@ impl PlayerModsEngine {
                 1,
             );
             self.state.stun_applied = self.record(platform_stand) & self.record(auto_rotate);
+        } else if settings.clear_stun {
+            self.state.stun_applied = self.platform_stand.active() && self.auto_rotate.active();
         } else if !settings.clear_stun && self.previous_stun {
             let platform_stand = self.platform_stand.restore(process);
             let auto_rotate = self.auto_rotate.restore(process);
