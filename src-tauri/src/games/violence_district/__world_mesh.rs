@@ -181,7 +181,12 @@ impl Meshes {
                 observation,
                 request.anchor,
                 "mesh asset",
-                format_args!("{}: {error}{}", request.id, instances.as_deref().unwrap_or("")),
+                format_args!(
+                    "{}: {}{}",
+                    request.id,
+                    failure_summary(&error),
+                    instances.as_deref().unwrap_or("")
+                ),
             );
         }
     }
@@ -226,6 +231,18 @@ fn summarized_failures(failures: &[(Request, Arc<str>)]) -> Vec<(Request, Arc<st
             .or_insert((*request, Arc::clone(error), 1));
     }
     summary.into_values().collect()
+}
+
+fn failure_summary(error: &str) -> &str {
+    if error.contains("401 Unauthorized") {
+        "asset delivery unauthorized"
+    } else if error.contains("local cache unavailable")
+        || error.contains("not in a current typed mesh cache")
+    {
+        "mesh cache unavailable"
+    } else {
+        error
+    }
 }
 
 impl Drop for Meshes {

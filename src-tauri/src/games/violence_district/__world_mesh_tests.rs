@@ -301,6 +301,21 @@ fn repeated_mesh_failures_are_reported_once_per_asset() {
 }
 
 #[test]
+fn mesh_failure_notes_hide_nested_transport_noise() {
+    assert_eq!(
+        failure_summary(
+            "local cache unavailable; memory lookup failed; asset delivery failed: HTTP status client error (401 Unauthorized)"
+        ),
+        "asset delivery unauthorized"
+    );
+    assert_eq!(
+        failure_summary("mesh is not in a current typed mesh cache"),
+        "mesh cache unavailable"
+    );
+    assert_eq!(failure_summary("invalid mesh header"), "invalid mesh header");
+}
+
+#[test]
 fn clearing_the_world_retires_a_load_that_is_already_in_flight() {
     let (entered, entries) = mpsc::channel();
     let (release, released) = mpsc::channel();
