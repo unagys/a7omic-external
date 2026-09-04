@@ -128,7 +128,11 @@ impl Action {
         self.candidate_with_fallback(local, roster, world, settings, now_ms, current, None)
     }
 
-    fn check_prompt(self, local: &PlayerSnapshot, now_ms: u64) -> Result<(), &'static str> {
+    pub(super) fn check_prompt(
+        self,
+        local: &PlayerSnapshot,
+        now_ms: u64,
+    ) -> Result<(), &'static str> {
         if !fresh(local.updated_at_ms, now_ms) {
             return Err("Local motion snapshot is unavailable or stale");
         }
@@ -143,13 +147,15 @@ impl Action {
             return Err("Current health is unavailable or depleted");
         }
         let role = detect_player_role(local);
-        let killer_action = matches!(self, Self::Carry | Self::Hook | Self::Lunge)
-            || (self == Self::Vault && role == ViolenceDistrictRole::Killer);
-        if killer_action && role != ViolenceDistrictRole::Killer {
-            return Err("Requires the Killer role");
-        }
-        if !killer_action && role != ViolenceDistrictRole::Survivor {
-            return Err("Requires the Survivor role");
+        if role != ViolenceDistrictRole::Unknown {
+            let killer_action = matches!(self, Self::Carry | Self::Hook | Self::Lunge)
+                || (self == Self::Vault && role == ViolenceDistrictRole::Killer);
+            if killer_action && role != ViolenceDistrictRole::Killer {
+                return Err("Requires the Killer role");
+            }
+            if !killer_action && role != ViolenceDistrictRole::Survivor {
+                return Err("Requires the Survivor role");
+            }
         }
         Ok(())
     }

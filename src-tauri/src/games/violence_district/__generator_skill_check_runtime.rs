@@ -67,9 +67,10 @@ impl GeneratorSkillCheckRuntime {
             self.note = Some("Waiting for the current survivor and skill-check prompt");
         }
         let now_ms = crate::shared::time::unix_ms();
-        let action_context = action_context.or_else(|| state_context(local.life_state));
+        let observed_context = action_context;
+        let action_context = observed_context.or_else(|| state_context(local.life_state));
         let state_action = state_action(action_context, local.life_state);
-        if let Err(reason) = state_action.check_local(&local, now_ms) {
+        if let Err(reason) = check_context(observed_context, state_action, &local, now_ms) {
             self.engine.pause();
             self.note = Some(reason);
             return Ok(());
@@ -103,9 +104,13 @@ impl GeneratorSkillCheckRuntime {
         else {
             return Ok(());
         };
-        let local_is_survivor = state_action
-            .check_local(&local, crate::shared::time::unix_ms())
-            .is_ok();
+        let local_is_survivor = check_context(
+            observed_context,
+            state_action,
+            &local,
+            crate::shared::time::unix_ms(),
+        )
+        .is_ok();
         let context_allowed =
             context_allowed(settings, in_generator_range, action_context, auto_wiggle);
         let decision = self.engine.update(GeneratorSkillCheckFrame {
@@ -249,6 +254,18 @@ fn state_context(life_state: PlayerLifeState) -> Option<Action> {
         PlayerLifeState::Hooked => Some(Action::SelfRescue),
         PlayerLifeState::Carried => Some(Action::Wiggle),
         _ => None,
+    }
+}
+
+fn check_context(
+    observed_context: Option<Action>,
+    state_action: Action,
+    local: &crate::services::players::PlayerSnapshot,
+    now_ms: u64,
+) -> Result<(), &'static str> {
+    match observed_context {
+        Some(action) => action.check_prompt(local, now_ms),
+        None => state_action.check_local(local, now_ms),
     }
 }
 

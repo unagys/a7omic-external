@@ -149,6 +149,21 @@ impl Action {
             }
             _ => configured,
         };
+        if !offer.source
+            && matches!(self, Self::Heal | Self::SelfHeal)
+            && configured.key == 0
+            && binding.key == 0
+            && (offer.key.is_none() || offer.key == Some(0x01))
+        {
+            let mode = offer.mode.unwrap_or(ViolenceDistrictInputMode::Hold);
+            if mode != ViolenceDistrictInputMode::Prompt {
+                binding = ViolenceDistrictBinding {
+                    key: offer.key.unwrap_or(0x01),
+                    mode,
+                    hold_ms: configured.hold_ms,
+                };
+            }
+        }
         if offer.source && matches!(self, Self::Pallet | Self::Carry | Self::Hook) {
             if binding.key == 0 {
                 binding.key = 0x20;

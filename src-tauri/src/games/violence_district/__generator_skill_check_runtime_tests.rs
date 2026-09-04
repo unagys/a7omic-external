@@ -65,6 +65,28 @@ fn healing_context_uses_the_local_recovery_state() {
 }
 
 #[test]
+fn observed_prompt_context_accepts_unknown_role_but_state_fallback_stays_strict() {
+    let local = crate::services::players::PlayerSnapshot {
+        key: crate::services::players::PlayerKey {
+            player_address: 0x1000,
+            generation: 1,
+        },
+        character_address: 0x2000,
+        health: 100.0,
+        max_health: 100.0,
+        life_state: PlayerLifeState::Unknown,
+        updated_at_ms: 1_000,
+        state_updated_at_ms: 0,
+        ..Default::default()
+    };
+    assert!(check_context(Some(Action::Wiggle), Action::Repair, &local, 1_000).is_ok());
+    assert!(check_context(None, Action::Repair, &local, 1_000).is_err());
+    let mut killer = local.clone();
+    killer.team_name = Some("Killer".into());
+    assert!(check_context(Some(Action::Repair), Action::Repair, &killer, 1_000).is_err());
+}
+
+#[test]
 fn submitted_and_cancelled_checks_do_not_return_to_tracking() {
     let mut runtime = GeneratorSkillCheckRuntime::default();
     let observation = GeneratorSkillCheckObservation {

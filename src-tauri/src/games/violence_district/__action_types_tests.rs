@@ -79,9 +79,29 @@ fn player(id: usize, x: f32) -> PlayerSnapshot {
 fn unreadable_prompts_do_not_invent_action_bindings() {
     let settings = ViolenceDistrictSettings::default();
     for action in __ACTIONS {
+        if matches!(action, Action::Heal | Action::SelfHeal) {
+            continue;
+        }
         let binding = action.resolve_binding(&settings, offer(action));
         assert_eq!((binding.key, binding.mode), (0, Mode::Prompt), "{action:?}");
         assert!(action.check_binding(&settings, offer(action)).is_err());
+    }
+}
+
+#[test]
+fn healing_prompts_use_the_verified_left_mouse_hold_when_the_binding_is_missing() {
+    let settings = ViolenceDistrictSettings::default();
+    for action in [Action::Heal, Action::SelfHeal] {
+        for (key, mode) in [(None, None), (Some(0x01), None), (None, Some(Mode::Hold))] {
+            let offered = Offer {
+                key,
+                mode,
+                ..offer(action)
+            };
+            let binding = action.resolve_binding(&settings, offered);
+            assert_eq!((binding.key, binding.mode), (0x01, Mode::Hold));
+            assert_eq!(action.check_binding(&settings, offered), Ok(binding));
+        }
     }
 }
 
@@ -181,6 +201,36 @@ fn unknown_survivor_state_blocks_source_actions_but_killer_actions_stay_usable()
     local.state_updated_at_ms = 1_000;
     local.health = 0.0;
     assert!(!Action::Repair.eligible(&local, 1_000));
+}
+
+#[test]
+fn an_unknown_role_does_not_block_an_exact_current_prompt() {
+    let mut local = player(1, 0.0);
+    local.team_name = None;
+    local.life_state = PlayerLifeState::Unknown;
+    for action in [
+        Action::Repair,
+        Action::Heal,
+        Action::SelfHeal,
+        Action::Pallet,
+        Action::Wiggle,
+    ] {
+        assert!(
+            action
+                .check_offer_local(offer(action), &local, 1_000)
+                .is_ok(),
+            "{action:?}"
+        );
+    }
+    assert!(Action::Repair.check_local(&local, 1_000).is_err());
+    local.team_name = Some("Killer".into());
+    assert!(Action::Repair
+        .check_offer_local(offer(Action::Repair), &local, 1_000)
+        .is_err());
+    local.team_name = Some("Survivors".into());
+    assert!(Action::Carry
+        .check_offer_local(offer(Action::Carry), &local, 1_000)
+        .is_err());
 }
 
 #[test]
