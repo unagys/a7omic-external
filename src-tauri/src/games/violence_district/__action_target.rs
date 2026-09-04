@@ -2,8 +2,8 @@ use crate::services::players::{PlayerLifeState, PlayerRosterSnapshot, PlayerSnap
 use crate::services::world::{PalletState, WorldEntityKind, WorldSnapshot};
 use crate::settings::ViolenceDistrictSettings;
 
-use super::__action_types::{Action, Offer, Target, current_player, fresh, fresh_state};
-use super::player_role::{ViolenceDistrictRole, detect_player_role};
+use super::__action_types::{current_player, fresh, fresh_state, Action, Offer, Target};
+use super::player_role::{detect_player_role, ViolenceDistrictRole};
 
 const __PALLET_THREAT_RANGE: f32 = 16.0;
 const __PALLET_INPUT_RANGE_MAX: f32 = 20.0;
@@ -40,11 +40,15 @@ impl Action {
 
     pub(super) fn check_offer_outcome(
         self,
-        _offer: Offer,
+        offer: Offer,
         local: &PlayerSnapshot,
         now_ms: u64,
     ) -> Result<(), &'static str> {
-        self.check_outcome(local, now_ms)
+        if offer.source {
+            self.check_outcome(local, now_ms)
+        } else {
+            self.check_prompt(local, now_ms)
+        }
     }
 
     fn check_state(

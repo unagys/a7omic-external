@@ -234,6 +234,33 @@ fn an_unknown_role_does_not_block_an_exact_current_prompt() {
 }
 
 #[test]
+fn observed_prompt_outcomes_keep_unknown_state_usable_but_source_outcomes_stay_strict() {
+    let mut local = player(1, 0.0);
+    local.team_name = None;
+    local.life_state = PlayerLifeState::Unknown;
+    local.health = 0.0;
+    for action in [Action::SelfHeal, Action::Wiggle] {
+        let observed = offer(action);
+        assert!(action.check_offer_outcome(observed, &local, 1_000).is_ok());
+
+        let mut source = observed;
+        source.source = true;
+        assert!(action.check_offer_outcome(source, &local, 1_000).is_err());
+    }
+
+    local.health = 100.0;
+    let observed = offer(Action::Repair);
+    assert!(Action::Repair
+        .check_offer_outcome(observed, &local, 1_000)
+        .is_ok());
+    let mut source = observed;
+    source.source = true;
+    assert!(Action::Repair
+        .check_offer_outcome(source, &local, 1_000)
+        .is_err());
+}
+
+#[test]
 fn known_incapacity_only_allows_its_matching_escape_or_recovery_action() {
     let mut local = player(1, 0.0);
     for state in [
