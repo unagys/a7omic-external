@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::games::game_observer::{GameObserverStart, GameObserverStatusDto};
 use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
@@ -29,6 +30,7 @@ pub(crate) struct GameDemand {
     pub(crate) universal_tools: bool,
     pub(crate) dynamic_world: bool,
     pub(crate) full_skeleton: bool,
+    pub(crate) full_rate_control: bool,
     pub(crate) maintenance_interval: Duration,
 }
 
@@ -38,6 +40,7 @@ impl Default for GameDemand {
             universal_tools: false,
             dynamic_world: false,
             full_skeleton: false,
+            full_rate_control: false,
             maintenance_interval: Duration::from_millis(50),
         }
     }
@@ -67,6 +70,10 @@ pub(crate) trait GameModifierHost {
     fn process(&self) -> &dyn ProcessMemory;
 
     fn data_model(&self) -> usize;
+
+    fn lighting(&self) -> usize {
+        0
+    }
 
     fn workspace(&self) -> usize;
 
@@ -98,6 +105,21 @@ pub(crate) trait GameRuntime: Send {
         None
     }
 
+    fn start_observer(
+        &mut self,
+        _start: GameObserverStart,
+    ) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
+    }
+
+    fn stop_observer(&mut self) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
+    }
+
+    fn observer_status(&self) -> Result<GameObserverStatusDto, String> {
+        Err("game observer is unavailable for the active game".to_string())
+    }
+
     fn activate(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -122,6 +144,15 @@ pub(crate) trait GameRuntime: Send {
         _now: Instant,
     ) -> Result<(), String> {
         Ok(())
+    }
+
+    fn update_menu_modifiers(
+        &mut self,
+        host: &mut dyn GameModifierHost,
+        _settings: &AppSettings,
+        _now: Instant,
+    ) -> Result<(), String> {
+        self.restore_modifiers(host)
     }
 
     fn observe_world(
@@ -182,6 +213,18 @@ pub(crate) fn update_game_modifiers(
         return Ok(());
     };
     game.update_modifiers(host, settings, now)
+}
+
+pub(crate) fn update_menu_game_modifiers(
+    active: &mut Option<Box<dyn GameRuntime>>,
+    host: &mut dyn GameModifierHost,
+    settings: &AppSettings,
+    now: Instant,
+) -> Result<(), String> {
+    let Some(game) = active.as_mut() else {
+        return Ok(());
+    };
+    game.update_menu_modifiers(host, settings, now)
 }
 
 pub(crate) fn restore_game_modifiers(

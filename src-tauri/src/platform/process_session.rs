@@ -4,6 +4,7 @@ use crate::process::TargetProcess;
 pub(crate) struct ResolvedAddresses {
     pub(crate) data_model: usize,
     pub(crate) render_engine: usize,
+    pub(crate) lighting: usize,
     pub(crate) workspace: usize,
     pub(crate) players: usize,
     pub(crate) local_player: usize,

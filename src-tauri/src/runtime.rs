@@ -23,6 +23,7 @@ use crate::diagnostics::{
 };
 pub(crate) mod session;
 
+pub use crate::games::game_observer::{GameObserverStartDto, GameObserverStatusDto};
 use crate::games::game_runtime::{GameDemand, GameRuntime};
 pub use crate::games::universal::engine::UniversalStateDto;
 use crate::games::universal::engine::{UniversalActivity, ViewportAnchorMode};

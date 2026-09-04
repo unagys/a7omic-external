@@ -40,6 +40,7 @@ pub(super) struct GameplayContext<'a> {
     pub(super) active: &'a mut EngineSession,
     pub(super) target_focused: bool,
     pub(super) menu_focused: bool,
+    pub(super) menu_open: bool,
     pub(super) bounds: WindowBounds,
     pub(super) feature_keys: &'a mut FeatureKeys,
     pub(super) now: Instant,
@@ -58,6 +59,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         active,
         target_focused,
         menu_focused,
+        menu_open,
         bounds,
         feature_keys,
         now,
@@ -73,7 +75,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
     let (activity, player_mods, settings) =
         update_universal_keys(app, state, feature_keys, game_demand.universal_tools);
     let control_interval = cadence.control_interval(
-        false,
+        game_demand.full_rate_control,
         game_demand.universal_tools && activity.busy(),
         false,
         None,
@@ -81,7 +83,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
     if game_demand.universal_tools && now.duration_since(*last_universal_update) >= control_interval
     {
         *last_universal_update = now;
-        let input_allowed = auth.is_active() && target_focused && !menu_focused;
+        let input_allowed = auth.is_active() && target_focused && !menu_focused && !menu_open;
         *last_universal = active
             .update_universal(
                 &settings.universal,
@@ -90,7 +92,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                 input_allowed,
                 auth.is_active(),
                 target_focused,
-                menu_focused,
+                menu_open,
                 bounds,
                 Duration::ZERO,
                 cadence.render_interval().saturating_mul(2),

@@ -26,6 +26,10 @@ pub(super) fn resolve_addresses(
         })
         .map(|item| item.address)
         .unwrap_or(0);
+    let lighting = data
+        .find_class("Lighting")?
+        .map(|item| item.address)
+        .unwrap_or(0);
     let workspace = data
         .find_class("Workspace")?
         .map(|item| item.address)
@@ -45,6 +49,7 @@ pub(super) fn resolve_addresses(
     Ok(ResolvedAddresses {
         data_model,
         render_engine,
+        lighting,
         workspace,
         players,
         local_player,

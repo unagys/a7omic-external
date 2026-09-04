@@ -82,6 +82,10 @@ impl GameModifierHost for EngineSession {
         self.process_session.addresses.data_model
     }
 
+    fn lighting(&self) -> usize {
+        self.process_session.addresses.lighting
+    }
+
     fn workspace(&self) -> usize {
         self.process_session.addresses.workspace
     }

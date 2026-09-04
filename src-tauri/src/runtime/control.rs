@@ -27,6 +27,12 @@ pub(crate) enum RuntimeRequest {
     ),
     ExplorerState(ExplorerRequestDto, Sender<Result<ExplorerStateDto, String>>),
     ScanWorkspace(Sender<Result<WorkspaceScanDto, String>>),
+    StartObserver(
+        GameObserverStartDto,
+        Sender<Result<GameObserverStatusDto, String>>,
+    ),
+    StopObserver(Sender<Result<GameObserverStatusDto, String>>),
+    ObserverStatus(Sender<Result<GameObserverStatusDto, String>>),
 }
 
 #[derive(Default)]
@@ -151,6 +157,42 @@ impl RuntimeControl {
         if let Some(thread) = self.telemetry_thread.lock().take() {
             let _ = thread.join();
         }
+    }
+
+    pub fn start_game_observer(
+        &self,
+        request: GameObserverStartDto,
+    ) -> Result<GameObserverStatusDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::StartObserver(request, reply_tx))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "game observer start timed out".to_string())?
+    }
+
+    pub fn stop_game_observer(&self) -> Result<GameObserverStatusDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::StopObserver(reply_tx))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "game observer stop timed out".to_string())?
+    }
+
+    pub fn get_game_observer_status(&self) -> Result<GameObserverStatusDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::ObserverStatus(reply_tx))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "game observer status timed out".to_string())?
     }
 
     pub fn scan_workspace(&self) -> Result<WorkspaceScanDto, String> {

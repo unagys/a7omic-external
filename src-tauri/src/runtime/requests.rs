@@ -1,5 +1,13 @@
 use super::*;
 
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+
+use crate::games::game_observer::{GameObserverProvenance, GameObserverStart};
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_requests(
     app: &AppHandle,
@@ -163,8 +171,120 @@ pub(crate) fn handle_requests(
                 });
                 let _ = reply.send(result);
             }
+            RuntimeRequest::StartObserver(request, reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    let session = session
+                        .as_ref()
+                        .ok_or_else(|| "game observer requires an attached target".to_string())?;
+                    let game = active_game
+                        .as_mut()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?;
+                    let start = observer_start(state, auth, session, game.profile(), request)?;
+                    game.start_observer(start)
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::StopObserver(reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    active_game
+                        .as_mut()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?
+                        .stop_observer()
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::ObserverStatus(reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    active_game
+                        .as_ref()
+                        .ok_or_else(|| "game observer requires an active game".to_string())?
+                        .observer_status()
+                });
+                let _ = reply.send(result);
+            }
         }
     }
+}
+
+fn observer_start(
+    state: &SharedState,
+    auth: &AuthControl,
+    session: &EngineSession,
+    profile: GameProfile,
+    request: GameObserverStartDto,
+) -> Result<GameObserverStart, String> {
+    let current = state.snapshot();
+    let process = &session.process;
+    let target_matches = current.connection == ConnectionStatus::Attached
+        && current.target_identity_verified
+        && current.target_pid == Some(process.pid)
+        && current.target_version.as_deref() == Some(process.version.as_str())
+        && current
+            .target_path
+            .as_deref()
+            .is_some_and(|path| path.eq_ignore_ascii_case(&process.executable_path))
+        && current.selected_game == Some(profile)
+        && process.is_alive();
+    if !target_matches {
+        return Err("game observer target provenance is unavailable".to_string());
+    }
+    let (universe_id, place_id) = session.game_identity();
+    if current.target_universe_id != universe_id || current.target_place_id != place_id {
+        return Err("game observer target provenance is stale".to_string());
+    }
+    let target_path = Path::new(&process.executable_path);
+    let target_executable = target_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "game observer target executable is unavailable".to_string())?
+        .to_string();
+    let target_sha256 = file_sha256(target_path)?;
+    if !process.is_alive() {
+        return Err("game observer target changed during provenance capture".to_string());
+    }
+    auth.require_active()?;
+    let auth = auth.snapshot();
+    let auth_build_id = auth
+        .build_id
+        .ok_or_else(|| "game observer authentication provenance is unavailable".to_string())?;
+    let auth_generation = auth
+        .generation
+        .ok_or_else(|| "game observer authentication provenance is unavailable".to_string())?;
+    let workspace_root = std::env::current_dir()
+        .map_err(|_| "game observer workspace is unavailable".to_string())?;
+    Ok(GameObserverStart {
+        request,
+        workspace_root,
+        provenance: GameObserverProvenance {
+            target_pid: process.pid,
+            target_version: process.version.clone(),
+            target_executable,
+            target_sha256,
+            target_identity_verified: true,
+            universe_id,
+            place_id,
+            auth_active: true,
+            auth_build_id,
+            auth_generation,
+        },
+    })
+}
+
+fn file_sha256(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path)
+        .map_err(|_| "game observer target executable could not be opened".to_string())?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|_| "game observer target executable could not be read".to_string())?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 fn clear_target_state(current: &mut AppStateDto) {

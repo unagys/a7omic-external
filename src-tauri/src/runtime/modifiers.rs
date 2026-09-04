@@ -13,6 +13,7 @@ pub(super) struct ModifierContext<'a> {
     pub(super) urgent: bool,
     pub(super) target_focused: bool,
     pub(super) menu_focused: bool,
+    pub(super) menu_open: bool,
     pub(super) now: Instant,
     pub(super) last_player_mods: &'a mut PlayerModsStateDto,
     pub(super) last_player_mods_update: &'a mut Instant,
@@ -37,6 +38,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         urgent,
         target_focused,
         menu_focused,
+        menu_open,
         now,
         last_player_mods,
         last_player_mods_update,
@@ -68,15 +70,29 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         return true;
     }
 
-    if let Err(error) =
+    if menu_open {
+        active.clear_universal_input();
+    }
+    let modifier_result = if menu_open {
+        crate::games::game_runtime::update_menu_game_modifiers(
+            active_game,
+            active,
+            settings,
+            now,
+        )
+    } else {
         crate::games::game_runtime::update_game_modifiers(active_game, active, settings, now)
-    {
+    };
+    if let Err(error) = modifier_result {
         state.update(|current| {
             current.profile_status = ProfileStatus::Error;
             current.profile_error = Some(error);
         });
         emit(app, state);
         return false;
+    }
+    if menu_open {
+        return true;
     }
     if let Err(error) = active.update_world(active_game, now) {
         state.update(|current| {

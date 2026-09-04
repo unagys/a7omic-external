@@ -204,6 +204,7 @@ pub(crate) fn run(
             Some(active.process.hwnd),
             &mut menu_visible,
         );
+        let menu_open = state.read(|current| current.menu_open);
         let control_started = Instant::now();
         let GameplayFrame {
             universal_player_mods,
@@ -216,6 +217,7 @@ pub(crate) fn run(
             active,
             target_focused,
             menu_focused,
+            menu_open,
             bounds,
             feature_keys: &mut feature_keys,
             now,
@@ -264,6 +266,7 @@ pub(crate) fn run(
             urgent: false,
             target_focused,
             menu_focused,
+            menu_open,
             now,
             last_player_mods: &mut last_player_mods,
             last_player_mods_update: &mut last_player_mods_update,
