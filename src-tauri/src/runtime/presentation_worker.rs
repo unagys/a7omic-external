@@ -16,8 +16,10 @@ use crate::shared::latest_slot::LatestSlot;
 
 use super::{
     HighResolutionTimer, RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit,
-    sample_fps, wait_for_next_tick,
+    sample_fps,
 };
+
+const __PRESENT_FINAL_SPIN: Duration = Duration::from_micros(600);
 
 #[derive(Debug)]
 struct QueuedFrame {
@@ -167,6 +169,7 @@ impl PresentationWorker {
                 };
                 let timer = HighResolutionTimer::new();
                 let mut deadline = Instant::now();
+                let mut deadline_interval = Duration::ZERO;
                 let mut latest = None;
                 let mut last_presented_at = None;
                 let mut smoothed_fps = None;
@@ -174,18 +177,23 @@ impl PresentationWorker {
                     let interval = Duration::from_nanos(
                         worker_frame_nanos.load(Ordering::Relaxed).max(1),
                     );
+                    if deadline_interval != interval {
+                        deadline = Instant::now();
+                        deadline_interval = interval;
+                    }
                     if let Some(queued) = worker_mailbox.take() {
                         latest = Some(queued);
                     } else if latest.is_none() {
                         latest = worker_mailbox.wait();
                         deadline = Instant::now();
                     }
-                    let mut did_present = false;
+                    if latest.is_some() {
+                        wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
+                    }
                     if let Some(queued) = latest.as_ref() {
                         let render_started = Instant::now();
                         match renderer.render(&queued.frame) {
                             Ok(receipt) => {
-                                did_present = receipt.presented;
                                 metrics.record_lane(
                                     RuntimeLane::Render,
                                     render_started.elapsed(),
@@ -236,9 +244,6 @@ impl PresentationWorker {
                                 break;
                             }
                         }
-                    }
-                    if should_wait_after_render(latest.is_some(), did_present) {
-                        wait_for_next_tick(timer.as_ref(), &mut deadline, interval);
                     }
                 }
             })
@@ -335,8 +340,50 @@ fn should_mark_surface_ready(
     did_present && expected_size.is_none_or(|expected| expected == frame_size)
 }
 
-fn should_wait_after_render(has_frame: bool, did_present: bool) -> bool {
-    has_frame && !did_present
+fn wait_for_present_slot(
+    timer: Option<&HighResolutionTimer>,
+    deadline: &mut Instant,
+    interval: Duration,
+) {
+    let (wait_until, next_deadline) = present_slot(*deadline, Instant::now(), interval);
+    if let Some(wait_until) = wait_until {
+        loop {
+            let remaining = wait_until.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            if remaining <= __PRESENT_FINAL_SPIN {
+                std::hint::spin_loop();
+                continue;
+            }
+            let sleep = remaining - __PRESENT_FINAL_SPIN;
+            if let Some(timer) = timer {
+                timer.wait(sleep);
+            } else {
+                thread::sleep(sleep);
+            }
+        }
+    }
+    *deadline = next_deadline;
+}
+
+fn present_slot(
+    deadline: Instant,
+    now: Instant,
+    interval: Duration,
+) -> (Option<Instant>, Instant) {
+    if deadline > now {
+        return (Some(deadline), deadline + interval);
+    }
+
+    let interval_nanos = interval.as_nanos().max(1);
+    let slots = now.duration_since(deadline).as_nanos() / interval_nanos + 1;
+    let next_deadline = if slots > u32::MAX as u128 {
+        now + interval
+    } else {
+        deadline + interval * slots as u32
+    };
+    (None, next_deadline)
 }
 
 impl Drop for PresentationWorker {

@@ -76,10 +76,40 @@ fn resized_surface_waits_for_a_matching_present() {
 }
 
 #[test]
-fn successful_present_does_not_add_a_second_display_wait() {
+fn first_present_is_immediate_then_targets_the_next_monitor_slot() {
 
-    assert!(!should_wait_after_render(true, true));
-    assert!(should_wait_after_render(true, false));
-    assert!(!should_wait_after_render(false, false));
+    let now = Instant::now();
+    let interval = Duration::from_nanos(2_083_333);
+
+    assert_eq!(present_slot(now, now, interval), (None, now + interval));
+
+}
+
+#[test]
+fn early_present_waits_for_its_slot_without_adding_a_second_interval() {
+
+    let now = Instant::now();
+    let interval = Duration::from_nanos(2_083_333);
+    let deadline = now + Duration::from_micros(700);
+
+    assert_eq!(
+        present_slot(deadline, now, interval),
+        (Some(deadline), deadline + interval)
+    );
+
+}
+
+#[test]
+fn missed_present_slot_runs_immediately_and_keeps_the_display_phase() {
+
+    let origin = Instant::now();
+    let interval = Duration::from_nanos(2_083_333);
+    let deadline = origin + interval;
+    let now = deadline + Duration::from_micros(70);
+
+    assert_eq!(
+        present_slot(deadline, now, interval),
+        (None, deadline + interval)
+    );
 
 }
