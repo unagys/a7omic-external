@@ -33,11 +33,7 @@ pub(super) fn is_world_entity_class(kind: WorldEntityKind, class: &str) -> bool 
 }
 
 pub(super) fn classify_world_entity(name: &str) -> Option<WorldEntityKind> {
-    let normalized = name
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect::<String>();
+    let normalized = normalize_world_name(name)?;
     let numbered_generator = normalized.strip_prefix("generator").is_some_and(|suffix| {
         !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
     });
@@ -46,10 +42,7 @@ pub(super) fn classify_world_entity(name: &str) -> Option<WorldEntityKind> {
     });
     if normalized == "generator" || numbered_generator {
         Some(WorldEntityKind::Generator)
-    } else if normalized == "gate"
-        || normalized == "exitgate"
-        || lettered_exit_gate
-    {
+    } else if normalized == "gate" || normalized == "exitgate" || lettered_exit_gate {
         Some(WorldEntityKind::ExitGate)
     } else if normalized == "hook" {
         Some(WorldEntityKind::Hook)
@@ -62,6 +55,24 @@ pub(super) fn classify_world_entity(name: &str) -> Option<WorldEntityKind> {
     } else {
         None
     }
+}
+
+fn normalize_world_name(name: &str) -> Option<String> {
+    let mut normalized = String::with_capacity(name.len());
+    let mut separated = false;
+
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            normalized.push(character.to_ascii_lowercase());
+            separated = false;
+        } else if matches!(character, '_' | '-' | ' ') && !normalized.is_empty() && !separated {
+            separated = true;
+        } else {
+            return None;
+        }
+    }
+
+    (!normalized.is_empty() && !separated).then_some(normalized)
 }
 
 pub(super) fn read_pallet(instance: Instance<'_>, map: usize) -> Option<(PalletState, Vec3)> {
@@ -213,8 +224,7 @@ pub(super) fn read_generator_progress(
                 .flatten()
         })
         .filter(|value| value.is_finite() && (0.0..=100.0).contains(value));
-    if let Some(current) = current
-    {
+    if let Some(current) = current {
         return Some(GeneratorProgress {
             current: current as f32,
             maximum: 100.0,

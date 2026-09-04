@@ -159,6 +159,76 @@ fn classifies_all_violence_district_world_entities_from_names() {
     assert_eq!(classify_world_entity("HooksMeat"), None);
     assert_eq!(classify_world_entity("HookDecoration"), None);
     assert_eq!(classify_world_entity("Hatch"), Some(WorldEntityKind::Hatch));
+    for decoy in [
+        "Generator.Point.2",
+        "Generator__01",
+        "Generator_01_",
+        "Exit/Gate/A",
+        "Exit__Gate_A",
+        " Hook",
+        "Hook!",
+    ] {
+        assert_eq!(classify_world_entity(decoy), None, "accepted {decoy}");
+    }
+}
+
+#[test]
+fn world_discovery_keeps_outer_canonical_roots_and_omits_detached_decoys() {
+    let process = FakeProcess::default();
+    let map = 0x10_000;
+    let generator = 0x20_000;
+    let holder = 0x30_000;
+    let live_hook = 0x40_000;
+    let nested_hook = 0x50_000;
+    let nested_pallet = 0x60_000;
+    let detached_hook = 0x70_000;
+
+    process.set_children(map, 0x80_000, &[generator, holder, detached_hook]);
+    process.set_children(generator, 0x81_000, &[nested_hook, nested_pallet]);
+    process.set_child(holder, 0x82_000, live_hook);
+    for (child, parent) in [
+        (generator, map),
+        (holder, map),
+        (live_hook, holder),
+        (nested_hook, generator),
+        (nested_pallet, generator),
+    ] {
+        process.set(child + offsets::instance::PARENT, parent);
+    }
+    process.set(detached_hook + offsets::instance::PARENT, 0xdead);
+    for (index, (address, class, name)) in [
+        (generator, "Model", "Generator_01"),
+        (holder, "Folder", "Hooks"),
+        (live_hook, "Model", "Hook"),
+        (nested_hook, "Model", "Hook"),
+        (nested_pallet, "MeshPart", "PalletModel"),
+        (detached_hook, "Model", "Hook"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        process.set_class(
+            address,
+            0x90_000 + index * 0x1000,
+            0x90_100 + index * 0x1000,
+            class,
+        );
+        process.set_name(address, 0xa0_000 + index * 0x1000, name);
+    }
+    let mut observation = WorldObservation::default();
+    let nodes = world_nodes(Instance::new(&process, map), &mut observation).unwrap();
+    let addresses = nodes
+        .into_iter()
+        .map(|(instance, _)| instance.address)
+        .collect::<Vec<_>>();
+
+    assert_eq!(addresses, vec![generator, live_hook]);
+    assert!(
+        observation
+            .issues
+            .iter()
+            .any(|issue| issue.contains("detached child omitted"))
+    );
 }
 
 #[test]
@@ -171,6 +241,9 @@ fn exit_gate_geometry_keeps_only_the_canonical_box_and_lever_main() {
     let main = 0x50_000;
     process.set_children(gate, 0x60_000, &[wall, box_part, lever]);
     process.set_child(lever, 0x61_000, main);
+    for (child, parent) in [(wall, gate), (box_part, gate), (lever, gate), (main, lever)] {
+        process.set(child + offsets::instance::PARENT, parent);
+    }
     process.set_class(gate, 0x70_000, 0x71_000, "Model");
     process.set_class(wall, 0x72_000, 0x73_000, "Part");
     process.set_class(box_part, 0x74_000, 0x75_000, "Part");
@@ -186,7 +259,11 @@ fn exit_gate_geometry_keeps_only_the_canonical_box_and_lever_main() {
         process.set(part + offsets::base_part::TRANSPARENCY, 0.0_f32);
         process.set(
             primitive + offsets::primitive::POSITION,
-            Vec3 { x: index as f32, y: 0.0, z: 0.0 },
+            Vec3 {
+                x: index as f32,
+                y: 0.0,
+                z: 0.0,
+            },
         );
         process.set(
             primitive + offsets::primitive::ROTATION,
@@ -196,7 +273,11 @@ fn exit_gate_geometry_keeps_only_the_canonical_box_and_lever_main() {
         );
         process.set(
             primitive + offsets::primitive::SIZE,
-            Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+            Vec3 {
+                x: 1.0,
+                y: 1.0,
+                z: 1.0,
+            },
         );
         process.set(part + offsets::base_part::SHAPE, 1_u8);
     }
@@ -207,6 +288,31 @@ fn exit_gate_geometry_keeps_only_the_canonical_box_and_lever_main() {
     assert_eq!(addresses, vec![box_part, main]);
     assert_eq!(occlusion, vec![box_part, main]);
     assert_eq!(gate_position(Instance::new(&process, gate)).unwrap().x, 2.0);
+}
+
+#[test]
+fn exit_gate_geometry_rejects_duplicate_canonical_parts() {
+    let process = FakeProcess::default();
+    let gate = 0x10_000;
+    let first = 0x20_000;
+    let second = 0x30_000;
+    process.set_children(gate, 0x40_000, &[first, second]);
+    for (index, part) in [first, second].into_iter().enumerate() {
+        process.set(part + offsets::instance::PARENT, gate);
+        process.set_class(
+            part,
+            0x50_000 + index * 0x1000,
+            0x50_100 + index * 0x1000,
+            "Part",
+        );
+        process.set_name(part, 0x60_000 + index * 0x1000, "Box");
+    }
+
+    assert_eq!(
+        gate_geometry(&process, Instance::new(&process, gate)).unwrap_err(),
+        "exit gate has duplicate canonical Box parts"
+    );
+    assert!(gate_position(Instance::new(&process, gate)).is_none());
 }
 
 #[test]
@@ -388,6 +494,7 @@ fn reads_live_visual_part_geometry_for_world_outlines() {
     };
 
     process.set_child(entity, 0x4000, part);
+    process.set(part + offsets::instance::PARENT, entity);
     process.set_class(entity, 0x8000, 0x8100, "Model");
     process.set_class(part, 0x5000, 0x6000, "MeshPart");
     process.set_name(part, 0x7000, "GeneratorBody");
@@ -522,6 +629,7 @@ fn mixed_models_keep_visible_native_parts_and_exact_mesh_parts() {
         .enumerate()
     {
         process.set(listing + 0x100 + index * 0x10, address);
+        process.set(address + offsets::instance::PARENT, entity);
         process.set_class(address, address + 0x1000, address + 0x1100, class);
         process.set_name(address, address + 0x2000, "Body");
         process.set(address + offsets::base_part::PRIMITIVE, address + 0x3000);
@@ -556,6 +664,63 @@ fn mixed_models_keep_visible_native_parts_and_exact_mesh_parts() {
     assert!(cylinder.mesh.as_ref().unwrap().render_vertices.len() > 8);
     assert!(geometry.iter().any(|part| part.address == mesh));
     assert_eq!(ignored, vec![native, mesh, hidden]);
+}
+
+#[test]
+fn geometry_omits_helper_transparent_and_detached_parts_from_the_outline() {
+    let process = FakeProcess::default();
+    let entity = 0x10000;
+    let visible = 0x20000;
+    let helper = 0x30000;
+    let transparent = 0x40000;
+    let detached = 0x50000;
+    process.set_children(entity, 0x60000, &[visible, helper, transparent, detached]);
+    process.set_class(entity, 0x70000, 0x70100, "Model");
+    for (index, (part, class, name, parent, alpha)) in [
+        (visible, "Part", "Body", entity, 0.0_f32),
+        (helper, "MeshPart", "InteractionHitbox", entity, 0.0_f32),
+        (transparent, "Part", "GlassHelper", entity, 0.9995_f32),
+        (detached, "Part", "Body", 0xdead, 0.0_f32),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        process.set_class(
+            part,
+            0x71000 + index * 0x1000,
+            0x71100 + index * 0x1000,
+            class,
+        );
+        process.set_name(part, 0x72000 + index * 0x1000, name);
+        process.set(part + offsets::instance::PARENT, parent);
+        process.set(part + offsets::base_part::TRANSPARENCY, alpha);
+    }
+    let primitive = 0x80000;
+    process.set(visible + offsets::base_part::PRIMITIVE, primitive);
+    process.set(visible + offsets::base_part::SHAPE, 1_u8);
+    process.set(primitive + offsets::primitive::POSITION, Vec3::default());
+    process.set(
+        primitive + offsets::primitive::ROTATION,
+        crate::shared::shared_math::Mat3 {
+            data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        },
+    );
+    process.set(
+        primitive + offsets::primitive::SIZE,
+        Vec3 {
+            x: 2.0,
+            y: 2.0,
+            z: 2.0,
+        },
+    );
+
+    let (geometry, ignored) = entity_geometry(&process, Instance::new(&process, entity)).unwrap();
+
+    assert_eq!(
+        geometry.iter().map(|part| part.address).collect::<Vec<_>>(),
+        vec![visible]
+    );
+    assert_eq!(ignored, vec![visible, helper, transparent]);
 }
 
 #[test]

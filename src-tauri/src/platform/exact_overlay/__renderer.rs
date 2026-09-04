@@ -76,54 +76,21 @@ impl ExactRenderer {
         if Arc::ptr_eq(&self.depth_source, &scene.depth_meshes) {
             return;
         }
-        self.depth_uploads = scene
+        let mut meshes = scene
             .depth_meshes
             .iter()
-            .filter_map(|mesh| self.upload_depth(device, mesh))
-            .collect();
+            .filter(|mesh| valid_mesh(mesh.vertices.len(), mesh.indices.as_ref()).is_some())
+            .collect::<Vec<_>>();
+        meshes.sort_unstable_by_key(|mesh| depth_signature(mesh));
+        let signatures = meshes
+            .iter()
+            .map(|mesh| depth_signature(mesh))
+            .collect::<Vec<_>>();
+        if signatures != self.depth_signatures {
+            self.depth_uploads = upload_depth_batches(device, &meshes);
+            self.depth_signatures = signatures;
+        }
         self.depth_source = Arc::clone(&scene.depth_meshes);
-    }
-
-    fn upload_depth(&self, device: &wgpu::Device, mesh: &DepthMesh) -> Option<DepthUpload> {
-        valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
-        let object = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth object"),
-            contents: bytemuck::bytes_of(&ObjectUniform {
-                model: gpu_matrix(mesh.model),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth vertices"),
-            contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth indices"),
-            contents: bytemuck::cast_slice(mesh.indices.as_ref()),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("a7omic exact depth bind group"),
-            layout: &self.pipeline.depth_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.camera.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: object.as_entire_binding(),
-                },
-            ],
-        });
-        Some(DepthUpload {
-            vertices,
-            indices,
-            _object: object,
-            bind_group,
-            index_count: mesh.indices.len() as u32,
-        })
     }
 
     pub(super) fn prepare_targets(
@@ -316,5 +283,83 @@ impl ExactRenderer {
         });
         self.depth_width = width;
         self.depth_height = height;
+    }
+}
+
+fn depth_signature(mesh: &DepthMesh) -> DepthSignature {
+    DepthSignature {
+        vertices: Arc::as_ptr(&mesh.vertices) as *const () as usize,
+        indices: Arc::as_ptr(&mesh.indices) as *const () as usize,
+        vertex_count: mesh.vertices.len(),
+        index_count: mesh.indices.len(),
+        model: gpu_matrix(mesh.model).map(f32::to_bits),
+    }
+}
+
+fn upload_depth_batches(device: &wgpu::Device, meshes: &[&DepthMesh]) -> Vec<DepthUpload> {
+    let mut uploads = Vec::new();
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    for mesh in meshes {
+        if vertices.len().saturating_add(mesh.vertices.len()) > u32::MAX as usize
+            || indices.len().saturating_add(mesh.indices.len()) > u32::MAX as usize
+        {
+            uploads.push(upload_depth_batch(device, &vertices, &indices));
+            vertices.clear();
+            indices.clear();
+        }
+        let base = vertices.len() as u32;
+        vertices.extend(
+            mesh.vertices
+                .iter()
+                .copied()
+                .map(|vertex| transform_point(mesh.model, vertex)),
+        );
+        indices.extend(mesh.indices.iter().map(|index| base + index));
+    }
+    if !indices.is_empty() {
+        uploads.push(upload_depth_batch(device, &vertices, &indices));
+    }
+    uploads
+}
+
+fn upload_depth_batch(
+    device: &wgpu::Device,
+    vertices: &[crate::shared::shared_math::Vec3],
+    indices: &[u32],
+) -> DepthUpload {
+    DepthUpload {
+        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("a7omic exact depth vertices"),
+            contents: bytemuck::cast_slice(vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        }),
+        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("a7omic exact depth indices"),
+            contents: bytemuck::cast_slice(indices),
+            usage: wgpu::BufferUsages::INDEX,
+        }),
+        index_count: indices.len() as u32,
+    }
+}
+
+fn transform_point(
+    matrix: Mat4,
+    point: crate::shared::shared_math::Vec3,
+) -> crate::shared::shared_math::Vec3 {
+    crate::shared::shared_math::Vec3 {
+        x: point.x * matrix.data[0]
+            + point.y * matrix.data[1]
+            + point.z * matrix.data[2]
+            + matrix.data[3],
+        y: point.x * matrix.data[4]
+            + point.y * matrix.data[5]
+            + point.z * matrix.data[6]
+            + matrix.data[7],
+        z: point.x * matrix.data[8]
+            + point.y * matrix.data[9]
+            + point.z * matrix.data[10]
+            + matrix.data[11],
     }
 }

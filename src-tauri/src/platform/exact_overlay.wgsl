@@ -4,10 +4,6 @@ struct Camera {
     _padding: vec2<f32>,
 };
 
-struct Object {
-    model: mat4x4<f32>,
-};
-
 struct Target {
     model: mat4x4<f32>,
     color: vec4<f32>,
@@ -18,7 +14,6 @@ struct Target {
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
-@group(0) @binding(1) var<uniform> object: Object;
 
 @group(1) @binding(0) var<uniform> target_camera: Camera;
 @group(1) @binding(1) var<uniform> skin_target: Target;
@@ -46,7 +41,7 @@ struct SkinOutput {
 
 @vertex
 fn vs_depth(input: DepthInput) -> @builtin(position) vec4<f32> {
-    return camera.view_projection * object.model * vec4<f32>(input.position, 1.0);
+    return camera.view_projection * vec4<f32>(input.position, 1.0);
 }
 
 fn bone(index: u32) -> mat4x4<f32> {

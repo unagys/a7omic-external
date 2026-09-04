@@ -1,7 +1,7 @@
 use super::*;
 use crate::services::players::PlayerKey;
 use crate::shared::frame::TextFont;
-use crate::shared::shared_math::Vec3;
+use crate::shared::shared_math::{Mat3, Vec3};
 use std::sync::Arc;
 
 fn roster(team: &str) -> PlayerRosterSnapshot {
@@ -578,4 +578,292 @@ fn killer_card_handles_missing_avatar_and_edge_placement_without_covering_the_bo
     assert!(rendered.commands.iter().any(|command| matches!(command,
         DrawCommand::TextLine { segments, .. } if segments[0].text.ends_with('…')
     )));
+}
+
+fn declutter_matrix() -> Mat4 {
+    let mut matrix = Mat4::default();
+    matrix.data[0] = 0.2;
+    matrix.data[5] = 0.1;
+    matrix.data[10] = 1.0;
+    matrix.data[15] = 1.0;
+    matrix
+}
+
+fn declutter_bounds() -> WindowBounds {
+    WindowBounds {
+        width: 800,
+        height: 500,
+        ..Default::default()
+    }
+}
+
+fn declutter_player(
+    team: &str,
+    address: usize,
+    distance: f32,
+    x_offset: f32,
+    life_state: PlayerLifeState,
+) -> PlayerSnapshot {
+    let mut player = roster("Survivors").players[0].clone();
+    player.key = PlayerKey {
+        player_address: address,
+        generation: 1,
+    };
+    player.address = address;
+    player.character_address = 1_000 + address;
+    player.name = format!("Player {address}");
+    player.display_name = player.name.clone();
+    player.team_name = Some(team.to_string());
+    player.distance = distance;
+    player.life_state = life_state;
+    player.state_updated_at_ms = 1_000;
+    player.updated_at_ms = 1_000;
+    player.sequence = 7;
+    for position in player.parts.values_mut() {
+        position.x += x_offset;
+    }
+    player
+}
+
+fn declutter_roster(players: Vec<PlayerSnapshot>) -> PlayerRosterSnapshot {
+    PlayerRosterSnapshot {
+        sequence: 7,
+        updated_at_ms: 1_000,
+        status: PlayerRosterStatus::Ready,
+        players: Arc::from(players),
+        ..Default::default()
+    }
+}
+
+fn rect_markers(frame: &RenderFrame) -> Vec<(Vec2, [u8; 4])> {
+    frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::Rect { min, color, .. } => Some((*min, *color)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn projected_min_x(player: &PlayerSnapshot, matrix: Mat4, bounds: WindowBounds) -> f32 {
+    crate::games::esp::projected_avatar_bounds(player, matrix, bounds)
+        .expect("declutter fixture must project")
+        .0
+        .x
+}
+
+fn facing_lines(frame: &RenderFrame) -> usize {
+    frame
+        .commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                DrawCommand::Line {
+                    color: [225, 230, 233, 155],
+                    thickness: 1.0,
+                    ..
+                }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn player_markers_sort_by_role_then_distance_then_key() {
+    let killer_tie_high = declutter_player("Killer", 13, 10.0, -0.6, PlayerLifeState::Alive);
+    let killer_tie_low = declutter_player("Killer", 12, 10.0, -0.8, PlayerLifeState::Alive);
+    let killer_far = declutter_player("Killer", 14, 20.0, -0.4, PlayerLifeState::Alive);
+    let downed = declutter_player("Survivors", 15, 1.0, 0.0, PlayerLifeState::Downed);
+    let survivor = declutter_player("Survivors", 16, 0.5, 0.2, PlayerLifeState::Alive);
+    let unknown = declutter_player("Spectators", 17, 0.1, 0.4, PlayerLifeState::Alive);
+    let expected = [
+        &killer_tie_low,
+        &killer_tie_high,
+        &killer_far,
+        &downed,
+        &survivor,
+        &unknown,
+    ];
+    let rendered = build_frame(
+        &declutter_roster(vec![
+            unknown.clone(),
+            survivor.clone(),
+            downed.clone(),
+            killer_far.clone(),
+            killer_tie_high.clone(),
+            killer_tie_low.clone(),
+        ]),
+        declutter_matrix(),
+        declutter_bounds(),
+        &ViolenceDistrictVisualSettings {
+            box_enabled: true,
+            downed_indicator: true,
+            ..settings()
+        },
+        1_000,
+    );
+    let markers = rect_markers(&rendered);
+    assert_eq!(markers.len(), expected.len());
+    assert_eq!(
+        markers.iter().map(|(_, color)| *color).collect::<Vec<_>>(),
+        vec![
+            [230, 107, 97, 255],
+            [230, 107, 97, 255],
+            [230, 107, 97, 255],
+            [229, 172, 85, 255],
+            [85, 230, 234, 255],
+            [53, 215, 179, 255],
+        ]
+    );
+    for ((min, _), player) in markers.iter().zip(expected) {
+        assert_eq!(min.x, projected_min_x(player, declutter_matrix(), declutter_bounds()));
+    }
+}
+
+#[test]
+fn player_marker_cap_keeps_the_nearest_sorted_eight() {
+    let players = (0..12)
+        .rev()
+        .map(|index| {
+            declutter_player(
+                "Survivors",
+                100 + index,
+                index as f32 + 1.0,
+                index as f32 * 0.1,
+                PlayerLifeState::Alive,
+            )
+        })
+        .collect::<Vec<_>>();
+    let rendered = build_frame(
+        &declutter_roster(players),
+        declutter_matrix(),
+        declutter_bounds(),
+        &ViolenceDistrictVisualSettings {
+            box_enabled: true,
+            ..settings()
+        },
+        1_000,
+    );
+    let markers = rect_markers(&rendered);
+    assert_eq!(markers.len(), 8);
+    for (index, (min, color)) in markers.iter().enumerate() {
+        let expected = declutter_player(
+            "Survivors",
+            100 + index,
+            index as f32 + 1.0,
+            index as f32 * 0.1,
+            PlayerLifeState::Alive,
+        );
+        assert_eq!(*color, [85, 230, 234, 255]);
+        assert_eq!(min.x, projected_min_x(&expected, declutter_matrix(), declutter_bounds()));
+    }
+}
+
+#[test]
+fn player_labels_stop_after_the_five_highest_priority_markers() {
+    let players = (0..7)
+        .rev()
+        .map(|index| {
+            let mut player = declutter_player(
+                "Survivors",
+                200 + index,
+                index as f32 + 1.0,
+                index as f32 * 0.1,
+                PlayerLifeState::Alive,
+            );
+            player.display_name = format!("S{index}");
+            player
+        })
+        .collect::<Vec<_>>();
+    let rendered = build_frame(
+        &declutter_roster(players),
+        declutter_matrix(),
+        declutter_bounds(),
+        &ViolenceDistrictVisualSettings {
+            survivor_display_name: true,
+            ..settings()
+        },
+        1_000,
+    );
+    for index in 0..5 {
+        assert_eq!(labels(&rendered, &format!("S{index}")), 1);
+    }
+    for index in 5..7 {
+        assert_eq!(labels(&rendered, &format!("S{index}")), 0);
+    }
+}
+
+#[test]
+fn player_tracer_is_emitted_only_for_the_highest_priority_marker() {
+    let players = (0..10)
+        .rev()
+        .map(|index| {
+            declutter_player(
+                "Survivors",
+                300 + index,
+                index as f32 + 1.0,
+                index as f32 * 0.1,
+                PlayerLifeState::Alive,
+            )
+        })
+        .collect::<Vec<_>>();
+    let rendered = build_frame(
+        &declutter_roster(players),
+        declutter_matrix(),
+        declutter_bounds(),
+        &ViolenceDistrictVisualSettings {
+            tracer: true,
+            ..settings()
+        },
+        1_000,
+    );
+    let tracers = rendered
+        .commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                DrawCommand::Line {
+                    start: Vec2 { x: 400.0, y: 500.0 },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(tracers, 1);
+}
+
+#[test]
+fn facing_indicator_is_emitted_for_only_one_sorted_killer() {
+    let mut near = declutter_player("Killer", 400, 10.0, 0.0, PlayerLifeState::Alive);
+    let mut far = declutter_player("Killer", 401, 20.0, 0.4, PlayerLifeState::Alive);
+    let mut rotation = Mat3::default();
+    rotation.data[2] = -1.0;
+    near.part_rotations
+        .insert("HumanoidRootPart".to_string(), rotation);
+    far.part_rotations
+        .insert("HumanoidRootPart".to_string(), rotation);
+    let settings = ViolenceDistrictVisualSettings {
+        facing_direction: true,
+        ..settings()
+    };
+    let one = build_frame(
+        &declutter_roster(vec![near.clone()]),
+        declutter_matrix(),
+        declutter_bounds(),
+        &settings,
+        1_000,
+    );
+    let two = build_frame(
+        &declutter_roster(vec![far, near]),
+        declutter_matrix(),
+        declutter_bounds(),
+        &settings,
+        1_000,
+    );
+    let one_lines = facing_lines(&one);
+    assert!(one_lines > 0);
+    assert_eq!(facing_lines(&two), one_lines);
 }

@@ -16,11 +16,19 @@ impl PlayerService {
             self.local = None;
             return;
         };
-        if self.local.as_ref().is_none_or(|previous| {
-            previous.key.player_address != player.key.player_address
-                || previous.character_address != player.character_address
-        }) {
+        let same_character = self.local.as_ref().is_some_and(|previous| {
+            previous.key.player_address == player.key.player_address
+                && previous.character_address == player.character_address
+        });
+        if !same_character {
             self.local_generation = self.local_generation.wrapping_add(1).max(1);
+        } else if player.team_name.is_none() {
+            player.team_name = self
+                .local
+                .as_ref()
+                .and_then(|previous| previous.team_name.as_ref())
+                .filter(|team_name| !team_name.trim().is_empty())
+                .cloned();
         }
         self.local_sequence = self.local_sequence.wrapping_add(1).max(1);
         player.key.generation = self.local_generation;

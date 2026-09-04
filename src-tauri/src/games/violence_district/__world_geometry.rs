@@ -24,22 +24,38 @@ pub(super) fn entity_geometry(
             parts.push((child, class));
         }
     }
-    read_geometry_parts(process, parts)
+    read_geometry_parts(process, instance.address, parts)
 }
 
 pub(super) fn gate_geometry(
     process: &dyn ProcessIo,
     instance: Instance<'_>,
 ) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
-    let mut parts = Vec::new();
+    let parts = gate_parts(instance)?;
+
+    read_geometry_parts(process, instance.address, parts)
+}
+
+fn gate_parts<'a>(instance: Instance<'a>) -> Result<Vec<(Instance<'a>, String)>, String> {
+    let mut box_part = None;
+    let mut lever_main = None;
     for child in instance
         .children_complete(32)
         .map_err(|error| error.to_string())?
     {
+        if child
+            .parent()
+            .map_err(|error| error.to_string())?
+            .is_none_or(|parent| parent.address != instance.address)
+        {
+            continue;
+        }
         let name = child.name().map_err(|error| error.to_string())?;
         let class = child.class().map_err(|error| error.to_string())?;
         if name.eq_ignore_ascii_case("Box") && is_base_part_class(&class) {
-            parts.push((child, class));
+            if box_part.replace((child, class)).is_some() {
+                return Err("exit gate has duplicate canonical Box parts".into());
+            }
             continue;
         }
         if !name.eq_ignore_ascii_case("ExitLever") || class != "Model" {
@@ -49,61 +65,57 @@ pub(super) fn gate_geometry(
             .children_complete(32)
             .map_err(|error| error.to_string())?
         {
+            if part
+                .parent()
+                .map_err(|error| error.to_string())?
+                .is_none_or(|parent| parent.address != child.address)
+            {
+                continue;
+            }
             let part_name = part.name().map_err(|error| error.to_string())?;
             let part_class = part.class().map_err(|error| error.to_string())?;
             if part_name.eq_ignore_ascii_case("Main") && is_base_part_class(&part_class) {
-                parts.push((part, part_class));
+                if lever_main.replace((part, part_class)).is_some() {
+                    return Err("exit gate has duplicate canonical lever Main parts".into());
+                }
             }
         }
     }
-    read_geometry_parts(process, parts)
+
+    Ok(box_part.into_iter().chain(lever_main).collect())
 }
 
 pub(super) fn gate_position(instance: Instance<'_>) -> Option<Vec3> {
-    let children = instance.children_complete(32).ok()?;
-    let lever = children.iter().find(|child| {
-        child
-            .name()
-            .ok()
-            .is_some_and(|name| name.eq_ignore_ascii_case("ExitLever"))
-            && child.class().ok().as_deref() == Some("Model")
-    });
-    if let Some(main) = lever.and_then(|lever| {
-        lever.children_complete(32).ok()?.into_iter().find(|part| {
+    let parts = gate_parts(instance).ok()?;
+
+    parts
+        .iter()
+        .find(|(part, _)| {
             part.name()
                 .ok()
                 .is_some_and(|name| name.eq_ignore_ascii_case("Main"))
-                && part
-                    .class()
-                    .ok()
-                    .is_some_and(|class| is_base_part_class(&class))
         })
-    }) {
-        return base_part_position(main);
-    }
-    children.into_iter().find_map(|part| {
-        (part
-            .name()
-            .ok()
-            .is_some_and(|name| name.eq_ignore_ascii_case("Box"))
-            && part
-                .class()
-                .ok()
-                .is_some_and(|class| is_base_part_class(&class)))
-        .then(|| base_part_position(part))
-        .flatten()
-    })
+        .or_else(|| parts.first())
+        .and_then(|(part, _)| base_part_position(*part))
 }
 
 fn read_geometry_parts<'a>(
     process: &dyn ProcessIo,
+    root: usize,
     parts: Vec<(Instance<'a>, String)>,
 ) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
     let mut visual = Vec::new();
     let mut occlusion_parts = Vec::new();
 
     for (child, class) in parts {
+        if !part_belongs_to(child, root) {
+            continue;
+        }
         occlusion_parts.push(child.address);
+        let name = child.name().map_err(|error| error.to_string())?;
+        if is_helper_part(&name) {
+            continue;
+        }
         let address = child
             .address
             .checked_add(offsets::base_part::TRANSPARENCY)
@@ -113,16 +125,15 @@ fn read_geometry_parts<'a>(
         if !transparency.is_finite() || !(0.0..=1.0).contains(&transparency) {
             return Err("world entity part transparency is invalid".to_string());
         }
-        if transparency == 1.0 {
-            continue;
-        }
-        if !is_visual_part_class(&class)
-            && is_helper_part(&child.name().map_err(|error| error.to_string())?)
-        {
+        if transparency >= 0.999 {
             continue;
         }
         let part = read_part_geometry(process, child, &class)
             .ok_or_else(|| "world entity part geometry is unavailable".to_string())?;
+        if !part_belongs_to(child, root) {
+            occlusion_parts.pop();
+            continue;
+        }
         if visual.len() == __MAX_ENTITY_GEOMETRY_PARTS {
             return Err("world entity geometry part limit exceeded".to_string());
         }
@@ -132,6 +143,41 @@ fn read_geometry_parts<'a>(
     occlusion_parts.sort_unstable();
     occlusion_parts.dedup();
     Ok((visual, occlusion_parts))
+}
+
+fn part_belongs_to(mut part: Instance<'_>, root: usize) -> bool {
+    if part.address == root {
+        return true;
+    }
+    let mut seen = HashSet::new();
+
+    for _ in 0..=__MAX_ENTITY_POSITION_DEPTH {
+        if !seen.insert(part.address) {
+            return false;
+        }
+        let Some(parent) = part.parent().ok().flatten() else {
+            return false;
+        };
+        if parent.address == root {
+            return true;
+        }
+        let nested_entity = parent
+            .name()
+            .ok()
+            .and_then(|name| classify_world_entity(&name))
+            .is_some_and(|kind| {
+                parent
+                    .class()
+                    .ok()
+                    .is_some_and(|class| is_world_entity_class(kind, &class))
+            });
+        if nested_entity {
+            return false;
+        }
+        part = parent;
+    }
+
+    false
 }
 
 pub(super) fn window_geometry(

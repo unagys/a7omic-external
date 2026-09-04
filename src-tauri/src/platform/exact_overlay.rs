@@ -28,12 +28,6 @@ struct CameraUniform {
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
-struct ObjectUniform {
-    model: [f32; 16],
-}
-
-#[derive(Clone, Copy, Pod, Zeroable)]
-#[repr(C)]
 struct TargetUniform {
     model: [f32; 16],
     color: [f32; 4],
@@ -45,9 +39,16 @@ struct TargetUniform {
 struct DepthUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    _object: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
     index_count: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct DepthSignature {
+    vertices: usize,
+    indices: usize,
+    vertex_count: usize,
+    index_count: usize,
+    model: [u32; 16],
 }
 
 struct TargetBinding {
@@ -75,6 +76,7 @@ struct TargetUpload {
 pub(super) struct ExactRenderer {
     pipeline: PipelineState,
     camera: wgpu::Buffer,
+    depth_bind_group: wgpu::BindGroup,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     silhouette_depth: wgpu::Texture,
@@ -83,6 +85,7 @@ pub(super) struct ExactRenderer {
     depth_width: u32,
     depth_height: u32,
     depth_source: Arc<[DepthMesh]>,
+    depth_signatures: Vec<DepthSignature>,
     depth_uploads: Vec<DepthUpload>,
     target_uploads: Vec<TargetUpload>,
 }
@@ -108,10 +111,19 @@ impl ExactRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let depth_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("a7omic exact depth bind group"),
+            layout: &pipeline.depth_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera.as_entire_binding(),
+            }],
+        });
 
         Self {
             pipeline,
             camera,
+            depth_bind_group,
             depth_texture,
             depth_view,
             silhouette_depth,
@@ -120,6 +132,7 @@ impl ExactRenderer {
             depth_width: 1,
             depth_height: 1,
             depth_source: Arc::from([]),
+            depth_signatures: Vec::new(),
             depth_uploads: Vec::new(),
             target_uploads: Vec::new(),
         }
@@ -168,8 +181,8 @@ impl ExactRenderer {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline.depth);
+            pass.set_bind_group(0, &self.depth_bind_group, &[]);
             for mesh in &self.depth_uploads {
-                pass.set_bind_group(0, &mesh.bind_group, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);

@@ -1606,9 +1606,17 @@ fn world_overlay_emits_only_enabled_fresh_canonical_entities() {
                 },
                 kind: WorldEntityKind::Pallet,
                 name: "Pallet".to_string(),
-                position: Vec3::default(),
+                position: Vec3 {
+                    x: 0.4,
+                    y: 0.0,
+                    z: 0.0,
+                },
                 distance: 12.0,
-                geometry: world_geometry(Vec3::default()),
+                geometry: world_geometry(Vec3 {
+                    x: 0.4,
+                    y: 0.0,
+                    z: 0.0,
+                }),
                 occlusion_parts: Arc::from([]),
                 generator_progress: None,
                 pallet_state: Some(PalletState::Available),
@@ -1889,19 +1897,25 @@ fn pallet_overlay_uses_live_state_color_and_outline_shape() {
         esp_opacity: 100.0,
         ..Default::default()
     };
-    let pallet = |address, state, distance| WorldEntitySnapshot {
-        key: WorldEntityKey {
-            address,
-            generation: 1,
-        },
-        kind: WorldEntityKind::Pallet,
-        name: "Pallet".to_string(),
-        position: Vec3::default(),
-        distance,
-        geometry: world_geometry(Vec3::default()),
-        occlusion_parts: Arc::from([]),
-        generator_progress: None,
-        pallet_state: Some(state),
+    let pallet = |address, state, distance| {
+        let x = match state {
+            PalletState::Available => -0.4,
+            PalletState::Dropped => 0.4,
+        };
+        WorldEntitySnapshot {
+            key: WorldEntityKey {
+                address,
+                generation: 1,
+            },
+            kind: WorldEntityKind::Pallet,
+            name: "Pallet".to_string(),
+            position: Vec3 { x, y: 0.0, z: 0.0 },
+            distance,
+            geometry: world_geometry(Vec3 { x, y: 0.0, z: 0.0 }),
+            occlusion_parts: Arc::from([]),
+            generator_progress: None,
+            pallet_state: Some(state),
+        }
     };
     let world = WorldSnapshot {
         sequence: 5,

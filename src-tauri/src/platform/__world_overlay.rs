@@ -38,12 +38,6 @@ struct InstanceData {
     outline_color: [f32; 4],
 }
 
-#[derive(Clone, Copy, Pod, Zeroable)]
-#[repr(C)]
-struct DepthInstanceData {
-    model: [f32; 16],
-}
-
 struct GeometryUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -59,12 +53,16 @@ struct GeometryUpload {
 struct DepthUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    model: wgpu::Buffer,
-    model_bits: [u32; 16],
     index_count: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct DepthSignature {
     source: usize,
     index_source: usize,
     vertex_count: usize,
+    index_count: u32,
+    model_bits: [u32; 16],
 }
 
 pub(super) struct WorldRenderer {
@@ -74,9 +72,11 @@ pub(super) struct WorldRenderer {
     depth_uniform: wgpu::Buffer,
     depth_bind_group: wgpu::BindGroup,
     depth_texture: wgpu::Texture,
+    depth_view: wgpu::TextureView,
     depth_width: u32,
     depth_height: u32,
     depth_uploads: Vec<DepthUpload>,
+    depth_signatures: Vec<DepthSignature>,
     depth_source: std::sync::Arc<[DepthMesh]>,
     fill_uniform: wgpu::Buffer,
     outline_uniform: wgpu::Buffer,
@@ -164,16 +164,21 @@ impl WorldRenderer {
             create_bind_group("a7omic world esp outline bind", &outline_uniform);
         let depth_bind_group = create_bind_group("a7omic world esp depth bind", &depth_uniform);
 
+        let depth_texture = create_depth_texture(device, 1, 1);
+        let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
         Self {
             depth_pipeline,
             fill_pipeline,
             outline_pipeline,
             depth_uniform,
             depth_bind_group,
-            depth_texture: create_depth_texture(device, 1, 1),
+            depth_texture,
+            depth_view,
             depth_width: 1,
             depth_height: 1,
             depth_uploads: Vec::new(),
+            depth_signatures: Vec::new(),
             depth_source: std::sync::Arc::from([]),
             fill_uniform,
             outline_uniform,
@@ -200,9 +205,7 @@ impl WorldRenderer {
         }
         self.prepare_depth(device, scene);
         self.resize_depth(device, width, height);
-        let depth_view = self
-            .depth_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = &self.depth_view;
         let viewport_scale = [2.0 / width.max(1) as f32, 2.0 / height.max(1) as f32];
 
         queue.write_buffer(
@@ -272,7 +275,6 @@ impl WorldRenderer {
         pass.set_bind_group(0, &self.depth_bind_group, &[]);
         for upload in &self.depth_uploads {
             pass.set_vertex_buffer(0, upload.vertices.slice(..));
-            pass.set_vertex_buffer(1, upload.model.slice(..));
             pass.set_index_buffer(upload.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..upload.index_count, 0, 0..1);
         }
@@ -344,32 +346,25 @@ impl WorldRenderer {
     }
 
     fn prepare_depth(&mut self, device: &wgpu::Device, scene: &WorldScene) {
-
         if std::sync::Arc::ptr_eq(&self.depth_source, &scene.depth_meshes) {
             return;
         }
-        let current = scene
+        let mut current = scene
             .depth_meshes
             .iter()
             .filter(|mesh| valid_depth(mesh))
             .collect::<Vec<_>>();
-        let unchanged = current.len() == self.depth_uploads.len()
-            && current.iter().zip(&self.depth_uploads).all(|(mesh, upload)| {
-                depth_signature(mesh) == (
-                    upload.source,
-                    upload.index_source,
-                    upload.vertex_count,
-                    upload.index_count,
-                    upload.model_bits,
-                )
-            });
-        if !unchanged {
-            self.depth_uploads = current.into_iter()
-                .map(|mesh| upload_depth(device, mesh)).collect();
+        current.sort_unstable_by_key(|mesh| depth_signature(mesh));
+        let signatures = current
+            .iter()
+            .map(|mesh| depth_signature(mesh))
+            .collect::<Vec<_>>();
+        if signatures != self.depth_signatures {
+            self.depth_uploads = upload_depth_batches(device, &current);
+            self.depth_signatures = signatures;
         }
         // retaining the immutable snapshot also prevents pointer reuse.
         self.depth_source = std::sync::Arc::clone(&scene.depth_meshes);
-
     }
 
     fn resize_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {
@@ -377,6 +372,9 @@ impl WorldRenderer {
             return;
         }
         self.depth_texture = create_depth_texture(device, width, height);
+        self.depth_view = self
+            .depth_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
         self.depth_width = width;
         self.depth_height = height;
     }

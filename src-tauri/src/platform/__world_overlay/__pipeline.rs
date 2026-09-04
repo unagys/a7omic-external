@@ -2,7 +2,7 @@ use std::mem::size_of;
 
 use crate::shared::frame::MeshVertex;
 
-use super::{__DEPTH_FORMAT, DepthInstanceData, InstanceData};
+use super::{InstanceData, __DEPTH_FORMAT};
 
 pub(super) fn create_depth_pipeline(
     device: &wgpu::Device,
@@ -17,18 +17,15 @@ pub(super) fn create_depth_pipeline(
             module: shader,
             entry_point: Some("vs_depth"),
             compilation_options: Default::default(),
-            buffers: &[
-                wgpu::VertexBufferLayout {
-                    array_stride: size_of::<crate::shared::shared_math::Vec3>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x3,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                },
-                depth_instance_layout(),
-            ],
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: size_of::<crate::shared::shared_math::Vec3>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &[wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: 0,
+                    shader_location: 0,
+                }],
+            }],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
@@ -55,7 +52,6 @@ pub(super) fn create_depth_pipeline(
         cache: None,
     })
 }
-
 pub(super) fn depth_cull_mode() -> Option<wgpu::Face> {
     None
 }
@@ -162,7 +158,11 @@ pub(super) fn depth_state(compare: wgpu::CompareFunction, write: bool) -> wgpu::
     }
 }
 
-pub(super) fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+pub(super) fn create_depth_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("a7omic world esp depth"),
         size: wgpu::Extent3d {
@@ -232,35 +232,6 @@ pub(super) fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
                 format: wgpu::VertexFormat::Float32x4,
                 offset: 80,
                 shader_location: 9,
-            },
-        ],
-    }
-}
-
-pub(super) fn depth_instance_layout() -> wgpu::VertexBufferLayout<'static> {
-    wgpu::VertexBufferLayout {
-        array_stride: size_of::<DepthInstanceData>() as u64,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &[
-            wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32x4,
-                offset: 0,
-                shader_location: 4,
-            },
-            wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32x4,
-                offset: 16,
-                shader_location: 5,
-            },
-            wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32x4,
-                offset: 32,
-                shader_location: 6,
-            },
-            wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32x4,
-                offset: 48,
-                shader_location: 7,
             },
         ],
     }

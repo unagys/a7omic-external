@@ -4,9 +4,9 @@ use std::mem::size_of;
 use wgpu::util::DeviceExt;
 
 use crate::shared::frame::{DepthMesh, MeshVertex, WorldMeshInstance, WorldScene};
-use crate::shared::shared_math::Mat4;
+use crate::shared::shared_math::{Mat4, Vec3};
 
-use super::{DepthInstanceData, DepthUpload, GeometryUpload, InstanceData, SceneUniform};
+use super::{DepthSignature, DepthUpload, GeometryUpload, InstanceData, SceneUniform};
 
 pub(super) fn upload_geometry(
     device: &wgpu::Device,
@@ -35,30 +35,50 @@ pub(super) fn upload_geometry(
     }
 }
 
-pub(super) fn upload_depth(device: &wgpu::Device, mesh: &DepthMesh) -> DepthUpload {
-    let model = gpu_matrix(mesh.model);
+pub(super) fn upload_depth_batches(
+    device: &wgpu::Device,
+    meshes: &[&DepthMesh],
+) -> Vec<DepthUpload> {
+    let mut uploads = Vec::new();
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
 
+    for mesh in meshes {
+        if vertices.len().saturating_add(mesh.vertices.len()) > u32::MAX as usize
+            || indices.len().saturating_add(mesh.indices.len()) > u32::MAX as usize
+        {
+            uploads.push(upload_depth_batch(device, &vertices, &indices));
+            vertices.clear();
+            indices.clear();
+        }
+        let base = vertices.len() as u32;
+        vertices.extend(
+            mesh.vertices
+                .iter()
+                .copied()
+                .map(|vertex| transform_point(mesh.model, vertex)),
+        );
+        indices.extend(mesh.indices.iter().map(|index| base + index));
+    }
+    if !indices.is_empty() {
+        uploads.push(upload_depth_batch(device, &vertices, &indices));
+    }
+    uploads
+}
+
+fn upload_depth_batch(device: &wgpu::Device, vertices: &[Vec3], indices: &[u32]) -> DepthUpload {
     DepthUpload {
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("a7omic world esp depth vertices"),
-            contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
+            contents: bytemuck::cast_slice(vertices),
             usage: wgpu::BufferUsages::VERTEX,
         }),
         indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("a7omic world esp depth indices"),
-            contents: bytemuck::cast_slice(mesh.indices.as_ref()),
+            contents: bytemuck::cast_slice(indices),
             usage: wgpu::BufferUsages::INDEX,
         }),
-        model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic world esp depth model"),
-            contents: bytemuck::bytes_of(&DepthInstanceData { model }),
-            usage: wgpu::BufferUsages::VERTEX,
-        }),
-        model_bits: model.map(f32::to_bits),
-        index_count: mesh.indices.len() as u32,
-        source: ArcPointer::from_depth_vertices(&mesh.vertices),
-        index_source: ArcPointer::from_indices(&mesh.indices),
-        vertex_count: mesh.vertices.len(),
+        index_count: indices.len() as u32,
     }
 }
 
@@ -140,14 +160,31 @@ thread_local! {
     pub(super) static __DEPTH_VALIDATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(super) fn depth_signature(mesh: &DepthMesh) -> (usize, usize, usize, u32, [u32; 16]) {
-    (
-        ArcPointer::from_depth_vertices(&mesh.vertices),
-        ArcPointer::from_indices(&mesh.indices),
-        mesh.vertices.len(),
-        mesh.indices.len() as u32,
-        gpu_matrix(mesh.model).map(f32::to_bits),
-    )
+pub(super) fn depth_signature(mesh: &DepthMesh) -> DepthSignature {
+    DepthSignature {
+        source: ArcPointer::from_depth_vertices(&mesh.vertices),
+        index_source: ArcPointer::from_indices(&mesh.indices),
+        vertex_count: mesh.vertices.len(),
+        index_count: mesh.indices.len() as u32,
+        model_bits: gpu_matrix(mesh.model).map(f32::to_bits),
+    }
+}
+
+fn transform_point(matrix: Mat4, point: Vec3) -> Vec3 {
+    Vec3 {
+        x: point.x * matrix.data[0]
+            + point.y * matrix.data[1]
+            + point.z * matrix.data[2]
+            + matrix.data[3],
+        y: point.x * matrix.data[4]
+            + point.y * matrix.data[5]
+            + point.z * matrix.data[6]
+            + matrix.data[7],
+        z: point.x * matrix.data[8]
+            + point.y * matrix.data[9]
+            + point.z * matrix.data[10]
+            + matrix.data[11],
+    }
 }
 
 pub(super) fn instance_data(instance: &WorldMeshInstance) -> InstanceData {

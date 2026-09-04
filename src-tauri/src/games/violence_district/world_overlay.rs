@@ -22,7 +22,11 @@ mod window;
 #[path = "__window_mesh.rs"]
 mod window_mesh;
 
-use labels::{draw_generator_label, draw_hook_marker, draw_pallet_label, generator_color};
+use labels::{
+    draw_generator_label, draw_hook_marker, draw_pallet_label, generator_color,
+    generator_label_bounds, hook_marker_bounds, pallet_label_bounds, text_label_bounds,
+    window_label_bounds, LabelBounds,
+};
 use projection::{
     entity_exact_ready, geometry_bounds, mesh_model, part_intersects_view, visibility_signature,
 };
@@ -32,6 +36,19 @@ use window_mesh::window_frame_mesh;
 const __GEOMETRY_VIEWPORT_MARGIN: f32 = 160.0;
 const __WORLD_VIEW_MARGIN: f32 = 0.08;
 const __WINDOW_FRAME_BATCH_KEY: u64 = 0x5749_4E44_4F57_3344;
+const __MAX_WORLD_LABELS: usize = 6;
+const __WORLD_LABEL_PADDING: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug)]
+struct WorldLabelCandidate {
+    entity_index: usize,
+    kind: WorldEntityKind,
+    distance: f32,
+    address: usize,
+    generation: u64,
+    bounds: LabelBounds,
+}
+
 fn snapshot_is_visible(world: &WorldSnapshot, now_ms: u64) -> bool {
     world.fresh(now_ms)
 }
@@ -64,8 +81,12 @@ pub(super) fn build_commands(
         return Vec::new();
     }
 
+    let accepted_labels = select_world_labels(world, matrix, bounds, settings);
     let mut commands = Vec::new();
-    for entity in world.entities.iter() {
+    for (entity_index, entity) in world.entities.iter().enumerate() {
+        if !accepted_labels[entity_index] {
+            continue;
+        }
         let Some((label, color)) = style(entity, settings) else {
             continue;
         };
@@ -171,6 +192,151 @@ pub(super) fn build_commands(
         fade_commands(&mut commands[start..], fade);
     }
     commands
+}
+
+fn select_world_labels(
+    world: &WorldSnapshot,
+    matrix: Mat4,
+    bounds: WindowBounds,
+    settings: &ViolenceDistrictVisualSettings,
+) -> Vec<bool> {
+
+    let mut candidates = Vec::new();
+    for (entity_index, entity) in world.entities.iter().enumerate() {
+        let Some((label, _)) = style(entity, settings) else {
+            continue;
+        };
+        if !entity_is_valid(entity) {
+            continue;
+        }
+        let fade = distance_opacity(
+            entity.distance,
+            settings.distance_culling,
+            settings.fade_by_distance,
+        );
+        if fade <= 0.0 {
+            continue;
+        }
+
+        let label_bounds = if matches!(
+            entity.kind,
+            WorldEntityKind::Generator
+                | WorldEntityKind::Pallet
+                | WorldEntityKind::Window
+                | WorldEntityKind::Hook
+        ) {
+            let Some(center) = world_to_screen(
+                entity.position,
+                matrix,
+                bounds.width as f32,
+                bounds.height as f32,
+            ) else {
+                continue;
+            };
+            if center.x < -__GEOMETRY_VIEWPORT_MARGIN
+                || center.x > bounds.width as f32 + __GEOMETRY_VIEWPORT_MARGIN
+                || center.y < -__GEOMETRY_VIEWPORT_MARGIN
+                || center.y > bounds.height as f32 + __GEOMETRY_VIEWPORT_MARGIN
+            {
+                continue;
+            }
+            match entity.kind {
+                WorldEntityKind::Window => window_label_bounds(entity, matrix, bounds),
+                _ => {
+                    let Some((minimum, maximum)) = geometry_bounds(&entity.geometry, matrix, bounds)
+                    else {
+                        continue;
+                    };
+                    match entity.kind {
+                        WorldEntityKind::Generator => {
+                            generator_label_bounds(minimum, maximum, entity, settings)
+                        }
+                        WorldEntityKind::Pallet => pallet_label_bounds(
+                            Vec2 {
+                                x: (minimum.x + maximum.x) * 0.5,
+                                y: minimum.y,
+                            },
+                            entity,
+                            settings,
+                        ),
+                        WorldEntityKind::Hook => hook_marker_bounds(
+                            Vec2 {
+                                x: (minimum.x + maximum.x) * 0.5,
+                                y: minimum.y,
+                            },
+                            entity,
+                            settings,
+                        ),
+                        _ => None,
+                    }
+                }
+            }
+        } else {
+            let Some(position) = world_to_screen(
+                entity.position,
+                matrix,
+                bounds.width as f32,
+                bounds.height as f32,
+            ) else {
+                continue;
+            };
+            if !point_on_screen(position, bounds) {
+                continue;
+            }
+            let mut text = label.to_string();
+            if settings.world_distance {
+                let _ = write!(text, " · {:.0} studs", entity.distance);
+            }
+            text_label_bounds(position, &text, settings.text_size, true)
+        };
+
+        let Some(label_bounds) = label_bounds else {
+            continue;
+        };
+        candidates.push(WorldLabelCandidate {
+            entity_index,
+            kind: entity.kind,
+            distance: entity.distance,
+            address: entity.key.address,
+            generation: entity.key.generation,
+            bounds: label_bounds,
+        });
+    }
+
+    candidates.sort_unstable_by(|left, right| {
+        world_label_priority(left.kind)
+            .cmp(&world_label_priority(right.kind))
+            .then_with(|| left.distance.total_cmp(&right.distance))
+            .then_with(|| left.address.cmp(&right.address))
+            .then_with(|| left.generation.cmp(&right.generation))
+    });
+
+    let mut accepted = vec![false; world.entities.len()];
+    let mut occupied = Vec::with_capacity(__MAX_WORLD_LABELS);
+    for candidate in candidates {
+        if occupied.len() >= __MAX_WORLD_LABELS
+            || occupied.iter().any(|bounds: &LabelBounds| {
+                bounds.overlaps(candidate.bounds, __WORLD_LABEL_PADDING)
+            })
+        {
+            continue;
+        }
+        accepted[candidate.entity_index] = true;
+        occupied.push(candidate.bounds);
+    }
+    accepted
+}
+
+fn world_label_priority(kind: WorldEntityKind) -> u8 {
+
+    match kind {
+        WorldEntityKind::Generator => 0,
+        WorldEntityKind::ExitGate => 1,
+        WorldEntityKind::Hook => 2,
+        WorldEntityKind::Pallet => 3,
+        WorldEntityKind::Hatch => 4,
+        WorldEntityKind::Window => 5,
+    }
 }
 
 struct BatchBuilder {
@@ -377,3 +543,100 @@ fn opacity(value: f32) -> u8 {
 #[cfg(test)]
 #[path = "__world_exact_geometry_tests.rs"]
 mod exact_geometry_tests;
+
+#[cfg(test)]
+mod label_selection_tests {
+    use super::*;
+
+    fn generic_entity(kind: WorldEntityKind, address: usize, x: f32, distance: f32) -> WorldEntitySnapshot {
+
+        WorldEntitySnapshot {
+            key: crate::services::world::WorldEntityKey {
+                address,
+                generation: 1,
+            },
+            kind,
+            name: "WorldObject".to_string(),
+            position: Vec3 { x, y: 0.0, z: 0.0 },
+            distance,
+            geometry: Arc::from([]),
+            occlusion_parts: Arc::from([]),
+            generator_progress: None,
+            pallet_state: None,
+        }
+    }
+
+    fn identity() -> Mat4 {
+
+        let mut matrix = Mat4::default();
+        matrix.data[0] = 1.0;
+        matrix.data[5] = 1.0;
+        matrix.data[10] = 1.0;
+        matrix.data[15] = 1.0;
+        matrix
+    }
+
+    #[test]
+    fn world_labels_keep_objective_priority_order() {
+
+        assert!(world_label_priority(WorldEntityKind::Generator) < world_label_priority(WorldEntityKind::Hook));
+        assert!(world_label_priority(WorldEntityKind::Hook) < world_label_priority(WorldEntityKind::Pallet));
+        assert!(world_label_priority(WorldEntityKind::Pallet) < world_label_priority(WorldEntityKind::Window));
+    }
+
+    #[test]
+    fn world_labels_cap_visible_candidates_and_drop_overlaps() {
+
+        let world = WorldSnapshot {
+            sequence: 1,
+            updated_at_ms: 1_000,
+            entities: Arc::from([
+                generic_entity(WorldEntityKind::Hatch, 1, -0.9, 1.0),
+                generic_entity(WorldEntityKind::Hatch, 2, -0.6, 2.0),
+                generic_entity(WorldEntityKind::Hatch, 3, -0.3, 3.0),
+                generic_entity(WorldEntityKind::Hatch, 4, 0.0, 4.0),
+                generic_entity(WorldEntityKind::Hatch, 5, 0.3, 5.0),
+                generic_entity(WorldEntityKind::Hatch, 6, 0.6, 6.0),
+                generic_entity(WorldEntityKind::Hatch, 7, 0.9, 7.0),
+            ]),
+        };
+        let settings = ViolenceDistrictVisualSettings {
+            hatch: true,
+            ..Default::default()
+        };
+        let accepted = select_world_labels(
+            &world,
+            identity(),
+            WindowBounds {
+                width: 800,
+                height: 500,
+                ..Default::default()
+            },
+            &settings,
+        );
+
+        assert_eq!(accepted.iter().filter(|accepted| **accepted).count(), 6);
+        assert!(accepted[..6].iter().all(|accepted| *accepted));
+        assert!(!accepted[6]);
+
+        let overlap = WorldSnapshot {
+            sequence: 1,
+            updated_at_ms: 1_000,
+            entities: Arc::from([
+                generic_entity(WorldEntityKind::Hatch, 8, 0.0, 1.0),
+                generic_entity(WorldEntityKind::Hatch, 9, 0.01, 2.0),
+            ]),
+        };
+        let accepted = select_world_labels(
+            &overlap,
+            identity(),
+            WindowBounds {
+                width: 800,
+                height: 500,
+                ..Default::default()
+            },
+            &settings,
+        );
+        assert_eq!(accepted.as_slice(), &[true, false]);
+    }
+}

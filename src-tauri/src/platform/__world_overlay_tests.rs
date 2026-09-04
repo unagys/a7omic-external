@@ -1,18 +1,21 @@
 use std::sync::Arc;
 
-use super::{WorldRenderer, depth_cull_mode};
+use super::{depth_cull_mode, WorldRenderer};
 use crate::shared::frame::{DepthMesh, MeshVertex, WorldMeshBatch, WorldMeshInstance, WorldScene};
 use crate::shared::shared_math::{Mat4, Vec3};
 
 #[test]
 fn unchanged_world_depth_does_not_rescan_geometry_per_frame() {
-
     pollster::block_on(async {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await.unwrap();
-        let (device, _) = adapter.request_device(&wgpu::DeviceDescriptor::default())
-            .await.unwrap();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .unwrap();
+        let (device, _) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .unwrap();
         let mut renderer = WorldRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
         let count = 173_469 * 3;
         let mut scene = WorldScene {
@@ -35,19 +38,23 @@ fn unchanged_world_depth_does_not_rescan_geometry_per_frame() {
         }
         let validations = super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get);
 
-        println!("warm depth preparation: {:?}, full rescans: {validations}", started.elapsed());
-        assert_eq!(validations, 0, "immutable map geometry must not be traversed on every presentation");
+        println!(
+            "warm depth preparation: {:?}, full rescans: {validations}",
+            started.elapsed()
+        );
+        assert_eq!(
+            validations, 0,
+            "immutable map geometry must not be traversed on every presentation"
+        );
     });
-
 }
 
 #[test]
 fn replacement_depth_indices_and_transforms_invalidate_the_cache() {
-
     pollster::block_on(async {
         let (device, mut renderer, mut scene) = depth_fixture().await;
         renderer.prepare_depth(&device, &scene);
-        let original_indices = renderer.depth_uploads[0].index_source;
+        let original_indices = renderer.depth_signatures[0].index_source;
         let mut mesh = scene.depth_meshes[0].clone();
         mesh.indices = Arc::from([0, 2, 1]);
         mesh.model = translation(0.25, 0.5, 0.0);
@@ -57,16 +64,39 @@ fn replacement_depth_indices_and_transforms_invalidate_the_cache() {
         renderer.prepare_depth(&device, &scene);
 
         assert_eq!(super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get), 1);
-        assert_ne!(renderer.depth_uploads[0].index_source, original_indices);
-        assert_eq!(renderer.depth_uploads[0].model_bits,
-            super::gpu_matrix(scene.depth_meshes[0].model).map(f32::to_bits));
+        assert_ne!(renderer.depth_signatures[0].index_source, original_indices);
+        assert_eq!(
+            renderer.depth_signatures[0].model_bits,
+            super::gpu_matrix(scene.depth_meshes[0].model).map(f32::to_bits)
+        );
     });
+}
 
+#[test]
+fn world_depth_meshes_share_one_draw_upload() {
+    pollster::block_on(async {
+        let (device, mut renderer, mut scene) = depth_fixture().await;
+        let mut second = scene.depth_meshes[0].clone();
+        second.model = translation(1.0, 0.0, 0.0);
+        scene.depth_meshes = Arc::from([scene.depth_meshes[0].clone(), second]);
+
+        renderer.prepare_depth(&device, &scene);
+
+        assert_eq!(renderer.depth_signatures.len(), 2);
+        assert_eq!(renderer.depth_uploads.len(), 1);
+        assert_eq!(renderer.depth_uploads[0].index_count, 6);
+
+        let signatures = renderer.depth_signatures.clone();
+        scene.depth_meshes =
+            Arc::from([scene.depth_meshes[1].clone(), scene.depth_meshes[0].clone()]);
+        renderer.prepare_depth(&device, &scene);
+
+        assert_eq!(renderer.depth_signatures, signatures);
+    });
 }
 
 #[test]
 fn invalid_replacement_depth_removes_the_previous_upload() {
-
     pollster::block_on(async {
         let (device, mut renderer, mut scene) = depth_fixture().await;
         renderer.prepare_depth(&device, &scene);
@@ -82,12 +112,10 @@ fn invalid_replacement_depth_removes_the_previous_upload() {
         assert!(renderer.depth_uploads.is_empty());
         assert_eq!(super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get), 1);
     });
-
 }
 
 #[test]
 fn clearing_depth_releases_the_retained_snapshot() {
-
     pollster::block_on(async {
         let (device, mut renderer, mut scene) = depth_fixture().await;
         let previous = Arc::downgrade(&scene.depth_meshes);
@@ -100,29 +128,34 @@ fn clearing_depth_releases_the_retained_snapshot() {
         assert!(renderer.depth_uploads.is_empty());
         assert!(previous.upgrade().is_none());
     });
-
 }
 
 async fn depth_fixture() -> (wgpu::Device, WorldRenderer, WorldScene) {
-
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-    let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await.unwrap();
-    let (device, _) = adapter.request_device(&wgpu::DeviceDescriptor::default())
-        .await.unwrap();
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+        .unwrap();
+    let (device, _) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .unwrap();
     let renderer = WorldRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
     let scene = WorldScene {
         generation: 1,
         view_projection: identity(),
         depth_meshes: Arc::from([DepthMesh {
-            vertices: Arc::from([point(0.0, 0.0, 0.5), point(0.5, 0.0, 0.5), point(0.0, 0.5, 0.5)]),
+            vertices: Arc::from([
+                point(0.0, 0.0, 0.5),
+                point(0.5, 0.0, 0.5),
+                point(0.0, 0.5, 0.5),
+            ]),
             indices: Arc::from([0, 1, 2]),
             model: identity(),
         }]),
         batches: Arc::from([]),
     };
     (device, renderer, scene)
-
 }
 
 #[test]

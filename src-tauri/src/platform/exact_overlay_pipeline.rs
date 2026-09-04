@@ -26,10 +26,7 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
     });
     let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("a7omic exact depth layout"),
-        entries: &[
-            uniform_entry(0, wgpu::ShaderStages::VERTEX),
-            uniform_entry(1, wgpu::ShaderStages::VERTEX),
-        ],
+        entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
     });
     let target_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("a7omic exact target layout"),
@@ -99,7 +96,8 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         wgpu::CompareFunction::Less,
         wgpu::Face::Back,
         wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-        false, Some("fs_skin"),
+        false,
+        Some("fs_skin"),
         "a7omic exact occluded target pipeline",
     );
     let target_outline = target_pipeline(
@@ -110,7 +108,8 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         wgpu::CompareFunction::Always,
         wgpu::Face::Back,
         wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-        false, Some("fs_skin"),
+        false,
+        Some("fs_skin"),
         "a7omic exact silhouette outline pipeline",
     );
     let target_cutout = target_pipeline(
@@ -121,7 +120,8 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         wgpu::CompareFunction::Always,
         wgpu::Face::Back,
         wgpu::BlendState::REPLACE,
-        false, Some("fs_skin"),
+        false,
+        Some("fs_skin"),
         "a7omic exact silhouette cutout pipeline",
     );
     let world_depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -143,14 +143,28 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         push_constant_ranges: &[],
     });
     let silhouette_depth = target_pipeline(
-        device, color_format, &shader, &target_pipeline_layout,
-        wgpu::CompareFunction::GreaterEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
-        true, None, "a7omic silhouette front depth",
+        device,
+        color_format,
+        &shader,
+        &target_pipeline_layout,
+        wgpu::CompareFunction::GreaterEqual,
+        wgpu::Face::Back,
+        wgpu::BlendState::REPLACE,
+        true,
+        None,
+        "a7omic silhouette front depth",
     );
     let silhouette_fill = target_pipeline(
-        device, color_format, &shader, &silhouette_layout,
-        wgpu::CompareFunction::GreaterEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
-        false, Some("fs_silhouette"), "a7omic silhouette occluded fill",
+        device,
+        color_format,
+        &shader,
+        &silhouette_layout,
+        wgpu::CompareFunction::GreaterEqual,
+        wgpu::Face::Back,
+        wgpu::BlendState::REPLACE,
+        false,
+        Some("fs_silhouette"),
+        "a7omic silhouette occluded fill",
     );
 
     PipelineState {

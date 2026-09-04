@@ -51,6 +51,45 @@ fn local_actor_has_a_fresh_generation_without_entering_the_esp_roster() {
 }
 
 #[test]
+fn local_actor_keeps_team_only_across_the_same_character_generation() {
+    let mut service = PlayerService::default();
+    let mut killer = player(10, 100);
+    killer.team_name = Some("Killer".into());
+    service.commit_local(Some(killer), 1_000);
+    let initial = service.local().unwrap();
+
+    service.commit_local(Some(player(10, 100)), 1_010);
+    let refreshed = service.local().unwrap();
+    assert_eq!(refreshed.key, initial.key);
+    assert_eq!(refreshed.team_name.as_deref(), Some("Killer"));
+
+    let mut reassigned = player(10, 100);
+    reassigned.team_name = Some("Survivors".into());
+    service.commit_local(Some(reassigned), 1_015);
+    let reassigned = service.local().unwrap();
+    assert_eq!(reassigned.key, refreshed.key);
+    assert_eq!(reassigned.team_name.as_deref(), Some("Survivors"));
+
+    service.commit_local(Some(player(10, 200)), 1_020);
+    let respawned = service.local().unwrap();
+    assert_ne!(respawned.key, reassigned.key);
+    assert_eq!(respawned.team_name, None);
+
+    let mut replacement = player(20, 200);
+    replacement.team_name = Some("Survivors".into());
+    service.commit_local(Some(replacement), 1_030);
+    let replaced = service.local().unwrap();
+    assert_ne!(replaced.key, respawned.key);
+    assert_eq!(replaced.team_name.as_deref(), Some("Survivors"));
+
+    service.commit_local(None, 1_040);
+    service.commit_local(Some(player(20, 200)), 1_050);
+    let rejoined = service.local().unwrap();
+    assert_ne!(rejoined.key, replaced.key);
+    assert_eq!(rejoined.team_name, None);
+}
+
+#[test]
 fn local_motion_updates_the_shared_pose_without_rediscovering_the_roster() {
     let mut service = PlayerService::default();
     service.commit_local(Some(player(10, 100)), 1_000);

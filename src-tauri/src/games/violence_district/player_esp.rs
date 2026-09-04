@@ -24,6 +24,8 @@ mod __player_identity;
 mod __player_esp_tests;
 
 const __PLAYER_MAX_AGE_MS: u64 = 1_000;
+const __MAX_PLAYER_MARKERS: usize = 8;
+const __MAX_PLAYER_LABELS: usize = 5;
 const __HEALTH_COLOR: [u8; 4] = [53, 215, 179, 255];
 const __SURVIVOR_ARC_START: f32 = -1.134_464;
 const __SURVIVOR_ARC_END: f32 = 1.134_464;
@@ -72,7 +74,20 @@ pub(super) fn build_frame(
         return frame;
     }
 
-    for player in roster.players.iter() {
+    let mut players = roster.players.iter().collect::<Vec<_>>();
+
+    players.sort_by(|left, right| {
+        player_priority(left)
+            .cmp(&player_priority(right))
+            .then_with(|| left.distance.total_cmp(&right.distance))
+            .then_with(|| {
+                (left.key.player_address, left.key.generation)
+                    .cmp(&(right.key.player_address, right.key.generation))
+            })
+    });
+    let mut facing_drawn = false;
+
+    for (index, player) in players.into_iter().take(__MAX_PLAYER_MARKERS).enumerate() {
         let fade = distance_opacity(
             player.distance,
             player_limit(settings),
@@ -82,7 +97,22 @@ pub(super) fn build_frame(
             continue;
         }
         let start = frame.commands.len();
-        draw_player(&mut frame, player, roster, matrix, bounds, settings);
+        let draw_facing = settings.facing_direction
+            && !facing_drawn
+            && detect_player_role(player) == ViolenceDistrictRole::Killer;
+
+        draw_player(
+            &mut frame,
+            player,
+            roster,
+            matrix,
+            bounds,
+            settings,
+            settings.tracer && index == 0,
+            draw_facing,
+            index < __MAX_PLAYER_LABELS,
+        );
+        facing_drawn |= draw_facing;
         fade_commands(&mut frame.commands[start..], fade * alpha);
     }
     frame
@@ -95,6 +125,9 @@ fn draw_player(
     matrix: Mat4,
     bounds: WindowBounds,
     settings: &ViolenceDistrictVisualSettings,
+    draw_tracer: bool,
+    draw_facing: bool,
+    draw_label: bool,
 ) {
     if player.key.player_address == 0
         || player.character_address == 0
@@ -126,7 +159,7 @@ fn draw_player(
     if !enabled {
         return;
     }
-    if detected_role == ViolenceDistrictRole::Killer && settings.facing_direction {
+    if detected_role == ViolenceDistrictRole::Killer && draw_facing {
         __facing_direction::draw(frame, player, matrix, bounds);
     }
 
@@ -176,7 +209,7 @@ fn draw_player(
             settings.skeleton_thickness,
         );
     }
-    if settings.tracer {
+    if draw_tracer {
         frame.commands.push(DrawCommand::Line {
             start: Vec2 {
                 x: bounds.width as f32 * 0.5,
@@ -203,16 +236,27 @@ fn draw_player(
             }
         }
     }
-    draw_labels(
-        frame,
-        player,
-        detected_role,
-        min,
-        max,
-        health,
-        health_color,
-        settings,
-    );
+    if draw_label {
+        draw_labels(
+            frame,
+            player,
+            detected_role,
+            min,
+            max,
+            health,
+            health_color,
+            settings,
+        );
+    }
+}
+
+fn player_priority(player: &PlayerSnapshot) -> u8 {
+    match detect_player_role(player) {
+        ViolenceDistrictRole::Killer => 0,
+        ViolenceDistrictRole::Survivor if player.life_state == PlayerLifeState::Downed => 1,
+        ViolenceDistrictRole::Survivor => 2,
+        ViolenceDistrictRole::Unknown => 3,
+    }
 }
 
 fn draw_survivor_reference(
