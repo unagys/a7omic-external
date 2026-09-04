@@ -180,10 +180,12 @@ impl PresentationWorker {
                         latest = worker_mailbox.wait();
                         deadline = Instant::now();
                     }
+                    let mut did_present = false;
                     if let Some(queued) = latest.as_ref() {
                         let render_started = Instant::now();
                         match renderer.render(&queued.frame) {
                             Ok(receipt) => {
+                                did_present = receipt.presented;
                                 metrics.record_lane(
                                     RuntimeLane::Render,
                                     render_started.elapsed(),
@@ -235,7 +237,7 @@ impl PresentationWorker {
                             }
                         }
                     }
-                    if latest.is_some() {
+                    if should_wait_after_render(latest.is_some(), did_present) {
                         wait_for_next_tick(timer.as_ref(), &mut deadline, interval);
                     }
                 }
@@ -331,6 +333,10 @@ fn should_mark_surface_ready(
     did_present: bool,
 ) -> bool {
     did_present && expected_size.is_none_or(|expected| expected == frame_size)
+}
+
+fn should_wait_after_render(has_frame: bool, did_present: bool) -> bool {
+    has_frame && !did_present
 }
 
 impl Drop for PresentationWorker {

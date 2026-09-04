@@ -289,6 +289,10 @@ impl WorldRenderer {
     }
 
     fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &WorldScene) -> bool {
+        if self.generation == Some(scene.generation) {
+            return !self.geometry.is_empty();
+        }
+
         let generation_changed = self.generation != Some(scene.generation);
         let mut active = generation_changed.then(|| HashSet::with_capacity(scene.batches.len()));
         let mut has_geometry = false;

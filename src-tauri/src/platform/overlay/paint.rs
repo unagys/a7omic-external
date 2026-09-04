@@ -230,7 +230,35 @@ fn color32(color: [u8; 4]) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::preferred_present_mode;
+    use super::{paint_signature, preferred_present_mode};
+
+    #[test]
+    fn identical_draw_commands_reuse_the_prepared_frame() {
+
+        let mut frame = crate::shared::frame::RenderFrame {
+            width: 1920,
+            height: 1080,
+            commands: vec![crate::shared::frame::DrawCommand::Line {
+                start: crate::shared::shared_math::Vec2 { x: 10.0, y: 20.0 },
+                end: crate::shared::shared_math::Vec2 { x: 30.0, y: 40.0 },
+                color: [255, 255, 255, 255],
+                thickness: 1.0,
+            }],
+            exact_scene: None,
+            world_scene: None,
+        };
+        let original = paint_signature(&frame);
+
+        assert_eq!(paint_signature(&frame), original);
+
+        let crate::shared::frame::DrawCommand::Line { end, .. } = &mut frame.commands[0] else {
+            unreachable!();
+        };
+        end.x = 31.0;
+
+        assert_ne!(paint_signature(&frame), original);
+
+    }
 
     #[test]
     fn shared_straight_alpha_colors_are_premultiplied_before_painting() {
@@ -244,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn overlay_prefers_mailbox_present_without_fifo_backpressure() {
+    fn overlay_prefers_immediate_present_without_swapchain_backpressure() {
         let available = [
             wgpu::PresentMode::Fifo,
             wgpu::PresentMode::Immediate,
@@ -253,7 +281,7 @@ mod tests {
 
         assert_eq!(
             preferred_present_mode(&available),
-            wgpu::PresentMode::Mailbox
+            wgpu::PresentMode::Immediate
         );
     }
 

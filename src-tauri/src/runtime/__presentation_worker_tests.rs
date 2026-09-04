@@ -74,3 +74,12 @@ fn resized_surface_waits_for_a_matching_present() {
         true,
     ));
 }
+
+#[test]
+fn successful_present_does_not_add_a_second_display_wait() {
+
+    assert!(!should_wait_after_render(true, true));
+    assert!(should_wait_after_render(true, false));
+    assert!(!should_wait_after_render(false, false));
+
+}
