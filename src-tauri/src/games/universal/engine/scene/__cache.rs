@@ -57,11 +57,6 @@ impl ExactSceneCache {
                 .keys()
                 .filter(|name| body_part(name))
                 .count();
-            let expected_parts = player
-                .part_addresses
-                .keys()
-                .filter(|name| avatar_part(name))
-                .count();
             let mut rendered_body_parts = 0;
             let mut rendered_parts = 0;
             let mut player_meshes = Vec::new();
@@ -111,10 +106,7 @@ impl ExactSceneCache {
                 mesh_parts += 1;
                 player_meshes.push(mesh);
             }
-            if expected_body_parts > 0
-                && rendered_body_parts == expected_body_parts
-                && rendered_parts == expected_parts
-            {
+            if avatar_ready(expected_body_parts, rendered_body_parts, rendered_parts) {
                 if let Some((color, style)) = outline_colors.and_then(|colors| {
                     colors
                         .iter()
@@ -283,5 +275,32 @@ impl ExactSceneCache {
         self.depth = depth_mesh(geometry)
             .map(|mesh| Arc::from([mesh]))
             .unwrap_or_else(|| Arc::from([]));
+    }
+}
+
+fn avatar_ready(
+    expected_body_parts: usize,
+    rendered_body_parts: usize,
+    rendered_parts: usize,
+) -> bool {
+    expected_body_parts > 0
+        && rendered_body_parts == expected_body_parts
+        && rendered_parts >= rendered_body_parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::avatar_ready;
+
+    #[test]
+    fn complete_body_renders_while_optional_accessories_are_still_loading() {
+        assert!(avatar_ready(15, 15, 15));
+        assert!(avatar_ready(15, 15, 17));
+    }
+
+    #[test]
+    fn incomplete_body_never_becomes_a_boxy_partial_avatar() {
+        assert!(!avatar_ready(15, 14, 20));
+        assert!(!avatar_ready(0, 0, 2));
     }
 }
