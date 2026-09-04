@@ -28,6 +28,7 @@ pub(super) enum Issue {
     },
     Progress(ReadError),
     SkillCheck(ReadError),
+    GatePower(WorldEntityKey),
 }
 
 impl std::fmt::Display for Issue {
@@ -42,6 +43,11 @@ impl std::fmt::Display for Issue {
             } => write!(formatter, "{action:?} prompt {address:#x}: {error}"),
             Self::Progress(error) => write!(formatter, "action progress: {error}"),
             Self::SkillCheck(error) => write!(formatter, "skill-check visibility: {error}"),
+            Self::GatePower(key) => write!(
+                formatter,
+                "exit gate {:#x}: power state unavailable; no verified power signal",
+                key.address
+            ),
         }
     }
 }
@@ -249,6 +255,12 @@ impl ActionObserver {
                         issues.push(Issue::SkillCheck(error));
                     }
                     let gates = __gate_power::read(&process, &gates);
+                    issues.extend(
+                        gates
+                            .iter()
+                            .filter(|gate| gate.powered.is_none())
+                            .map(|gate| Issue::GatePower(gate.key)),
+                    );
                     if !current(&process, &request) {
                         continue;
                     }

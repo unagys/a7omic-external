@@ -124,6 +124,9 @@ impl ActionRuntime {
         let issues = sample.map_or(&[][..], |sample| sample.issues.as_ref());
         let relevant = issues.iter().filter(|issue| match issue {
             Issue::Prompt { action, .. } => action.enabled(settings),
+            Issue::GatePower(_) => {
+                settings.alerts.exit_gates_powered || Action::Gate.enabled(settings)
+            }
             _ => read_prompts,
         });
         if !self.read_issues.iter().eq(relevant.clone()) {

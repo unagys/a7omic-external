@@ -1481,6 +1481,47 @@ fn only_relevant_read_issues_refresh_the_cached_action_error() {
 }
 
 #[test]
+fn gate_power_errors_follow_enabled_consumers_and_clear_after_recovery() {
+    let now = Instant::now();
+    let (_, mut settings, local, _, _) = fixture(now);
+    let mut observation = sample(&local, &[], now);
+    observation.issues = Arc::from([Issue::GatePower(WorldEntityKey {
+        address: 0x6000,
+        generation: 1,
+    })]);
+    let mut runtime = ActionRuntime::default();
+
+    settings.alerts.exit_gates_powered = false;
+    settings.world.auto_open_exit_gate = false;
+    assert!(
+        runtime
+            .update_issues(Some(&observation), &settings, true)
+            .is_none()
+    );
+    settings.alerts.exit_gates_powered = true;
+    let error = runtime
+        .update_issues(Some(&observation), &settings, false)
+        .unwrap();
+    assert!(error.contains("exit gate 0x6000: power state unavailable"));
+
+    settings.alerts.exit_gates_powered = false;
+    settings.world.auto_open_exit_gate = true;
+    assert!(
+        runtime
+            .update_issues(Some(&observation), &settings, true)
+            .is_some()
+    );
+
+    observation.issues = Arc::from([]);
+    assert!(
+        runtime
+            .update_issues(Some(&observation), &settings, false)
+            .is_none()
+    );
+    assert!(runtime.read_issues.is_empty());
+}
+
+#[test]
 fn a_broken_pallet_prompt_does_not_erase_a_valid_self_heal_offer() {
     use super::super::__action_prompt::ReadError;
 
