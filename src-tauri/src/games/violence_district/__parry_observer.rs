@@ -230,6 +230,22 @@ impl ParryObserver {
     }
 }
 
+#[cfg(test)]
+impl ParryObserver {
+    pub(super) fn stopped_for_test() -> Self {
+
+        let thread = thread::spawn(|| {});
+        while !thread.is_finished() {
+            thread::yield_now();
+        }
+        Self {
+            mailbox: Arc::new(AnimationMailbox::default()),
+            running: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+        }
+    }
+}
+
 impl Drop for ParryObserver {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Release);

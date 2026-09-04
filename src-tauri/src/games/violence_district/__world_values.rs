@@ -204,12 +204,18 @@ pub(super) fn read_generator_progress(
     process: &dyn ProcessIo,
     generator: Instance<'_>,
 ) -> Option<GeneratorProgress> {
-    if let Some(current) = generator
-        .typed_attributes()
-        .ok()
-        .flatten()
+    let typed = generator.typed_attributes().ok().flatten();
+    let current = typed
+        .as_ref()
         .and_then(|attributes| attributes.number("RepairProgress"))
-        .filter(|value| value.is_finite() && (0.0..=100.0).contains(value))
+        .or_else(|| {
+            typed
+                .is_none()
+                .then(|| generator.attribute_number("RepairProgress").ok().flatten())
+                .flatten()
+        })
+        .filter(|value| value.is_finite() && (0.0..=100.0).contains(value));
+    if let Some(current) = current
     {
         return Some(GeneratorProgress {
             current: current as f32,

@@ -86,6 +86,20 @@ fn unreadable_prompts_do_not_invent_action_bindings() {
 }
 
 #[test]
+fn source_space_actions_use_the_direct_external_fallback() {
+    let settings = ViolenceDistrictSettings::default();
+    for action in [Action::Pallet, Action::Carry, Action::Hook] {
+        let mut offered = offer(action);
+        offered.source = true;
+
+        let binding = action.resolve_binding(&settings, offered);
+
+        assert_eq!((binding.key, binding.mode), (0x20, Mode::Press));
+        assert_eq!(action.check_binding(&settings, offered), Ok(binding));
+    }
+}
+
+#[test]
 fn readable_prompt_or_user_binding_supplies_the_exact_input() {
     let mut settings = ViolenceDistrictSettings::default();
     let mut prompt = offer(Action::Repair);

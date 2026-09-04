@@ -34,8 +34,7 @@ impl Reader {
             self.player = request.player;
             self.character = request.character;
             self.mapping = GeneratorSkillCheckMapping::default();
-            self.active = false;
-            self.check = 0;
+            self.clear_active_check();
             self.last_discovery = None;
         }
         if !current_character(process, self.player, self.character) {
@@ -72,8 +71,7 @@ impl Reader {
             self.active = active;
             self.check = check;
         } else {
-            self.active = false;
-            self.check = 0;
+            self.clear_active_check();
         }
         GeneratorSkillCheckObservation {
             player: self.player,
@@ -95,8 +93,7 @@ impl Reader {
     fn unavailable(&mut self) -> GeneratorSkillCheckObservation {
         self.mapping = GeneratorSkillCheckMapping::default();
         self.last_discovery = None;
-        self.active = false;
-        self.check = 0;
+        self.clear_active_check();
         GeneratorSkillCheckObservation {
             player: self.player,
             character: self.character,
@@ -104,5 +101,12 @@ impl Reader {
             generation: self.generation,
             ..Default::default()
         }
+    }
+
+    fn clear_active_check(&mut self) {
+
+        self.active = false;
+        self.check = 0;
+
     }
 }

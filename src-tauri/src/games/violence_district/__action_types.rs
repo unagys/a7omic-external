@@ -143,6 +143,14 @@ impl Action {
         if binding.mode == ViolenceDistrictInputMode::Prompt {
             binding.mode = offer.mode.unwrap_or(ViolenceDistrictInputMode::Prompt);
         }
+        if offer.source && matches!(self, Self::Pallet | Self::Carry | Self::Hook) {
+            if binding.key == 0 {
+                binding.key = 0x20;
+            }
+            if binding.mode == ViolenceDistrictInputMode::Prompt {
+                binding.mode = ViolenceDistrictInputMode::Press;
+            }
+        }
         if self == Self::Lunge && binding.mode == ViolenceDistrictInputMode::Hold {
             binding.mode = ViolenceDistrictInputMode::Timed;
         }

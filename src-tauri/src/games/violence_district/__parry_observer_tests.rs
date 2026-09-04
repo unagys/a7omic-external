@@ -257,6 +257,54 @@ fn exact_attack_named_candidates_still_exclude_recorded_idle_and_hold_assets() {
 }
 
 #[test]
+fn a_stale_read_gap_rearms_the_same_attack_track_with_a_new_generation() {
+
+    let track = AnimationSample {
+        address: 0x1000,
+        node: 0x2000,
+        animation: 0x3000,
+        id: 139369275981139,
+        playing: true,
+        looped: false,
+        time_position: 0.02,
+        speed: 1.0,
+        named_attack: false,
+    };
+    let player = PlayerKey {
+        player_address: 0x4000,
+        generation: 1,
+    };
+    let mut states = HashMap::new();
+    let mut generation = 0;
+    let start = Instant::now();
+    let first = sample_tracks(
+        &[track],
+        &mut states,
+        &mut generation,
+        player,
+        0x5000,
+        start,
+    )
+    .expect("the first sample must start the attack track");
+
+    // the worker clears this state after a failed or over-age read.
+    states.clear();
+    let resumed = sample_tracks(
+        &[AnimationSample {
+            time_position: 0.08,
+            ..track
+        }],
+        &mut states,
+        &mut generation,
+        player,
+        0x5000,
+        start + Duration::from_millis(30),
+    )
+    .expect("the same attack must re-arm after stale state is cleared");
+    assert!(resumed.animation.started_generation > first.animation.started_generation);
+}
+
+#[test]
 fn parry_sample_age_includes_the_read_span_and_rejects_future_times() {
     let now = Instant::now();
     let mut observation = AnimationObservation {

@@ -168,7 +168,11 @@ fn enrich_players(
         player.life_state = if self::player_role::detect_player_role(player)
             == self::player_role::ViolenceDistrictRole::Survivor
         {
-            match self::status_reader::read_survivor_state(process, player.character_address) {
+            match self::status_reader::read_survivor_state(
+                process,
+                player.character_address,
+                health,
+            ) {
                 self::player_state::ViolenceDistrictPlayerState::Alive => PlayerLifeState::Alive,
                 self::player_state::ViolenceDistrictPlayerState::Injured => {
                     PlayerLifeState::Injured

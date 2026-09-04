@@ -11,6 +11,8 @@ pub(crate) enum ViolenceDistrictPlayerState {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ViolenceDistrictStateEvidence {
+    pub health: Option<f32>,
+    pub max_health: Option<f32>,
     pub knocked: Option<bool>,
     pub hook_progress_depleting: Option<bool>,
     pub hooked_progress: Option<f64>,
@@ -28,7 +30,38 @@ pub(crate) fn detect_state(evidence: ViolenceDistrictStateEvidence) -> ViolenceD
         return ViolenceDistrictPlayerState::Downed;
     }
 
-    ViolenceDistrictPlayerState::Unknown
+    let (Some(false), Some(false), Some(hooked_progress), Some(remaining_carry_time)) = (
+        evidence.knocked,
+        evidence.hook_progress_depleting,
+        evidence.hooked_progress,
+        evidence.remaining_carry_time,
+    ) else {
+        return ViolenceDistrictPlayerState::Unknown;
+    };
+    if !hooked_progress.is_finite()
+        || !remaining_carry_time.is_finite()
+        || hooked_progress > 0.0
+        || remaining_carry_time > 0.0
+    {
+        return ViolenceDistrictPlayerState::Unknown;
+    }
+
+    let (Some(health), Some(max_health)) = (evidence.health, evidence.max_health) else {
+        return ViolenceDistrictPlayerState::Unknown;
+    };
+    if !health.is_finite()
+        || !max_health.is_finite()
+        || health <= 0.0
+        || max_health <= 0.0
+        || health > max_health
+    {
+        return ViolenceDistrictPlayerState::Unknown;
+    }
+    if health < max_health {
+        return ViolenceDistrictPlayerState::Injured;
+    }
+
+    ViolenceDistrictPlayerState::Alive
 }
 
 fn positive(value: Option<f64>) -> bool {
@@ -41,6 +74,8 @@ mod tests {
 
     fn survivor() -> ViolenceDistrictStateEvidence {
         ViolenceDistrictStateEvidence {
+            health: Some(100.0),
+            max_health: Some(100.0),
             knocked: Some(false),
             hook_progress_depleting: Some(false),
             hooked_progress: Some(0.0),
@@ -49,11 +84,15 @@ mod tests {
     }
 
     #[test]
-    fn resolves_only_positive_live_status_signals_in_precedence_order() {
+    fn resolves_status_and_health_in_precedence_order() {
         assert_eq!(
             detect_state(survivor()),
-            ViolenceDistrictPlayerState::Unknown
+            ViolenceDistrictPlayerState::Alive
         );
+
+        let mut injured = survivor();
+        injured.health = Some(60.0);
+        assert_eq!(detect_state(injured), ViolenceDistrictPlayerState::Injured);
 
         let mut downed = survivor();
         downed.knocked = Some(true);
@@ -82,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn positive_signals_survive_missing_flags_without_inventing_standing_state() {
+    fn unreadable_or_invalid_evidence_fails_closed() {
         let mut missing_signal = survivor();
         missing_signal.remaining_carry_time = None;
         assert_eq!(
@@ -111,8 +150,10 @@ mod tests {
             ViolenceDistrictPlayerState::Unknown
         );
 
+        let mut invalid_health = survivor();
+        invalid_health.health = Some(f32::NAN);
         assert_eq!(
-            detect_state(survivor()),
+            detect_state(invalid_health),
             ViolenceDistrictPlayerState::Unknown
         );
     }

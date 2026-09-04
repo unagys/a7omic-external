@@ -305,6 +305,30 @@ fn an_unknown_character_read_rearms_a_reused_check_instance() {
     }
 }
 
+#[test]
+fn an_unreliable_rotation_gap_rearms_a_reused_check_instance() {
+    let (memory, request, candidate) = reader_fixture();
+    let mut reader = Reader::new(Instant::now());
+    let first = reader.read(&memory, request);
+    assert!(first.active && first.mapped);
+
+    let changing = ChangingRotation {
+        memory,
+        address: candidate.line + offsets::gui_object::ROTATION,
+        values: vec![170.0, 171.0, 172.0, 173.0, 174.0, 175.0],
+        reads: AtomicUsize::new(0),
+    };
+    let unreliable = reader.read(&changing, request);
+    assert!(!unreliable.active);
+    assert!(!unreliable.mapped);
+    assert!(unreliable.observed_at.is_some());
+    assert_eq!(unreliable.generation, first.generation);
+
+    let recovered = reader.read(&changing.memory, request);
+    assert!(recovered.active && recovered.mapped);
+    assert_eq!(recovered.generation, first.generation + 1);
+}
+
 struct LostCharacter<'a> {
     memory: &'a Memory,
     field: usize,
