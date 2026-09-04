@@ -271,7 +271,10 @@ pub(super) fn after_prepare(context: AfterPrepare<'_>) -> PrepareResult {
         return PrepareResult::Idle;
     }
     if active_game.is_none() {
-        let created = crate::games::registry::create_default().and_then(|mut game| {
+        let profile = state.read(|current| {
+            crate::games::registry::profile_for_identity(current.target_universe_id)
+        });
+        let created = crate::games::registry::create(profile).and_then(|mut game| {
             game.activate()?;
             Ok(game)
         });

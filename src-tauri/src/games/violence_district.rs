@@ -102,6 +102,8 @@ use self::visuals::ViolenceDistrictVisuals;
 use self::world_observer::WorldObserver;
 use super::universal::engine::scene::ExactSceneCache;
 
+pub(crate) const __UNIVERSE_ID: u64 = 6_739_698_191;
+
 const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 const __PARRY_PLAYER_MAX_AGE: Duration = Duration::from_millis(100);
 const __PARRY_VIEW_MAX_AGE: Duration = Duration::from_millis(50);
