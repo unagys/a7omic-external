@@ -1364,4 +1364,88 @@ describe("Violence District V2 structure", () => {
 
   });
 
+  it("shows one compact runtime receipt on settings", () => {
+
+    const snapshot = {
+
+      state: {
+
+        connection: "attached",
+        profile_error: null,
+        profile_note: "Actions: Holding the current action input",
+        profile_status: "active",
+        selected_game: "violence_district",
+        settings: { violence_district: structuredClone(__violence_district_defaults) },
+        target_identity_verified: true,
+        target_version: "version-test",
+
+      },
+
+    };
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      update: vi.fn(),
+
+    } as unknown as settings_store;
+
+    render(<__ViolenceDistrict page="vd_settings" store={store} />);
+
+    expect(screen.getByText("Active · Attached · Verified · version-test · Actions: Holding the current action input", { exact: true })).toHaveAttribute("role", "status");
+
+  });
+
+  it("keeps automation switches inert until the target and profile are verified", () => {
+
+    __bridge.mode = "native";
+    let snapshot = {
+
+      state: {
+
+        connection: "searching" as app_state["connection"],
+        profile_error: null,
+        profile_status: "idle" as app_state["profile_status"],
+        selected_game: null as app_state["selected_game"],
+        settings: { violence_district: structuredClone(__violence_district_defaults) },
+        target_identity_verified: false,
+
+      },
+
+    };
+    const update = vi.fn();
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      update,
+
+    } as unknown as settings_store;
+    const view = render(<__ViolenceDistrict page="vd_world" store={store} />);
+    const auto_generator = screen.getByRole("switch", { name: "Violence District Auto Generator" });
+
+    expect(auto_generator).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Violence District Generator Range" })).toBeEnabled();
+    expect(screen.getByText("Select Violence District to run these actions · Waiting for an attached, verified Violence District runtime", { exact: true })).toHaveAttribute("role", "status");
+    fireEvent.click(auto_generator);
+    expect(update).not.toHaveBeenCalled();
+
+    snapshot = {
+
+      state: {
+
+        ...snapshot.state,
+        connection: "attached",
+        profile_status: "active",
+        selected_game: "violence_district",
+        target_identity_verified: true,
+
+      },
+
+    };
+    view.rerender(<__ViolenceDistrict page="vd_world" store={store} />);
+    expect(screen.getByRole("switch", { name: "Violence District Auto Generator" })).toBeEnabled();
+
+  });
+
 });

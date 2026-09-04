@@ -21,6 +21,7 @@ import { __violence_district_defaults, type settings_store, type violence_distri
 import { __vd_binding_defaults, type vd_action, type vd_binding } from "../lib/__vd_bindings";
 import { __VdBindings } from "./__vd_bindings";
 import { __VdConfigs } from "./__vd_configs";
+import { __VdRuntimeStatus } from "./__vd_runtime_status";
 
 export type violence_district_page =
   | "vd_combat"
@@ -182,6 +183,8 @@ type toggle_row_props = {
   label: string;
   note?: string;
   on_change: (checked: boolean) => void;
+  runtime_required?: boolean;
+  runtime_ready?: boolean;
 
 };
 
@@ -249,13 +252,16 @@ type button_row_props = {
 
 };
 
-function __ToggleRow({ checked, disabled = false, label, note, on_change }: toggle_row_props) {
+function __ToggleRow({ checked, disabled = false, label, note, on_change, runtime_ready = true, runtime_required = false }: toggle_row_props) {
+
+  const __runtime_unavailable = runtime_required && !runtime_ready;
+  const __disabled           = disabled || __runtime_unavailable;
 
   return (
 
     <__Row {...(note ? { description: note } : {})} label={label}>
       <div className="flex items-center gap-3">
-        <__Toggle checked={checked} disabled={disabled} label={`Violence District ${label}`} on_change={disabled ? () => undefined : on_change} />
+        <__Toggle checked={checked} disabled={__disabled} label={`Violence District ${label}`} on_change={__disabled ? () => undefined : on_change} />
       </div>
     </__Row>
 
@@ -394,6 +400,14 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
     store?.get_snapshot ?? __empty_snapshot,
     store?.get_snapshot ?? __empty_snapshot,
   );
+  const __runtime_ready          = get_runtime_mode() === "template" || Boolean(
+    __snapshot?.state
+      && __snapshot.state.connection === "attached"
+      && __snapshot.state.profile_status === "active"
+      && __snapshot.state.selected_game === "violence_district"
+      && __snapshot.state.target_identity_verified
+      && !__snapshot.state.profile_error,
+  );
   const __visuals                = __snapshot?.state?.settings.violence_district.visuals;
   const __alerts                 = __snapshot?.state?.settings.violence_district.alerts;
   const __combat                 = __snapshot?.state?.settings.violence_district.combat;
@@ -407,6 +421,9 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
       ? `Profile error: ${__profile_error}${__profile_note && __profile_note !== __profile_error ? ` | ${__profile_note}` : ""}`
       : __profile_note || "Waiting for native action status"
     : "Select Violence District to run these actions";
+  const __action_status           = !__runtime_ready && get_runtime_mode() !== "template"
+    ? `${__action_note} · Waiting for an attached, verified Violence District runtime`
+    : __action_note;
   const __application            = __snapshot?.state?.settings.application;
   const __auto_sprint            = __player?.auto_sprint ?? settings.auto_sprint;
   const __no_fall_damage         = __player?.no_fall_damage ?? settings.no_fall_damage;
@@ -628,7 +645,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
       <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="combat">
         <__SettingsGroup label="Auto Parry">
           <__Card>
-            <__ToggleRow checked={__combat?.auto_parry ?? settings.auto_parry} label="Auto Parry" note="One attempt per recorded swing or exact Attack-named track. Unknown contact timing uses Reaction Delay with your timing lead." on_change={(value) => update_combat("auto_parry", value)} />
+            <__ToggleRow checked={__combat?.auto_parry ?? settings.auto_parry} label="Auto Parry" note="One attempt per recorded swing or exact Attack-named track. Unknown contact timing uses Reaction Delay with your timing lead." on_change={(value) => update_combat("auto_parry", value)} runtime_ready={__runtime_ready} runtime_required />
             <__SelectRow label="Parry Mode" note="Timing lead preset, also applied to the Reaction Delay fallback when contact timing is unknown" on_change={(value) => update_combat("parry_mode", value.toLowerCase() as persisted_violence_district_settings["combat"]["parry_mode"])} options={["Legit", "Normal", "Aggressive"]} value={`${(__combat?.parry_mode ?? settings.parry_mode).slice(0, 1).toUpperCase()}${(__combat?.parry_mode ?? settings.parry_mode).slice(1)}`} />
             <__SliderRow label="Parry Distance" max={50} min={1} on_change={(value) => update_combat("parry_distance", value)} suffix=" studs" value={__combat?.parry_distance ?? settings.parry_distance} />
             <__SliderRow label="Reaction Delay" max={500} min={0} on_change={(value) => update_combat("reaction_delay_ms", value)} step={5} suffix=" ms" value={__combat?.reaction_delay_ms ?? settings.reaction_delay} />
@@ -650,17 +667,17 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
         </__SettingsGroup>
         <__SettingsGroup label="Killer">
           <__Card>
-            <__ToggleRow checked={__combat?.auto_attack ?? settings.auto_attack} label="Auto Attack" note="Killer only: clicks the nearest eligible survivor in front of you. Known incapacity, lost focus, or a held mouse button pauses clicks." on_change={(value) => update_combat("auto_attack", value)} />
+            <__ToggleRow checked={__combat?.auto_attack ?? settings.auto_attack} label="Auto Attack" note="Killer only: clicks the nearest eligible survivor in front of you. Known incapacity, lost focus, or a held mouse button pauses clicks." on_change={(value) => update_combat("auto_attack", value)} runtime_ready={__runtime_ready} runtime_required />
             <__SliderRow label="Attack Range" max={50} min={1} note="Trigger distance only; does not extend the weapon's reach" on_change={(value) => update_combat("attack_range", value)} suffix=" studs" value={__combat?.attack_range ?? settings.attack_range} />
             <__SliderRow label="Click Interval" max={5000} min={500} step={50} note="Minimum time between submitted clicks, not the game's hit cooldown" on_change={(value) => update_combat("attack_interval_ms", value)} suffix=" ms" value={__combat?.attack_interval_ms ?? settings.attack_interval_ms} />
             <__ToggleRow checked={__combat?.attack_range_indicator ?? settings.attack_range_indicator} label="Attack Range Indicator" note="Ground-projected trigger radius; does not extend weapon reach" on_change={(value) => update_combat("attack_range_indicator", value)} />
-            <__ToggleRow checked={__combat?.lunge_assist ?? settings.lunge_assist} label="Lunge Assist" note="Uses your configured lunge binding and hold duration beyond normal attack range" on_change={(value) => update_combat("lunge_assist", value)} />
+            <__ToggleRow checked={__combat?.lunge_assist ?? settings.lunge_assist} label="Lunge Assist" note="Uses your configured lunge binding and hold duration beyond normal attack range" on_change={(value) => update_combat("lunge_assist", value)} runtime_ready={__runtime_ready} runtime_required />
             <__SliderRow label="Lunge Distance" max={50} min={1} note="Trigger distance only; does not extend weapon reach" on_change={(value) => update_combat("lunge_distance", value)} suffix=" studs" value={__combat?.lunge_distance ?? settings.lunge_distance} />
-            <__ToggleRow checked={__combat?.auto_carry ?? settings.auto_carry} label="Auto Carry" note="Attempts the offered pickup near a downed or unknown-state survivor; the game selects the actual target" on_change={(value) => update_combat("auto_carry", value)} />
-            <__ToggleRow checked={__combat?.auto_hook ?? settings.auto_hook} label="Auto Hook" note="Uses the offered hook interaction in range" on_change={(value) => update_combat("auto_hook", value)} />
+            <__ToggleRow checked={__combat?.auto_carry ?? settings.auto_carry} label="Auto Carry" note="Attempts the offered pickup near a downed or unknown-state survivor; the game selects the actual target" on_change={(value) => update_combat("auto_carry", value)} runtime_ready={__runtime_ready} runtime_required />
+            <__ToggleRow checked={__combat?.auto_hook ?? settings.auto_hook} label="Auto Hook" note="Uses the offered hook interaction in range" on_change={(value) => update_combat("auto_hook", value)} runtime_ready={__runtime_ready} runtime_required />
           </__Card>
         </__SettingsGroup>
-        <__VdBindings items={["lunge", "carry", "hook"]} on_change={update_binding} status={__action_note} value={__bindings} />
+        <__VdBindings items={["lunge", "carry", "hook"]} on_change={update_binding} status={__action_status} value={__bindings} />
       </div>
 
     );
@@ -739,36 +756,36 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
 
       <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="world">
         <__SettingsGroup label="Generator"><__Card>
-          <__ToggleRow checked={__world?.auto_generator ?? settings.auto_generator} label="Auto Generator" note="Starts or maintains offered generator repair and responds to repair checks" on_change={(value) => update_world("auto_generator", value)} />
-          <__ToggleRow checked={__world?.auto_skill_check ?? settings.auto_skill_check} label="Auto Skill Check" note="Shared Space responder for repair and healing checks, independent of generator range" on_change={(value) => update_world("auto_skill_check", value)} />
+          <__ToggleRow checked={__world?.auto_generator ?? settings.auto_generator} label="Auto Generator" note="Starts or maintains offered generator repair and responds to repair checks" on_change={(value) => update_world("auto_generator", value)} runtime_ready={__runtime_ready} runtime_required />
+          <__ToggleRow checked={__world?.auto_skill_check ?? settings.auto_skill_check} label="Auto Skill Check" note="Shared Space responder for repair and healing checks, independent of generator range" on_change={(value) => update_world("auto_skill_check", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Skill Check Delay" max={500} min={0} note="Target dwell, shortened when the observed window is about to close" on_change={(value) => update_world("skill_check_delay_ms", value)} step={5} suffix=" ms" value={__world?.skill_check_delay_ms ?? settings.skill_check_delay} />
           <__ToggleRow checked={__world?.perfect_skill_check ?? settings.perfect_skill_check} label="Perfect Skill Check" note="Uses the narrower perfect target interval" on_change={(value) => update_world("perfect_skill_check", value)} />
           <__SliderRow label="Generator Range" max={50} min={1} note="Only assists while a generator is within this distance" on_change={(value) => update_world("generator_range", value)} suffix=" studs" value={__world?.generator_range ?? settings.generator_range} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Healing"><__Card>
-          <__ToggleRow checked={__world?.auto_self_heal ?? settings.auto_self_heal} label="Auto Self Heal" note="Uses a visible self-heal or recovery prompt first, then one configured input attempt per current recovery cycle" on_change={(value) => update_world("auto_self_heal", value)} />
-          <__ToggleRow checked={__world?.auto_heal_teammates ?? settings.auto_heal_teammates} label="Auto Heal Teammates" note="Attempts the offered heal near an injured or unknown-state teammate; keeps the current candidate during the action" on_change={(value) => update_world("auto_heal_teammates", value)} />
+          <__ToggleRow checked={__world?.auto_self_heal ?? settings.auto_self_heal} label="Auto Self Heal" note="Uses a visible self-heal or recovery prompt first, then one configured input attempt per current recovery cycle" on_change={(value) => update_world("auto_self_heal", value)} runtime_ready={__runtime_ready} runtime_required />
+          <__ToggleRow checked={__world?.auto_heal_teammates ?? settings.auto_heal_teammates} label="Auto Heal Teammates" note="Attempts the offered heal near an injured or unknown-state teammate; keeps the current candidate during the action" on_change={(value) => update_world("auto_heal_teammates", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Heal Range" max={50} min={1} note="Maximum teammate interaction distance" on_change={(value) => update_world("heal_range", value)} suffix=" studs" value={__world?.heal_range ?? settings.heal_range} />
-          <__ToggleRow checked={__world?.auto_heal_skill_check ?? settings.auto_heal_skill_check} label="Auto Heal Skill Check" note="Space responder during a healing progress prompt or a current offered healing attempt" on_change={(value) => update_world("auto_heal_skill_check", value)} />
+          <__ToggleRow checked={__world?.auto_heal_skill_check ?? settings.auto_heal_skill_check} label="Auto Heal Skill Check" note="Space responder during a healing progress prompt or a current offered healing attempt" on_change={(value) => update_world("auto_heal_skill_check", value)} runtime_ready={__runtime_ready} runtime_required />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Rescue"><__Card>
-          <__ToggleRow checked={__world?.auto_unhook ?? settings.auto_unhook} label="Auto Unhook" note="Uses the offered rescue action for one nearby hooked teammate" on_change={(value) => update_world("auto_unhook", value)} />
-          <__ToggleRow checked={__world?.auto_self_unhook ?? settings.auto_self_unhook} label="Auto Self Unhook" note="Attempts only an offered self-rescue; does not guarantee escape" on_change={(value) => update_world("auto_self_unhook", value)} />
+          <__ToggleRow checked={__world?.auto_unhook ?? settings.auto_unhook} label="Auto Unhook" note="Uses the offered rescue action for one nearby hooked teammate" on_change={(value) => update_world("auto_unhook", value)} runtime_ready={__runtime_ready} runtime_required />
+          <__ToggleRow checked={__world?.auto_self_unhook ?? settings.auto_self_unhook} label="Auto Self Unhook" note="Attempts only an offered self-rescue; does not guarantee escape" on_change={(value) => update_world("auto_self_unhook", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Unhook Range" max={50} min={1} note="Maximum rescue, carry, and hook interaction distance" on_change={(value) => update_world("unhook_range", value)} suffix=" studs" value={__world?.unhook_range ?? settings.unhook_range} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Pallets"><__Card>
-          <__ToggleRow checked={__world?.auto_pallet ?? settings.auto_pallet} label="Auto Pallet" note="Drops an offered available pallet when the Killer is within the threat range" on_change={(value) => update_world("auto_pallet", value)} />
+          <__ToggleRow checked={__world?.auto_pallet ?? settings.auto_pallet} label="Auto Pallet" note="Drops an offered available pallet when the Killer is within the threat range" on_change={(value) => update_world("auto_pallet", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Pallet Range" max={50} min={1} note="Targets the exact pallet anchor; direct Space fallback follows this range up to 20 studs and requires the Killer within 16" on_change={(value) => update_world("pallet_range", value)} suffix=" studs" value={__world?.pallet_range ?? settings.pallet_range} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Windows"><__Card>
-          <__ToggleRow checked={__world?.auto_vault ?? settings.auto_vault} label="Auto Vault" note="Uses the offered window vault or dropped-pallet slide" on_change={(value) => update_world("auto_vault", value)} />
+          <__ToggleRow checked={__world?.auto_vault ?? settings.auto_vault} label="Auto Vault" note="Uses the offered window vault or dropped-pallet slide" on_change={(value) => update_world("auto_vault", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Vault Range" max={50} min={1} note="Maximum traversal distance" on_change={(value) => update_world("vault_range", value)} suffix=" studs" value={__world?.vault_range ?? settings.vault_range} />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Exit"><__Card>
-          <__ToggleRow checked={__world?.auto_open_exit_gate ?? settings.auto_open_exit_gate} label="Auto Open Exit Gate" note="Starts or maintains the offered exit-lever action" on_change={(value) => update_world("auto_open_exit_gate", value)} />
+          <__ToggleRow checked={__world?.auto_open_exit_gate ?? settings.auto_open_exit_gate} label="Auto Open Exit Gate" note="Starts or maintains the offered exit-lever action" on_change={(value) => update_world("auto_open_exit_gate", value)} runtime_ready={__runtime_ready} runtime_required />
           <__SliderRow label="Exit Gate Range" max={50} min={1} note="Maximum offered exit-lever distance" on_change={(value) => update_world("exit_gate_range", value)} suffix=" studs" value={__world?.exit_gate_range ?? settings.exit_gate_range} />
         </__Card></__SettingsGroup>
-        <__VdBindings items={["repair", "heal", "self_heal", "rescue", "self_rescue", "pallet", "vault", "gate"]} on_change={update_binding} status={__action_note} value={__bindings} />
+        <__VdBindings items={["repair", "heal", "self_heal", "rescue", "self_rescue", "pallet", "vault", "gate"]} on_change={update_binding} status={__action_status} value={__bindings} />
       </div>
 
     );
@@ -791,12 +808,12 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
           <__ToggleRow checked={__no_slow} label="No Slow" note={__walkspeed_note(__no_slow)} on_change={(value) => update_player("no_slow", value)} />
           <__ToggleRow checked={__no_stun} label="No Stun" note={__stun_note} on_change={(value) => update_player("no_stun", value)} />
           <__ToggleRow checked={__no_fall_damage} label="No Fall Damage" note={__fall_guard_note} on_change={(value) => update_player("no_fall_damage", value)} />
-          <__ToggleRow checked={__auto_sprint} label="Auto Sprint" note={__walkspeed_note(__auto_sprint)} on_change={(value) => update_player("auto_sprint", value)} />
+          <__ToggleRow checked={__auto_sprint} label="Auto Sprint" note={__walkspeed_note(__auto_sprint)} on_change={(value) => update_player("auto_sprint", value)} runtime_ready={__runtime_ready} runtime_required />
         </__Card></__SettingsGroup>
         <__SettingsGroup label="Carried"><__Card>
-          <__ToggleRow checked={__player?.auto_wiggle ?? settings.auto_wiggle} label="Auto Wiggle" note="Attempts the offered input and its skill check. Known Carried state can identify an otherwise unlabeled check; unknown state is not a confirmed carry." on_change={(value) => update_player("auto_wiggle", value)} />
+          <__ToggleRow checked={__player?.auto_wiggle ?? settings.auto_wiggle} label="Auto Wiggle" note="Attempts the offered input and its skill check. Known Carried state can identify an otherwise unlabeled check; unknown state is not a confirmed carry." on_change={(value) => update_player("auto_wiggle", value)} runtime_ready={__runtime_ready} runtime_required />
         </__Card></__SettingsGroup>
-        <__VdBindings items={["wiggle"]} on_change={update_binding} status={__action_note} value={__bindings} />
+        <__VdBindings items={["wiggle"]} on_change={update_binding} status={__action_status} value={__bindings} />
         <__SettingsGroup label="Camera"><__Card>
           <__SliderRow label="FOV" max={120} min={50} note={__fov_override ? "Custom override" : "Game default"} on_change={update_fov} on_revert={revert_fov} suffix="°" value={__player?.fov ?? settings.fov} />
           <__ToggleRow checked={__player?.no_camera_shake ?? false} label="No Camera Shake" on_change={(value) => update_player("no_camera_shake", value)} />
@@ -840,6 +857,7 @@ export function __ViolenceDistrict({ page, store }: { page: violence_district_pa
   return (
 
     <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="settings">
+      <__VdRuntimeStatus action_note={__action_status} state={__snapshot?.state ?? null} />
       {action_result ? <p className="m-0 text-[13px] text-settings-text-secondary" role={action_result.error ? "alert" : "status"}>{action_result.text}</p> : null}
       <__SettingsGroup label="Menu"><__Card>
         <__KeybindRow label="Menu Key" on_change={(value) => { if (store) void store.update({ application: { preferences: { keybinds: { menu_keybind: value } } } }); }} value={__application?.preferences.keybinds.menu_keybind ?? settings.menu_key} />
