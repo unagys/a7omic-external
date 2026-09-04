@@ -521,6 +521,120 @@ fn reads_live_visual_part_geometry_for_world_outlines() {
 }
 
 #[test]
+fn generator_geometry_keeps_structural_meshes_and_ignores_support_parts() {
+    let process = FakeProcess::default();
+    let generator = 0x1000;
+    let parts = [
+        (0x2000, "RootPart", "Part"),
+        (0x3000, "Machines", "MeshPart"),
+        (0x4000, "CrankShaft.001", "MeshPart"),
+        (0x5000, "PistonOutside", "MeshPart"),
+        (0x6000, "Lamp1", "MeshPart"),
+        (0x7000, "Cables", "MeshPart"),
+        (0x8000, "GeneratorBody", "MeshPart"),
+        (0x9000, "GeneratorPoint2", "Part"),
+        (0xa000, "Gen Invis", "Part"),
+        (0xb000, "HitBox", "Part"),
+        (0xc000, "DefaultMaterialCable", "MeshPart"),
+    ];
+    let children = 0xd000;
+    let cable_segment = 0x4_0000;
+    let cable_children = 0x4_1000;
+
+    process.set_children(
+        generator,
+        children,
+        &parts.iter().map(|(part, _, _)| *part).collect::<Vec<_>>(),
+    );
+    process.set_children(cable, cable_children, &[cable_segment]);
+    process.set_class(generator, 0xe000, 0xe100, "Model");
+    for (index, (part, name, class)) in parts.into_iter().enumerate() {
+        process.set(part + offsets::instance::PARENT, generator);
+        process.set_class(
+            part,
+            0xf000 + index * 0x1000,
+            0xf100 + index * 0x1000,
+            class,
+        );
+        process.set_name(part, 0x1_0000 + index * 0x1000, name);
+        if matches!(
+            name,
+            "Machines" | "CrankShaft.001" | "PistonOutside" | "Lamp1" | "GeneratorBody"
+        ) {
+            let primitive = 0x2_0000 + index * 0x1000;
+            process.set(part + offsets::base_part::PRIMITIVE, primitive);
+            process.set(
+                primitive + offsets::primitive::POSITION,
+                Vec3 {
+                    x: index as f32,
+                    y: 3.0,
+                    z: 4.0,
+                },
+            );
+            process.set(
+                primitive + offsets::primitive::ROTATION,
+                crate::shared::shared_math::Mat3 {
+                    data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                },
+            );
+            process.set(
+                primitive + offsets::primitive::SIZE,
+                Vec3 {
+                    x: 4.0,
+                    y: 5.0,
+                    z: 6.0,
+                },
+            );
+        }
+    }
+    process.set(cable_segment + offsets::instance::PARENT, cable);
+    process.set_class(cable_segment, 0x4_2000, 0x4_3000, "Part");
+    process.set_name(cable_segment, 0x4_4000, "Segment");
+    let segment_primitive = 0x4_5000;
+    process.set(
+        cable_segment + offsets::base_part::PRIMITIVE,
+        segment_primitive,
+    );
+    process.set(
+        segment_primitive + offsets::primitive::POSITION,
+        Vec3 {
+            x: 8.0,
+            y: 5.0,
+            z: 4.0,
+        },
+    );
+    process.set(
+        segment_primitive + offsets::primitive::ROTATION,
+        crate::shared::shared_math::Mat3 {
+            data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        },
+    );
+    process.set(
+        segment_primitive + offsets::primitive::SIZE,
+        Vec3 {
+            x: 2.0,
+            y: 2.0,
+            z: 2.0,
+        },
+    );
+
+    let (geometry, ignored) =
+        generator_geometry(&process, Instance::new(&process, generator)).unwrap();
+
+    assert_eq!(
+        geometry.iter().map(|part| part.address).collect::<Vec<_>>(),
+        [0x3000, 0x4000, 0x5000, 0x6000, 0x8000]
+    );
+    assert_eq!(
+        ignored,
+        [
+            0x2000, 0x3000, 0x4000, 0x5000, 0x6000, 0x7000, 0x8000, 0x9000, 0xa000, 0xb000,
+            0xc000, 0x4_0000,
+        ]
+    );
+}
+
+#[test]
 fn standalone_mesh_part_keeps_its_own_exact_geometry() {
     let process = FakeProcess::default();
     let part = 0x2000;

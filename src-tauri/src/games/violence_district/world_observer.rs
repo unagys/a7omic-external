@@ -236,6 +236,7 @@ fn scan_world(
                 Ok((geometry, occlusion_parts))
             }
             WorldEntityKind::ExitGate => gate_geometry(process, instance),
+            WorldEntityKind::Generator => generator_geometry(process, instance),
             _ => entity_geometry(process, instance),
         };
         let geometry_failed = result.is_err();

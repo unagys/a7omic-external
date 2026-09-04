@@ -1,9 +1,30 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+enum GeometrySelection {
+    Entity,
+    Generator,
+}
+
 pub(super) fn entity_geometry(
     process: &dyn ProcessIo,
     instance: Instance<'_>,
 ) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
+    let parts = entity_parts(instance)?;
+
+    read_geometry_parts(process, instance.address, parts, GeometrySelection::Entity)
+}
+
+pub(super) fn generator_geometry(
+    process: &dyn ProcessIo,
+    instance: Instance<'_>,
+) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
+    let parts = entity_parts(instance)?;
+
+    read_geometry_parts(process, instance.address, parts, GeometrySelection::Generator)
+}
+
+fn entity_parts<'a>(instance: Instance<'a>) -> Result<Vec<(Instance<'a>, String)>, String> {
     let descendants = instance
         .descendants_complete(__MAX_ENTITY_POSITION_NODES, __MAX_ENTITY_POSITION_DEPTH)
         .map_err(|error| error.to_string())?;
@@ -24,7 +45,8 @@ pub(super) fn entity_geometry(
             parts.push((child, class));
         }
     }
-    read_geometry_parts(process, instance.address, parts)
+
+    Ok(parts)
 }
 
 pub(super) fn gate_geometry(
@@ -33,7 +55,7 @@ pub(super) fn gate_geometry(
 ) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
     let parts = gate_parts(instance)?;
 
-    read_geometry_parts(process, instance.address, parts)
+    read_geometry_parts(process, instance.address, parts, GeometrySelection::Entity)
 }
 
 fn gate_parts<'a>(instance: Instance<'a>) -> Result<Vec<(Instance<'a>, String)>, String> {
@@ -103,6 +125,7 @@ fn read_geometry_parts<'a>(
     process: &dyn ProcessIo,
     root: usize,
     parts: Vec<(Instance<'a>, String)>,
+    selection: GeometrySelection,
 ) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
     let mut visual = Vec::new();
     let mut occlusion_parts = Vec::new();
@@ -113,7 +136,11 @@ fn read_geometry_parts<'a>(
         }
         occlusion_parts.push(child.address);
         let name = child.name().map_err(|error| error.to_string())?;
-        if is_helper_part(&name) {
+        let skip = match selection {
+            GeometrySelection::Entity => is_helper_part(&name),
+            GeometrySelection::Generator => is_generator_non_silhouette_part(child, root, &name),
+        };
+        if skip {
             continue;
         }
         let address = child
@@ -559,4 +586,65 @@ pub(super) fn is_helper_part(name: &str) -> bool {
         || normalized.contains("prompt")
         || normalized.contains("trigger")
         || normalized.contains("interaction")
+}
+
+fn is_generator_support_part(name: &str) -> bool {
+    let normalized = normalize_part_name(name);
+
+    [
+        "cable",
+        "wire",
+        "hose",
+        "cord",
+        "generatorpoint",
+        "geninvis",
+        "rootpart",
+    ]
+        .iter()
+        .any(|token| {
+            normalized == *token
+                || normalized.starts_with(token)
+                || normalized.ends_with(token)
+        })
+}
+
+fn is_generator_non_silhouette_part(part: Instance<'_>, root: usize, name: &str) -> bool {
+    if is_generator_non_silhouette_name(name) {
+        return true;
+    }
+
+    let mut current = part;
+    let mut seen = HashSet::new();
+    for _ in 0..=__MAX_ENTITY_POSITION_DEPTH {
+        if !seen.insert(current.address) {
+            return false;
+        }
+        let Some(parent) = current.parent().ok().flatten() else {
+            return false;
+        };
+        if parent.address == root {
+            return false;
+        }
+        if parent
+            .name()
+            .ok()
+            .is_some_and(|name| is_generator_non_silhouette_name(&name))
+        {
+            return true;
+        }
+        current = parent;
+    }
+
+    false
+}
+
+fn is_generator_non_silhouette_name(name: &str) -> bool {
+    is_helper_part(name) || is_generator_support_part(name)
+}
+
+fn normalize_part_name(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
 }
