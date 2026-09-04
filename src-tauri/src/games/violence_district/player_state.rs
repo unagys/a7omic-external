@@ -14,34 +14,26 @@ pub(crate) struct ViolenceDistrictStateEvidence {
     pub health: Option<f32>,
     pub max_health: Option<f32>,
     pub knocked: Option<bool>,
+    pub is_carried: Option<bool>,
+    pub is_hooked: Option<bool>,
     pub hook_progress_depleting: Option<bool>,
-    pub hooked_progress: Option<f64>,
-    pub remaining_carry_time: Option<f64>,
 }
 
 pub(crate) fn detect_state(evidence: ViolenceDistrictStateEvidence) -> ViolenceDistrictPlayerState {
-    if evidence.hook_progress_depleting == Some(true) || positive(evidence.hooked_progress) {
+    if evidence.is_hooked == Some(true) || evidence.hook_progress_depleting == Some(true) {
         return ViolenceDistrictPlayerState::Hooked;
     }
-    if positive(evidence.remaining_carry_time) {
+    if evidence.is_carried == Some(true) {
         return ViolenceDistrictPlayerState::Carried;
     }
     if evidence.knocked == Some(true) {
         return ViolenceDistrictPlayerState::Downed;
     }
 
-    let (Some(false), Some(false), Some(hooked_progress), Some(remaining_carry_time)) = (
-        evidence.knocked,
-        evidence.hook_progress_depleting,
-        evidence.hooked_progress,
-        evidence.remaining_carry_time,
-    ) else {
-        return ViolenceDistrictPlayerState::Unknown;
-    };
-    if !hooked_progress.is_finite()
-        || !remaining_carry_time.is_finite()
-        || hooked_progress > 0.0
-        || remaining_carry_time > 0.0
+    if evidence.knocked.is_none()
+        && evidence.is_carried.is_none()
+        && evidence.is_hooked.is_none()
+        && evidence.hook_progress_depleting.is_none()
     {
         return ViolenceDistrictPlayerState::Unknown;
     }
@@ -64,10 +56,6 @@ pub(crate) fn detect_state(evidence: ViolenceDistrictStateEvidence) -> ViolenceD
     ViolenceDistrictPlayerState::Alive
 }
 
-fn positive(value: Option<f64>) -> bool {
-    value.is_some_and(|value| value.is_finite() && value > 0.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,9 +65,9 @@ mod tests {
             health: Some(100.0),
             max_health: Some(100.0),
             knocked: Some(false),
+            is_carried: Some(false),
+            is_hooked: Some(false),
             hook_progress_depleting: Some(false),
-            hooked_progress: Some(0.0),
-            remaining_carry_time: Some(0.0),
         }
     }
 
@@ -99,7 +87,7 @@ mod tests {
         assert_eq!(detect_state(downed), ViolenceDistrictPlayerState::Downed);
 
         let mut carried_by_timer = downed;
-        carried_by_timer.remaining_carry_time = Some(8.5);
+        carried_by_timer.is_carried = Some(true);
         assert_eq!(
             detect_state(carried_by_timer),
             ViolenceDistrictPlayerState::Carried
@@ -113,7 +101,7 @@ mod tests {
         );
 
         let mut paused_hook = survivor();
-        paused_hook.hooked_progress = Some(0.4);
+        paused_hook.is_hooked = Some(true);
         assert_eq!(
             detect_state(paused_hook),
             ViolenceDistrictPlayerState::Hooked
@@ -123,7 +111,10 @@ mod tests {
     #[test]
     fn unreadable_or_invalid_evidence_fails_closed() {
         let mut missing_signal = survivor();
-        missing_signal.remaining_carry_time = None;
+        missing_signal.knocked = None;
+        missing_signal.is_carried = None;
+        missing_signal.is_hooked = None;
+        missing_signal.hook_progress_depleting = None;
         assert_eq!(
             detect_state(missing_signal),
             ViolenceDistrictPlayerState::Unknown
@@ -137,17 +128,10 @@ mod tests {
         );
 
         let mut carried_with_missing_hook = downed_with_missing_higher_state;
-        carried_with_missing_hook.remaining_carry_time = Some(4.0);
+        carried_with_missing_hook.is_carried = Some(true);
         assert_eq!(
             detect_state(carried_with_missing_hook),
             ViolenceDistrictPlayerState::Carried
-        );
-
-        let mut invalid_timer = survivor();
-        invalid_timer.remaining_carry_time = Some(f64::NAN);
-        assert_eq!(
-            detect_state(invalid_timer),
-            ViolenceDistrictPlayerState::Unknown
         );
 
         let mut invalid_health = survivor();

@@ -69,9 +69,9 @@ mod tests {
             health: Some(100.0),
             max_health: Some(100.0),
             knocked: Some(false),
+            is_carried: Some(false),
+            is_hooked: Some(false),
             hook_progress_depleting: Some(false),
-            hooked_progress: Some(0.0),
-            remaining_carry_time: Some(0.0),
         }
     }
 
@@ -89,7 +89,10 @@ mod tests {
     fn incomplete_survivor_evidence_keeps_role_unknown() {
         let mut player = PlayerSnapshot::default();
         let mut evidence = complete_survivor();
-        evidence.remaining_carry_time = None;
+        evidence.knocked = None;
+        evidence.is_carried = None;
+        evidence.is_hooked = None;
+        evidence.hook_progress_depleting = None;
 
         apply_survivor_evidence(&mut player, detect_state(evidence));
 
