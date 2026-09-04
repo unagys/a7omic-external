@@ -152,7 +152,7 @@ fn changed_scope_cannot_display_an_old_completion() {
 }
 
 #[test]
-fn stale_future_and_backward_results_do_not_replace_current_depth() {
+fn stale_future_and_backward_results_do_not_replace_or_blank_current_depth() {
 
     let mut worker = worker();
     let now = Instant::now();
@@ -164,7 +164,14 @@ fn stale_future_and_backward_results_do_not_replace_current_depth() {
         worker.mailbox.result.publish(Completion { epoch: worker.epoch, meshes: meshes(), observed_at });
         assert!(Arc::ptr_eq(&refresh(&mut worker, Arc::from([]), now), &depth));
     }
-    assert!(refresh(&mut worker, Arc::from([]), now + __MAX_AGE + Duration::from_millis(1)).is_empty());
+    assert!(Arc::ptr_eq(
+        &refresh(
+            &mut worker,
+            Arc::from([]),
+            now + __MAX_AGE + Duration::from_millis(1),
+        ),
+        &depth,
+    ));
 
 }
 

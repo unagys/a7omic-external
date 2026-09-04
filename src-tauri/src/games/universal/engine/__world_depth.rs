@@ -100,7 +100,7 @@ impl WorldDepth {
         self.mailbox.request.publish(Some(Request {
             epoch: self.epoch, workspace, local_root, players, ignored_parts,
         }));
-        Ok(self.latest.as_ref().filter(|latest| fresh(latest.observed_at, consumed_at))
+        Ok(self.latest.as_ref()
             .map_or_else(|| Arc::from([]), |latest| Arc::clone(&latest.meshes)))
 
     }
