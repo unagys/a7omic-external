@@ -1607,13 +1607,13 @@ fn world_overlay_emits_only_enabled_fresh_canonical_entities() {
                 kind: WorldEntityKind::Pallet,
                 name: "Pallet".to_string(),
                 position: Vec3 {
-                    x: 0.4,
+                    x: 3.0,
                     y: 0.0,
                     z: 0.0,
                 },
                 distance: 12.0,
                 geometry: world_geometry(Vec3 {
-                    x: 0.4,
+                    x: 3.0,
                     y: 0.0,
                     z: 0.0,
                 }),
@@ -1624,8 +1624,8 @@ fn world_overlay_emits_only_enabled_fresh_canonical_entities() {
         ]),
     };
     let mut matrix = Mat4::default();
-    matrix.data[0] = 1.0;
-    matrix.data[5] = 1.0;
+    matrix.data[0] = 0.2;
+    matrix.data[5] = 0.2;
     matrix.data[15] = 1.0;
     let bounds = WindowBounds {
         width: 800,

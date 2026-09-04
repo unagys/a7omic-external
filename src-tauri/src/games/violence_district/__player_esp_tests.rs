@@ -836,6 +836,61 @@ fn player_tracer_is_emitted_only_for_the_highest_priority_marker() {
 }
 
 #[test]
+fn rejected_players_do_not_consume_marker_label_or_tracer_slots() {
+
+    for rejected in 0..4 {
+        let mut players = (0..10)
+            .map(|index| {
+                let mut player = declutter_player(
+                    "Killer",
+                    500 + index,
+                    1.0,
+                    0.0,
+                    PlayerLifeState::Alive,
+                );
+                match rejected {
+                    1 => player.parts.values_mut().for_each(|position| position.x = 100.0),
+                    2 => player.sequence = 6,
+                    3 => player.distance = 50_000.0,
+                    _ => {}
+                }
+                player
+            })
+            .collect::<Vec<_>>();
+        let mut survivor = declutter_player(
+            "Survivors",
+            600,
+            20.0,
+            0.0,
+            PlayerLifeState::Alive,
+        );
+        survivor.display_name = "Visible survivor".into();
+        players.push(survivor);
+        let rendered = build_frame(
+            &declutter_roster(players),
+            declutter_matrix(),
+            declutter_bounds(),
+            &ViolenceDistrictVisualSettings {
+                killer_esp: rejected != 0,
+                box_enabled: true,
+                box_mode: ViolenceDistrictBoxMode::Full,
+                survivor_display_name: true,
+                tracer: true,
+                ..settings()
+            },
+            1_000,
+        );
+        assert_eq!(rect_markers(&rendered).len(), 1, "case {rejected}");
+        assert_eq!(labels(&rendered, "Visible survivor"), 1, "case {rejected}");
+        let tracers = rendered.commands.iter().filter(|command| matches!(command,
+            DrawCommand::Line { start: Vec2 { x: 400.0, y: 500.0 }, .. }
+        )).count();
+        assert_eq!(tracers, 1, "case {rejected}");
+    }
+
+}
+
+#[test]
 fn facing_indicator_is_emitted_for_only_one_sorted_killer() {
     let mut near = declutter_player("Killer", 400, 10.0, 0.0, PlayerLifeState::Alive);
     let mut far = declutter_player("Killer", 401, 20.0, 0.4, PlayerLifeState::Alive);

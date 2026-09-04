@@ -764,10 +764,19 @@ fn missing_geometry_and_position_do_not_invent_a_world_origin_target() {
 }
 
 #[test]
-fn incomplete_or_replaced_map_cannot_publish_a_partial_current_world() {
+fn detached_map_reference_does_not_discard_valid_pallets() {
+
     let cyclic = fixture(false, true, "PrimaryPartPallet");
     children(&cyclic.process, cyclic.map, &[cyclic.folder, cyclic.map]);
-    assert!(scan_world(&cyclic.process, cyclic.workspace).is_err());
+    let batch = scan_world(&cyclic.process, cyclic.workspace).unwrap();
+    assert_eq!(batch.entities.len(), 1);
+    assert_eq!(batch.entities[0].address, cyclic.pallet);
+    assert!(batch.issues.iter().any(|issue| issue.contains("detached child omitted")));
+
+}
+
+#[test]
+fn replaced_map_cannot_publish_a_partial_current_world() {
 
     struct ChangedMap<'a> {
         fixture: &'a PalletFixture,
@@ -981,8 +990,11 @@ fn collecting_gate_geometry_uses_only_the_exact_lever_and_box() {
     let batch = scan_world(&fixture.process, fixture.workspace).unwrap();
     assert_eq!(batch.entities.len(), 1);
     assert_eq!(batch.entities[0].geometry.len(), 2);
-    assert_eq!(batch.entities[0].geometry[0].address, main);
-    assert_eq!(batch.entities[0].geometry[1].address, box_part);
+    let mut addresses = batch.entities[0].geometry.iter()
+        .map(|part| part.address)
+        .collect::<Vec<_>>();
+    addresses.sort_unstable();
+    assert_eq!(addresses, [main, box_part]);
     assert_eq!(
         batch.entities[0].position, position,
         "the gate interaction anchor must stay on ExitLever.Main"

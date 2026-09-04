@@ -805,7 +805,7 @@ fn geometry_omits_helper_transparent_and_detached_parts_from_the_outline() {
             0x71100 + index * 0x1000,
             class,
         );
-        process.set_name(part, 0x72000 + index * 0x1000, name);
+        process.set_name(part, 0x91000 + index * 0x1000, name);
         process.set(part + offsets::instance::PARENT, parent);
         process.set(part + offsets::base_part::TRANSPARENCY, alpha);
     }

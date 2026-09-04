@@ -86,8 +86,12 @@ pub(super) fn build_frame(
             })
     });
     let mut facing_drawn = false;
+    let mut rendered = 0;
 
-    for (index, player) in players.into_iter().take(__MAX_PLAYER_MARKERS).enumerate() {
+    for player in players {
+        if rendered == __MAX_PLAYER_MARKERS {
+            break;
+        }
         let fade = distance_opacity(
             player.distance,
             player_limit(settings),
@@ -101,17 +105,18 @@ pub(super) fn build_frame(
             && !facing_drawn
             && detect_player_role(player) == ViolenceDistrictRole::Killer;
 
-        draw_player(
+        let drawn = draw_player(
             &mut frame,
             player,
             roster,
             matrix,
             bounds,
             settings,
-            settings.tracer && index == 0,
+            settings.tracer && rendered == 0,
             draw_facing,
-            index < __MAX_PLAYER_LABELS,
+            rendered < __MAX_PLAYER_LABELS,
         );
+        rendered += usize::from(drawn);
         facing_drawn |= draw_facing;
         fade_commands(&mut frame.commands[start..], fade * alpha);
     }
@@ -128,7 +133,8 @@ fn draw_player(
     draw_tracer: bool,
     draw_facing: bool,
     draw_label: bool,
-) {
+) -> bool {
+
     if player.key.player_address == 0
         || player.character_address == 0
         || player.sequence != roster.sequence
@@ -137,7 +143,7 @@ fn draw_player(
         || player.distance < 0.0
         || player.distance > settings.player_max_distance
     {
-        return;
+        return false;
     }
 
     let detected_role = detect_player_role(player);
@@ -157,20 +163,20 @@ fn draw_player(
         }
     };
     if !enabled {
-        return;
+        return false;
     }
     if detected_role == ViolenceDistrictRole::Killer && draw_facing {
         __facing_direction::draw(frame, player, matrix, bounds);
     }
 
     let Some(projection) = project_player_core(player, matrix, bounds) else {
-        return;
+        return false;
     };
     if !point_on_screen(projection.center, bounds) {
-        return;
+        return false;
     }
     let Some((min, max)) = projected_avatar_bounds(player, matrix, bounds) else {
-        return;
+        return false;
     };
     let health = (settings.health_bar
         && player.health.is_finite()
@@ -248,6 +254,8 @@ fn draw_player(
             settings,
         );
     }
+    true
+
 }
 
 fn player_priority(player: &PlayerSnapshot) -> u8 {
