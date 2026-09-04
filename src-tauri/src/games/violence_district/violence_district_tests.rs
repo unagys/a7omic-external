@@ -2010,7 +2010,7 @@ fn hook_overlay_matches_the_reference_outline_marker() {
     let instance = &scene.batches[0].instances[0];
 
     assert_eq!(instance.outline_color, [152, 103, 232, 255]);
-    assert_eq!(instance.fill_color[3], 0);
+    assert_eq!(instance.fill_color[3], 31);
 }
 
 #[test]
@@ -2209,7 +2209,9 @@ fn window_esp_uses_a_glowing_hollow_frame_and_center_arrow() {
         scene.batches[0]
             .instances
             .iter()
-            .all(|instance| instance.fill_color[3] == 0)
+            .filter(|instance| instance.fill_color[3] != 0)
+            .count()
+            == 1
     );
     assert!(
         scene.batches[0].instances[0].outline_color[3]

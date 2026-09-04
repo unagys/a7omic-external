@@ -417,16 +417,21 @@ pub(super) fn build_scene(
                     instances: Vec::new(),
                 });
 
-            for (scale, alpha) in [(1.035, 0.14), (1.018, 0.32), (1.0, 1.0)] {
+            for (scale, outline_alpha, fill_alpha) in
+                [(1.035, 0.14, 0.0), (1.018, 0.32, 0.0), (1.0, 1.0, 0.12)]
+            {
                 let Some(model) = window_model(part, scale) else {
                     continue;
                 };
                 let mut layer_color = outline_color;
 
-                layer_color[3] = ((layer_color[3] as f32) * alpha).round() as u8;
+                layer_color[3] = ((layer_color[3] as f32) * outline_alpha).round() as u8;
+                let mut fill_color = layer_color;
+
+                fill_color[3] = ((outline_color[3] as f32) * fill_alpha).round() as u8;
                 batch.instances.push(WorldMeshInstance {
                     model,
-                    fill_color: [layer_color[0], layer_color[1], layer_color[2], 0],
+                    fill_color,
                     outline_color: layer_color,
                 });
             }
@@ -437,11 +442,7 @@ pub(super) fn build_scene(
         }
         let mut outline_color = outline_color;
         let mut fill_color = outline_color;
-        fill_color[3] = if entity.kind == WorldEntityKind::Hook {
-            0
-        } else {
-            ((fill_color[3] as f32) * 0.18).round() as u8
-        };
+        fill_color[3] = ((fill_color[3] as f32) * 0.12).round() as u8;
         if entity.kind == WorldEntityKind::Generator {
             outline_color = generator_color(outline_color);
             fill_color = outline_color;

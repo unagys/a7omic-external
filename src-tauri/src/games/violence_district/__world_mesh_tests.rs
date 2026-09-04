@@ -266,6 +266,41 @@ fn native_geometry_does_not_need_a_remote_asset() {
 }
 
 #[test]
+fn repeated_mesh_failures_are_reported_once_per_asset() {
+    let failures = vec![
+        (
+            Request {
+                id: 7,
+                anchor: 0x1000,
+            },
+            Arc::<str>::from("private asset"),
+        ),
+        (
+            Request {
+                id: 7,
+                anchor: 0x2000,
+            },
+            Arc::<str>::from("private asset"),
+        ),
+        (
+            Request {
+                id: 9,
+                anchor: 0x3000,
+            },
+            Arc::<str>::from("missing asset"),
+        ),
+    ];
+    let summary = summarized_failures(&failures);
+
+    assert_eq!(summary.len(), 2);
+    assert_eq!(summary[0].0.id, 7);
+    assert_eq!(summary[0].0.anchor, 0x1000);
+    assert_eq!(summary[0].2, 2);
+    assert_eq!(summary[1].0.id, 9);
+    assert_eq!(summary[1].2, 1);
+}
+
+#[test]
 fn clearing_the_world_retires_a_load_that_is_already_in_flight() {
     let (entered, entries) = mpsc::channel();
     let (release, released) = mpsc::channel();

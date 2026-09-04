@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use super::*;
 
@@ -174,12 +174,14 @@ impl Meshes {
     }
 
     pub(super) fn record_issues(&self, observation: &mut WorldObservation) {
-        for (request, error) in &self.failures {
+        for (request, error, instances) in summarized_failures(&self.failures) {
+            let instances = (instances > 1).then(|| format!(" ({instances} instances)"));
+
             record_issue(
                 observation,
                 request.anchor,
                 "mesh asset",
-                format_args!("{}: {error}", request.id),
+                format_args!("{}: {error}{}", request.id, instances.as_deref().unwrap_or("")),
             );
         }
     }
@@ -212,6 +214,18 @@ impl Meshes {
             self.refresh(observations)?;
         }
     }
+}
+
+fn summarized_failures(failures: &[(Request, Arc<str>)]) -> Vec<(Request, Arc<str>, usize)> {
+    let mut summary = BTreeMap::<u64, (Request, Arc<str>, usize)>::new();
+
+    for (request, error) in failures {
+        summary
+            .entry(request.id)
+            .and_modify(|(_, _, instances)| *instances += 1)
+            .or_insert((*request, Arc::clone(error), 1));
+    }
+    summary.into_values().collect()
 }
 
 impl Drop for Meshes {
