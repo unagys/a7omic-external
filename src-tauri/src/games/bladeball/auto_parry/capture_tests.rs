@@ -76,6 +76,7 @@ fn generation() -> BallGeneration {
             y: 20.0,
             z: 30.0,
         },
+        nearest_alive: None,
         ping_ms: 41.5,
         cooldown_active: Some(false),
     }

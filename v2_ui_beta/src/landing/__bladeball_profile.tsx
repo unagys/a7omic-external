@@ -1,7 +1,11 @@
+import { AnimatePresence } from "motion/react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
 import {
   __SettingsColorPicker as __ColorPicker,
   __SettingsButton as __Button,
   __SettingsKeybind as __Keybind,
+  __SettingsNotice as __Notice,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
@@ -11,10 +15,10 @@ import {
   __SettingsGroup,
   __SettingsRow as __SettingRow,
 } from "../components/__settings_frame";
-import { __BladeBallFeatureControl } from "./__bladeball_combat";
+import { __BladeBallBoundControl, __BladeBallFeatureControl } from "./__bladeball_combat";
 import { __BladeBallBallStats } from "./__bladeball_ball_stats";
-import type { settings_store } from "../lib/__settings_state";
-import { useState } from "react";
+import type { settings_snapshot, settings_store } from "../lib/__settings_state";
+import type { bound_feature_settings } from "../lib/__universal";
 
 export type bladeball_profile_page =
   | "blade_application"
@@ -36,6 +40,44 @@ type preview_feature_props = {
   label: string;
 
 };
+
+type manual_spam_settings = {
+
+  binding: bound_feature_settings;
+  parry_type: "keyboard" | "mouse";
+  target_cps: number;
+
+};
+
+type manual_spam_patch = {
+
+  binding?: Partial<bound_feature_settings>;
+  parry_type?: manual_spam_settings["parry_type"];
+  target_cps?: number;
+
+};
+
+const __manual_spam_defaults: manual_spam_settings = {
+
+  binding: { enabled: false, keybind: 0, mode: "hold", notify: false },
+  parry_type: "keyboard",
+  target_cps: 150,
+
+};
+
+const __empty_snapshot = {
+
+  error: null,
+  loading: true,
+  pending_fields: [],
+  revision: 0,
+  save_state: "idle",
+  state: null,
+
+} as settings_snapshot;
+
+const __subscribe = () => () => undefined;
+const __snapshot  = () => __empty_snapshot;
 
 const __flag_items = [
 
@@ -76,6 +118,60 @@ function __PreviewFeature({ default_keybind, default_mode = "Toggle", descriptio
 
 }
 
+function __BladeBallManualSpam({ store }: { store?: settings_store | undefined }) {
+
+  const __state = useSyncExternalStore(store?.subscribe ?? __subscribe, store?.get_snapshot ?? __snapshot, store?.get_snapshot ?? __snapshot);
+  const __blade = __state.state?.settings.blade_ball as { manual_spam?: manual_spam_settings } | undefined;
+  const __settings = __blade?.manual_spam ?? null;
+  const __disabled = true;
+  const settings = __settings ?? __manual_spam_defaults;
+  const [notice_hidden, set_notice_hidden] = useState(false);
+
+  useEffect(() => {
+
+    set_notice_hidden(false);
+
+  }, [__state.error]);
+
+  function save(values: manual_spam_patch, delayed = false) {
+
+    if (!store || __disabled) return;
+    const patch = { blade_ball: { manual_spam: values } };
+
+    if (delayed) {
+
+      store.queue_slider(patch);
+      return;
+
+    }
+
+    void store.update(patch);
+
+  }
+
+  return (
+
+    <div className="flex w-full flex-col gap-6" data-blade-ball-page="manual-spam" data-layout="grouped-rows">
+      <AnimatePresence>
+        {__state.error && !notice_hidden ? <__Notice description={__state.error} key={__state.error} on_close={() => set_notice_hidden(true)} title="Manual Spam settings unavailable" tone="warning" /> : null}
+      </AnimatePresence>
+      <__SettingsGroup label="Manual Spam">
+        <__Card>
+          <__BladeBallBoundControl binding={settings.binding} description="Unavailable until the input scheduler and arbitration consumer are ready" disabled={__disabled} label="Manual Spam" on_change={(binding) => save({ binding })} />
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Spam Settings">
+        <__Card>
+          <__SettingRow description="Input used by Manual Spam" label="Parry Type"><__Select disabled={__disabled} label="Manual Spam parry type" on_change={(value) => save({ parry_type: value === "Mouse" ? "mouse" : "keyboard" })} options={["Keyboard", "Mouse"]} value={settings.parry_type === "mouse" ? "Mouse" : "Keyboard"} /></__SettingRow>
+          <__SettingRow description="Target input rate used while Manual Spam is active" label="Target CPS"><__Slider disabled={__disabled} label="Target CPS" max={1000} min={20} on_change={(target_cps) => save({ target_cps }, true)} suffix=" CPS" value={settings.target_cps} /></__SettingRow>
+        </__Card>
+      </__SettingsGroup>
+    </div>
+
+  );
+
+}
+
 /**begin blade ball profile */
 export function __BladeBallProfile({ page, store }: { page: bladeball_profile_page; store?: settings_store | undefined }) {
 
@@ -93,11 +189,6 @@ export function __BladeBallProfile({ page, store }: { page: bladeball_profile_pa
   const [auto_spam_mode, set_auto_spam_mode]       = useState("Toggle");
   const [auto_spam_type, set_auto_spam_type]       = useState("Keyboard");
   const [spam_threshold, set_spam_threshold]       = useState(3);
-  const [manual_spam_enabled, set_manual_spam_enabled] = useState(false);
-  const [manual_spam_keybind, set_manual_spam_keybind] = useState("None");
-  const [manual_spam_mode, set_manual_spam_mode]       = useState("Hold");
-  const [manual_spam_type, set_manual_spam_type]       = useState("Keyboard");
-  const [target_cps, set_target_cps]                   = useState(12);
   const [auto_spam_detections, set_auto_spam_detections] = useState({
 
     dribble: false,
@@ -157,23 +248,7 @@ export function __BladeBallProfile({ page, store }: { page: bladeball_profile_pa
 
   if (page === "blade_manual_spam") {
 
-    return (
-
-      <div className="flex w-full flex-col gap-6" data-blade-ball-page="manual-spam" data-layout="grouped-rows">
-        <__SettingsGroup label="Manual Spam">
-          <__Card>
-            <__BladeBallFeatureControl description="Repeat the selected parry input while the activation key is held" enabled={manual_spam_enabled} keybind={manual_spam_keybind} label="Manual Spam" mode={manual_spam_mode} on_enabled_change={set_manual_spam_enabled} on_keybind_change={set_manual_spam_keybind} on_mode_change={set_manual_spam_mode} />
-          </__Card>
-        </__SettingsGroup>
-        <__SettingsGroup label="Spam Settings">
-          <__Card>
-            <__SettingRow description="Input used by the manual spam worker" label="Parry Type"><__Select label="Manual Spam parry type" on_change={set_manual_spam_type} options={["Keyboard", "Mouse", "Use Ability"]} value={manual_spam_type} /></__SettingRow>
-            <__SettingRow description="Target input rate used while Manual Spam is active" label="Target CPS"><__Slider label="Target CPS" max={30} min={1} on_change={set_target_cps} suffix=" CPS" value={target_cps} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-      </div>
-
-    );
+    return <__BladeBallManualSpam store={store} />;
 
   }
 

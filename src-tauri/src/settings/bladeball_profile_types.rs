@@ -1,6 +1,54 @@
 use serde::{Deserialize, Serialize};
 
-use super::validate::{set, set_color};
+use super::bladeball_types::BladeBallParryType;
+use super::shared_apply::apply_bound;
+use super::validate::{set, set_color, validate_float};
+use super::{BoundFeaturePatch, BoundFeatureSettings, FeatureMode};
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct BladeBallManualSpamSettings {
+    pub binding: BoundFeatureSettings,
+    pub parry_type: BladeBallParryType,
+    pub target_cps: f32,
+}
+
+impl BladeBallManualSpamSettings {
+    pub(super) fn apply(&mut self, patch: BladeBallManualSpamPatch) -> Result<(), String> {
+        apply_bound(&mut self.binding, patch.binding)?;
+        set(&mut self.parry_type, patch.parry_type);
+        set(&mut self.target_cps, patch.target_cps);
+        self.binding.validate("Blade Ball Manual Spam")?;
+        validate_float(
+            "Blade Ball Manual Spam target CPS",
+            self.target_cps,
+            20.0,
+            1_000.0,
+        )
+    }
+}
+
+impl Default for BladeBallManualSpamSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings {
+                enabled: false,
+                keybind: 0,
+                mode: FeatureMode::Hold,
+                notify: false,
+            },
+            parry_type: BladeBallParryType::Keyboard,
+            target_cps: 150.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct BladeBallManualSpamPatch {
+    pub binding: Option<BoundFeaturePatch>,
+    pub parry_type: Option<BladeBallParryType>,
+    pub target_cps: Option<f32>,
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]

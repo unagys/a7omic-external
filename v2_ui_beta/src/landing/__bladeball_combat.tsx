@@ -231,7 +231,7 @@ function option_value<value_type extends string>(labels: Record<value_type, stri
 
 }
 
-function __BladeBallBoundControl({ binding, description, disabled = false, label, on_change }: {
+export function __BladeBallBoundControl({ binding, description, disabled = false, label, on_change }: {
 
   binding: bound_feature_settings;
   description: string;

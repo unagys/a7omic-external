@@ -158,6 +158,7 @@ pub struct BladeBallSettings {
     pub auto_parry: BladeBallAutoParrySettings,
     pub ball_stats: BladeBallBallStatsSettings,
     pub esp: BladeBallEspSettings,
+    pub manual_spam: BladeBallManualSpamSettings,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -208,6 +209,7 @@ pub struct BladeBallPatch {
     pub auto_parry: Option<BladeBallAutoParryPatch>,
     pub ball_stats: Option<BladeBallBallStatsPatch>,
     pub esp: Option<BladeBallEspPatch>,
+    pub manual_spam: Option<BladeBallManualSpamPatch>,
 }
 
 impl BladeBallAutoParrySettings {
@@ -350,6 +352,9 @@ impl BladeBallSettings {
             set(&mut next.esp.enabled, patch.enabled);
             set(&mut next.esp.ability_esp, patch.ability_esp);
             set_color(&mut next.esp.ability_esp_color, patch.ability_esp_color)?;
+        }
+        if let Some(patch) = patch.manual_spam {
+            next.manual_spam.apply(patch)?;
         }
         next.auto_parry.validate()?;
         *self = next;

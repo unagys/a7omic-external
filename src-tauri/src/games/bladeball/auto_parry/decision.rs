@@ -86,6 +86,7 @@ pub(super) fn scan_and_dispatch(
         request,
         ReaderSignals {
             cooldown: cooldown_protection_active,
+            nearest_alive: false,
         },
         now,
     ) else {

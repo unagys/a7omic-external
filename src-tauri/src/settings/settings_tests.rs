@@ -159,6 +159,12 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
     assert_eq!(settings.blade_ball.ball_stats.distance.color, "#FFFFFF");
     assert_eq!(settings.blade_ball.ball_stats.dot.color, "#FFFFFF");
     assert_eq!(settings.blade_ball.ball_stats.curve_check.color, "#FFFFFF");
+    assert!(!settings.blade_ball.manual_spam.binding.enabled);
+    assert_eq!(
+        settings.blade_ball.manual_spam.binding.mode,
+        FeatureMode::Hold
+    );
+    assert_eq!(settings.blade_ball.manual_spam.target_cps, 150.0);
     settings
         .apply(SettingsPatch {
             blade_ball: Some(BladeBallPatch {
@@ -225,6 +231,15 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
                     ability_esp: Some(true),
                     ability_esp_color: Some("#ff6b6b".to_string()),
                 }),
+                manual_spam: Some(BladeBallManualSpamPatch {
+                    binding: Some(BoundFeaturePatch {
+                        enabled: Some(true),
+                        keybind: Some(0x78),
+                        ..Default::default()
+                    }),
+                    parry_type: Some(BladeBallParryType::Mouse),
+                    target_cps: Some(240.0),
+                }),
             }),
             ..Default::default()
         })
@@ -233,6 +248,13 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
     assert!(settings.blade_ball.esp.enabled);
     assert!(settings.blade_ball.esp.ability_esp);
     assert_eq!(settings.blade_ball.esp.ability_esp_color, "#FF6B6B");
+    assert!(settings.blade_ball.manual_spam.binding.enabled);
+    assert_eq!(settings.blade_ball.manual_spam.binding.keybind, 0x78);
+    assert_eq!(
+        settings.blade_ball.manual_spam.parry_type,
+        BladeBallParryType::Mouse
+    );
+    assert_eq!(settings.blade_ball.manual_spam.target_cps, 240.0);
     assert!(settings.blade_ball.ball_stats.targeting.enabled);
     assert_eq!(settings.blade_ball.ball_stats.targeting.color, "#123ABC");
     assert!(settings.blade_ball.ball_stats.peak_speed.enabled);

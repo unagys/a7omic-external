@@ -8,7 +8,9 @@ use crate::process::{TargetProcess, read_value};
 use crate::sdk::Instance;
 use crate::shared::shared_math::Vec3;
 
-use super::reader_types::{BallGeneration, BallSnapshot, BallSource, ReaderRequest, ReaderSignals};
+use super::reader_types::{
+    AlivePlayerObservation, BallGeneration, BallSnapshot, BallSource, ReaderRequest, ReaderSignals,
+};
 
 const __BLADE_BALL_UNIVERSE_ID: u64 = 4_777_817_887;
 const __COOLDOWN_REFRESH: Duration = Duration::from_millis(100);
@@ -63,6 +65,15 @@ impl BallReader {
             return None;
         }
         let (local_player, player_position) = self.read_local_player(process)?;
+        let nearest_alive = signals.nearest_alive.then(|| {
+            read_nearest_alive(
+                process,
+                self.workspace,
+                self.local_character,
+                player_position,
+            )
+        });
+        let nearest_alive = nearest_alive.flatten();
         let ping_ms = self.read_ping(process);
         let cooldown_active = self.read_cooldown(process, signals.cooldown, now);
 
@@ -94,6 +105,7 @@ impl BallReader {
             balls,
             local_player,
             player_position,
+            nearest_alive,
             ping_ms,
             cooldown_active,
         };
@@ -266,6 +278,37 @@ fn read_ball_snapshot(
         ball_position,
         ball_velocity,
     })
+}
+
+fn read_nearest_alive(
+    process: &TargetProcess,
+    workspace: usize,
+    local_character: usize,
+    local_position: Vec3,
+) -> Option<AlivePlayerObservation> {
+    let alive = Instance::new(process, workspace)
+        .find_child("Alive")
+        .ok()
+        .flatten()?;
+    alive
+        .children()
+        .ok()?
+        .into_iter()
+        .filter(|character| character.address != local_character)
+        .filter_map(|character| {
+            let root = character.find_child("HumanoidRootPart").ok().flatten()?;
+            let root_primitive = root.primitive().ok().flatten()?;
+            let (position, velocity) = read_motion(process, root_primitive)?;
+            let distance_to_local = position.distance(local_position);
+            distance_to_local.is_finite().then_some(AlivePlayerObservation {
+                character: character.address,
+                root_primitive,
+                position,
+                velocity,
+                distance_to_local,
+            })
+        })
+        .min_by(|left, right| left.distance_to_local.total_cmp(&right.distance_to_local))
 }
 
 fn read_strict_target(ball: &Instance<'_>, local_player: &str) -> Option<String> {

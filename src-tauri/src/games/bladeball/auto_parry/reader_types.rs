@@ -9,6 +9,16 @@ pub(super) struct ReaderRequest {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ReaderSignals {
     pub(super) cooldown: bool,
+    pub(super) nearest_alive: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct AlivePlayerObservation {
+    pub(super) character: usize,
+    pub(super) root_primitive: usize,
+    pub(super) position: Vec3,
+    pub(super) velocity: Vec3,
+    pub(super) distance_to_local: f32,
 }
 
 #[derive(Debug)]
@@ -49,6 +59,7 @@ pub(super) struct BallGeneration {
     pub(super) balls: Vec<BallSnapshot>,
     pub(super) local_player: String,
     pub(super) player_position: Vec3,
+    pub(super) nearest_alive: Option<AlivePlayerObservation>,
     pub(super) ping_ms: f32,
     pub(super) cooldown_active: Option<bool>,
 }
