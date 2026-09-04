@@ -146,7 +146,7 @@ fn read_part_primitive(
 fn read_primitive_address(process: &TargetProcess, part: usize) -> Option<usize> {
     let address = part.checked_add(offsets::base_part::PRIMITIVE)?;
     process
-        .read(address)
+        .read::<usize>(address)
         .ok()
         .filter(|primitive| *primitive != 0)
 }

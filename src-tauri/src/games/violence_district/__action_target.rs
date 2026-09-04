@@ -86,7 +86,7 @@ impl Action {
         let ordinary = matches!(
             local.life_state,
             PlayerLifeState::Alive | PlayerLifeState::Injured
-        );
+        ) || (killer_action && local.life_state == PlayerLifeState::Unknown);
         let recovered = matches!(
             local.life_state,
             PlayerLifeState::Alive | PlayerLifeState::Injured | PlayerLifeState::Downed

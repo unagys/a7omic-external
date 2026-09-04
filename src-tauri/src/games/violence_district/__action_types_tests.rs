@@ -156,21 +156,20 @@ fn complete_current_prompt_wins_without_mixing_partial_binding_fields() {
 }
 
 #[test]
-fn unknown_life_state_blocks_source_actions_but_keeps_prompt_offers_usable() {
+fn unknown_survivor_state_blocks_source_actions_but_killer_actions_stay_usable() {
     let mut local = player(1, 0.0);
     local.life_state = PlayerLifeState::Unknown;
-    for team in ["Survivors", "Killer"] {
-        local.team_name = Some(team.into());
-        assert!(__ACTIONS
-            .into_iter()
-            .all(|action| !action.eligible(&local, 1_000)));
-    }
+    assert!(__ACTIONS
+        .into_iter()
+        .all(|action| !action.eligible(&local, 1_000)));
     assert_eq!(local.life_state, PlayerLifeState::Unknown);
-    local.team_name = Some("Survivors".into());
     assert!(Action::Heal
         .check_offer_local(offer(Action::Heal), &local, 1_000)
         .is_ok());
     local.team_name = Some("Killer".into());
+    for action in [Action::Carry, Action::Hook, Action::Lunge, Action::Vault] {
+        assert!(action.eligible(&local, 1_000), "{action:?}");
+    }
     assert!(Action::Carry
         .check_offer_local(offer(Action::Carry), &local, 1_000)
         .is_ok());
