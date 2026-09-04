@@ -1,7 +1,7 @@
 use crate::services::players::{PlayerLifeState, PlayerRosterSnapshot, PlayerSnapshot};
 use crate::services::world::{PalletState, WorldEntityKind, WorldSnapshot};
 
-use super::__action_types::{Action, Target, current_player, fresh};
+use super::__action_types::{Action, Target, current_player, fresh_state};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Value {
@@ -112,7 +112,7 @@ fn read(
                 || key.generation == 0
                 || character == 0
                 || player.character_address != character
-                || !fresh(player.state_updated_at_ms, now_ms)
+                || !fresh_state(player.state_updated_at_ms, now_ms)
                 || player.life_state == PlayerLifeState::Unknown
             {
                 return None;

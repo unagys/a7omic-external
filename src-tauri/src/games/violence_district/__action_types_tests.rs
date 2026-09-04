@@ -175,7 +175,9 @@ fn unknown_life_state_blocks_source_actions_but_keeps_prompt_offers_usable() {
         .check_offer_local(offer(Action::Carry), &local, 1_000)
         .is_ok());
     local.team_name = Some("Survivors".into());
-    local.state_updated_at_ms = 899;
+    local.state_updated_at_ms = 501;
+    assert!(Action::Repair.eligible(&local, 1_000));
+    local.state_updated_at_ms = 499;
     assert!(!Action::Repair.eligible(&local, 1_000));
     local.state_updated_at_ms = 1_000;
     local.health = 0.0;

@@ -266,6 +266,10 @@ pub(super) fn fresh(timestamp: u64, now_ms: u64) -> bool {
     timestamp != 0 && timestamp <= now_ms && now_ms - timestamp <= 100
 }
 
+pub(super) fn fresh_state(timestamp: u64, now_ms: u64) -> bool {
+    timestamp != 0 && timestamp <= now_ms && now_ms - timestamp <= 500
+}
+
 pub(super) fn any_action(settings: &ViolenceDistrictSettings) -> bool {
     settings.combat.lunge_assist || prompt_actions(settings)
 }

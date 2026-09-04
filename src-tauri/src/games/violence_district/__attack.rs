@@ -9,6 +9,7 @@ use super::player_role::{ViolenceDistrictRole, detect_player_role};
 use super::{__targeting, Runtime, killer_facing_dot};
 
 const __PLAYER_MAX_AGE: Duration = Duration::from_millis(100);
+const __PLAYER_STATE_MAX_AGE: Duration = Duration::from_millis(500);
 const __VIEW_MAX_AGE: Duration = Duration::from_millis(50);
 const __CLICK_HOLD_MS: u16 = 15;
 
@@ -64,7 +65,7 @@ impl Runtime {
         let now_ms = crate::shared::time::unix_ms();
         let roster = host.player_roster();
         if !fresh(local.updated_at_ms, now_ms)
-            || !fresh(local.state_updated_at_ms, now_ms)
+            || !fresh_state(local.state_updated_at_ms, now_ms)
             || !fresh(roster.updated_at_ms, now_ms)
         {
             return Ok(());
@@ -122,7 +123,7 @@ pub(super) fn select<'a>(
             PlayerLifeState::Alive | PlayerLifeState::Injured | PlayerLifeState::Unknown
         )
         || !fresh(local.updated_at_ms, now_ms)
-        || !fresh(local.state_updated_at_ms, now_ms)
+        || !fresh_state(local.state_updated_at_ms, now_ms)
         || !fresh(roster.updated_at_ms, now_ms)
         || !settings.attack_range.is_finite()
         || !(1.0..=50.0).contains(&settings.attack_range)
@@ -139,7 +140,7 @@ pub(super) fn select<'a>(
         now_ms,
         |player| {
             !player.bot
-                && fresh(player.state_updated_at_ms, now_ms)
+                && fresh_state(player.state_updated_at_ms, now_ms)
                 && !player.forcefield
                 && player.visible != Some(false)
                 && matches!(
@@ -159,4 +160,10 @@ fn fresh(timestamp: u64, now_ms: u64) -> bool {
     timestamp != 0
         && timestamp <= now_ms
         && now_ms - timestamp <= __PLAYER_MAX_AGE.as_millis() as u64
+}
+
+fn fresh_state(timestamp: u64, now_ms: u64) -> bool {
+    timestamp != 0
+        && timestamp <= now_ms
+        && now_ms - timestamp <= __PLAYER_STATE_MAX_AGE.as_millis() as u64
 }

@@ -412,14 +412,14 @@ fn attack_rejects_wrong_roles_blocked_targets_stale_frames_and_missing_facing() 
             }
             17 => {
                 let local = Arc::make_mut(host.source.local_player.as_mut().unwrap());
-                local.state_updated_at_ms = local.updated_at_ms.saturating_sub(101);
+                local.state_updated_at_ms = local.updated_at_ms.saturating_sub(501);
             }
             18 => {
                 Arc::make_mut(&mut host.source.roster.players)[0].state_updated_at_ms = 0;
             }
             19 => {
                 let player = &mut Arc::make_mut(&mut host.source.roster.players)[0];
-                player.state_updated_at_ms = player.updated_at_ms.saturating_sub(101);
+                player.state_updated_at_ms = player.updated_at_ms.saturating_sub(501);
             }
             _ => (),
         }

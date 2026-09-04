@@ -237,7 +237,7 @@ impl PlayerCamera {
                     && local.character_address != 0
                     && local.health.is_finite()
                     && local.health > 0.0
-                    && super::__action_types::fresh(local.state_updated_at_ms, now_ms)
+                    && super::__action_types::fresh_state(local.state_updated_at_ms, now_ms)
                     && clear_stun_allowed(enabled, state)
             });
     }

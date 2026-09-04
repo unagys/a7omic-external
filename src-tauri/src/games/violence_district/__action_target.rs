@@ -2,7 +2,7 @@ use crate::services::players::{PlayerLifeState, PlayerRosterSnapshot, PlayerSnap
 use crate::services::world::{PalletState, WorldEntityKind, WorldSnapshot};
 use crate::settings::ViolenceDistrictSettings;
 
-use super::__action_types::{Action, Offer, Target, current_player, fresh};
+use super::__action_types::{Action, Offer, Target, current_player, fresh, fresh_state};
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
 
 const __PALLET_THREAT_RANGE: f32 = 16.0;
@@ -56,7 +56,7 @@ impl Action {
         if !fresh(local.updated_at_ms, now_ms) {
             return Err("Local motion snapshot is unavailable or stale");
         }
-        if !fresh(local.state_updated_at_ms, now_ms) {
+        if !fresh_state(local.state_updated_at_ms, now_ms) {
             return Err("Local state snapshot is unavailable or stale");
         }
         if local.key.player_address == 0
@@ -250,7 +250,7 @@ impl Action {
                                 (self, player.life_state),
                                 (Self::Heal | Self::Carry, PlayerLifeState::Downed)
                             ))
-                        && fresh(player.state_updated_at_ms, now_ms)
+                        && fresh_state(player.state_updated_at_ms, now_ms)
                         && player
                             .position
                             .is_some_and(|point| position.distance(point) <= range)

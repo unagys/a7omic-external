@@ -82,7 +82,7 @@ fn action_reasons_use_the_same_role_state_and_target_checks_as_selection() {
         let mut changed = local.clone();
         match change {
             0 => changed.updated_at_ms = local.updated_at_ms - 101,
-            1 => changed.state_updated_at_ms = local.updated_at_ms - 101,
+            1 => changed.state_updated_at_ms = local.updated_at_ms - 501,
             2 => changed.team_name = Some("Spectator".into()),
             _ => changed.life_state = PlayerLifeState::Alive,
         }
@@ -117,7 +117,7 @@ fn action_reasons_use_the_same_role_state_and_target_checks_as_selection() {
     for change in [1, 3] {
         let mut changed = local.clone();
         if change == 1 {
-            changed.state_updated_at_ms = local.updated_at_ms - 101;
+            changed.state_updated_at_ms = local.updated_at_ms - 501;
         } else {
             changed.life_state = PlayerLifeState::Alive;
         }
