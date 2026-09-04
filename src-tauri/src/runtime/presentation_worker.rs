@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use tauri::{AppHandle, Window};
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
 
 use crate::overlay::OverlayRenderer;
@@ -15,8 +15,7 @@ use crate::shared::frame::RenderFrame;
 use crate::shared::latest_slot::LatestSlot;
 
 use super::{
-    HighResolutionTimer, RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit,
-    sample_fps,
+    HighResolutionTimer, RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit, sample_fps,
 };
 
 const __PRESENT_FINAL_SPIN: Duration = Duration::from_micros(600);
@@ -38,6 +37,27 @@ struct MailboxState {
 struct LatestFrameMailbox {
     state: Arc<Mutex<MailboxState>>,
     frame: Arc<LatestSlot<QueuedFrame>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct PresentationAccounting {
+    dropped: Arc<AtomicU64>,
+}
+
+impl PresentationAccounting {
+    fn record_missed(&self, count: u64) {
+        if count > 0 {
+            self.dropped.fetch_add(count, Ordering::Relaxed);
+        }
+    }
+
+    fn record_failed(&self) {
+        self.record_missed(1);
+    }
+
+    fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
 }
 
 impl LatestFrameMailbox {
@@ -95,6 +115,7 @@ pub(super) enum PresentationEvent {
 
 pub(super) struct PresentationWorker {
     mailbox: LatestFrameMailbox,
+    accounting: PresentationAccounting,
     running: Arc<AtomicBool>,
     presented: Arc<AtomicBool>,
     presented_generation: Arc<AtomicU64>,
@@ -131,6 +152,8 @@ impl PresentationWorker {
     ) -> Result<Self, String> {
         let mailbox = LatestFrameMailbox::default();
         let worker_mailbox = mailbox.clone();
+        let accounting = PresentationAccounting::default();
+        let worker_accounting = accounting.clone();
         let running = Arc::new(AtomicBool::new(true));
         let worker_running = running.clone();
         let presented = Arc::new(AtomicBool::new(false));
@@ -151,7 +174,8 @@ impl PresentationWorker {
         let thread = thread::Builder::new()
             .name("a7omic-presentation".to_string())
             .spawn(move || {
-                let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+                let _ =
+                    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
                 let mut renderer = match pollster::block_on(OverlayRenderer::new(window)) {
                     Ok(renderer) => {
                         metrics.record_world_renderer(
@@ -168,31 +192,32 @@ impl PresentationWorker {
                     }
                 };
                 let timer = HighResolutionTimer::new();
-                let mut deadline = Instant::now();
+                let mut deadline = None;
                 let mut deadline_interval = Duration::ZERO;
                 let mut latest = None;
                 let mut last_presented_at = None;
                 let mut smoothed_fps = None;
                 while worker_running.load(Ordering::Acquire) {
-                    let interval = Duration::from_nanos(
-                        worker_frame_nanos.load(Ordering::Relaxed).max(1),
-                    );
+                    let interval =
+                        Duration::from_nanos(worker_frame_nanos.load(Ordering::Relaxed).max(1));
                     if deadline_interval != interval {
-                        deadline = Instant::now();
+                        deadline = None;
                         deadline_interval = interval;
                     }
                     if let Some(queued) = worker_mailbox.take() {
                         latest = Some(queued);
                     } else if latest.is_none() {
                         latest = worker_mailbox.wait();
-                        deadline = Instant::now();
+                        deadline = None;
                     }
                     if let Some(queued) = latest.as_ref() {
                         let render_started = Instant::now();
                         let mut present_wait = Duration::ZERO;
                         let result = renderer.render(&queued.frame, || {
                             let wait_started = Instant::now();
-                            wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
+                            let missed =
+                                wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
+                            worker_accounting.record_missed(missed);
                             present_wait = wait_started.elapsed();
                         });
                         match result {
@@ -236,11 +261,13 @@ impl PresentationWorker {
                                     latest = None;
                                 }
                                 if !receipt.presented {
-                                    wait_for_present_slot(
+                                    worker_accounting.record_failed();
+                                    let missed = wait_for_present_slot(
                                         timer.as_ref(),
                                         &mut deadline,
                                         interval,
                                     );
+                                    worker_accounting.record_missed(missed);
                                 }
                             }
                             Err(error) => {
@@ -249,6 +276,7 @@ impl PresentationWorker {
                                     render_started.elapsed().saturating_sub(present_wait),
                                     interval,
                                 );
+                                worker_accounting.record_failed();
                                 worker_running.store(false, Ordering::Release);
                                 worker_events.publish(PresentationEvent::Failed(error));
                                 break;
@@ -262,6 +290,7 @@ impl PresentationWorker {
         match init_receiver.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(())) => Ok(Self {
                 mailbox,
+                accounting,
                 running,
                 presented,
                 presented_generation,
@@ -329,6 +358,10 @@ impl PresentationWorker {
     }
 
     pub(super) fn dropped_frames(&self) -> u64 {
+        self.accounting.dropped()
+    }
+
+    pub(super) fn coalesced_frames(&self) -> u64 {
         self.mailbox.dropped()
     }
 
@@ -352,10 +385,10 @@ fn should_mark_surface_ready(
 
 fn wait_for_present_slot(
     timer: Option<&HighResolutionTimer>,
-    deadline: &mut Instant,
+    deadline: &mut Option<Instant>,
     interval: Duration,
-) {
-    let (wait_until, next_deadline) = present_slot(*deadline, Instant::now(), interval);
+) -> u64 {
+    let (wait_until, next_deadline, missed) = present_slot(*deadline, Instant::now(), interval);
     if let Some(wait_until) = wait_until {
         loop {
             let remaining = wait_until.saturating_duration_since(Instant::now());
@@ -374,16 +407,20 @@ fn wait_for_present_slot(
             }
         }
     }
-    *deadline = next_deadline;
+    *deadline = Some(next_deadline);
+    missed
 }
 
 fn present_slot(
-    deadline: Instant,
+    deadline: Option<Instant>,
     now: Instant,
     interval: Duration,
-) -> (Option<Instant>, Instant) {
-    if deadline > now {
-        return (Some(deadline), deadline + interval);
+) -> (Option<Instant>, Instant, u64) {
+    let Some(deadline) = deadline else {
+        return (None, now + interval, 0);
+    };
+    if deadline >= now {
+        return (Some(deadline), deadline + interval, 0);
     }
 
     let interval_nanos = interval.as_nanos().max(1);
@@ -393,7 +430,7 @@ fn present_slot(
     } else {
         deadline + interval * slots as u32
     };
-    (None, next_deadline)
+    (None, next_deadline, slots.min(u64::MAX as u128) as u64)
 }
 
 impl Drop for PresentationWorker {

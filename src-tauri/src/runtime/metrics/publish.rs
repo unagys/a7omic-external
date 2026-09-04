@@ -14,8 +14,11 @@ pub(crate) fn publish_runtime_performance(
         .as_ref()
         .map(PresentationWorker::dropped_frames)
         .unwrap_or_default();
+    let coalesced_events = renderer
+        .as_ref()
+        .map(PresentationWorker::coalesced_frames)
+        .unwrap_or_default();
     let anchor_mode = anchor_mode(universal.viewport_anchor_mode);
-    let coalesced_events = dropped_frames;
     options
         .runtime_metrics
         .record_runtime_state(universal, dropped_frames, coalesced_events);
