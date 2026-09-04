@@ -1,7 +1,8 @@
 use crate::services::players::{PlayerLifeState, PlayerRosterSnapshot, PlayerSnapshot};
 use crate::services::world::{PalletState, WorldEntityKind, WorldSnapshot};
 
-use super::__action_types::{Action, Target, current_player, fresh_state};
+use super::__action_types::{current_player, fresh_state, Action, Target};
+use super::player_role::{detect_player_role, ViolenceDistrictRole};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Value {
@@ -19,6 +20,7 @@ struct Sample {
 pub(super) struct Feedback {
     previous: Option<Sample>,
     submitted_at_ms: u64,
+    hook_victim: Option<Target>,
 }
 
 impl Feedback {
@@ -29,9 +31,13 @@ impl Feedback {
         world: Option<&WorldSnapshot>,
         now_ms: u64,
     ) -> Self {
+        let hook_victim = hook_victim(target, local, roster, world, now_ms);
         Self {
-            previous: read(target, local, roster, world, now_ms),
+            previous: hook_victim
+                .map(|target| read(target, local, roster, world, now_ms))
+                .unwrap_or_else(|| read(target, local, roster, world, now_ms)),
             submitted_at_ms: now_ms,
+            hook_victim,
         }
     }
 
@@ -53,6 +59,7 @@ impl Feedback {
                 | Action::Lunge,
                 Some(Value::Player(_)),
             ) => true,
+            (Action::Hook, Some(Value::Player(_))) if self.hook_victim.is_some() => true,
             _ => false,
         }
     }
@@ -66,7 +73,11 @@ impl Feedback {
         world: Option<&WorldSnapshot>,
         now_ms: u64,
     ) -> Option<&'static str> {
-        let current = read(target, local, roster, world, now_ms);
+        let current = self
+            .hook_victim
+            .filter(|_| action == Action::Hook)
+            .map(|target| read(target, local, roster, world, now_ms))
+            .unwrap_or_else(|| read(target, local, roster, world, now_ms));
         let previous = self.previous;
         self.previous = current;
         let (previous, current) = (previous?, current?);
@@ -89,6 +100,42 @@ impl Feedback {
         }
         changed(action, previous.value, current.value)
     }
+}
+
+fn hook_victim(
+    target: Target,
+    local: &PlayerSnapshot,
+    roster: &PlayerRosterSnapshot,
+    world: Option<&WorldSnapshot>,
+    now_ms: u64,
+) -> Option<Target> {
+    let Target::World(key) = target else {
+        return None;
+    };
+    let world = world.filter(|world| world.fresh(now_ms))?;
+    if !world
+        .entities
+        .iter()
+        .any(|entity| entity.key == key && entity.kind == WorldEntityKind::Hook)
+    {
+        return None;
+    }
+    if detect_player_role(local) != ViolenceDistrictRole::Killer {
+        return None;
+    }
+
+    let mut candidates = roster.players.iter().filter(|player| {
+        player.key != local.key
+            && player.character_address != local.character_address
+            && current_player(roster, player, now_ms)
+            && detect_player_role(player) == ViolenceDistrictRole::Survivor
+            && player.life_state == PlayerLifeState::Carried
+    });
+    let player = candidates.next()?;
+    candidates
+        .next()
+        .is_none()
+        .then_some(Target::Player(player.key, player.character_address))
 }
 
 fn read(
@@ -165,6 +212,9 @@ fn changed(action: Action, previous: Value, current: Value) -> Option<&'static s
         }
         (Action::Carry, Player(Downed), Player(Carried)) => {
             Some("Selected survivor became carried; carrier ownership is unconfirmed")
+        }
+        (Action::Hook, Player(Carried), Player(Hooked)) => {
+            Some("Selected survivor became hooked; hook attribution is unconfirmed")
         }
         (Action::Lunge, Player(Alive | Injured), Player(Downed)) => {
             Some("Selected survivor became downed; hit attribution is unconfirmed")

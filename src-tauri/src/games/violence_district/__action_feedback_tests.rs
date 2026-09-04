@@ -186,6 +186,70 @@ fn each_player_action_observes_its_own_state_transition() {
 }
 
 #[test]
+fn hook_feedback_requires_one_current_carried_survivor() {
+    let local = PlayerSnapshot {
+        team_name: Some("Killer".to_string()),
+        ..player(PlayerLifeState::Alive, 1_000)
+    };
+    let survivor = PlayerSnapshot {
+        key: PlayerKey {
+            player_address: 0x4000,
+            generation: 1,
+        },
+        character_address: 0x5000,
+        team_name: Some("Survivors".to_string()),
+        sequence: 1,
+        updated_at_ms: 1_000,
+        ..player(PlayerLifeState::Carried, 1_000)
+    };
+    let world = world(WorldEntityKind::Hook, 1_000);
+    let target = Target::World(world.entities[0].key);
+    let baseline = PlayerRosterSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        status: PlayerRosterStatus::Ready,
+        error: None,
+        players: Arc::from([survivor]),
+    };
+    let mut feedback = Feedback::capture(target, &local, &baseline, Some(&world), 1_000);
+    assert!(feedback.can_observe(Action::Hook));
+
+    let mut hooked = baseline.clone();
+    hooked.sequence = 2;
+    hooked.updated_at_ms = 1_010;
+    let survivor = &mut Arc::make_mut(&mut hooked.players)[0];
+    survivor.sequence = 2;
+    survivor.updated_at_ms = 1_010;
+    survivor.state_updated_at_ms = 1_010;
+    survivor.life_state = PlayerLifeState::Hooked;
+    assert_eq!(
+        feedback.observe(Action::Hook, target, &local, &hooked, Some(&world), 1_010),
+        Some("Selected survivor became hooked; hook attribution is unconfirmed")
+    );
+
+    let second = PlayerSnapshot {
+        key: PlayerKey {
+            player_address: 0x6000,
+            generation: 1,
+        },
+        character_address: 0x7000,
+        team_name: Some("Survivors".to_string()),
+        sequence: 1,
+        updated_at_ms: 1_000,
+        ..player(PlayerLifeState::Carried, 1_000)
+    };
+    let ambiguous = PlayerRosterSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        status: PlayerRosterStatus::Ready,
+        error: None,
+        players: Arc::from([baseline.players[0].clone(), second]),
+    };
+    let feedback = Feedback::capture(target, &local, &ambiguous, Some(&world), 1_000);
+    assert!(!feedback.can_observe(Action::Hook));
+}
+
+#[test]
 fn recovery_to_injured_is_observed_without_claiming_full_health() {
     let roster = PlayerRosterSnapshot::default();
     for action in [Action::Heal, Action::SelfHeal] {
