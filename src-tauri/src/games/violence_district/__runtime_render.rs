@@ -37,6 +37,11 @@ impl Runtime {
             &settings.violence_district.visuals,
             now_ms,
         );
+        draw_crosshair(
+            &mut frame,
+            bounds,
+            &settings.universal.utilities.crosshair,
+        );
         let combat = settings.violence_district.combat;
         __attack_range::draw(&mut frame.commands, &source, combat, now_ms);
         if combat.target_indicator
@@ -63,7 +68,11 @@ impl Runtime {
         }
         let avatar_settings = exact_scene_settings(&settings.violence_district.visuals);
         if avatar_settings.enabled {
-            let players = exact_scene_players(&source.roster, &settings.violence_district.visuals);
+            let players = exact_scene_players(
+                &source.roster,
+                source.local_player.as_deref(),
+                &settings.violence_district.visuals,
+            );
             let alpha = (settings
                 .violence_district
                 .visuals

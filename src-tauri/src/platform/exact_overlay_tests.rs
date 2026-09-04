@@ -557,7 +557,7 @@ fn invalid_triangle_indices_fail_closed() {
 }
 
 #[test]
-fn quiet_silhouette_is_readable_and_only_fills_wall_hidden_front_surfaces() {
+fn reversed_z_silhouette_only_fills_front_surfaces_hidden_by_two_sided_walls() {
 
     pollster::block_on(async {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
@@ -585,19 +585,19 @@ fn quiet_silhouette_is_readable_and_only_fills_wall_hidden_front_surfaces() {
         };
         let wall = DepthMesh {
             vertices: Arc::from([
-                crate::shared::shared_math::Vec3 { x: -1.0, y: -1.0, z: 0.25 },
-                crate::shared::shared_math::Vec3 { x: 0.0, y: -1.0, z: 0.25 },
-                crate::shared::shared_math::Vec3 { x: 0.0, y: 1.0, z: 0.25 },
-                crate::shared::shared_math::Vec3 { x: -1.0, y: 1.0, z: 0.25 },
+                crate::shared::shared_math::Vec3 { x: -1.0, y: -1.0, z: 0.75 },
+                crate::shared::shared_math::Vec3 { x: 0.0, y: -1.0, z: 0.75 },
+                crate::shared::shared_math::Vec3 { x: 0.0, y: 1.0, z: 0.75 },
+                crate::shared::shared_math::Vec3 { x: -1.0, y: 1.0, z: 0.75 },
             ]),
-            indices: Arc::from([0, 1, 2, 0, 2, 3]), model: identity(),
+            indices: Arc::from([2, 1, 0, 3, 2, 0]), model: identity(),
         };
         for (wall_present, front_visible) in [(false, false), (true, false), (true, true)] {
             let mut avatars = vec![target.clone()];
             if front_visible {
                 let mut front = target.clone();
                 front.vertices = Arc::from(front.vertices.iter().copied().map(|mut vertex| {
-                    vertex.position[2] = 0.1;
+                    vertex.position[2] = 0.9;
                     vertex
                 }).collect::<Vec<_>>());
                 avatars.push(front);

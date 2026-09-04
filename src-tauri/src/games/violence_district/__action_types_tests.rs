@@ -112,7 +112,7 @@ fn source_self_rescue_uses_the_observed_left_mouse_press() {
 }
 
 #[test]
-fn readable_prompt_or_user_binding_supplies_the_exact_input() {
+fn complete_current_prompt_wins_without_mixing_partial_binding_fields() {
     let mut settings = ViolenceDistrictSettings::default();
     let mut prompt = offer(Action::Repair);
     prompt.key = Some(0x45);
@@ -126,6 +126,21 @@ fn readable_prompt_or_user_binding_supplies_the_exact_input() {
         mode: Mode::Timed,
         hold_ms: 750,
     };
+    assert_eq!(
+        Action::Repair.resolve_binding(&settings, prompt),
+        ViolenceDistrictBinding {
+            key: 0x45,
+            mode: Mode::Hold,
+            hold_ms: 750,
+        }
+    );
+    prompt.mode = None;
+    assert_eq!(
+        Action::Repair.resolve_binding(&settings, prompt),
+        settings.bindings.repair
+    );
+    prompt.key = None;
+    prompt.mode = Some(Mode::Hold);
     assert_eq!(
         Action::Repair.resolve_binding(&settings, prompt),
         settings.bindings.repair

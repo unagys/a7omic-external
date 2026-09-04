@@ -137,7 +137,7 @@ describe("Universal v2 Combat", () => {
 
             utilities: {
 
-              crosshair: { color: "#FFFFFF", enabled: false, gap: 3, size: 6, thickness: 1 },
+              crosshair: { color: "#FFFFFF", enabled: false, gap: 0, size: 4, thickness: 1 },
 
             },
 

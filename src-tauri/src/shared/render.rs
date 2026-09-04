@@ -12,6 +12,70 @@ pub(crate) use color::{parse_color, with_alpha};
 pub(crate) use player_pills::{PlayerPillLabels, draw_player_pills};
 pub(crate) use text::push_text_with_outline;
 
+pub(crate) fn draw_crosshair(
+    frame: &mut crate::shared::frame::RenderFrame,
+    bounds: WindowBounds,
+    settings: &crate::settings::UniversalCrosshairSettings,
+) {
+    if !settings.enabled {
+        return;
+    }
+    let center = Vec2 {
+        x: bounds.width as f32 * 0.5,
+        y: bounds.height as f32 * 0.5,
+    };
+    let color = parse_color(&settings.color);
+    for (start, end) in [
+        (
+            Vec2 {
+                x: center.x - settings.gap - settings.size,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x - settings.gap,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x + settings.gap,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x + settings.gap + settings.size,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y - settings.gap - settings.size,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y - settings.gap,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y + settings.gap,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y + settings.gap + settings.size,
+            },
+        ),
+    ] {
+        frame.commands.push(DrawCommand::Line {
+            start,
+            end,
+            color,
+            thickness: settings.thickness,
+        });
+    }
+}
+
 pub(crate) fn draw_corner_box(
     commands: &mut Vec<DrawCommand>,
     min: Vec2,

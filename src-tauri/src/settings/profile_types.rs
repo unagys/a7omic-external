@@ -160,8 +160,8 @@ impl Default for UniversalCrosshairSettings {
         Self {
             enabled: false,
             color: "#FFFFFF".to_string(),
-            size: 6.0,
-            gap: 3.0,
+            size: 4.0,
+            gap: 0.0,
             thickness: 1.0,
         }
     }

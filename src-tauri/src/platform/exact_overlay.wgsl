@@ -120,7 +120,7 @@ fn fs_skin(input: SkinOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_silhouette(input: SkinOutput) -> @location(0) vec4<f32> {
     let wall = textureLoad(world_depth, vec2<i32>(input.position.xy), 0);
-    if input.position.z <= wall + 0.00001 {
+    if input.position.z >= wall - 0.00001 {
         discard;
     }
     return input.color;

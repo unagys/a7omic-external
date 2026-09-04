@@ -231,7 +231,11 @@ impl GameRuntime for Runtime {
                 }
             }
             let players =
-                exact_scene_players(&self.latest_players, &settings.violence_district.visuals);
+                exact_scene_players(
+                    &self.latest_players,
+                    local.as_deref(),
+                    &settings.violence_district.visuals,
+                );
 
             if let Some(reader) = self.avatar_reader.as_ref() {
                 self.avatar_scene

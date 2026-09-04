@@ -136,13 +136,19 @@ impl Action {
         settings: &ViolenceDistrictSettings,
         offer: Offer,
     ) -> ViolenceDistrictBinding {
-        let mut binding = self.binding(settings);
-        if binding.key == 0 {
-            binding.key = offer.key.unwrap_or_default();
-        }
-        if binding.mode == ViolenceDistrictInputMode::Prompt {
-            binding.mode = offer.mode.unwrap_or(ViolenceDistrictInputMode::Prompt);
-        }
+        let configured = self.binding(settings);
+        let mut binding = match (offer.key, offer.mode) {
+            (Some(key), Some(mode))
+                if (1..=254).contains(&key) && mode != ViolenceDistrictInputMode::Prompt =>
+            {
+                ViolenceDistrictBinding {
+                    key,
+                    mode,
+                    hold_ms: configured.hold_ms,
+                }
+            }
+            _ => configured,
+        };
         if offer.source && matches!(self, Self::Pallet | Self::Carry | Self::Hook) {
             if binding.key == 0 {
                 binding.key = 0x20;

@@ -15,7 +15,8 @@ use crate::settings::{
     ViolenceDistrictBoxMode, ViolenceDistrictJumpMode, ViolenceDistrictPatch,
     ViolenceDistrictSettings, ViolenceDistrictVisualPatch,
 };
-use crate::shared::frame::{DrawCommand, MeshVertex, TextFont};
+use crate::shared::frame::{DrawCommand, MeshVertex, RenderFrame, TextFont};
+use crate::shared::render::draw_crosshair;
 use crate::shared::shared_math::{Mat3, Mat4, Vec2, Vec3};
 
 use super::alerts::AlertState;
@@ -33,6 +34,48 @@ fn player(team_name: Option<&str>) -> PlayerSnapshot {
         team_name: team_name.map(str::to_string),
         ..Default::default()
     }
+}
+
+#[test]
+fn violence_district_uses_the_shared_touching_crosshair() {
+    let bounds = WindowBounds {
+        width: 800,
+        height: 600,
+        ..Default::default()
+    };
+    let mut settings = crate::settings::UniversalCrosshairSettings {
+        enabled: true,
+        color: "#FFFFFF".to_string(),
+        size: 4.0,
+        gap: 0.0,
+        thickness: 1.0,
+    };
+    let mut frame = RenderFrame::default();
+
+    draw_crosshair(&mut frame, bounds, &settings);
+
+    assert_eq!(frame.commands.len(), 4);
+    assert!(frame.commands.iter().all(|command| matches!(
+        command,
+        DrawCommand::Line { color: [255, 255, 255, 255], thickness, .. }
+            if *thickness == 1.0
+    )));
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line { start, end, .. }
+            if *start == (Vec2 { x: 396.0, y: 300.0 })
+                && *end == (Vec2 { x: 400.0, y: 300.0 })
+    )));
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line { start, end, .. }
+            if *start == (Vec2 { x: 400.0, y: 300.0 })
+                && *end == (Vec2 { x: 404.0, y: 300.0 })
+    )));
+    settings.enabled = false;
+    frame.commands.clear();
+    draw_crosshair(&mut frame, bounds, &settings);
+    assert!(frame.commands.is_empty());
 }
 
 fn world_geometry(position: Vec3) -> Arc<[WorldPartGeometry]> {
@@ -872,7 +915,7 @@ fn survivor_facing_and_exact_mesh_selection_share_the_stricter_draw_limit() {
             );
             assert_eq!(super::exact_scene_settings(&settings).max_distance, 600.0);
             assert_eq!(
-                super::exact_scene_players(&roster, &settings).len(),
+                super::exact_scene_players(&roster, None, &settings).len(),
                 usize::from(team == "Killer")
             );
             Arc::make_mut(&mut roster.players)[0].distance = 600.0;
@@ -881,7 +924,7 @@ fn survivor_facing_and_exact_mesh_selection_share_the_stricter_draw_limit() {
                     .commands
                     .is_empty()
             );
-            assert!(super::exact_scene_players(&roster, &settings).is_empty());
+            assert!(super::exact_scene_players(&roster, None, &settings).is_empty());
         }
     }
 }
@@ -899,8 +942,13 @@ fn exact_geometry_is_reserved_for_the_killer_outline() {
     let survivor = distance_roster(Some("Survivors"));
     let killer = distance_roster(Some("Killer"));
 
-    assert!(super::exact_scene_players(&survivor, &settings).is_empty());
-    assert_eq!(super::exact_scene_players(&killer, &settings).len(), 1);
+    assert!(super::exact_scene_players(&survivor, None, &settings).is_empty());
+    assert_eq!(super::exact_scene_players(&killer, None, &settings).len(), 1);
+    let local = killer.players[0].clone();
+    assert!(super::exact_scene_players(&killer, Some(&local), &settings).is_empty());
+    let mut near_camera = killer.clone();
+    Arc::make_mut(&mut near_camera.players)[0].distance = 0.0;
+    assert!(super::exact_scene_players(&near_camera, None, &settings).is_empty());
     assert_eq!(
         super::exact_scene_settings(&settings).not_visible_color,
         settings.killer_color

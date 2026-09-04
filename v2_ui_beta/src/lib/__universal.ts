@@ -960,8 +960,8 @@ export const __universal_defaults: universal_settings = {
 
       color: "#FFFFFF",
       enabled: false,
-      gap: 3,
-      size: 6,
+      gap: 0,
+      size: 4,
       thickness: 1,
 
     },

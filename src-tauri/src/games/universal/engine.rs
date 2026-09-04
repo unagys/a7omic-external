@@ -22,7 +22,8 @@ use crate::settings::{
 };
 use crate::shared::frame::{DepthMesh, DrawCommand, RenderFrame};
 use crate::shared::render::{
-    PlayerPillLabels, draw_health_bar, draw_player_pills, draw_skeleton, parse_color, with_alpha,
+    PlayerPillLabels, draw_crosshair, draw_health_bar, draw_player_pills, draw_skeleton,
+    parse_color, with_alpha,
 };
 use crate::shared::shared_math::{Mat3, Mat4, Vec2, Vec3, world_to_screen};
 use crate::shared::time::unix_ms;

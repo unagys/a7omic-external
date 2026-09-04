@@ -85,8 +85,8 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
             }],
         },
         fragment: None,
-        primitive: primitive_state(wgpu::Face::Back),
-        depth_stencil: Some(depth_state(wgpu::CompareFunction::LessEqual, true)),
+        primitive: primitive_state(None),
+        depth_stencil: Some(depth_state(wgpu::CompareFunction::GreaterEqual, true)),
         multisample: Default::default(),
         multiview: None,
         cache: None,
@@ -96,7 +96,7 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         color_format,
         &shader,
         &target_pipeline_layout,
-        wgpu::CompareFunction::Greater,
+        wgpu::CompareFunction::Less,
         wgpu::Face::Back,
         wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
         false, Some("fs_skin"),
@@ -144,12 +144,12 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
     });
     let silhouette_depth = target_pipeline(
         device, color_format, &shader, &target_pipeline_layout,
-        wgpu::CompareFunction::LessEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
+        wgpu::CompareFunction::GreaterEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
         true, None, "a7omic silhouette front depth",
     );
     let silhouette_fill = target_pipeline(
         device, color_format, &shader, &silhouette_layout,
-        wgpu::CompareFunction::LessEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
+        wgpu::CompareFunction::GreaterEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
         false, Some("fs_silhouette"), "a7omic silhouette occluded fill",
     );
 
@@ -225,7 +225,7 @@ fn target_pipeline(
             compilation_options: Default::default(),
             targets: &color_targets,
         }),
-        primitive: primitive_state(cull_mode),
+        primitive: primitive_state(Some(cull_mode)),
         depth_stencil: Some(depth_state(compare, write_depth)),
         multisample: Default::default(),
         multiview: None,
@@ -246,12 +246,12 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
     }
 }
 
-fn primitive_state(cull_mode: wgpu::Face) -> wgpu::PrimitiveState {
+fn primitive_state(cull_mode: Option<wgpu::Face>) -> wgpu::PrimitiveState {
     wgpu::PrimitiveState {
         topology: wgpu::PrimitiveTopology::TriangleList,
         strip_index_format: None,
         front_face: wgpu::FrontFace::Ccw,
-        cull_mode: Some(cull_mode),
+        cull_mode,
         unclipped_depth: false,
         polygon_mode: wgpu::PolygonMode::Fill,
         conservative: false,

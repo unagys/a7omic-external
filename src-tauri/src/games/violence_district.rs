@@ -87,7 +87,7 @@ use crate::settings::{
     ViolenceDistrictVisualSettings,
 };
 use crate::shared::frame::RenderFrame;
-use crate::shared::render::{parse_color, with_alpha};
+use crate::shared::render::{draw_crosshair, parse_color, with_alpha};
 use crate::state::GameProfile;
 
 use self::__generator_skill_check_runtime::GeneratorSkillCheckRuntime;
@@ -238,11 +238,18 @@ fn game_demand(runtime: &Runtime, settings: &AppSettings) -> GameDemand {
 
 fn exact_scene_players(
     roster: &PlayerRosterSnapshot,
+    local: Option<&PlayerSnapshot>,
     visuals: &ViolenceDistrictVisualSettings,
 ) -> Vec<PlayerSnapshot> {
     roster
         .players
         .iter()
+        .filter(|player| match local {
+            Some(local) => {
+                player.key != local.key && player.character_address != local.character_address
+            }
+            None => player.distance > 1.0,
+        })
         .filter(|player| {
             matches!(
                 self::player_role::detect_player_role(player),
