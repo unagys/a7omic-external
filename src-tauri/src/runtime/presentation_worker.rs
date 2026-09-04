@@ -187,16 +187,19 @@ impl PresentationWorker {
                         latest = worker_mailbox.wait();
                         deadline = Instant::now();
                     }
-                    if latest.is_some() {
-                        wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
-                    }
                     if let Some(queued) = latest.as_ref() {
                         let render_started = Instant::now();
-                        match renderer.render(&queued.frame) {
+                        let mut present_wait = Duration::ZERO;
+                        let result = renderer.render(&queued.frame, || {
+                            let wait_started = Instant::now();
+                            wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
+                            present_wait = wait_started.elapsed();
+                        });
+                        match result {
                             Ok(receipt) => {
                                 metrics.record_lane(
                                     RuntimeLane::Render,
-                                    render_started.elapsed(),
+                                    render_started.elapsed().saturating_sub(present_wait),
                                     interval,
                                 );
                                 metrics.record_world_renderer(
@@ -232,11 +235,18 @@ impl PresentationWorker {
                                 if queued.clear && receipt.presented {
                                     latest = None;
                                 }
+                                if !receipt.presented {
+                                    wait_for_present_slot(
+                                        timer.as_ref(),
+                                        &mut deadline,
+                                        interval,
+                                    );
+                                }
                             }
                             Err(error) => {
                                 metrics.record_lane(
                                     RuntimeLane::Render,
-                                    render_started.elapsed(),
+                                    render_started.elapsed().saturating_sub(present_wait),
                                     interval,
                                 );
                                 worker_running.store(false, Ordering::Release);

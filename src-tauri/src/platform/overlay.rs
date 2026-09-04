@@ -146,7 +146,11 @@ impl OverlayRenderer {
         self.world_renderer_error.as_deref()
     }
 
-    pub fn render(&mut self, frame: &RenderFrame) -> Result<OverlayRenderReceipt, String> {
+    pub fn render(
+        &mut self,
+        frame: &RenderFrame,
+        before_present: impl FnOnce(),
+    ) -> Result<OverlayRenderReceipt, String> {
         if frame.width == 0 || frame.height == 0 {
             return Ok(OverlayRenderReceipt {
                 presented: false,
@@ -286,6 +290,7 @@ impl OverlayRenderer {
         }
         self.queue
             .submit(command_buffers.into_iter().chain([encoder.finish()]));
+        before_present();
         texture.present();
 
         for id in free_textures {
