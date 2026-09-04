@@ -78,7 +78,7 @@ use crate::platform::process_session::ResolvedAddresses;
 use crate::process::{TargetProcess, WindowBounds};
 use crate::sdk::Instance;
 use crate::services::players::{
-    PlayerKey, PlayerRosterSnapshot, PlayerSnapshot, read_character_health,
+    PlayerKey, PlayerLifeState, PlayerRosterSnapshot, PlayerSnapshot, read_character_health,
 };
 use crate::services::world::{WorldEntityKind, WorldObservation, WorldSnapshot};
 use crate::settings::{
