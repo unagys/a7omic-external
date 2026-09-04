@@ -78,7 +78,7 @@ use crate::platform::process_session::ResolvedAddresses;
 use crate::process::{TargetProcess, WindowBounds};
 use crate::sdk::Instance;
 use crate::services::players::{
-    PlayerKey, PlayerLifeState, PlayerRosterSnapshot, PlayerSnapshot, read_character_health,
+    PlayerKey, PlayerRosterSnapshot, PlayerSnapshot, read_character_health,
 };
 use crate::services::world::{WorldEntityKind, WorldObservation, WorldSnapshot};
 use crate::settings::{
@@ -165,30 +165,18 @@ fn enrich_players(
                 player.max_health = f32::NAN;
             }
         }
-        player.life_state = if self::player_role::detect_player_role(player)
-            == self::player_role::ViolenceDistrictRole::Survivor
+        let role = self::player_role::detect_player_role(player);
+        let survivor_state = if role == self::player_role::ViolenceDistrictRole::Survivor
+            || player
+                .team_name
+                .as_deref()
+                .is_none_or(|team_name| team_name.trim().is_empty())
         {
-            match self::status_reader::read_survivor_state(
-                process,
-                player.character_address,
-                health,
-            ) {
-                self::player_state::ViolenceDistrictPlayerState::Alive => PlayerLifeState::Alive,
-                self::player_state::ViolenceDistrictPlayerState::Injured => {
-                    PlayerLifeState::Injured
-                }
-                self::player_state::ViolenceDistrictPlayerState::Downed => PlayerLifeState::Downed,
-                self::player_state::ViolenceDistrictPlayerState::Carried => {
-                    PlayerLifeState::Carried
-                }
-                self::player_state::ViolenceDistrictPlayerState::Hooked => PlayerLifeState::Hooked,
-                self::player_state::ViolenceDistrictPlayerState::Unknown => {
-                    PlayerLifeState::Unknown
-                }
-            }
+            self::status_reader::read_survivor_state(process, player.character_address, health)
         } else {
-            PlayerLifeState::Unknown
+            self::player_state::ViolenceDistrictPlayerState::Unknown
         };
+        self::player_role::apply_survivor_evidence(player, survivor_state);
     }
     Ok(())
 }
