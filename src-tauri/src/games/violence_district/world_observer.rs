@@ -235,6 +235,7 @@ fn scan_world(
 
                 Ok((geometry, occlusion_parts))
             }
+            WorldEntityKind::ExitGate => gate_geometry(process, instance),
             _ => entity_geometry(process, instance),
         };
         let geometry_failed = result.is_err();
@@ -250,6 +251,7 @@ fn scan_world(
             WorldEntityKind::Generator
                 | WorldEntityKind::Pallet
                 | WorldEntityKind::Window
+                | WorldEntityKind::ExitGate
                 | WorldEntityKind::Hook
         ) && geometry.is_empty()
             && !geometry_failed
@@ -258,7 +260,9 @@ fn scan_world(
         }
         let position = if let Some((_, position)) = pallet {
             Some(position)
-        } else if matches!(kind, WorldEntityKind::ExitGate | WorldEntityKind::Hatch) {
+        } else if kind == WorldEntityKind::ExitGate {
+            gate_position(instance)
+        } else if kind == WorldEntityKind::Hatch {
             entity_position(instance)
         } else {
             geometry_center(&geometry).or_else(|| entity_position(instance))

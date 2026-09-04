@@ -151,6 +151,14 @@ impl Action {
                 binding.mode = ViolenceDistrictInputMode::Press;
             }
         }
+        if offer.source && self == Self::SelfRescue {
+            if binding.key == 0 {
+                binding.key = 0x01;
+            }
+            if binding.mode == ViolenceDistrictInputMode::Prompt {
+                binding.mode = ViolenceDistrictInputMode::Press;
+            }
+        }
         if self == Self::Lunge && binding.mode == ViolenceDistrictInputMode::Hold {
             binding.mode = ViolenceDistrictInputMode::Timed;
         }

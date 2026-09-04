@@ -29,7 +29,6 @@ pub(crate) fn run(
     let mut last_attach = Instant::now() - Duration::from_secs(1);
     let mut last_refresh = Instant::now();
     let mut last_players = Instant::now();
-    let mut last_player_motion = Instant::now();
     let mut last_render = Instant::now();
     let mut last_metrics = Instant::now() - Duration::from_secs(1);
     let mut game_focus_armed = false;
@@ -299,14 +298,12 @@ pub(crate) fn run(
             target_focused,
             now,
             last_players: &mut last_players,
-            last_player_motion: &mut last_player_motion,
             last_render: &mut last_render,
             last_metrics: &mut last_metrics,
             renderer: &mut renderer,
             bounds,
             announced_staff: &mut announced_staff,
             cadence,
-            game_demand,
             runtime_metrics: &runtime_metrics,
         });
         let game_active = active_game.is_some();

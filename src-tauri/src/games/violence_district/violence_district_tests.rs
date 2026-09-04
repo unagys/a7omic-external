@@ -871,7 +871,10 @@ fn survivor_facing_and_exact_mesh_selection_share_the_stricter_draw_limit() {
                 "{team} must fade at half of the effective limit"
             );
             assert_eq!(super::exact_scene_settings(&settings).max_distance, 600.0);
-            assert_eq!(super::exact_scene_players(&roster, &settings).len(), 1);
+            assert_eq!(
+                super::exact_scene_players(&roster, &settings).len(),
+                usize::from(team == "Killer")
+            );
             Arc::make_mut(&mut roster.players)[0].distance = 600.0;
             assert!(
                 build_frame(&roster, matrix, bounds, &settings, 1_000)
@@ -881,6 +884,46 @@ fn survivor_facing_and_exact_mesh_selection_share_the_stricter_draw_limit() {
             assert!(super::exact_scene_players(&roster, &settings).is_empty());
         }
     }
+}
+
+#[test]
+fn exact_geometry_is_reserved_for_the_killer_outline() {
+    let settings = crate::settings::ViolenceDistrictVisualSettings {
+        esp: true,
+        survivor_esp: true,
+        killer_esp: true,
+        player_max_distance: 1_000.0,
+        distance_culling: 1_000.0,
+        ..Default::default()
+    };
+    let survivor = distance_roster(Some("Survivors"));
+    let killer = distance_roster(Some("Killer"));
+
+    assert!(super::exact_scene_players(&survivor, &settings).is_empty());
+    assert_eq!(super::exact_scene_players(&killer, &settings).len(), 1);
+    assert_eq!(
+        super::exact_scene_settings(&settings).not_visible_color,
+        settings.killer_color
+    );
+
+    let mut survivor_only = settings.clone();
+    survivor_only.killer_esp = false;
+    assert!(!super::exact_scene_settings(&survivor_only).enabled);
+}
+
+#[test]
+fn survivor_avatar_cards_do_not_depend_on_the_killer_outline() {
+    let visuals = crate::settings::ViolenceDistrictVisualSettings {
+        esp: true,
+        survivor_esp: true,
+        survivor_avatar: true,
+        killer_esp: false,
+        killer_avatar: false,
+        ..Default::default()
+    };
+
+    assert!(super::avatar_cards_enabled(&visuals));
+    assert!(!super::exact_scene_settings(&visuals).enabled);
 }
 
 #[test]

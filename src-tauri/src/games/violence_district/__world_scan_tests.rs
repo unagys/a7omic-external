@@ -70,6 +70,19 @@ impl FakeProcess {
         self.set(listing + 0x100, child);
     }
 
+    fn set_children(&self, parent: usize, listing: usize, children: &[usize]) {
+        let entries = listing + 0x100;
+        self.set(parent + offsets::instance::CHILDREN_START, listing);
+        self.set(listing, entries);
+        self.set(
+            listing + offsets::instance::CHILDREN_END,
+            entries + children.len() * 0x10,
+        );
+        for (index, child) in children.iter().enumerate() {
+            self.set(entries + index * 0x10, *child);
+        }
+    }
+
     fn set_number_attribute(
         &self,
         instance: usize,
@@ -140,10 +153,60 @@ fn classifies_all_violence_district_world_entities_from_names() {
         classify_world_entity("Gate"),
         Some(WorldEntityKind::ExitGate)
     );
+    assert_eq!(classify_world_entity("FinishLine"), None);
+    assert_eq!(classify_world_entity("FininshLine"), None);
     assert_eq!(classify_world_entity("Hook"), Some(WorldEntityKind::Hook));
     assert_eq!(classify_world_entity("HooksMeat"), None);
     assert_eq!(classify_world_entity("HookDecoration"), None);
     assert_eq!(classify_world_entity("Hatch"), Some(WorldEntityKind::Hatch));
+}
+
+#[test]
+fn exit_gate_geometry_keeps_only_the_canonical_box_and_lever_main() {
+    let process = FakeProcess::default();
+    let gate = 0x10_000;
+    let wall = 0x20_000;
+    let box_part = 0x30_000;
+    let lever = 0x40_000;
+    let main = 0x50_000;
+    process.set_children(gate, 0x60_000, &[wall, box_part, lever]);
+    process.set_child(lever, 0x61_000, main);
+    process.set_class(gate, 0x70_000, 0x71_000, "Model");
+    process.set_class(wall, 0x72_000, 0x73_000, "Part");
+    process.set_class(box_part, 0x74_000, 0x75_000, "Part");
+    process.set_class(lever, 0x76_000, 0x77_000, "Model");
+    process.set_class(main, 0x78_000, 0x79_000, "Part");
+    process.set_name(wall, 0x80_000, "Wall");
+    process.set_name(box_part, 0x81_000, "Box");
+    process.set_name(lever, 0x82_000, "ExitLever");
+    process.set_name(main, 0x83_000, "Main");
+    for (index, part) in [wall, box_part, main].into_iter().enumerate() {
+        let primitive = 0x90_000 + index * 0x1_000;
+        process.set(part + offsets::base_part::PRIMITIVE, primitive);
+        process.set(part + offsets::base_part::TRANSPARENCY, 0.0_f32);
+        process.set(
+            primitive + offsets::primitive::POSITION,
+            Vec3 { x: index as f32, y: 0.0, z: 0.0 },
+        );
+        process.set(
+            primitive + offsets::primitive::ROTATION,
+            crate::shared::shared_math::Mat3 {
+                data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            },
+        );
+        process.set(
+            primitive + offsets::primitive::SIZE,
+            Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        );
+        process.set(part + offsets::base_part::SHAPE, 1_u8);
+    }
+
+    let (geometry, occlusion) = gate_geometry(&process, Instance::new(&process, gate)).unwrap();
+    let addresses = geometry.iter().map(|part| part.address).collect::<Vec<_>>();
+
+    assert_eq!(addresses, vec![box_part, main]);
+    assert_eq!(occlusion, vec![box_part, main]);
+    assert_eq!(gate_position(Instance::new(&process, gate)).unwrap().x, 2.0);
 }
 
 #[test]

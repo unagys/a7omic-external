@@ -87,19 +87,12 @@ impl EngineSession {
         Ok(())
     }
 
-    pub fn refresh_core_positions(&mut self) {
+    pub fn refresh_player_motion(&mut self, full: bool) {
         self.poll_motion();
         let locked = self.universal.locked_motion_parts();
         self.request_motion(MotionSelection {
             locked,
-            full: false,
-        });
-    }
-
-    pub fn refresh_positions(&mut self) {
-        self.request_motion(MotionSelection {
-            locked: None,
-            full: true,
+            full,
         });
     }
 

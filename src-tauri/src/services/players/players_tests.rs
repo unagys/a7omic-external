@@ -271,6 +271,48 @@ fn motion_updates_ignore_unknown_or_stale_characters() {
 }
 
 #[test]
+fn same_character_roster_refresh_keeps_the_latest_motion_pose() {
+    let mut service = PlayerService::default();
+    let mut initial = player(10, 100);
+    initial.position = Some(Vec3 { x: 0.0, y: 0.0, z: 0.0 });
+    service.commit_roster(vec![initial], 100).unwrap();
+
+    let motion_position = Vec3 { x: 10.0, y: 0.0, z: 0.0 };
+    service.commit_motion(
+        &[PlayerMotionSample {
+            player_address: 10,
+            character_address: 100,
+            position: Some(motion_position),
+            root_velocity: Some(Vec3 { x: 2.0, y: 0.0, z: 0.0 }),
+            full_pose: true,
+            parts: [("Head".to_string(), motion_position)].into(),
+            part_rotations: [("Head".to_string(), Default::default())].into(),
+            ..Default::default()
+        }],
+        150,
+    );
+
+    let mut structural = player(10, 100);
+    structural.position = Some(Vec3 { x: 5.0, y: 0.0, z: 0.0 });
+    structural.health = 60.0;
+    structural.team_name = Some("Killer".into());
+    service.commit_roster(vec![structural], 200).unwrap();
+
+    let current = &service.snapshot().players[0];
+    assert_eq!(current.position, Some(motion_position));
+    assert_eq!(current.root_velocity.unwrap().x, 2.0);
+    assert_eq!(current.parts["Head"], motion_position);
+    assert_eq!(current.health, 60.0);
+    assert_eq!(current.team_name.as_deref(), Some("Killer"));
+    assert_eq!(current.updated_at_ms, 200);
+
+    let mut respawned = player(10, 200);
+    respawned.position = Some(Vec3 { x: 25.0, y: 0.0, z: 0.0 });
+    service.commit_roster(vec![respawned], 250).unwrap();
+    assert_eq!(service.snapshot().players[0].position.unwrap().x, 25.0);
+}
+
+#[test]
 fn invalid_roster_never_erases_the_last_good_snapshot() {
     let mut service = PlayerService::default();
     service.commit_roster(vec![player(10, 100)], 1).unwrap();

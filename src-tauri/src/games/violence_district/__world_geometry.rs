@@ -24,6 +24,81 @@ pub(super) fn entity_geometry(
             parts.push((child, class));
         }
     }
+    read_geometry_parts(process, parts)
+}
+
+pub(super) fn gate_geometry(
+    process: &dyn ProcessIo,
+    instance: Instance<'_>,
+) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
+    let mut parts = Vec::new();
+    for child in instance
+        .children_complete(32)
+        .map_err(|error| error.to_string())?
+    {
+        let name = child.name().map_err(|error| error.to_string())?;
+        let class = child.class().map_err(|error| error.to_string())?;
+        if name.eq_ignore_ascii_case("Box") && is_base_part_class(&class) {
+            parts.push((child, class));
+            continue;
+        }
+        if !name.eq_ignore_ascii_case("ExitLever") || class != "Model" {
+            continue;
+        }
+        for part in child
+            .children_complete(32)
+            .map_err(|error| error.to_string())?
+        {
+            let part_name = part.name().map_err(|error| error.to_string())?;
+            let part_class = part.class().map_err(|error| error.to_string())?;
+            if part_name.eq_ignore_ascii_case("Main") && is_base_part_class(&part_class) {
+                parts.push((part, part_class));
+            }
+        }
+    }
+    read_geometry_parts(process, parts)
+}
+
+pub(super) fn gate_position(instance: Instance<'_>) -> Option<Vec3> {
+    let children = instance.children_complete(32).ok()?;
+    let lever = children.iter().find(|child| {
+        child
+            .name()
+            .ok()
+            .is_some_and(|name| name.eq_ignore_ascii_case("ExitLever"))
+            && child.class().ok().as_deref() == Some("Model")
+    });
+    if let Some(main) = lever.and_then(|lever| {
+        lever.children_complete(32).ok()?.into_iter().find(|part| {
+            part.name()
+                .ok()
+                .is_some_and(|name| name.eq_ignore_ascii_case("Main"))
+                && part
+                    .class()
+                    .ok()
+                    .is_some_and(|class| is_base_part_class(&class))
+        })
+    }) {
+        return base_part_position(main);
+    }
+    children.into_iter().find_map(|part| {
+        (part
+            .name()
+            .ok()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Box"))
+            && part
+                .class()
+                .ok()
+                .is_some_and(|class| is_base_part_class(&class)))
+        .then(|| base_part_position(part))
+        .flatten()
+    })
+}
+
+fn read_geometry_parts<'a>(
+    process: &dyn ProcessIo,
+    parts: Vec<(Instance<'a>, String)>,
+) -> Result<(Vec<WorldPartGeometry>, Vec<usize>), String> {
     let mut visual = Vec::new();
     let mut occlusion_parts = Vec::new();
 

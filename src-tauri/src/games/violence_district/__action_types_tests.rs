@@ -100,6 +100,18 @@ fn source_space_actions_use_the_direct_external_fallback() {
 }
 
 #[test]
+fn source_self_rescue_uses_the_observed_left_mouse_press() {
+    let settings = ViolenceDistrictSettings::default();
+    let mut offered = offer(Action::SelfRescue);
+    offered.source = true;
+
+    let binding = Action::SelfRescue.resolve_binding(&settings, offered);
+
+    assert_eq!((binding.key, binding.mode), (0x01, Mode::Press));
+    assert_eq!(Action::SelfRescue.check_binding(&settings, offered), Ok(binding));
+}
+
+#[test]
 fn readable_prompt_or_user_binding_supplies_the_exact_input() {
     let mut settings = ViolenceDistrictSettings::default();
     let mut prompt = offer(Action::Repair);

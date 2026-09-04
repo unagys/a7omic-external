@@ -100,8 +100,8 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         cadence,
         game_demand,
     } = context;
-    if game_demand.dynamic_world {
-        active.refresh_core_positions();
+    if game_demand.dynamic_world || game_demand.full_skeleton {
+        active.refresh_player_motion(game_demand.full_skeleton);
     }
     let menu_open = state.read(|current| current.menu_open);
     let input_allowed = input_ready

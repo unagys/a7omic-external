@@ -803,13 +803,16 @@ fn gate_and_hatch_reach_the_shared_3d_scene_and_expire_with_action_data() {
     let fixture = fixture(false, true, "PrimaryPartPallet");
     let (gate, gate_body, hatch, hatch_body) = (0x70000, 0x80000, 0x90000, 0xa0000);
     children(&fixture.process, fixture.map, &[gate, hatch]);
-    for (entity, body, name) in [(gate, gate_body, "ExitGate"), (hatch, hatch_body, "Hatch")] {
-        node(&fixture.process, entity, fixture.map, name, "Model");
-        node(&fixture.process, body, entity, "Body", "Part");
-        children(&fixture.process, entity, &[body]);
-        part(&fixture.process, body, 0.0);
-        fixture.process.set(body + offsets::base_part::SHAPE, 2_u8);
-    }
+    node(&fixture.process, gate, fixture.map, "ExitGate", "Model");
+    node(&fixture.process, gate_body, gate, "Box", "Part");
+    children(&fixture.process, gate, &[gate_body]);
+    part(&fixture.process, gate_body, 0.0);
+    fixture.process.set(gate_body + offsets::base_part::SHAPE, 2_u8);
+    node(&fixture.process, hatch, fixture.map, "Hatch", "Model");
+    node(&fixture.process, hatch_body, hatch, "Body", "Part");
+    children(&fixture.process, hatch, &[hatch_body]);
+    part(&fixture.process, hatch_body, 0.0);
+    fixture.process.set(hatch_body + offsets::base_part::SHAPE, 2_u8);
     let batch = scan_world(&fixture.process, fixture.workspace).unwrap();
     assert_eq!(batch.entities.len(), 2);
     assert!(batch.issues.is_empty());
@@ -946,14 +949,21 @@ fn geometry_issue_reporting_is_bounded_without_dropping_other_objects() {
 }
 
 #[test]
-fn collecting_gate_geometry_preserves_its_existing_interaction_position() {
+fn collecting_gate_geometry_uses_only_the_exact_lever_and_box() {
     let fixture = fixture(false, true, "PrimaryPartPallet");
-    let (gate, lever, barrier) = (0x70000, 0x80000, 0x90000);
+    let (gate, exit_lever, main, box_part, wall) =
+        (0x70000, 0x80000, 0x90000, 0xa0000, 0xb0000);
     children(&fixture.process, fixture.map, &[gate]);
     node(&fixture.process, gate, fixture.map, "Gate", "Model");
-    children(&fixture.process, gate, &[lever, barrier]);
-    for (address, name) in [(lever, "Lever"), (barrier, "Barrier")] {
-        node(&fixture.process, address, gate, name, "Part");
+    children(&fixture.process, gate, &[exit_lever, box_part, wall]);
+    node(&fixture.process, exit_lever, gate, "ExitLever", "Model");
+    children(&fixture.process, exit_lever, &[main]);
+    for (address, parent, name) in [
+        (main, exit_lever, "Main"),
+        (box_part, gate, "Box"),
+        (wall, gate, "Wall"),
+    ] {
+        node(&fixture.process, address, parent, name, "Part");
         part(&fixture.process, address, 0.0);
     }
     let position = Vec3 {
@@ -962,7 +972,7 @@ fn collecting_gate_geometry_preserves_its_existing_interaction_position() {
         z: -8.0,
     };
     fixture.process.set(
-        barrier + 0x4000 + offsets::primitive::POSITION,
+        wall + 0x4000 + offsets::primitive::POSITION,
         Vec3 {
             x: 92.0,
             ..position
@@ -971,8 +981,10 @@ fn collecting_gate_geometry_preserves_its_existing_interaction_position() {
     let batch = scan_world(&fixture.process, fixture.workspace).unwrap();
     assert_eq!(batch.entities.len(), 1);
     assert_eq!(batch.entities[0].geometry.len(), 2);
+    assert_eq!(batch.entities[0].geometry[0].address, main);
+    assert_eq!(batch.entities[0].geometry[1].address, box_part);
     assert_eq!(
         batch.entities[0].position, position,
-        "adding a mesh must not move the exit interaction candidate to the door's center"
+        "the gate interaction anchor must stay on ExitLever.Main"
     );
 }

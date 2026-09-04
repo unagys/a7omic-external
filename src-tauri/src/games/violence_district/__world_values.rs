@@ -49,8 +49,6 @@ pub(super) fn classify_world_entity(name: &str) -> Option<WorldEntityKind> {
     } else if normalized == "gate"
         || normalized == "exitgate"
         || lettered_exit_gate
-        || normalized == "finishline"
-        || normalized == "fininshline"
     {
         Some(WorldEntityKind::ExitGate)
     } else if normalized == "hook" {

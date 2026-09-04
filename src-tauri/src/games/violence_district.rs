@@ -195,14 +195,20 @@ fn enrich_players(
 
 fn exact_scene_settings(visuals: &ViolenceDistrictVisualSettings) -> UniversalEspSettings {
     UniversalEspSettings {
-        enabled: visuals.esp && (visuals.survivor_esp || visuals.killer_esp),
+        enabled: visuals.esp && visuals.killer_esp,
         team_check: false,
         wallcheck: true,
         render_bots: true,
         max_distance: __visibility::player_limit(visuals),
-        not_visible_color: visuals.survivor_color.clone(),
+        not_visible_color: visuals.killer_color.clone(),
         ..Default::default()
     }
+}
+
+fn avatar_cards_enabled(visuals: &ViolenceDistrictVisualSettings) -> bool {
+    visuals.esp
+        && (visuals.survivor_esp && visuals.survivor_avatar
+            || visuals.killer_esp && visuals.killer_avatar)
 }
 
 fn game_demand(runtime: &Runtime, settings: &AppSettings) -> GameDemand {
@@ -239,9 +245,6 @@ fn exact_scene_players(
         .iter()
         .filter(|player| {
             matches!(
-                self::player_role::detect_player_role(player),
-                self::player_role::ViolenceDistrictRole::Survivor if visuals.survivor_esp
-            ) || matches!(
                 self::player_role::detect_player_role(player),
                 self::player_role::ViolenceDistrictRole::Killer if visuals.killer_esp
             )

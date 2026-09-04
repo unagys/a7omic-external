@@ -203,7 +203,7 @@ impl GameRuntime for Runtime {
         );
         let visuals = &settings.violence_district.visuals;
         let avatar_settings = exact_scene_settings(visuals);
-        if avatar_settings.enabled {
+        if avatar_cards_enabled(visuals) {
             crate::shared::avatar_cache::request(
                 self.latest_players
                     .players

@@ -231,6 +231,15 @@ impl PlayerService {
         {
             *generation = generation.wrapping_add(1).max(1);
         }
+        if let Some(previous) = previous.as_ref()
+            && previous.character_address == player.character_address
+        {
+            player.position = previous.position;
+            player.root_velocity = previous.root_velocity;
+            player.distance = previous.distance;
+            player.parts.clone_from(&previous.parts);
+            player.part_rotations.clone_from(&previous.part_rotations);
+        }
         player.key.generation = *generation;
         player.state_updated_at_ms = updated_at_ms;
         player.updated_at_ms = updated_at_ms;

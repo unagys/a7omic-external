@@ -101,7 +101,7 @@ fn gpu_depth_and_skin_passes_encode() {
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         device.push_error_scope(wgpu::ErrorFilter::Validation);
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         queue.submit([encoder.finish()]);
         if let Some(error) = device.pop_error_scope().await {
             panic!("exact renderer pass failed: {error}");
@@ -164,7 +164,7 @@ fn visible_exact_mesh_stays_transparent() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -258,7 +258,7 @@ fn silhouette_glow_keeps_the_avatar_interior_transparent() {
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
 
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 64, 64));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -381,7 +381,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -505,7 +505,7 @@ fn occluded_surfaces_keep_3d_depth_shading() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 64, 64));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -614,7 +614,7 @@ fn quiet_silhouette_is_readable_and_only_fills_wall_hidden_front_surfaces() {
             });
             let view = color.create_view(&Default::default());
             let mut encoder = device.create_command_encoder(&Default::default());
-            assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+            assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 64, 64));
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo { texture: &color, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                 wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout {
@@ -641,38 +641,18 @@ fn quiet_silhouette_is_readable_and_only_fills_wall_hidden_front_surfaces() {
 
 #[test]
 fn invalid_skin_joint_fails_closed() {
-    pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await
-            .unwrap();
-        let (device, _) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .unwrap();
-        let renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
-        let mut vertex = skin_vertex(0.0, 0.0, 0.0);
-        vertex.joints[0] = 1;
-        let mesh = SkinnedMesh {
-            vertices: Arc::from([vertex, vertex, vertex]),
-            indices: Arc::from([0, 1, 2]),
-            bones: Arc::from([identity()]),
-            model: identity(),
-            occluded_color: [255; 4],
-            style: crate::shared::frame::ExactMeshStyle::OccludedFill,
-        };
-        let scene = ExactScene {
-            view_projection: identity(),
-            depth_meshes: Arc::from([]),
-            avatars: Arc::from([]),
-        };
-        assert!(
-            renderer
-                .upload_target(&device, &scene, &mesh, 16, 16)
-                .is_none()
-        );
-    });
+    let mut vertex = skin_vertex(0.0, 0.0, 0.0);
+    vertex.joints[0] = 1;
+    let mesh = SkinnedMesh {
+        vertices: Arc::from([vertex, vertex, vertex]),
+        indices: Arc::from([0, 1, 2]),
+        bones: Arc::from([identity()]),
+        model: identity(),
+        occluded_color: [255; 4],
+        style: crate::shared::frame::ExactMeshStyle::OccludedFill,
+    };
+
+    assert!(!valid_target(&mesh));
 }
 
 #[test]

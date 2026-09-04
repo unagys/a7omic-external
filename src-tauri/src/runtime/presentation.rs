@@ -24,14 +24,12 @@ pub(super) struct PresentationContext<'a> {
     pub(super) target_focused: bool,
     pub(super) now: Instant,
     pub(super) last_players: &'a mut Instant,
-    pub(super) last_player_motion: &'a mut Instant,
     pub(super) last_render: &'a mut Instant,
     pub(super) last_metrics: &'a mut Instant,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
     pub(super) bounds: WindowBounds,
     pub(super) announced_staff: &'a mut HashSet<String>,
     pub(super) cadence: RuntimeCadence,
-    pub(super) game_demand: GameDemand,
     pub(super) runtime_metrics: &'a RuntimeMetrics,
 }
 
@@ -45,14 +43,12 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         target_focused,
         now,
         last_players,
-        last_player_motion,
         last_render,
         last_metrics,
         renderer,
         bounds,
         announced_staff,
         cadence,
-        game_demand,
         runtime_metrics,
     } = context;
     let mut presentation_error = None;
@@ -94,8 +90,6 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         Err(error) => record_runtime_result(app, state, Err(error)),
     }
     let update_players = now.duration_since(*last_players) >= ROSTER_POLL_INTERVAL;
-    let update_player_motion =
-        game_demand.full_skeleton && frame_due(now, last_player_motion, cadence.render_interval());
     let render = target_focused && frame_due(now, last_render, cadence.render_interval());
     if !target_focused {
         active.set_render_fps(0.0);
@@ -116,9 +110,6 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
             Ok(())
         };
         record_runtime_result(app, state, result);
-    }
-    if update_player_motion {
-        active.refresh_positions();
     }
     if update_players {
         *last_players = now;

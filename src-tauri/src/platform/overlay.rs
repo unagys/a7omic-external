@@ -200,6 +200,7 @@ impl OverlayRenderer {
         let exact_rendered = frame.exact_scene.as_ref().is_some_and(|scene| {
             self.exact_renderer.render(
                 &self.device,
+                &self.queue,
                 &mut encoder,
                 &view,
                 scene,
