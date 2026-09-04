@@ -2,20 +2,22 @@ use super::*;
 
 pub(crate) fn bound_feature_active(
     settings: &mut BoundFeatureSettings,
-    previous_down: &mut bool,
+    key: &mut KeyState,
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
+    allowed: bool,
 ) -> bool {
     keyed_feature_active(
         &mut settings.enabled,
         settings.keybind,
         settings.mode,
-        previous_down,
+        key,
         settings.notify,
         label,
         notices,
         state_changed,
+        allowed,
     )
 }
 
@@ -24,25 +26,32 @@ pub(crate) fn keyed_feature_active(
     enabled: &mut bool,
     keybind: u16,
     mode: FeatureMode,
-    previous_down: &mut bool,
+    key: &mut KeyState,
     notify: bool,
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
+    allowed: bool,
 ) -> bool {
     if keybind == 0 {
-        *previous_down = false;
+        *key = KeyState::default();
         return *enabled;
+    }
+    let down = key_down(keybind);
+    if key.keybind != keybind {
+        key.keybind = keybind;
+        key.down = down;
     }
     feature_active(
         enabled,
         mode,
-        key_down(keybind),
-        previous_down,
+        down,
+        &mut key.down,
         notify,
         label,
         notices,
         state_changed,
+        allowed,
     )
 }
 
@@ -56,10 +65,14 @@ pub(crate) fn feature_active(
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
+    allowed: bool,
 ) -> bool {
     let pressed = down && !*previous_down;
     let released = !down && *previous_down;
     *previous_down = down;
+    if !allowed {
+        return *enabled && mode == FeatureMode::Toggle;
+    }
     match mode {
         FeatureMode::Toggle => {
             if pressed {

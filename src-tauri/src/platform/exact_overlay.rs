@@ -1,7 +1,6 @@
 use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
 
-use crate::shared::frame::{DepthMesh, ExactScene, SkinnedMesh};
+use crate::shared::frame::{DepthMesh, ExactMeshStyle, ExactScene, SkinnedMesh};
 use crate::shared::shared_math::Mat4;
 
 const __DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -9,6 +8,8 @@ const __MAX_BONES: usize = 256;
 
 #[path = "exact_overlay_pipeline.rs"]
 mod pipeline;
+#[path = "exact_overlay/__renderer.rs"]
+mod __renderer;
 #[cfg(test)]
 #[path = "exact_overlay_tests.rs"]
 mod tests;
@@ -19,6 +20,8 @@ use pipeline::PipelineState;
 #[repr(C)]
 struct CameraUniform {
     view_projection: [f32; 16],
+    viewport_scale: [f32; 2],
+    padding: [f32; 2],
 }
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -33,7 +36,8 @@ struct TargetUniform {
     model: [f32; 16],
     color: [f32; 4],
     bone_count: u32,
-    padding: [u32; 3],
+    outline_width: f32,
+    padding: [u32; 2],
 }
 
 struct DepthUpload {
@@ -47,12 +51,18 @@ struct TargetUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     occluded_bind_group: wgpu::BindGroup,
+    glow_outer_bind_group: wgpu::BindGroup,
+    glow_inner_bind_group: wgpu::BindGroup,
+    outline_bind_group: wgpu::BindGroup,
+    cutout_bind_group: wgpu::BindGroup,
     index_count: u32,
+    style: ExactMeshStyle,
 }
 
 pub(super) struct ExactRenderer {
     pipeline: PipelineState,
     depth_texture: wgpu::Texture,
+    silhouette_depth: Option<wgpu::Texture>,
     depth_width: u32,
     depth_height: u32,
 }
@@ -64,6 +74,7 @@ impl ExactRenderer {
         Self {
             pipeline: pipeline::create(device, color_format),
             depth_texture,
+            silhouette_depth: None,
             depth_width: 1,
             depth_height: 1,
         }
@@ -86,7 +97,7 @@ impl ExactRenderer {
         let targets = scene
             .avatars
             .iter()
-            .filter_map(|mesh| self.upload_target(device, scene, mesh))
+            .filter_map(|mesh| self.upload_target(device, scene, mesh, width, height))
             .collect::<Vec<_>>();
         if targets.is_empty() {
             return false;
@@ -135,7 +146,7 @@ impl ExactRenderer {
                     view: &depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Discard,
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -144,191 +155,61 @@ impl ExactRenderer {
             });
             pass.set_pipeline(&self.pipeline.target_occluded);
             pass.set_bind_group(0, &self.pipeline.empty_bind_group, &[]);
-            for mesh in &targets {
+            for mesh in targets
+                .iter()
+                .filter(|mesh| mesh.style == ExactMeshStyle::OccludedFill)
+            {
                 pass.set_bind_group(1, &mesh.occluded_bind_group, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+
+            pass.set_pipeline(&self.pipeline.target_outline);
+            for mesh in targets
+                .iter()
+                .filter(|mesh| mesh.style != ExactMeshStyle::OccludedFill)
+            {
+                pass.set_bind_group(1, &mesh.glow_outer_bind_group, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            for mesh in targets
+                .iter()
+                .filter(|mesh| mesh.style == ExactMeshStyle::SilhouetteGlow)
+            {
+                pass.set_bind_group(1, &mesh.glow_inner_bind_group, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            for mesh in targets
+                .iter()
+                .filter(|mesh| mesh.style != ExactMeshStyle::OccludedFill)
+            {
+                pass.set_bind_group(1, &mesh.outline_bind_group, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            pass.set_pipeline(&self.pipeline.target_cutout);
+            for mesh in targets
+                .iter()
+                .filter(|mesh| mesh.style != ExactMeshStyle::OccludedFill)
+            {
+                pass.set_bind_group(1, &mesh.cutout_bind_group, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+        }
+        if !depth.is_empty() && targets.iter().any(|mesh| mesh.style == ExactMeshStyle::Silhouette) {
+            self.render_silhouette_fill(device, encoder, color_view, &depth_view, &targets);
         }
         true
     }
 
-    fn upload_depth(
-        &self,
-        device: &wgpu::Device,
-        scene: &ExactScene,
-        mesh: &DepthMesh,
-    ) -> Option<DepthUpload> {
-        valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
-        let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth camera"),
-            contents: bytemuck::bytes_of(&CameraUniform {
-                view_projection: gpu_matrix(scene.view_projection),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let object = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth object"),
-            contents: bytemuck::bytes_of(&ObjectUniform {
-                model: gpu_matrix(mesh.model),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth vertices"),
-            contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact depth indices"),
-            contents: bytemuck::cast_slice(mesh.indices.as_ref()),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("a7omic exact depth bind group"),
-            layout: &self.pipeline.depth_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: object.as_entire_binding(),
-                },
-            ],
-        });
-        Some(DepthUpload {
-            vertices,
-            indices,
-            bind_group,
-            index_count: mesh.indices.len() as u32,
-        })
-    }
-
-    fn upload_target(
-        &self,
-        device: &wgpu::Device,
-        scene: &ExactScene,
-        mesh: &SkinnedMesh,
-    ) -> Option<TargetUpload> {
-        valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
-        if mesh.bones.is_empty()
-            || mesh.bones.len() > __MAX_BONES
-            || mesh.vertices.iter().any(|vertex| {
-                vertex.position.iter().any(|value| !value.is_finite())
-                    || vertex.normal.iter().any(|value| !value.is_finite())
-                    || vertex.weights.iter().any(|value| !value.is_finite())
-                    || vertex
-                        .joints
-                        .iter()
-                        .any(|joint| *joint as usize >= mesh.bones.len())
-            })
-            || mesh
-                .bones
-                .iter()
-                .any(|bone| bone.data.iter().any(|value| !value.is_finite()))
-        {
-            return None;
-        }
-        let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact target camera"),
-            contents: bytemuck::bytes_of(&CameraUniform {
-                view_projection: gpu_matrix(scene.view_projection),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bone_data = mesh
-            .bones
-            .iter()
-            .copied()
-            .map(gpu_matrix)
-            .collect::<Vec<_>>();
-        let bones = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact target bones"),
-            contents: bytemuck::cast_slice(&bone_data),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact target vertices"),
-            contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact target indices"),
-            contents: bytemuck::cast_slice(mesh.indices.as_ref()),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let occluded_bind_group = self.target_bind_group(
-            device,
-            "a7omic exact occluded target",
-            &camera,
-            &bones,
-            mesh,
-            mesh.occluded_color,
-        );
-        Some(TargetUpload {
-            vertices,
-            indices,
-            occluded_bind_group,
-            index_count: mesh.indices.len() as u32,
-        })
-    }
-
-    fn target_bind_group(
-        &self,
-        device: &wgpu::Device,
-        label: &str,
-        camera: &wgpu::Buffer,
-        bones: &wgpu::Buffer,
-        mesh: &SkinnedMesh,
-        color: [u8; 4],
-    ) -> wgpu::BindGroup {
-        let alpha = color[3] as f32 / 255.0;
-        let target = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: bytemuck::bytes_of(&TargetUniform {
-                model: gpu_matrix(mesh.model),
-                color: [
-                    color[0] as f32 / 255.0 * alpha,
-                    color[1] as f32 / 255.0 * alpha,
-                    color[2] as f32 / 255.0 * alpha,
-                    alpha,
-                ],
-                bone_count: mesh.bones.len() as u32,
-                padding: [0; 3],
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(label),
-            layout: &self.pipeline.target_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: target.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: bones.as_entire_binding(),
-                },
-            ],
-        })
-    }
-
-    fn resize_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.depth_width == width && self.depth_height == height {
-            return;
-        }
-        self.depth_texture = create_depth_texture(device, width, height);
-        self.depth_width = width;
-        self.depth_height = height;
-    }
 }
 
 fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
@@ -343,7 +224,7 @@ fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu:
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: __DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     })
 }
@@ -369,4 +250,9 @@ fn gpu_matrix(matrix: Mat4) -> [f32; 16] {
         }
     }
     transposed
+}
+
+fn layer_color(mut color: [u8; 4], scale: f32) -> [u8; 4] {
+    color[3] = (color[3] as f32 * scale).round().clamp(0.0, 255.0) as u8;
+    color
 }

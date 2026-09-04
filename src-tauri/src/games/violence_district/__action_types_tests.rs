@@ -1,0 +1,494 @@
+use std::sync::Arc;
+
+use crate::services::players::PlayerLifeState;
+use crate::services::world::{PalletState, WorldEntityKind};
+use crate::settings::ViolenceDistrictInputMode as Mode;
+use crate::shared::shared_math::Vec3;
+
+use super::*;
+
+const __ACTIONS: [Action; 13] = [
+    Action::Repair,
+    Action::Heal,
+    Action::SelfHeal,
+    Action::Rescue,
+    Action::SelfRescue,
+    Action::Pallet,
+    Action::Slide,
+    Action::Vault,
+    Action::Gate,
+    Action::Carry,
+    Action::Hook,
+    Action::Wiggle,
+    Action::Lunge,
+];
+
+#[test]
+fn item_pickup_and_putdown_prompts_do_not_trigger_survivor_carry() {
+    assert_eq!(Action::prompt("Carry"), Some(Action::Carry));
+    assert_eq!(Action::prompt("pickup"), None);
+    assert_eq!(Action::prompt("putdown"), None);
+}
+
+#[test]
+fn live_progress_labels_map_to_their_action() {
+    assert_eq!(Action::progress("WIGGLE"), Some(Action::Wiggle));
+    assert_eq!(Action::progress("WIGGLING"), Some(Action::Wiggle));
+    assert_eq!(Action::progress("RECOVERING..."), Some(Action::SelfHeal));
+}
+
+#[test]
+fn repeated_actions_keep_their_own_submit_cadence() {
+    assert_eq!(Action::Carry.repeat_press(), Some((60, 1_200)));
+    assert_eq!(Action::Hook.repeat_press(), Some((80, 800)));
+    assert_eq!(Action::Wiggle.repeat_press(), Some((100, u64::MAX)));
+    assert_eq!(Action::Pallet.repeat_press(), Some((1_500, 1_700)));
+}
+
+fn offer(action: Action) -> Offer {
+    Offer {
+        action,
+        prompt: 0x1000,
+        generation: 1,
+        key: None,
+        mode: None,
+        source: false,
+    }
+}
+
+fn player(id: usize, x: f32) -> PlayerSnapshot {
+    PlayerSnapshot {
+        key: PlayerKey {
+            player_address: id,
+            generation: 1,
+        },
+        character_address: id + 0x1000,
+        team_name: Some("Survivors".into()),
+        life_state: PlayerLifeState::Alive,
+        health: 100.0,
+        max_health: 100.0,
+        sequence: 1,
+        updated_at_ms: 1_000,
+        state_updated_at_ms: 1_000,
+        position: Some(Vec3 { x, y: 0.0, z: 0.0 }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn unreadable_prompts_do_not_invent_action_bindings() {
+    let settings = ViolenceDistrictSettings::default();
+    for action in __ACTIONS {
+        let binding = action.resolve_binding(&settings, offer(action));
+        assert_eq!((binding.key, binding.mode), (0, Mode::Prompt), "{action:?}");
+        assert!(action.check_binding(&settings, offer(action)).is_err());
+    }
+}
+
+#[test]
+fn readable_prompt_or_user_binding_supplies_the_exact_input() {
+    let mut settings = ViolenceDistrictSettings::default();
+    let mut prompt = offer(Action::Repair);
+    prompt.key = Some(0x45);
+    assert!(Action::Repair.check_binding(&settings, prompt).is_err());
+    prompt.mode = Some(Mode::Hold);
+    let binding = Action::Repair.resolve_binding(&settings, prompt);
+    assert_eq!((binding.key, binding.mode), (0x45, Mode::Hold));
+    assert_eq!(Action::Repair.check_binding(&settings, prompt), Ok(binding));
+    settings.bindings.repair = ViolenceDistrictBinding {
+        key: 0x46,
+        mode: Mode::Timed,
+        hold_ms: 750,
+    };
+    assert_eq!(
+        Action::Repair.resolve_binding(&settings, prompt),
+        settings.bindings.repair
+    );
+    settings.bindings.lunge.key = 0x01;
+    settings.bindings.lunge.mode = Mode::Hold;
+    assert_eq!(
+        Action::Lunge
+            .resolve_binding(&settings, offer(Action::Lunge))
+            .mode,
+        Mode::Timed
+    );
+}
+
+#[test]
+fn unknown_life_state_blocks_source_actions_but_keeps_prompt_offers_usable() {
+    let mut local = player(1, 0.0);
+    local.life_state = PlayerLifeState::Unknown;
+    for team in ["Survivors", "Killer"] {
+        local.team_name = Some(team.into());
+        assert!(__ACTIONS
+            .into_iter()
+            .all(|action| !action.eligible(&local, 1_000)));
+    }
+    assert_eq!(local.life_state, PlayerLifeState::Unknown);
+    local.team_name = Some("Survivors".into());
+    assert!(Action::Heal
+        .check_offer_local(offer(Action::Heal), &local, 1_000)
+        .is_ok());
+    local.team_name = Some("Killer".into());
+    assert!(Action::Carry
+        .check_offer_local(offer(Action::Carry), &local, 1_000)
+        .is_ok());
+    local.team_name = Some("Survivors".into());
+    local.state_updated_at_ms = 899;
+    assert!(!Action::Repair.eligible(&local, 1_000));
+    local.state_updated_at_ms = 1_000;
+    local.health = 0.0;
+    assert!(!Action::Repair.eligible(&local, 1_000));
+}
+
+#[test]
+fn known_incapacity_only_allows_its_matching_escape_or_recovery_action() {
+    let mut local = player(1, 0.0);
+    for state in [
+        PlayerLifeState::Downed,
+        PlayerLifeState::Carried,
+        PlayerLifeState::Hooked,
+    ] {
+        local.life_state = state;
+        local.health = 0.0;
+        for action in [
+            Action::Repair,
+            Action::Heal,
+            Action::Pallet,
+            Action::Slide,
+            Action::Vault,
+            Action::Gate,
+        ] {
+            assert!(
+                !action.eligible(&local, 1_000),
+                "{action:?} during {state:?}"
+            );
+        }
+        assert_eq!(
+            Action::SelfHeal.eligible(&local, 1_000),
+            state == PlayerLifeState::Downed
+        );
+        assert_eq!(
+            Action::SelfRescue.eligible(&local, 1_000),
+            state == PlayerLifeState::Hooked
+        );
+        assert_eq!(
+            Action::Wiggle.eligible(&local, 1_000),
+            state == PlayerLifeState::Carried
+        );
+    }
+}
+
+#[test]
+fn nearby_candidates_are_deterministic_and_an_active_candidate_does_not_switch() {
+    let local = player(1, 0.0);
+    let mut near = player(2, 2.0);
+    let mut far = player(3, 4.0);
+    near.life_state = PlayerLifeState::Injured;
+    far.life_state = PlayerLifeState::Injured;
+    let settings = ViolenceDistrictSettings::default();
+    let mut roster = roster(vec![far.clone(), near.clone()]);
+    let near_key = Target::Player(near.key, near.character_address);
+    let far_key = Target::Player(far.key, far.character_address);
+    assert_eq!(
+        Action::Heal.target(&local, &roster, None, &settings, 1_000, None),
+        Some(near_key)
+    );
+    assert_eq!(
+        Action::Heal.target(&local, &roster, None, &settings, 1_000, Some(far_key)),
+        Some(far_key)
+    );
+    Arc::make_mut(&mut roster.players).reverse();
+    assert_eq!(
+        Action::Heal.target(&local, &roster, None, &settings, 1_000, None),
+        Some(near_key)
+    );
+    assert!(roster
+        .players
+        .iter()
+        .all(|player| player.life_state == PlayerLifeState::Injured));
+}
+
+fn roster(players: Vec<PlayerSnapshot>) -> PlayerRosterSnapshot {
+    PlayerRosterSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        status: PlayerRosterStatus::Ready,
+        players: Arc::from(players),
+        error: None,
+    }
+}
+
+#[test]
+fn remote_actions_reject_retained_players_from_an_unready_or_mixed_roster() {
+    let local = player(1, 0.0);
+    let settings = ViolenceDistrictSettings::default();
+    for action in [Action::Heal, Action::Rescue, Action::Carry] {
+        let mut target = player(2, 2.0);
+        target.life_state = match action {
+            Action::Heal => PlayerLifeState::Injured,
+            Action::Rescue => PlayerLifeState::Hooked,
+            _ => PlayerLifeState::Downed,
+        };
+        let ready = roster(vec![target.clone()]);
+        assert!(action
+            .target(&local, &ready, None, &settings, 1_000, None)
+            .is_some());
+        for status in [
+            PlayerRosterStatus::Stale,
+            PlayerRosterStatus::Error,
+            PlayerRosterStatus::Loading,
+            PlayerRosterStatus::Empty,
+        ] {
+            let mut invalid = ready.clone();
+            invalid.status = status;
+            assert!(action
+                .target(&local, &invalid, None, &settings, 1_000, None)
+                .is_none());
+        }
+        for change in 0..5 {
+            let mut invalid = ready.clone();
+            match change {
+                0 => invalid.sequence = 0,
+                1 => Arc::make_mut(&mut invalid.players)[0].sequence += 1,
+                2 => invalid.updated_at_ms = 899,
+                3 => invalid.updated_at_ms = 1_001,
+                _ => Arc::make_mut(&mut invalid.players)[0].updated_at_ms = 999,
+            }
+            assert!(action
+                .target(&local, &invalid, None, &settings, 1_000, None)
+                .is_none());
+        }
+    }
+}
+
+#[test]
+fn unknown_remote_state_never_becomes_a_source_target_but_prompt_fallback_survives() {
+    let survivor = player(1, 0.0);
+    let mut killer = survivor.clone();
+    killer.team_name = Some("Killer".into());
+    let mut unknown = player(2, 2.0);
+    unknown.life_state = PlayerLifeState::Unknown;
+    unknown.health = 50.0;
+    let ready = roster(vec![unknown]);
+    let settings = ViolenceDistrictSettings::default();
+    for (action, local) in [
+        (Action::Heal, &survivor),
+        (Action::Rescue, &survivor),
+        (Action::Carry, &killer),
+    ] {
+        assert!(action
+            .target(local, &ready, None, &settings, 1_000, None)
+            .is_none());
+        assert_eq!(
+            action.offered_candidate(offer(action), local, &ready, None, &settings, 1_000),
+            Ok(Target::Prompt(0x1000, 1)),
+        );
+    }
+}
+
+#[test]
+fn explicit_downed_targets_remain_eligible_at_zero_health() {
+    let survivor = player(1, 0.0);
+    let mut killer = survivor.clone();
+    killer.team_name = Some("Killer".into());
+    let mut downed = player(2, 2.0);
+    downed.life_state = PlayerLifeState::Downed;
+    downed.health = 0.0;
+    let ready_roster = roster(vec![downed.clone()]);
+    let settings = ViolenceDistrictSettings::default();
+    assert_eq!(
+        Action::Heal.target(&survivor, &ready_roster, None, &settings, 1_000, None),
+        Some(Target::Player(downed.key, downed.character_address))
+    );
+    assert_eq!(
+        Action::Carry.target(&killer, &ready_roster, None, &settings, 1_000, None),
+        Some(Target::Player(downed.key, downed.character_address))
+    );
+    downed.life_state = PlayerLifeState::Hooked;
+    let hooked = roster(vec![downed]);
+    assert!(Action::Heal
+        .target(&survivor, &hooked, None, &settings, 1_000, None)
+        .is_none());
+    assert!(Action::Carry
+        .target(&killer, &hooked, None, &settings, 1_000, None)
+        .is_none());
+}
+
+#[test]
+fn pallet_threat_range_is_independent_and_requires_the_current_roster_generation() {
+    let local = player(1, 0.0);
+    let mut killer = player(2, 0.0);
+    killer.team_name = Some("Killer".into());
+    killer.position = Some(Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 12.0,
+    });
+    killer.part_rotations.insert(
+        "HumanoidRootPart".into(),
+        crate::shared::shared_math::Mat3 {
+            data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        },
+    );
+    let settings = ViolenceDistrictSettings::default();
+    let mut roster = roster(vec![killer]);
+    let key = WorldEntityKey {
+        address: 42,
+        generation: 1,
+    };
+    let mut world = WorldSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        entities: Arc::from([crate::services::world::WorldEntitySnapshot {
+            key,
+            kind: WorldEntityKind::Pallet,
+            name: "Pallet".into(),
+            position: Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            distance: 1.0,
+            geometry: Arc::from([]),
+            occlusion_parts: Arc::from([]),
+            generator_progress: None,
+            pallet_state: Some(PalletState::Available),
+        }]),
+    };
+    assert_eq!(
+        Action::Pallet.target(&local, &roster, Some(&world), &settings, 1_000, None),
+        Some(Target::World(key))
+    );
+    Arc::make_mut(&mut world.entities)[0].position = Vec3 {
+        x: 8.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    assert_eq!(
+        Action::Pallet.target(&local, &roster, Some(&world), &settings, 1_000, None),
+        Some(Target::World(key))
+    );
+    let prompt = Offer {
+        action: Action::Pallet,
+        prompt: 0x5000,
+        generation: 1,
+        key: Some(0x20),
+        mode: Some(Mode::Press),
+        source: false,
+    };
+    assert_eq!(
+        Action::Pallet.offered_candidate(prompt, &local, &roster, Some(&world), &settings, 1_000,),
+        Ok(Target::World(key))
+    );
+    Arc::make_mut(&mut world.entities)[0].position = Vec3 {
+        x: 10.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    assert_eq!(
+        Action::Pallet.target(&local, &roster, Some(&world), &settings, 1_000, None),
+        Some(Target::World(key))
+    );
+    Arc::make_mut(&mut world.entities)[0].position = Vec3 {
+        x: 10.1,
+        y: 0.0,
+        z: 0.0,
+    };
+    assert!(Action::Pallet
+        .target(&local, &roster, Some(&world), &settings, 1_000, None)
+        .is_none());
+    let mut wide = settings.clone();
+    wide.world.pallet_range = 50.0;
+    Arc::make_mut(&mut world.entities)[0].position = Vec3 {
+        x: 20.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    assert_eq!(
+        Action::Pallet.target(&local, &roster, Some(&world), &wide, 1_000, None),
+        Some(Target::World(key))
+    );
+    Arc::make_mut(&mut world.entities)[0].position = Vec3 {
+        x: 20.1,
+        y: 0.0,
+        z: 0.0,
+    };
+    assert!(Action::Pallet
+        .target(&local, &roster, Some(&world), &wide, 1_000, None)
+        .is_none());
+    roster.status = PlayerRosterStatus::Stale;
+    assert!(Action::Pallet
+        .target(&local, &roster, Some(&world), &settings, 1_000, None)
+        .is_none());
+    roster.status = PlayerRosterStatus::Ready;
+    Arc::make_mut(&mut roster.players)[0].sequence += 1;
+    assert!(Action::Pallet
+        .target(&local, &roster, Some(&world), &settings, 1_000, None)
+        .is_none());
+}
+
+#[test]
+fn local_escape_actions_do_not_depend_on_remote_roster_health() {
+    let local = player(1, 0.0);
+    let settings = ViolenceDistrictSettings::default();
+    for action in [Action::SelfHeal, Action::SelfRescue, Action::Wiggle] {
+        assert_eq!(
+            action.target(
+                &local,
+                &PlayerRosterSnapshot::default(),
+                None,
+                &settings,
+                1_000,
+                None
+            ),
+            Some(Target::Player(local.key, local.character_address))
+        );
+    }
+}
+
+#[test]
+fn dropped_pallet_slide_uses_the_vault_control_range() {
+    let local = player(1, 0.0);
+    let roster = roster(Vec::new());
+    let key = WorldEntityKey {
+        address: 42,
+        generation: 1,
+    };
+    let world = WorldSnapshot {
+        sequence: 1,
+        updated_at_ms: 1_000,
+        entities: Arc::from([crate::services::world::WorldEntitySnapshot {
+            key,
+            kind: WorldEntityKind::Pallet,
+            name: "Palletwrong".into(),
+            position: Vec3 {
+                x: 9.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            distance: 9.0,
+            geometry: Arc::from([]),
+            occlusion_parts: Arc::from([]),
+            generator_progress: None,
+            pallet_state: Some(PalletState::Dropped),
+        }]),
+    };
+    let mut settings = ViolenceDistrictSettings::default();
+    settings.world.vault_range = 8.0;
+    settings.world.pallet_range = 50.0;
+    assert!(Action::Slide
+        .target(&local, &roster, Some(&world), &settings, 1_000, None)
+        .is_none());
+    settings.world.vault_range = 10.0;
+    assert_eq!(
+        Action::Slide.target(&local, &roster, Some(&world), &settings, 1_000, None),
+        Some(Target::World(key))
+    );
+    settings.world.pallet_range = 1.0;
+    assert_eq!(
+        Action::Slide.target(&local, &roster, Some(&world), &settings, 1_000, None),
+        Some(Target::World(key))
+    );
+    assert_eq!(Action::Pallet.range(&settings), 1.0);
+}

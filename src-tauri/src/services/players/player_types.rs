@@ -62,6 +62,7 @@ pub(crate) struct PlayerSnapshot {
     pub part_addresses: HashMap<String, usize>,
     pub part_rotations: HashMap<String, Mat3>,
     pub part_sizes: HashMap<String, Vec3>,
+    pub state_updated_at_ms: u64,
     pub updated_at_ms: u64,
     pub sequence: u64,
 }

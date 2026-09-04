@@ -11,6 +11,12 @@ pub(crate) struct CoreProjection {
     pub(crate) max: Vec2,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProjectedPlayer<'a> {
+    pub(crate) player: &'a PlayerSnapshot,
+    pub(crate) projection: CoreProjection,
+}
+
 pub(crate) fn point_on_screen(point: Vec2, bounds: WindowBounds) -> bool {
     point.x.is_finite()
         && point.y.is_finite()
@@ -91,6 +97,22 @@ pub(crate) fn project_player_core(
             y: bottom.y.round(),
         },
     })
+}
+
+pub(crate) fn project_players(
+    players: &[PlayerSnapshot],
+    matrix: Mat4,
+    bounds: WindowBounds,
+) -> Vec<ProjectedPlayer<'_>> {
+    players
+        .iter()
+        .filter_map(|player| {
+            project_player_core(player, matrix, bounds).map(|projection| ProjectedPlayer {
+                player,
+                projection,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn projected_avatar_bounds(

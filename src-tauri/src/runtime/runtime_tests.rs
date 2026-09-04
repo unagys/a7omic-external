@@ -85,7 +85,7 @@ fn runtime_refreshes_cadence_from_the_fastest_display() {
 #[test]
 fn universal_control_never_runs_slower_than_the_display() {
     let cadence = RuntimeCadence::for_refresh_hz(479.0);
-    assert!(cadence.control_interval(false, true, false, None) <= cadence.render_interval());
+    assert!(cadence.control_interval(false, true, false, false, None) <= cadence.render_interval());
 }
 
 #[test]

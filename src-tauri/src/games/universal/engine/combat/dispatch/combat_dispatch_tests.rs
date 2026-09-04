@@ -601,6 +601,11 @@ mod tests {
         assert_eq!(blocked.silent_phase, SilentDispatchPhase::Blocked);
         assert_eq!(backend.vec3_write_attempts - writes_before_restore, 3);
         assert!(dispatcher.blocked());
+        backend.fail_write = false;
+        let restored = dispatcher.emergency_restore(&first.players, &mut backend);
+        assert!(restored.silent_restored);
+        assert!(!restored.blocked);
+        assert!(dispatcher.silent.is_none());
     }
 
     #[test]

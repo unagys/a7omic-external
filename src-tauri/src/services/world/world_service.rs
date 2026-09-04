@@ -20,6 +20,20 @@ impl WorldService {
         self.snapshot.clone()
     }
 
+    pub(crate) fn commit_observation(
+        &mut self, observation: WorldObservation, local_position: Vec3, now_ms: u64,
+    ) -> Result<(), String> {
+
+        if !observation.fresh(now_ms) {
+            return Err("world observation is stale, undated, or future-dated".into());
+        }
+        if observation.updated_at_ms < self.snapshot.updated_at_ms {
+            return Err("world observation predates the current snapshot".into());
+        }
+        self.commit_observations(observation.entities, local_position, observation.updated_at_ms)
+
+    }
+
     #[allow(dead_code)]
     pub(crate) fn commit_observations(
         &mut self,
@@ -56,9 +70,12 @@ impl WorldService {
                     name: observation.name,
                     position: observation.position,
                     distance: observation.position.distance(local_position),
+                    geometry: Arc::from(observation.geometry),
+                    occlusion_parts: Arc::from(observation.occlusion_parts),
                     generator_progress: observation
                         .generator_progress
                         .map(|progress| progress.current / progress.maximum),
+                    pallet_state: observation.pallet_state,
                 }
             })
             .collect::<Vec<_>>();
@@ -104,11 +121,32 @@ fn validate_observations(observations: &[WorldEntityObservation]) -> Result<(), 
             ));
         }
         validate_position(observation.position, "world entity position")?;
+        for part in &observation.geometry {
+            validate_position(part.position, "world part position")?;
+            validate_position(part.size, "world part size")?;
+            if !part.rotation.data.into_iter().all(f32::is_finite)
+                || part.size.x <= 0.0
+                || part.size.y <= 0.0
+                || part.size.z <= 0.0
+            {
+                return Err("world part geometry is invalid".to_string());
+            }
+        }
         match (observation.kind, observation.generator_progress) {
             (WorldEntityKind::Generator, Some(progress)) => validate_progress(progress)?,
             (WorldEntityKind::Generator, None) | (_, None) => {}
             (_, Some(_)) => {
                 return Err("generator progress belongs only to generators".to_string());
+            }
+        }
+        match (observation.kind, observation.pallet_state) {
+            (WorldEntityKind::Pallet, Some(_)) => {}
+            (WorldEntityKind::Pallet, None) => {
+                return Err("pallet state is unavailable".to_string());
+            }
+            (_, None) => {}
+            (_, Some(_)) => {
+                return Err("pallet state belongs only to pallets".to_string());
             }
         }
     }

@@ -9,13 +9,19 @@ use egui::{
 };
 use egui_wgpu::{Renderer, ScreenDescriptor};
 
+use super::__world_overlay::WorldRenderer;
 use super::exact_overlay::ExactRenderer;
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont};
 
 const __inter: &str = "inter";
 
+pub struct OverlayRenderReceipt {
+    pub presented: bool,
+    pub world_drawn: bool,
+}
+
 fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
-    [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
+    [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate]
         .into_iter()
         .find(|mode| available.contains(mode))
         .unwrap_or(wgpu::PresentMode::Fifo)
@@ -30,6 +36,8 @@ pub struct OverlayRenderer {
     context: Context,
     renderer: Renderer,
     exact_renderer: ExactRenderer,
+    world_renderer: Option<WorldRenderer>,
+    world_renderer_error: Option<String>,
     avatars: HashMap<u64, TextureHandle>,
 }
 
@@ -92,6 +100,13 @@ impl OverlayRenderer {
         context.set_fonts(fonts);
         let renderer = Renderer::new(&device, format, None, 1, false);
         let exact_renderer = ExactRenderer::new(&device, format);
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let world_candidate = WorldRenderer::new(&device, format);
+        let world_renderer_error = device
+            .pop_error_scope()
+            .await
+            .map(|error| error.to_string());
+        let world_renderer = world_renderer_error.is_none().then_some(world_candidate);
 
         Ok(Self {
             _window: window,
@@ -102,13 +117,26 @@ impl OverlayRenderer {
             context,
             renderer,
             exact_renderer,
+            world_renderer,
+            world_renderer_error,
             avatars: HashMap::new(),
         })
     }
 
-    pub fn render(&mut self, frame: &RenderFrame) -> Result<(), String> {
+    pub fn world_ready(&self) -> bool {
+        self.world_renderer.is_some()
+    }
+
+    pub fn world_error(&self) -> Option<&str> {
+        self.world_renderer_error.as_deref()
+    }
+
+    pub fn render(&mut self, frame: &RenderFrame) -> Result<OverlayRenderReceipt, String> {
         if frame.width == 0 || frame.height == 0 {
-            return Ok(());
+            return Ok(OverlayRenderReceipt {
+                presented: false,
+                world_drawn: false,
+            });
         }
         if self.config.width != frame.width || self.config.height != frame.height {
             self.config.width = frame.width;
@@ -148,9 +176,17 @@ impl OverlayRenderer {
             Ok(texture) => texture,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                return Ok(OverlayRenderReceipt {
+                    presented: false,
+                    world_drawn: false,
+                });
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(()),
+            Err(wgpu::SurfaceError::Timeout) => {
+                return Ok(OverlayRenderReceipt {
+                    presented: false,
+                    world_drawn: false,
+                });
+            }
             Err(error) => return Err(error.to_string()),
         };
         let view = texture
@@ -171,6 +207,19 @@ impl OverlayRenderer {
                 frame.height,
             )
         });
+        let world_rendered = match (&frame.world_scene, self.world_renderer.as_mut()) {
+            (Some(scene), Some(renderer)) => renderer.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &view,
+                scene,
+                frame.width,
+                frame.height,
+                exact_rendered,
+            ),
+            _ => false,
+        };
         let command_buffers = self.renderer.update_buffers(
             &self.device,
             &self.queue,
@@ -185,7 +234,7 @@ impl OverlayRenderer {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: if exact_rendered {
+                        load: if exact_rendered || world_rendered {
                             wgpu::LoadOp::Load
                         } else {
                             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
@@ -207,7 +256,10 @@ impl OverlayRenderer {
         for id in &output.textures_delta.free {
             self.renderer.free_texture(id);
         }
-        Ok(())
+        Ok(OverlayRenderReceipt {
+            presented: true,
+            world_drawn: world_rendered,
+        })
     }
 
     fn cache_images(&mut self, frame: &RenderFrame) {

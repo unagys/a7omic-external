@@ -5,7 +5,7 @@ use super::*;
 mod lifecycle;
 #[path = "update/shadow.rs"]
 mod shadow;
-use shadow::build_combat_frame;
+use shadow::{build_combat_frame, silent_status};
 
 impl UniversalEngine {
     #[allow(clippy::too_many_arguments)]
@@ -35,9 +35,17 @@ impl UniversalEngine {
         control_interval: Duration,
         now: Instant,
     ) -> UniversalStateDto {
+        let session_allowed = input_allowed
+            && authenticated
+            && focused
+            && !menu_open
+            && process.can_write()
+            && !activity.combat_busy()
+            && !activity.session_input_blocked;
+        let session_released = session_allowed || self.session_tools.stop(&mut self.input).is_ok();
+        let input_allowed = input_allowed && session_released && world_generation != 0;
         let __input_lost = self.state.input_allowed && !input_allowed;
-        let __restore_error = self
-            .silent_restore_blocked
+        let __restore_error = (self.silent_restore_blocked || self.dispatcher_v2.blocked())
             .then(|| self.state.silent_aim_restore_error.clone())
             .flatten();
         self.observed_at_ms = unix_ms();
@@ -57,6 +65,8 @@ impl UniversalEngine {
         };
         self.state = UniversalStateDto {
             active: activity.aimbot
+                || activity.anti_afk
+                || activity.auto_clicker
                 || activity.silent_aim
                 || activity.triggerbot
                 || settings.esp.enabled,
@@ -119,6 +129,7 @@ impl UniversalEngine {
         }
         self.v2_was_active = v2_active;
         let mut hook_ready = false;
+        let mut hook_error = None;
         let physical_events = if settings.combat_v2.runtime_mode == UniversalCombatRuntimeMode::V2 {
             let hook_armed = activity.silent_aim
                 && input_allowed
@@ -126,7 +137,8 @@ impl UniversalEngine {
                 && focused
                 && !menu_open
                 && camera.is_some()
-                && process.can_write();
+                && process.can_write()
+                && self.dispatcher_v2.input_idle();
             hook_ready = arm_mouse_hook(process.hwnd, hook_armed);
             let events = std::iter::from_fn(next_mouse_event)
                 .map(|event| match event {
@@ -134,9 +146,10 @@ impl UniversalEngine {
                     PhysicalMouseEvent::Up => PhysicalButtonEvent::Up,
                 })
                 .collect::<Vec<_>>();
-            if let Some(error) = take_hook_error() {
+            hook_error = take_hook_error();
+            if hook_error.is_some() {
+                arm_mouse_hook(process.hwnd, false);
                 self.input.release_mouse();
-                self.state.silent_aim_restore_error = Some(error);
             }
             std::sync::Arc::<[PhysicalButtonEvent]>::from(events)
         } else {
@@ -176,7 +189,7 @@ impl UniversalEngine {
                     ActivationState {
                         focused,
                         authenticated,
-                        input_allowed,
+                        input_allowed: input_allowed && hook_error.is_none(),
                         menu_open,
                         aimbot_active: activity.aimbot,
                         trigger_active: activity.triggerbot,
@@ -251,11 +264,17 @@ impl UniversalEngine {
                 process,
                 input: &mut self.input,
                 settings_revision,
-                now_qpc: now.saturating_duration_since(self.started),
+                started: self.started,
             };
-            let receipt =
+            let mut receipt =
                 self.dispatcher_v2
                     .dispatch(decision, frame, &settings.combat_v2, &mut backend);
+            if let Some(error) = hook_error {
+                receipt.error = Some(match receipt.error.take() {
+                    Some(previous) => format!("{previous}; {error}"),
+                    None => error,
+                });
+            }
             self.targeting_v2.record_dispatch(
                 decision,
                 receipt.owner,
@@ -277,45 +296,60 @@ impl UniversalEngine {
                     .triggerbot
                     .then_some(self.targeting_v2.trigger_phase());
             }
+            self.state.aimbot_target = decision
+                .aim
+                .and_then(|aim| v2_target_name(&frame.players, aim.key));
+            self.state.aimbot_target_bone = decision.aim.map(|aim| aim.part);
+            self.state.aimbot_screen_distance = decision
+                .aim
+                .map(|aim| screen_distance(frame.anchor, aim.screen_point));
+            self.state.aimbot_prediction_point = decision.aim.map(|aim| aim.screen_point);
+            self.state.silent_aim_target = decision
+                .silent
+                .and_then(|silent| v2_target_name(&frame.players, silent.key));
+            self.state.triggerbot_target = decision
+                .trigger
+                .and_then(|trigger| v2_target_name(&frame.players, trigger.key));
+            self.state.triggerbot_prediction_point = decision
+                .trigger
+                .and_then(|_| decision.telemetry.predicted_screen_point);
+            let pointer_owner = matches!(
+                receipt.owner,
+                Some(CombatInputOwner::Camera | CombatInputOwner::RelativeMouse)
+            );
+            self.state.aimbot_input_result = pointer_owner.then(|| {
+                receipt.error.clone().unwrap_or_else(|| {
+                    if receipt.applied {
+                        "dispatched".to_string()
+                    } else {
+                        "aligned".to_string()
+                    }
+                })
+            });
             self.state.aimbot_status = if receipt.error.is_some()
-                && matches!(
-                    receipt.owner,
-                    Some(CombatInputOwner::Camera | CombatInputOwner::RelativeMouse)
-                ) {
-                "dispatch_error"
-            } else if receipt.applied
-                && matches!(
-                    receipt.owner,
-                    Some(CombatInputOwner::Camera | CombatInputOwner::RelativeMouse)
-                )
+                && pointer_owner
             {
+                "dispatch_error"
+            } else if receipt.applied && pointer_owner {
                 "dispatched"
+            } else if decision.aim.is_some() && pointer_owner {
+                "aligned"
             } else if decision.aim.is_some() {
                 "suppressed_by_arbiter"
             } else {
                 "no_target"
             }
             .to_string();
-            self.state.silent_aim_status = if receipt.blocked {
-                "blocked"
-            } else if !activity.silent_aim {
-                "disabled"
-            } else if !hook_ready {
-                "hook_starting"
-            } else if receipt.silent_redirected {
-                "redirected"
-            } else if receipt.silent_restored {
-                "restored"
-            } else {
-                "armed"
-            }
-            .to_string();
+            self.state.silent_aim_status =
+                silent_status(activity.silent_aim, hook_ready, decision, &receipt).to_string();
             self.state.silent_aim_transaction_phase =
                 format!("{:?}", receipt.silent_phase).to_lowercase();
             self.state.silent_aim_input_replayed = receipt.physical_replayed;
             self.state.silent_aim_part_redirected = receipt.silent_redirected;
             self.state.silent_aim_restored = receipt.silent_restored;
-            self.state.silent_aim_restore_error = receipt.error.clone();
+            if receipt.error.is_some() || !receipt.blocked {
+                self.state.silent_aim_restore_error = receipt.error.clone();
+            }
             self.state.silent_aim_redirect_point = decision.silent.map(|silent| silent.world_point);
             self.state.triggerbot_status =
                 if receipt.error.is_some() && receipt.owner == Some(CombatInputOwner::Trigger) {
@@ -335,6 +369,19 @@ impl UniversalEngine {
                 .or_else(|| receipt.applied.then(|| "dispatched".to_string()));
             self.state.combat_v2_dispatch = Some(receipt);
         }
+        self.session_tools.update(
+            &mut self.input,
+            &settings.utilities,
+            activity.anti_afk,
+            activity.auto_clicker,
+            session_allowed
+                && self.dispatcher_v2.input_idle()
+                && self.silent_transaction.is_none()
+                && !self.silent_restore_blocked,
+            process.hwnd.0 as usize,
+            now,
+        );
+        self.state.session_tools = self.session_tools.state.clone();
         self.state.combat_v2_shadow =
             if settings.combat_v2.runtime_mode == UniversalCombatRuntimeMode::Shadow {
                 v2_evaluation
@@ -369,4 +416,13 @@ impl UniversalEngine {
         });
         self.state.clone()
     }
+}
+
+fn v2_target_name(players: &[PlayerData], key: PlayerKey) -> Option<String> {
+
+    players
+        .iter()
+        .find(|player| player.key == key)
+        .map(|player| player.name.clone())
+
 }

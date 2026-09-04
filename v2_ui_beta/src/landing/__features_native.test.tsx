@@ -140,6 +140,44 @@ describe("v2 feature profile wiring", () => {
 
   });
 
+  it("keeps the prompt over controls when the selected profile is not confirmed", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "violence_district" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("did not confirm"));
+    expect(screen.getByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
+
+  });
+
+  it("opens Universal controls from a detected game without selecting its specific profile", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Violence District", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run Universal" }));
+    await screen.findByRole("navigation", { name: "Universal feature sections" });
+    expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", { profile: "universal" });
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("select_game_profile", { profile: "violence_district" });
+
+  });
+
   it("selects Violence District when a VD tab opens", async () => {
 
     __bridge.invoke_backend.mockImplementation((command: string) => {

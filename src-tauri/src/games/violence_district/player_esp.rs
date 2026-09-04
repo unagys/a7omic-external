@@ -6,14 +6,29 @@ use crate::services::players::{
 use crate::settings::{ViolenceDistrictBoxMode, ViolenceDistrictVisualSettings};
 use crate::shared::frame::{DrawCommand, RenderFrame};
 use crate::shared::render::{
-    draw_corner_box, draw_health_bar, draw_skeleton_with_thickness, parse_color,
-    push_text_with_outline, with_alpha,
+    PlayerPillLabels, draw_corner_box, draw_health_bar, draw_player_pills,
+    draw_skeleton_with_thickness, parse_color, push_text_with_outline,
 };
 use crate::shared::shared_math::{Mat4, Vec2};
 
+use super::__visibility::{distance_opacity, fade_commands, player_limit};
 use super::player_role::{ViolenceDistrictRole, detect_player_role};
 
+#[path = "__facing_direction.rs"]
+mod __facing_direction;
+#[path = "__player_identity.rs"]
+mod __player_identity;
+
+#[cfg(test)]
+#[path = "__player_esp_tests.rs"]
+mod __player_esp_tests;
+
 const __PLAYER_MAX_AGE_MS: u64 = 1_000;
+const __HEALTH_COLOR: [u8; 4] = [53, 215, 179, 255];
+const __SURVIVOR_ARC_START: f32 = -1.134_464;
+const __SURVIVOR_ARC_END: f32 = 1.134_464;
+const __SURVIVOR_ARC_SEGMENTS: usize = 28;
+const __STUD_METERS: f32 = 0.28;
 const __R6_SKELETON: &[&str] = &[
     "Head",
     "Torso",
@@ -52,12 +67,23 @@ pub(super) fn build_frame(
         height: bounds.height,
         ..Default::default()
     };
-    if !settings.esp || !roster_is_fresh(roster, now_ms) {
+    let alpha = (settings.esp_opacity / 100.0).clamp(0.0, 1.0);
+    if !settings.esp || !alpha.is_finite() || alpha <= 0.0 || !roster_is_fresh(roster, now_ms) {
         return frame;
     }
 
     for player in roster.players.iter() {
+        let fade = distance_opacity(
+            player.distance,
+            player_limit(settings),
+            settings.fade_by_distance,
+        );
+        if fade <= 0.0 {
+            continue;
+        }
+        let start = frame.commands.len();
         draw_player(&mut frame, player, roster, matrix, bounds, settings);
+        fade_commands(&mut frame.commands[start..], fade * alpha);
     }
     frame
 }
@@ -81,7 +107,8 @@ fn draw_player(
         return;
     }
 
-    let (role, color, enabled) = match detect_player_role(player) {
+    let detected_role = detect_player_role(player);
+    let (color, enabled) = match detected_role {
         ViolenceDistrictRole::Survivor => {
             let color = if settings.downed_indicator && player.life_state == PlayerLifeState::Downed
             {
@@ -89,17 +116,18 @@ fn draw_player(
             } else {
                 parse_color(&settings.survivor_color)
             };
-            ("Survivor", color, settings.survivor_esp)
+            (color, settings.survivor_esp)
         }
-        ViolenceDistrictRole::Killer => (
-            "Killer",
-            parse_color(&settings.killer_color),
-            settings.killer_esp,
-        ),
-        ViolenceDistrictRole::Unknown => return,
+        ViolenceDistrictRole::Killer => (parse_color(&settings.killer_color), settings.killer_esp),
+        ViolenceDistrictRole::Unknown => {
+            (__HEALTH_COLOR, settings.survivor_esp || settings.killer_esp)
+        }
     };
     if !enabled {
         return;
+    }
+    if detected_role == ViolenceDistrictRole::Killer && settings.facing_direction {
+        __facing_direction::draw(frame, player, matrix, bounds);
     }
 
     let Some(projection) = project_player_core(player, matrix, bounds) else {
@@ -111,22 +139,31 @@ fn draw_player(
     let Some((min, max)) = projected_avatar_bounds(player, matrix, bounds) else {
         return;
     };
-    let color = with_alpha(color, opacity(settings.esp_opacity));
-
-    if settings.health_bar
+    let health = (settings.health_bar
         && player.health.is_finite()
         && player.max_health.is_finite()
         && player.health >= 0.0
         && player.max_health > 0.0
-        && player.health <= player.max_health
+        && player.health <= player.max_health)
+        .then_some(player.health);
+    let health_color = if settings.downed_indicator && player.life_state == PlayerLifeState::Downed
     {
+        color
+    } else if detected_role == ViolenceDistrictRole::Survivor {
+        color
+    } else {
+        __HEALTH_COLOR
+    };
+    if detected_role == ViolenceDistrictRole::Survivor {
+        draw_survivor_reference(frame, player, min, max, health, health_color, settings);
+    } else if detected_role == ViolenceDistrictRole::Unknown && health.is_some() {
         draw_health_bar(
             &mut frame.commands,
             min,
             max,
             player.health,
             player.max_health,
-            color,
+            health_color,
         );
     }
     if settings.skeleton && has_complete_skeleton(player) {
@@ -166,62 +203,163 @@ fn draw_player(
             }
         }
     }
-    draw_labels(frame, player, role, min, max, color, settings);
+    draw_labels(
+        frame,
+        player,
+        detected_role,
+        min,
+        max,
+        health,
+        health_color,
+        settings,
+    );
+}
+
+fn draw_survivor_reference(
+    frame: &mut RenderFrame,
+    player: &PlayerSnapshot,
+    min: Vec2,
+    max: Vec2,
+    health: Option<f32>,
+    color: [u8; 4],
+    settings: &ViolenceDistrictVisualSettings,
+) {
+    let avatar_height = (max.y - min.y).max(1.0);
+    let radius = (avatar_height * 0.13).clamp(18.0, 40.0);
+    let center = Vec2 {
+        x: max.x + 8.0 - __SURVIVOR_ARC_START.cos() * radius,
+        y: (min.y + max.y) * 0.5,
+    };
+    let ratio = health
+        .map(|health| (health / player.max_health).clamp(0.0, 1.0))
+        .unwrap_or(0.0);
+
+    if settings.health_bar && health.is_some() {
+        let thickness = 2.25;
+
+        draw_survivor_arc(
+            &mut frame.commands,
+            center,
+            radius,
+            __SURVIVOR_ARC_START,
+            __SURVIVOR_ARC_END,
+            [7, 13, 16, 190],
+            thickness + 1.5,
+        );
+        if ratio > 0.0 {
+            let end = __SURVIVOR_ARC_START + (__SURVIVOR_ARC_END - __SURVIVOR_ARC_START) * ratio;
+            draw_survivor_arc(
+                &mut frame.commands,
+                center,
+                radius,
+                __SURVIVOR_ARC_START,
+                end,
+                color,
+                thickness,
+            );
+        }
+    }
+    if settings.player_distance {
+        let text_size = (avatar_height * 0.045).clamp(11.0, 14.0) * (settings.text_size / 14.0);
+        let arc_bottom = center.y + __SURVIVOR_ARC_END.sin() * radius;
+        let text_color = [225, 234, 236, 255];
+
+        push_text_with_outline(
+            &mut frame.commands,
+            Vec2 {
+                x: center.x + radius * 0.7,
+                y: if health.is_some() {
+                    arc_bottom + 5.0 + text_size
+                } else {
+                    center.y + text_size * 0.5
+                },
+            },
+            format!("{:.0}m", player.distance * __STUD_METERS),
+            text_color,
+            true,
+            text_size,
+            settings.text_outline,
+        );
+    }
+}
+
+fn draw_survivor_arc(
+    commands: &mut Vec<DrawCommand>,
+    center: Vec2,
+    radius: f32,
+    start: f32,
+    end: f32,
+    color: [u8; 4],
+    thickness: f32,
+) {
+    let segments = ((__SURVIVOR_ARC_SEGMENTS as f32 * (end - start)
+        / (__SURVIVOR_ARC_END - __SURVIVOR_ARC_START))
+        .ceil() as usize)
+        .max(1);
+
+    for index in 0..segments {
+        let from = start + (end - start) * index as f32 / segments as f32;
+        let to = start + (end - start) * (index + 1) as f32 / segments as f32;
+
+        commands.push(DrawCommand::Line {
+            start: Vec2 {
+                x: center.x + from.cos() * radius,
+                y: center.y + from.sin() * radius,
+            },
+            end: Vec2 {
+                x: center.x + to.cos() * radius,
+                y: center.y + to.sin() * radius,
+            },
+            color,
+            thickness,
+        });
+    }
 }
 
 fn draw_labels(
     frame: &mut RenderFrame,
     player: &PlayerSnapshot,
-    role: &str,
+    role: ViolenceDistrictRole,
     min: Vec2,
     max: Vec2,
-    color: [u8; 4],
+    health: Option<f32>,
+    health_color: [u8; 4],
     settings: &ViolenceDistrictVisualSettings,
 ) {
-    let center = (min.x + max.x) * 0.5;
-    if settings.name {
-        push_text_with_outline(
-            &mut frame.commands,
-            Vec2 {
-                x: center,
-                y: min.y - 4.0,
-            },
-            player.name.clone(),
-            color,
-            true,
-            settings.text_size,
-            settings.text_outline,
-        );
+    let known_role = role != ViolenceDistrictRole::Unknown;
+    if known_role {
+        __player_identity::draw(frame, player, role, min, max, settings);
+        if !settings.role {
+            return;
+        }
     }
-
-    let mut line = 0.0;
-    for text in [
-        settings.role.then(|| role.to_string()),
-        settings
-            .player_distance
-            .then(|| format!("{:.0} studs", player.distance)),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        line += settings.text_size + 2.0;
-        push_text_with_outline(
-            &mut frame.commands,
-            Vec2 {
-                x: center,
-                y: max.y + line,
-            },
-            text,
-            color,
-            true,
-            settings.text_size,
-            settings.text_outline,
-        );
-    }
-}
-
-fn opacity(value: f32) -> u8 {
-    (value.clamp(0.0, 100.0) * 2.55).round() as u8
+    let text_color = [245, 245, 245, 255];
+    draw_player_pills(
+        frame,
+        min,
+        max,
+        PlayerPillLabels {
+            health: if known_role { None } else { health },
+            health_color,
+            identity: (settings.name && !known_role)
+                .then(|| player.name.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_string),
+            user_id: player.user_id,
+            distance_studs: (settings.player_distance && !known_role).then_some(player.distance),
+            detail: settings.role.then(|| {
+                match role {
+                    ViolenceDistrictRole::Survivor => "Survivor",
+                    ViolenceDistrictRole::Killer => "Killer",
+                    ViolenceDistrictRole::Unknown => "Player",
+                }
+                .to_string()
+            }),
+            text_color,
+            text_size: Some(settings.text_size),
+            text_outline: settings.text_outline,
+        },
+    );
 }
 
 fn has_complete_skeleton(player: &PlayerSnapshot) -> bool {

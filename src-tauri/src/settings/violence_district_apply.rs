@@ -3,12 +3,71 @@ use super::*;
 impl ViolenceDistrictSettings {
     pub(crate) fn apply(&mut self, patch: ViolenceDistrictPatch) -> Result<(), String> {
         let mut next = self.clone();
+        if let Some(bindings) = patch.bindings {
+            next.bindings.apply(bindings)?;
+        }
         if let Some(alerts) = patch.alerts {
+            set(&mut next.alerts.exit_gates_powered, alerts.exit_gates_powered);
+            set(&mut next.alerts.killer_nearby, alerts.killer_nearby);
+            set(&mut next.alerts.killer_nearby_range, alerts.killer_nearby_range);
+            set(&mut next.alerts.killer_nearby_rearm_range, alerts.killer_nearby_rearm_range);
+            validate_float("Violence District nearby alert range", next.alerts.killer_nearby_range, 1.0, 1_000.0)?;
+            validate_float("Violence District nearby alert rearm range", next.alerts.killer_nearby_rearm_range, next.alerts.killer_nearby_range, 1_000.0)?;
             set(
                 &mut next.alerts.generator_completed,
                 alerts.generator_completed,
             );
             set(&mut next.alerts.survivor_downed, alerts.survivor_downed);
+        }
+        if let Some(combat) = patch.combat {
+            set(&mut next.combat.lunge_assist, combat.lunge_assist);
+            set(&mut next.combat.lunge_distance, combat.lunge_distance);
+            set(&mut next.combat.auto_carry, combat.auto_carry);
+            set(&mut next.combat.auto_hook, combat.auto_hook);
+            validate_float("Violence District lunge distance", next.combat.lunge_distance, 1.0, 50.0)?;
+            set(&mut next.combat.auto_attack, combat.auto_attack);
+            set(&mut next.combat.attack_range, combat.attack_range);
+            set(&mut next.combat.attack_range_indicator, combat.attack_range_indicator);
+            set(&mut next.combat.attack_interval_ms, combat.attack_interval_ms);
+            validate_float("Violence District attack range", next.combat.attack_range, 1.0, 50.0)?;
+            if !(500..=5_000).contains(&next.combat.attack_interval_ms) {
+                return Err("Violence District attack interval must be between 500 and 5000 ms".to_string());
+            }
+            set(&mut next.combat.auto_parry, combat.auto_parry);
+            set(&mut next.combat.parry_mode, combat.parry_mode);
+            set(
+                &mut next.combat.parry_distance,
+                combat
+                    .parry_distance
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.clamp(1.0, 50.0)),
+            );
+            set(
+                &mut next.combat.reaction_delay_ms,
+                combat.reaction_delay_ms.map(|value| value.min(500)),
+            );
+            set(&mut next.combat.require_facing, combat.require_facing);
+            set(&mut next.combat.prediction, combat.prediction);
+            set(
+                &mut next.combat.prediction_strength,
+                combat
+                    .prediction_strength
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.clamp(0.0, 100.0)),
+            );
+            set(
+                &mut next.combat.parry_cooldown_ms,
+                combat.parry_cooldown_ms.map(|value| value.min(2_500)),
+            );
+            set(&mut next.combat.parry_key, combat.parry_key);
+            validate_key("Violence District parry key", next.combat.parry_key)?;
+            set(&mut next.combat.target_mode, combat.target_mode);
+            set(&mut next.combat.target_max_distance, combat.target_max_distance);
+            set(&mut next.combat.target_fov, combat.target_fov);
+            set(&mut next.combat.ignore_downed, combat.ignore_downed);
+            set(&mut next.combat.target_indicator, combat.target_indicator);
+            validate_float("Violence District target maximum distance", next.combat.target_max_distance, 10.0, 1_000.0)?;
+            validate_float("Violence District target field of view", next.combat.target_fov, 10.0, 360.0)?;
         }
         if let Some(player) = patch.player {
             set(&mut next.player.auto_sprint, player.auto_sprint);
@@ -38,6 +97,7 @@ impl ViolenceDistrictSettings {
             set(&mut next.player.no_stun, player.no_stun);
             set(&mut next.player.no_fall_damage, player.no_fall_damage);
             set(&mut next.player.auto_wiggle, player.auto_wiggle);
+            set(&mut next.player.fov_override, player.fov_override);
             if let Some(fov) = player.fov {
                 if !fov.is_finite() {
                     return Err("Violence District field of view must be finite".to_string());
@@ -50,7 +110,12 @@ impl ViolenceDistrictSettings {
         if let Some(visuals) = patch.visuals {
             set(&mut next.visuals.esp, visuals.esp);
             set(&mut next.visuals.survivor_esp, visuals.survivor_esp);
+            set(&mut next.visuals.survivor_avatar, visuals.survivor_avatar);
+            set(&mut next.visuals.survivor_display_name, visuals.survivor_display_name);
             set(&mut next.visuals.killer_esp, visuals.killer_esp);
+            set(&mut next.visuals.killer_avatar, visuals.killer_avatar);
+            set(&mut next.visuals.killer_display_name, visuals.killer_display_name);
+            set(&mut next.visuals.facing_direction, visuals.facing_direction);
             set(&mut next.visuals.box_enabled, visuals.box_enabled);
             set(&mut next.visuals.box_mode, visuals.box_mode);
             set(&mut next.visuals.name, visuals.name);
@@ -68,6 +133,9 @@ impl ViolenceDistrictSettings {
                 &mut next.visuals.player_max_distance,
                 visuals.player_max_distance,
             );
+            set(&mut next.visuals.distance_culling, visuals.distance_culling);
+            set(&mut next.visuals.fade_by_distance, visuals.fade_by_distance);
+            validate_float("Violence District distance culling", next.visuals.distance_culling, 100.0, 5_000.0)?;
             set_color(&mut next.visuals.survivor_color, visuals.survivor_color)?;
             set_color(
                 &mut next.visuals.downed_survivor_color,

@@ -1,4 +1,3 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -16,6 +15,7 @@ type dock_props = {
   active_id: dock_item["id"];
   loading_only?: boolean;
   on_navigate: (id: dock_item["id"]) => void;
+  on_prepare?: (id: dock_item["id"]) => void;
   on_ready: () => void;
   on_waiting_change: (waiting: boolean) => void;
 
@@ -96,8 +96,6 @@ const __wait_hover_motion = {
 const __dock_frame = "bg-[linear-gradient(102deg_in_oklab,#3be0bc_0%,#4e8cff_100%)]";
 const __loader_height = 320;
 const __loader_width  = 600;
-const __native_recovery_delay = 250;
-
 const __boot_steps = [
 
   { id: "starting", progress: 0.18, status: "Starting A7OMIC..." },
@@ -107,7 +105,7 @@ const __boot_steps = [
 ] as const satisfies readonly { id: boot_stage; progress: number; status: string }[];
 
 /**begin dock */
-export function __Dock({ active_id, loading_only = false, on_navigate, on_ready, on_waiting_change }: dock_props) {
+export function __Dock({ active_id, loading_only = false, on_navigate, on_prepare, on_ready, on_waiting_change }: dock_props) {
 
   const [stage, set_stage]                      = useState<dock_stage>("starting");
   const [roblox_version, set_roblox_version]    = useState<string | null>(null);
@@ -143,7 +141,6 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
     let __started                           = false;
     let __inject_timer: number | undefined;
     let __done_timer: number | undefined;
-    let __recovery_timer: number | undefined;
 
     function show_dock() {
 
@@ -220,27 +217,10 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
 
     }
 
-    async function recover_boot() {
-
-      try {
-
-        const __visible = await getCurrentWindow().isVisible();
-
-        if (__active && __visible) start_boot();
-
-      } catch {
-
-        // native event still owns the normal path
-
-      }
-
-    }
-
     window.addEventListener("a7mc:v2-docked", show_dock);
     window.addEventListener("a7mc:v2-show", start_boot);
     if (__host.__A7MC_V2_DOCKED__) show_dock();
-    else if (!("__TAURI_INTERNALS__" in window) || __host.__A7MC_V2_SHOW__) start_boot();
-    else __recovery_timer = window.setTimeout(() => void recover_boot(), __native_recovery_delay);
+    else start_boot();
 
     return () => {
 
@@ -249,7 +229,6 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
       window.removeEventListener("a7mc:v2-show", start_boot);
       if (__inject_timer !== undefined) window.clearTimeout(__inject_timer);
       if (__done_timer !== undefined) window.clearTimeout(__done_timer);
-      if (__recovery_timer !== undefined) window.clearTimeout(__recovery_timer);
 
     };
 
@@ -537,9 +516,19 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_ready,
                     key={item.id}
                     onBlur={() => set_hovered_id((current) => current === item.id ? null : current)}
                     onClick={() => on_navigate(item.id)}
-                    onFocus={() => set_hovered_id(item.id)}
+                    onFocus={() => {
+
+                      set_hovered_id(item.id);
+                      on_prepare?.(item.id);
+
+                    }}
                     onPointerCancel={() => set_hovered_id((current) => current === item.id ? null : current)}
-                    onPointerEnter={() => set_hovered_id(item.id)}
+                    onPointerEnter={() => {
+
+                      set_hovered_id(item.id);
+                      on_prepare?.(item.id);
+
+                    }}
                     onPointerLeave={() => set_hovered_id((current) => current === item.id ? null : current)}
                     transition={{ delay: __reduced_motion ? 0 : 0.1 + index * 0.022, duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}
                     type="button"

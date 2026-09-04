@@ -9,11 +9,12 @@ use crate::offsets;
 use crate::process::TargetProcess;
 use crate::sdk::Instance;
 use crate::settings::UniversalEspSettings;
-use crate::shared::frame::{DepthMesh, ExactScene};
+use crate::shared::frame::{DepthMesh, ExactMeshStyle, ExactScene};
 use crate::shared::shared_math::{Mat3, Mat4, Vec3};
 
 const __RETRY_DELAY: Duration = Duration::from_secs(30);
 const __RESCAN_DELAY: Duration = Duration::from_secs(2);
+const __MAX_WORLD_ASSET_REQUESTS: usize = 8;
 
 #[derive(Clone, Copy)]
 struct PartPose {
@@ -30,12 +31,23 @@ struct PoseResult {
     poses: HashMap<usize, PartPose>,
 }
 
-mod assets;
+pub(crate) mod assets;
+mod __cache;
+
 use assets::mesh::MeshAsset;
-use assets::{AssetRequest, AssetResult, PartAsset, asset_worker, body_part, part_asset_id};
+use assets::{
+    AssetRequest, AssetResult, MeshFit, NativeShape, PartAsset, asset_worker, body_part,
+    part_asset_id,
+};
 
 mod geometry;
-use geometry::{depth_mesh, eligible, skinned_part};
+use geometry::{depth_mesh, eligible, native_part, skinned_part, world_depth_meshes};
+pub(crate) use geometry::native_asset;
+
+enum ReadyPart<'a> {
+    Mesh(&'a MeshAsset, MeshFit),
+    Native(NativeShape),
+}
 
 mod preview;
 
@@ -53,7 +65,7 @@ pub(super) struct ExactSceneBuild {
     pub(super) asset_error: String,
 }
 
-pub(super) struct ExactSceneCache {
+pub(crate) struct ExactSceneCache {
     request: Sender<AssetRequest>,
     result: Receiver<AssetResult>,
     pose_request: SyncSender<PoseRequest>,
@@ -61,11 +73,18 @@ pub(super) struct ExactSceneCache {
     requested: HashSet<u64>,
     retry_at: HashMap<u64, Instant>,
     assets: HashMap<u64, Arc<MeshAsset>>,
+    depth_vertices: HashMap<u64, Arc<[Vec3]>>,
+    asset_generation: u64,
     part_assets: HashMap<usize, (Option<PartAsset>, Instant)>,
     poses: HashMap<usize, PartPose>,
     pose_pending: bool,
     depth_generation: u64,
     depth: Arc<[DepthMesh]>,
+    world_depth_generation: Option<u64>,
+    world_depth_asset_generation: u64,
+    world_depth_ignored: Arc<[usize]>,
+    world_depth_geometry: Vec<VisibilityObb>,
+    world_depth: Arc<[DepthMesh]>,
     last_scan: &'static str,
     last_error: String,
     asset_bound: bool,
@@ -85,19 +104,86 @@ pub(super) struct ExactSceneStats {
 mod defaults;
 
 impl ExactSceneCache {
-    pub(super) fn prepare(
+    pub(super) fn clear_world_depth(&mut self) {
+
+        self.world_depth_generation = None;
+        self.world_depth_asset_generation = 0;
+        self.world_depth_ignored = Arc::from([]);
+        self.world_depth_geometry.clear();
+        self.world_depth = Arc::from([]);
+
+    }
+
+    pub(super) fn world_depth(
         &mut self,
-        process: &TargetProcess,
-        players: &[PlayerData],
-        local_preview: Option<&PlayerData>,
-        settings: &UniversalEspSettings,
-    ) {
+        geometry: &[VisibilityObb],
+        generation: u64,
+        ignored_parts: Arc<[usize]>,
+    ) -> Arc<[DepthMesh]> {
+        self.poll_assets();
+        let geometry_changed = self.world_depth_generation != Some(generation)
+            || !(Arc::ptr_eq(&self.world_depth_ignored, &ignored_parts)
+                || self.world_depth_ignored.as_ref() == ignored_parts.as_ref());
+        if geometry_changed {
+            self.world_depth_geometry = geometry.iter().copied()
+                .filter(|part| world_depth_candidate(*part, &ignored_parts)).collect();
+        }
+        self.request_world_asset();
+        if !geometry_changed && self.world_depth_asset_generation == self.asset_generation {
+            return Arc::clone(&self.world_depth);
+        }
+
+        self.world_depth_generation = Some(generation);
+        self.world_depth_asset_generation = self.asset_generation;
+        self.world_depth_ignored = ignored_parts;
+        self.world_depth = world_depth_meshes(&self.world_depth_geometry, &self.assets, &self.depth_vertices);
+        Arc::clone(&self.world_depth)
+    }
+
+    fn request_world_asset(&mut self) {
+        if self.requested.len() >= __MAX_WORLD_ASSET_REQUESTS {
+            return;
+        }
+        let now = Instant::now();
+        let Some((id, address)) = self.world_depth_geometry.iter().find_map(|part| {
+            let id = part.mesh_id()?;
+
+            (!self.assets.contains_key(&id)
+                && !self.requested.contains(&id)
+                && self.retry_at.get(&id).is_none_or(|retry| now >= *retry))
+            .then_some((id, part.address()))
+        }) else {
+            return;
+        };
+        if self
+            .request
+            .send(AssetRequest::Load {
+                id,
+                character: address,
+            })
+            .is_ok()
+        {
+            self.requested.insert(id);
+        }
+    }
+
+    pub(super) fn bind_assets(&mut self, process: &TargetProcess) {
         if !self.asset_bound
             && let Ok(reader) = process.try_clone_reader()
             && self.request.send(AssetRequest::Bind(reader)).is_ok()
         {
             self.asset_bound = true;
         }
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        process: &TargetProcess,
+        players: &[PlayerData],
+        local_preview: Option<&PlayerData>,
+        settings: &UniversalEspSettings,
+    ) {
+        self.bind_assets(process);
         if !self.pose_bound
             && let Ok(reader) = process.try_clone_reader()
             && self
@@ -135,6 +221,25 @@ impl ExactSceneCache {
         }
     }
 
+    pub(crate) fn build_outlines(
+        &mut self,
+        players: &[PlayerData],
+        view_projection: Mat4,
+        settings: &UniversalEspSettings,
+        colors: &[(crate::services::players::PlayerKey, [u8; 4], ExactMeshStyle)],
+    ) -> Option<ExactScene> {
+        self.build_with_outline_colors(
+            players,
+            None,
+            view_projection,
+            &[],
+            0,
+            settings,
+            Some(colors),
+        )
+        .scene
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build(
         &mut self,
@@ -145,237 +250,17 @@ impl ExactSceneCache {
         geometry_generation: u64,
         settings: &UniversalEspSettings,
     ) -> ExactSceneBuild {
-        preview::capture(self, local_preview, settings);
-        if !settings.enabled || !settings.wallcheck {
-            return ExactSceneBuild {
-                scene: None,
-                players: HashSet::new(),
-                parts: 0,
-                mesh_parts: 0,
-                block_parts: 0,
-                pending: self.requested.len(),
-                assets: self.assets.len(),
-                failed: self.retry_at.len(),
-                mapped: self
-                    .part_assets
-                    .values()
-                    .filter(|entry| entry.0.is_some())
-                    .count(),
-                scan_status: self.last_scan,
-                asset_error: self.last_error.clone(),
-            };
-        }
-        self.refresh_depth(geometry, geometry_generation);
-
-        let mut exact_players = HashSet::new();
-        let mut avatars = Vec::new();
-        let mut eligible_players = 0;
-        let mut mapped_parts = 0;
-        let mut ready_parts = 0;
-        let mut transformed_parts = 0;
-        let mut mesh_parts = 0;
-        let block_parts = 0;
-        for player in players.iter().filter(|player| eligible(player, settings)) {
-            eligible_players += 1;
-            let live_pose = player
-                .part_addresses
-                .iter()
-                .filter_map(|(name, address)| {
-                    let pose = self.poses.get(address).copied()?;
-                    Some((name.clone(), (pose.position, pose.rotation)))
-                })
-                .collect::<HashMap<_, _>>();
-            let expected_body_parts = player
-                .part_addresses
-                .keys()
-                .filter(|name| body_part(name))
-                .count();
-            let mut rendered_body_parts = 0;
-            let mut player_meshes = Vec::new();
-            for (name, address) in &player.part_addresses {
-                let Some(part_asset) = self.part_assets.get(address).and_then(|entry| entry.0)
-                else {
-                    continue;
-                };
-                let Some(pose) = self.poses.get(address).copied() else {
-                    continue;
-                };
-                let Some(size) = player.part_sizes.get(name).copied() else {
-                    continue;
-                };
-                mapped_parts += 1;
-                transformed_parts += 1;
-                let mesh = match part_asset {
-                    PartAsset::Mesh { id, fit } => {
-                        if let Some(asset) = self.assets.get(&id) {
-                            ready_parts += 1;
-                            skinned_part(
-                                asset,
-                                pose.position,
-                                pose.rotation,
-                                size,
-                                fit,
-                                &live_pose,
-                                settings,
-                            )
-                        } else {
-                            continue;
-                        }
-                    }
-                };
-                let Some(mesh) = mesh else {
-                    continue;
-                };
-                if body_part(name) {
-                    rendered_body_parts += 1;
-                }
-                mesh_parts += 1;
-                player_meshes.push(mesh);
-            }
-            if expected_body_parts > 0 && rendered_body_parts == expected_body_parts {
-                avatars.extend(player_meshes);
-                exact_players.insert(player.key);
-            }
-        }
-        let parts = avatars.len();
-        self.last_scan = match () {
-            _ if eligible_players == 0 => "build_no_eligible_players",
-            _ if mapped_parts == 0 => "build_no_mapped_parts",
-            _ if ready_parts == 0 => "build_assets_not_ready",
-            _ if transformed_parts == 0 => "build_transform_missing",
-            _ if avatars.is_empty() => "build_avatar_empty",
-            _ => "build_exact_ready",
-        };
-        let scene = (!avatars.is_empty()).then(|| ExactScene {
+        self.build_with_outline_colors(
+            players,
+            local_preview,
             view_projection,
-            depth_meshes: self.depth.clone(),
-            avatars: Arc::from(avatars),
-        });
-        ExactSceneBuild {
-            scene,
-            players: exact_players,
-            parts,
-            mesh_parts,
-            block_parts,
-            pending: self.requested.len(),
-            assets: self.assets.len(),
-            failed: self.retry_at.len(),
-            mapped: self
-                .part_assets
-                .values()
-                .filter(|entry| entry.0.is_some())
-                .count(),
-            scan_status: self.last_scan,
-            asset_error: self.last_error.clone(),
-        }
+            geometry,
+            geometry_generation,
+            settings,
+            None,
+        )
     }
 
-    fn poll_assets(&mut self) {
-        while let Ok(result) = self.result.try_recv() {
-            self.requested.remove(&result.id);
-            match result.mesh {
-                Ok(mesh) => {
-                    self.retry_at.remove(&result.id);
-                    self.assets.insert(result.id, mesh);
-                }
-                Err(error) => {
-                    self.last_error = error;
-                    self.retry_at
-                        .insert(result.id, Instant::now() + __RETRY_DELAY);
-                }
-            }
-        }
-    }
-
-    fn poll_pose(&mut self) {
-        while let Ok(result) = self.pose_result.try_recv() {
-            self.pose_pending = false;
-            self.poses = result.poses;
-        }
-    }
-
-    fn request_pose(
-        &mut self,
-        players: &[PlayerData],
-        local_preview: Option<&PlayerData>,
-        settings: &UniversalEspSettings,
-    ) {
-        if !self.pose_bound || self.pose_pending {
-            return;
-        }
-        let addresses = tracked_players(players, local_preview, settings)
-            .flat_map(|player| player.part_addresses.values().copied())
-            .collect::<HashSet<_>>();
-        if addresses.is_empty() {
-            self.poses.clear();
-            return;
-        }
-        if self
-            .pose_request
-            .try_send(PoseRequest::Scan(Arc::from(
-                addresses.into_iter().collect::<Vec<_>>(),
-            )))
-            .is_ok()
-        {
-            self.pose_pending = true;
-        }
-    }
-
-    fn refresh_one_part(
-        &mut self,
-        process: &TargetProcess,
-        players: &[PlayerData],
-        local_preview: Option<&PlayerData>,
-        settings: &UniversalEspSettings,
-    ) {
-        let now = Instant::now();
-        let active = tracked_players(players, local_preview, settings)
-            .flat_map(|player| player.part_addresses.values().copied())
-            .collect::<HashSet<_>>();
-        self.part_assets
-            .retain(|address, _| active.contains(address));
-        let due = tracked_players(players, local_preview, settings).find_map(|player| {
-            player.part_addresses.iter().find_map(|(name, address)| {
-                self.part_assets
-                    .get(address)
-                    .is_none_or(|(_, checked)| now.duration_since(*checked) >= __RESCAN_DELAY)
-                    .then(|| (player.character_address, name.clone(), *address))
-            })
-        });
-        let Some((character, name, address)) = due else {
-            return;
-        };
-        let (asset, status) = part_asset_id(process, character, &name, address);
-        self.last_scan = status;
-        self.part_assets.insert(address, (asset, now));
-        let Some(asset) = asset else {
-            return;
-        };
-        let id = asset.id();
-        if self.assets.contains_key(&id)
-            || self.requested.contains(&id)
-            || self.retry_at.get(&id).is_some_and(|retry| now < *retry)
-        {
-            return;
-        }
-        if self
-            .request
-            .send(AssetRequest::Load { id, character })
-            .is_ok()
-        {
-            self.requested.insert(id);
-        }
-    }
-
-    fn refresh_depth(&mut self, geometry: &[VisibilityObb], generation: u64) {
-        if self.depth_generation == generation {
-            return;
-        }
-        self.depth_generation = generation;
-        self.depth = depth_mesh(geometry)
-            .map(|mesh| Arc::from([mesh]))
-            .unwrap_or_else(|| Arc::from([]));
-    }
 }
 
 mod scene_worker;
@@ -394,3 +279,102 @@ fn tracked_players<'a>(
             .filter(move |player| __remote_enabled && eligible(player, settings)),
     )
 }
+
+fn avatar_part(name: &str) -> bool {
+    name != "HumanoidRootPart"
+}
+
+fn ready_part<'a>(
+    part: PartAsset,
+    assets: &'a HashMap<u64, Arc<MeshAsset>>,
+) -> Option<ReadyPart<'a>> {
+    match part {
+        PartAsset::Mesh { id, fit } => assets
+            .get(&id)
+            .map(|asset| ReadyPart::Mesh(asset.as_ref(), fit)),
+        PartAsset::Native(shape) => Some(ReadyPart::Native(shape)),
+    }
+}
+
+fn world_depth_candidate(part: VisibilityObb, ignored_parts: &[usize]) -> bool {
+    ignored_parts.binary_search(&part.address()).is_err()
+}
+
+#[cfg(test)]
+mod world_depth_tests {
+    use super::*;
+
+    #[test]
+    fn thin_visual_mesh_is_eligible_for_its_exact_triangle_depth() {
+        let part = VisibilityObb::fixture(
+            41,
+            42,
+            true,
+            false,
+            Some(103433791647461),
+            Vec3::default(),
+            Mat3 {
+                data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            },
+            Vec3 {
+                x: 8.0,
+                y: 6.0,
+                z: 0.1,
+            },
+        );
+
+        assert!(world_depth_candidate(part, &[]));
+    }
+
+    #[test]
+    fn ignored_exact_mesh_never_blocks_its_own_esp() {
+        let part = VisibilityObb::fixture(
+            41,
+            42,
+            true,
+            false,
+            Some(103433791647461),
+            Vec3::default(),
+            Mat3 {
+                data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            },
+            Vec3 {
+                x: 8.0,
+                y: 6.0,
+                z: 1.0,
+            },
+        );
+
+        assert!(!world_depth_candidate(part, &[41]));
+    }
+}
+
+#[cfg(test)]
+mod exact_part_tests {
+    use super::*;
+
+    #[test]
+    fn missing_mesh_never_downgrades_to_a_native_proxy() {
+        let part = PartAsset::Mesh {
+            id: 42,
+            fit: MeshFit::Bounds,
+        };
+
+        assert!(ready_part(part, &HashMap::new()).is_none());
+    }
+
+    #[test]
+    fn real_native_part_keeps_its_actual_shape() {
+        let assets = HashMap::new();
+        let part = ready_part(PartAsset::Native(NativeShape::Cylinder), &assets);
+
+        assert!(matches!(
+            part,
+            Some(ReadyPart::Native(NativeShape::Cylinder))
+        ));
+    }
+}
+
+#[cfg(test)]
+#[path = "scene/__world_depth_cache_tests.rs"]
+mod __world_depth_cache_tests;

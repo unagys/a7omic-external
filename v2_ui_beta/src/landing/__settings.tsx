@@ -24,6 +24,7 @@ type settings_props = {
 
   hotkey_list_visible: boolean;
   on_close: () => void;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_hotkey_list_change: (visible: boolean) => void;
   on_notify: () => void;
   manage_store?: boolean;
@@ -118,7 +119,7 @@ const __page_labels: Record<settings_page_id, string> = {
 };
 
 /**begin settings */
-export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
+export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_change, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
 
   const [store] = useState(() => supplied_store ?? create_settings_store(create_settings_port()));
   const [page, set_page] = useState<settings_page_id>("profile");
@@ -165,6 +166,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
     >
       <__SettingsPages
         flush_slider={store.flush_slider}
+        on_hotkey_change={on_hotkey_change}
         on_notify={on_notify}
         page={page}
         queue_slider={store.queue_slider}

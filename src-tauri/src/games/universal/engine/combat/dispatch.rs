@@ -23,6 +23,9 @@ pub(crate) trait CombatDispatchBackend {
     fn read_usize(&self, address: usize) -> Result<usize, String>;
     fn read_vec3(&self, address: usize) -> Result<Vec3, String>;
     fn write_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String>;
+    fn restore_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String> {
+        self.write_vec3(address, value)
+    }
     fn read_mat3(&self, address: usize) -> Result<Mat3, String>;
     fn write_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String>;
 }
@@ -31,7 +34,7 @@ pub(crate) struct RuntimeDispatchBackend<'a> {
     pub(crate) process: &'a TargetProcess,
     pub(crate) input: &'a mut WindowsInput,
     pub(crate) settings_revision: u64,
-    pub(crate) now_qpc: Duration,
+    pub(crate) started: Instant,
 }
 
 impl CombatDispatchBackend for RuntimeDispatchBackend<'_> {
@@ -51,7 +54,7 @@ impl CombatDispatchBackend for RuntimeDispatchBackend<'_> {
     }
 
     fn now_qpc(&self) -> Duration {
-        self.now_qpc
+        Instant::now().saturating_duration_since(self.started)
     }
 
     fn send_mouse_move(&mut self, x: i32, y: i32) -> Result<(), String> {
@@ -81,6 +84,10 @@ impl CombatDispatchBackend for RuntimeDispatchBackend<'_> {
 
     fn write_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String> {
         self.process.write(address, &value).map_err(string_error)
+    }
+
+    fn restore_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String> {
+        crate::process::write_value(&self.process.cleanup(), address, &value).map_err(string_error)
     }
 
     fn read_mat3(&self, address: usize) -> Result<Mat3, String> {
@@ -203,11 +210,19 @@ impl Default for CombatDispatcher {
 }
 
 impl CombatDispatcher {
+    pub(crate) fn input_idle(&self) -> bool {
+        !self.trigger_down
+            && !self.physical_down
+            && !self.release_pending
+            && !self.silent_blocked
+            && self.silent.is_none()
+            && self.pending_events.is_empty()
+    }
+
     pub(crate) fn physical_mouse_down(&self) -> bool {
         self.physical_down
     }
 
-    #[cfg(test)]
     pub(crate) fn blocked(&self) -> bool {
         self.silent_blocked
     }
@@ -244,11 +259,13 @@ impl CombatDispatcher {
                     }
                 }
                 if restored {
+                    self.silent_blocked = false;
                     receipt.applied = true;
                     receipt.silent_restored = true;
                     receipt.silent_phase = SilentDispatchPhase::Restored;
                     self.silent_phase = SilentDispatchPhase::Restored;
                 } else {
+                    self.silent = Some(transaction);
                     self.silent_blocked = true;
                     self.silent_phase = SilentDispatchPhase::Blocked;
                     receipt.blocked = true;
@@ -256,6 +273,7 @@ impl CombatDispatcher {
                     receipt.error = Some("silent emergency restore failed".to_string());
                 }
             } else {
+                self.silent = Some(transaction);
                 self.silent_blocked = true;
                 self.silent_phase = SilentDispatchPhase::Blocked;
                 receipt.blocked = true;
@@ -264,7 +282,7 @@ impl CombatDispatcher {
                     Some("silent emergency restore skipped for stale generation".to_string());
             }
         }
-        if self.trigger_down || self.physical_down {
+        if self.trigger_down || self.physical_down || self.release_pending {
             match backend.send_mouse_button(false) {
                 Ok(()) => {
                     self.trigger_down = false;
@@ -275,7 +293,10 @@ impl CombatDispatcher {
                 }
                 Err(error) => {
                     self.release_pending = true;
-                    receipt.error = Some(error);
+                    receipt.error = Some(match receipt.error.take() {
+                        Some(previous) => format!("{previous}; {error}"),
+                        None => error,
+                    });
                 }
             }
         }

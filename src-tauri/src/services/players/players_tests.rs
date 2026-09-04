@@ -28,6 +28,83 @@ fn player(player_address: usize, character_address: usize) -> PlayerSnapshot {
 }
 
 #[test]
+fn local_actor_has_a_fresh_generation_without_entering_the_esp_roster() {
+    let mut service = PlayerService::default();
+    service.commit_local(Some(player(10, 100)), 1_000);
+    let initial = service.local().unwrap();
+    assert_ne!(initial.key.generation, 0);
+    assert_ne!(initial.sequence, 0);
+    assert_eq!(initial.updated_at_ms, 1_000);
+    assert!(service.snapshot().players.is_empty());
+
+    service.commit_local(Some(player(10, 100)), 1_010);
+    assert_eq!(service.local().unwrap().key, initial.key);
+    service.commit_local(Some(player(10, 200)), 1_020);
+    assert_ne!(service.local().unwrap().key, initial.key);
+    let respawned = service.local().unwrap().key;
+    service.commit_local(None, 1_030);
+    assert!(service.local().is_none());
+    service.commit_local(Some(player(10, 200)), 1_040);
+    assert_ne!(service.local().unwrap().key, respawned);
+    service.clear(1_050);
+    assert!(service.local().is_none());
+}
+
+#[test]
+fn local_motion_updates_the_shared_pose_without_rediscovering_the_roster() {
+    let mut service = PlayerService::default();
+    service.commit_local(Some(player(10, 100)), 1_000);
+    let previous = service.local_snapshot().unwrap();
+    let position = Vec3 {
+        x: 4.0,
+        y: 3.0,
+        z: 2.0,
+    };
+    let rotation = crate::shared::shared_math::Mat3 {
+        data: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0],
+    };
+    let sample = PlayerMotionSample {
+        player_address: 10,
+        character_address: 100,
+        position: Some(position),
+        full_pose: true,
+        parts: [("HumanoidRootPart".to_string(), position)].into(),
+        part_rotations: [("HumanoidRootPart".to_string(), rotation)].into(),
+        ..Default::default()
+    };
+    assert!(service.commit_local_motion(previous.key, &sample, 1_002));
+    let current = service.local_snapshot().unwrap();
+    assert_eq!(current.key, previous.key);
+    assert_eq!(current.position, Some(position));
+    assert_eq!(current.part_rotations["HumanoidRootPart"], rotation);
+    assert_eq!(current.updated_at_ms, 1_002);
+    assert_eq!(
+        current.health, 100.0,
+        "motion cannot overwrite roster health with an unread default"
+    );
+    assert!(current.sequence > previous.sequence);
+    assert_eq!(
+        previous.position,
+        Some(Vec3::default()),
+        "already published frames stay immutable"
+    );
+    assert!(service.snapshot().players.is_empty());
+
+    let mut invalid = sample.clone();
+    invalid.position.as_mut().unwrap().x = f32::NAN;
+    assert!(!service.commit_local_motion(current.key, &invalid, 1_003));
+    assert!(!service.commit_local_motion(current.key, &sample, 999));
+    service.commit_local(Some(player(10, 200)), 1_004);
+    assert!(!service.commit_local_motion(current.key, &sample, 1_005));
+    service.commit_local(None, 1_006);
+    service.commit_local(Some(player(10, 100)), 1_007);
+    assert!(
+        !service.commit_local_motion(current.key, &sample, 1_008),
+        "reused addresses do not revive the old generation"
+    );
+}
+
+#[test]
 fn roster_add_remove_and_respawn_have_stable_generations() {
     let mut service = PlayerService::default();
     let added = Arc::new(Mutex::new(Vec::new()));
@@ -203,4 +280,31 @@ fn invalid_roster_never_erases_the_last_good_snapshot() {
 
     assert_eq!(service.snapshot().players.len(), 1);
     assert_eq!(service.snapshot().players[0].key.player_address, 10);
+}
+
+#[test]
+fn motion_cannot_refresh_local_or_remote_state_evidence() {
+    let mut service = PlayerService::default();
+    let initial = player(10, 100);
+    service.commit_local(Some(initial.clone()), 100);
+    service.commit_roster(vec![initial], 100).unwrap();
+    let local = service.local().unwrap();
+    let motion = PlayerMotionSample {
+        player_address: 10,
+        character_address: 100,
+        position: Some(Vec3 {
+            x: 1.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        ..Default::default()
+    };
+    assert!(service.commit_local_motion(local.key, &motion, 500));
+    service.commit_motion(&[motion], 500);
+    assert_eq!(service.local().unwrap().updated_at_ms, 500);
+    assert_eq!(service.local().unwrap().state_updated_at_ms, 100);
+    assert_eq!(service.snapshot().players[0].updated_at_ms, 500);
+    assert_eq!(service.snapshot().players[0].state_updated_at_ms, 100);
+    service.commit_local(Some(player(10, 100)), 600);
+    assert_eq!(service.local().unwrap().state_updated_at_ms, 600);
 }

@@ -4,6 +4,237 @@ use super::*;
 mod tests {
     use super::super::super::assets::mesh::MeshBone;
     use super::*;
+    use crate::shared::frame::MeshVertex;
+
+    fn visibility_mesh_part(id: u64) -> VisibilityObb {
+        VisibilityObb::fixture(
+            1,
+            1,
+            true,
+            false,
+            Some(id),
+            Vec3 {
+                x: 7.0,
+                y: 2.0,
+                z: 3.0,
+            },
+            Mat3 {
+                data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            },
+            Vec3 {
+                x: 4.0,
+                y: 6.0,
+                z: 1.0,
+            },
+        )
+    }
+
+    #[test]
+    fn unresolved_mesh_wall_does_not_invent_a_solid_box() {
+        let meshes = world_depth_meshes(
+            &[visibility_mesh_part(42)],
+            &HashMap::new(),
+            &HashMap::new(),
+        );
+
+        assert!(meshes.is_empty());
+    }
+
+    #[test]
+    fn unresolved_thin_mesh_part_does_not_become_a_solid_box() {
+        let mut part = visibility_mesh_part(42);
+        part.size.z = 0.1;
+        let meshes = world_depth_meshes(&[part], &HashMap::new(), &HashMap::new());
+
+        assert!(meshes.is_empty());
+    }
+
+    #[test]
+    fn mesh_part_depth_bakes_exact_asset_into_world_space() {
+        let vertices = Arc::from([
+            MeshVertex {
+                position: [-1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+        ]);
+        let indices = Arc::from([0, 1, 2]);
+        let asset = Arc::new(MeshAsset {
+            vertices,
+            indices: Arc::clone(&indices),
+            bones: Arc::from([]),
+            center: [0.0; 3],
+            extent: [2.0, 2.0, 1.0],
+        });
+        let depth_vertices = Arc::from([
+            Vec3 {
+                x: -1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+        ]);
+        let mut part = visibility_mesh_part(42);
+        part.size.z = 0.1;
+        let meshes = world_depth_meshes(
+            &[part],
+            &HashMap::from([(42, asset)]),
+            &HashMap::from([(42, depth_vertices)]),
+        );
+
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].vertices.len(), 3);
+        assert_eq!(meshes[0].indices.as_ref(), indices.as_ref());
+        assert_eq!(meshes[0].model.data, identity().data);
+        assert!((meshes[0].vertices[0].x - 5.0).abs() < 0.001);
+        assert!((meshes[0].vertices[0].y + 1.0).abs() < 0.001);
+        assert!((meshes[0].vertices[0].z - 3.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn mesh_wall_uses_its_render_triangles_without_sealing_openings() {
+        let vertices = Arc::from([
+            MeshVertex {
+                position: [-1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+        ]);
+        let asset = Arc::new(MeshAsset {
+            vertices,
+            indices: Arc::from([0, 1, 2]),
+            bones: Arc::from([]),
+            center: [0.0; 3],
+            extent: [2.0, 2.0, 1.0],
+        });
+        let depth_vertices = Arc::from([
+            Vec3 {
+                x: -1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+        ]);
+        let meshes = world_depth_meshes(
+            &[visibility_mesh_part(42)],
+            &HashMap::from([(42, asset)]),
+            &HashMap::from([(42, depth_vertices)]),
+        );
+
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].vertices.len(), 3);
+        assert_eq!(meshes[0].indices.as_ref(), &[0, 1, 2]);
+        assert!(meshes[0].vertices.iter().all(|vertex| (vertex.z - 3.0).abs() < 0.001));
+    }
+
+    #[test]
+    fn many_exact_world_parts_share_one_depth_draw_mesh() {
+        let vertices = Arc::from([
+            MeshVertex {
+                position: [-1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [1.0, -1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+            MeshVertex {
+                position: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                joints: [0; 4],
+                weights: [0.0; 4],
+            },
+        ]);
+        let indices = Arc::from([0, 1, 2]);
+        let asset = Arc::new(MeshAsset {
+            vertices,
+            indices,
+            bones: Arc::from([]),
+            center: [0.0; 3],
+            extent: [2.0, 2.0, 1.0],
+        });
+        let depth_vertices = Arc::from([
+            Vec3 {
+                x: -1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 1.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+        ]);
+        let mut first = visibility_mesh_part(42);
+        first.size.z = 0.1;
+        let mut second = visibility_mesh_part(42);
+        second.size.z = 0.1;
+        second.address = 2;
+        second.position.x = 11.0;
+        let meshes = world_depth_meshes(
+            &[first, second],
+            &HashMap::from([(42, asset)]),
+            &HashMap::from([(42, depth_vertices)]),
+        );
+
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].vertices.len(), 6);
+        assert_eq!(meshes[0].indices.len(), 6);
+        assert_eq!(meshes[0].model.data, identity().data);
+    }
 
     #[test]
     fn raw_mesh_transform_preserves_the_authored_aspect_ratio() {

@@ -1,3 +1,5 @@
+param([switch]$NoWatch)
+
 $ErrorActionPreference = 'Stop'
 
 $repo        = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -97,7 +99,9 @@ if (-not (Test-Path -LiteralPath $tauri -PathType Leaf)) {
 
 Push-Location $repo
 try {
-    & $tauri dev --config src-tauri/tauri.conf.json
+    $tauriArgs = @('dev', '--config', 'src-tauri/tauri.conf.json')
+    if ($NoWatch) { $tauriArgs += '--no-watch' }
+    & $tauri @tauriArgs
     $exitCode = $LASTEXITCODE
 } finally {
     Pop-Location

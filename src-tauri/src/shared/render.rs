@@ -5,10 +5,12 @@ use crate::shared::shared_math::{Mat4, Vec2, world_to_screen};
 
 mod color;
 pub(crate) mod icons;
+mod player_pills;
 mod text;
 
 pub(crate) use color::{parse_color, with_alpha};
-pub(crate) use text::{push_text, push_text_with_outline};
+pub(crate) use player_pills::{PlayerPillLabels, draw_player_pills};
+pub(crate) use text::push_text_with_outline;
 
 pub(crate) fn draw_corner_box(
     commands: &mut Vec<DrawCommand>,

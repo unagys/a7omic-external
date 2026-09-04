@@ -18,12 +18,12 @@ pub(in crate::games::universal::engine) struct MeshBone {
 }
 
 #[derive(Clone, Debug)]
-pub(in crate::games::universal::engine) struct MeshAsset {
-    pub(in crate::games::universal::engine) vertices: Arc<[MeshVertex]>,
-    pub(in crate::games::universal::engine) indices: Arc<[u32]>,
+pub(crate) struct MeshAsset {
+    pub(crate) vertices: Arc<[MeshVertex]>,
+    pub(crate) indices: Arc<[u32]>,
     pub(in crate::games::universal::engine) bones: Arc<[MeshBone]>,
-    pub(in crate::games::universal::engine) center: [f32; 3],
-    pub(in crate::games::universal::engine) extent: [f32; 3],
+    pub(crate) center: [f32; 3],
+    pub(crate) extent: [f32; 3],
 }
 
 #[derive(Clone, Copy)]
@@ -48,7 +48,7 @@ struct MeshSubset {
     bone_count: usize,
 }
 
-pub(in crate::games::universal::engine) fn parse_mesh(data: &[u8]) -> Result<MeshAsset, String> {
+pub(crate) fn parse_mesh(data: &[u8]) -> Result<MeshAsset, String> {
     let version = data
         .get(..12)
         .ok_or_else(|| "mesh header is truncated".to_string())?;

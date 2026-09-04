@@ -20,6 +20,7 @@ import { use_auto_size, use_frame_fit, use_hit_regions } from "../lib/__window";
 import { __Login } from "./__login";
 
 const __App = lazy(() => import("./__app").then((module) => ({ default: module.__App })));
+const __NotificationPage = lazy(() => import("./__notification_page").then((module) => ({ default: module.__NotificationPage })));
 const __discord = get_icon("discord");
 const __loader_height = 320;
 const __loader_width  = 600;
@@ -260,7 +261,7 @@ export function __Root() {
     <div className="size-full" data-context-menu-guard onContextMenu={block_context_menu}>
       {__notification_view ? (
         <Suspense fallback={null}>
-          <__App />
+          <__NotificationPage />
         </Suspense>
       ) : <AnimatePresence initial={false} mode="wait">
         {!bootstrapped || !auth || (auth.status === "unavailable" && auth.retryable) ? (

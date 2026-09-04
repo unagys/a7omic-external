@@ -3,7 +3,7 @@ import { MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { __Root } from "./landing/__root";
+import { __Entry } from "./landing/__entry";
 import { get_runtime_mode } from "./lib/__bridge";
 import "./styles.css";
 
@@ -24,7 +24,7 @@ createRoot(__root).render(
 
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <__Root />
+      <__Entry />
     </MotionConfig>
   </StrictMode>,
 

@@ -7,11 +7,21 @@ use image::imageops::FilterType;
 
 use super::frame::AvatarImage;
 
+#[path = "__avatar_prefetch.rs"]
+mod __avatar_prefetch;
+pub(crate) use __avatar_prefetch::request;
+
 const __AVATAR_SIZE: u32 = 64;
 
 static __IMAGES: LazyLock<RwLock<HashMap<u64, AvatarImage>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 static __MISSES: LazyLock<RwLock<HashSet<u64>>> = LazyLock::new(|| RwLock::new(HashSet::new()));
+
+pub(crate) fn cached_image(user_id: Option<u64>) -> Option<AvatarImage> {
+
+    __IMAGES.try_read().ok()?.get(&user_id?).cloned()
+
+}
 
 pub(crate) fn image(user_id: Option<u64>) -> Option<AvatarImage> {
     let user_id = user_id?;

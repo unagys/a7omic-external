@@ -14,7 +14,12 @@ fn command_arguments_reject_wrong_shapes() {
         parse::<PlayerActionArgs>(json!({
             "action": "spectate",
             "enabled": true,
-            "player": { "name": "nova", "user_id": 245 }
+            "player": {
+                "name": "nova",
+                "player_generation": "1",
+                "target_generation": "test-session",
+                "user_id": 245
+            }
         }))
         .is_ok()
     );
@@ -22,7 +27,12 @@ fn command_arguments_reject_wrong_shapes() {
         parse::<PlayerActionArgs>(json!({
             "action": "spectate",
             "enabled": "yes",
-            "player": { "name": "nova", "user_id": 245 }
+            "player": {
+                "name": "nova",
+                "player_generation": "1",
+                "target_generation": "test-session",
+                "user_id": 245
+            }
         }))
         .is_err()
     );

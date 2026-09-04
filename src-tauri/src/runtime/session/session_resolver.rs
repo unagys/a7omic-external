@@ -26,6 +26,10 @@ pub(super) fn resolve_addresses(
         })
         .map(|item| item.address)
         .unwrap_or(0);
+    let lighting = data
+        .find_class("Lighting")?
+        .map(|item| item.address)
+        .unwrap_or(0);
     let workspace = data
         .find_class("Workspace")?
         .map(|item| item.address)
@@ -43,13 +47,74 @@ pub(super) fn resolve_addresses(
         return Err(ProcessError::InvalidString);
     }
     Ok(ResolvedAddresses {
+        network_client: data
+            .find_class("NetworkClient")?
+            .map(|item| item.address)
+            .unwrap_or(0),
+        user_input_service: data
+            .find_class("UserInputService")?
+            .map(|item| item.address)
+            .unwrap_or(0),
         data_model,
         render_engine,
+        lighting,
         workspace,
         players,
         local_player,
         ping_item,
     })
+}
+
+pub(super) fn require_connection(process: &dyn ProcessIo, client: usize) -> Result<(), String> {
+    if client == 0 {
+        return Err("Roblox game connection is unavailable".to_string());
+    }
+    let children = Instance::new(process, client)
+        .children()
+        .map_err(|error| format!("Roblox game connection is unreadable: {error}"))?;
+    if children.is_empty() {
+        return Err("Roblox game connection ended or is still loading".to_string());
+    }
+    Ok(())
+}
+
+pub(super) fn read_user_id(process: &TargetProcess, player: usize) -> Option<u64> {
+    process
+        .read::<u64>(player + offsets::player::USER_ID)
+        .ok()
+        .filter(|value| *value != 0)
+}
+
+pub(super) fn humanoid(process: &TargetProcess, player: usize) -> Result<usize, String> {
+    let character = Instance::new(process, player)
+        .model()
+        .map_err(string_error)?
+        .ok_or_else(|| "player character is unavailable".to_string())?;
+    character
+        .find_class("Humanoid")
+        .map_err(string_error)?
+        .map(|instance| instance.address)
+        .ok_or_else(|| "player humanoid is unavailable".to_string())
+}
+
+pub(super) fn text_input(process: &dyn ProcessIo, service: usize) -> Result<bool, String> {
+    if service == 0 {
+        return Err("Roblox text input state is unavailable".to_string());
+    }
+    let window = read_value::<usize>(
+        process,
+        service + offsets::user_input_service::WINDOW_INPUT_STATE,
+    )
+    .map_err(|_| "Roblox text input state is unreadable".to_string())?;
+    if window < 0x1_0000 || window % std::mem::align_of::<usize>() != 0 {
+        return Err("Roblox text input state is unavailable".to_string());
+    }
+    read_value::<usize>(
+        process,
+        window + offsets::window_input_state::CURRENT_TEXT_BOX,
+    )
+    .map(|textbox| textbox != 0)
+    .map_err(|_| "Roblox text input focus is unreadable".to_string())
 }
 
 fn find_path<'a>(

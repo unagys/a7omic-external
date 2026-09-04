@@ -24,6 +24,21 @@ describe("settings controls", () => {
 
   });
 
+  it("captures and labels the semicolon virtual key", () => {
+
+    const __change = vi.fn();
+
+    render(<__SettingsKeybind label="Menu key" on_change={__change} value={186} />);
+
+    const __button = screen.getByRole("button", { name: "Menu key: ;" });
+
+    fireEvent.click(__button);
+    fireEvent.keyDown(window, { code: "Semicolon", key: ";", keyCode: 186 });
+
+    expect(__change).toHaveBeenLastCalledWith(186);
+
+  });
+
   it("keeps Select controlled by its value prop", () => {
 
     const __change = vi.fn();

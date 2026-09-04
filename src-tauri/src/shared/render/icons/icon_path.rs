@@ -15,8 +15,9 @@ enum Token {
 
 pub(super) fn load(source: &str) -> IconData {
     let path = source
-        .split("<path d=\"")
+        .split("<path")
         .nth(1)
+        .and_then(|value| value.split("d=\"").nth(1))
         .and_then(|value| value.split('"').next())
         .expect("shared icon path is missing");
     let mut points = parse(path);
@@ -57,6 +58,14 @@ fn parse(path: &str) -> Vec<Vec2> {
             }
             'L' => {
                 current = point(&tokens, &mut index);
+                points.push(current);
+            }
+            'H' => {
+                current.x = number(&tokens, &mut index);
+                points.push(current);
+            }
+            'V' => {
+                current.y = number(&tokens, &mut index);
                 points.push(current);
             }
             'C' => {

@@ -33,7 +33,7 @@ pub(crate) fn require_available(profile: GameProfile) -> Result<(), String> {
 pub(crate) fn create(profile: GameProfile) -> Result<Box<dyn GameRuntime>, String> {
     require_available(profile)?;
     let game = match profile {
-        GameProfile::Universal => Box::new(universal::Runtime) as Box<dyn GameRuntime>,
+        GameProfile::Universal => Box::new(universal::Runtime::default()) as Box<dyn GameRuntime>,
         GameProfile::ViolenceDistrict => {
             Box::new(violence_district::Runtime::default()) as Box<dyn GameRuntime>
         }
@@ -43,7 +43,11 @@ pub(crate) fn create(profile: GameProfile) -> Result<Box<dyn GameRuntime>, Strin
 }
 
 pub(crate) fn create_default() -> Result<Box<dyn GameRuntime>, String> {
-    create(GameProfile::Universal)
+    create(default_profile())
+}
+
+pub(crate) fn default_profile() -> GameProfile {
+    GameProfile::Universal
 }
 
 fn descriptor(profile: GameProfile) -> GameProfileDescriptorDto {

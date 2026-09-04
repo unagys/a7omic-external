@@ -4,7 +4,7 @@ use crate::games::game_runtime::GameModifierHost;
 use crate::offsets;
 use crate::process::{ProcessMemory, read_value};
 use crate::sdk::Instance;
-use crate::services::players::read_character_health;
+use crate::services::players::PlayerLifeState;
 use crate::services::value_lease::ValueLease;
 use crate::settings::ViolenceDistrictPlayerSettings;
 use crate::shared::shared_math::Vec3;
@@ -37,7 +37,9 @@ pub(super) fn clear_stun_allowed(enabled: bool, state: ViolenceDistrictPlayerSta
     enabled
         && matches!(
             state,
-            ViolenceDistrictPlayerState::Alive | ViolenceDistrictPlayerState::Injured
+            ViolenceDistrictPlayerState::Alive
+                | ViolenceDistrictPlayerState::Injured
+                | ViolenceDistrictPlayerState::Unknown
         )
 }
 
@@ -66,33 +68,58 @@ impl PlayerCamera {
         host: &mut dyn GameModifierHost,
         settings: ViolenceDistrictPlayerSettings,
         now: Instant,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
+        self.refresh_stun(host, settings.no_stun);
         let plan = camera_plan(settings);
         let changed = self.requested != Some(plan);
         let no_stun_changed = self.requested_no_stun != Some(settings.no_stun);
-        if plan == PlayerCameraPlan::default() && !settings.no_stun {
-            self.stun_allowed = false;
-            if changed || no_stun_changed {
-                self.restore(host.process())?;
-                self.requested = Some(plan);
-                self.requested_no_stun = Some(false);
-            }
-            return Ok(());
-        }
+        let character_changed = host.local_snapshot().is_some_and(|local| {
+            local.character_address != 0 && local.character_address != self.character
+        });
         let refresh_due = self
             .last_refresh
             .is_none_or(|last| now.saturating_duration_since(last) >= __REFRESH_INTERVAL);
+        if plan == PlayerCameraPlan::default() && !settings.no_stun {
+            self.stun_allowed = false;
+            let leased = self.min_zoom.active()
+                || self.max_zoom.active()
+                || self.camera_mode.active()
+                || self.camera_offset.active();
+            if !changed && !no_stun_changed && (!leased || !refresh_due) {
+                return Ok(false);
+            }
+            let result = self.restore(host.process());
+            self.requested = Some(plan);
+            self.requested_no_stun = Some(false);
+            self.last_refresh = Some(now);
+            return result.map(|()| true);
+        }
         if !changed && !no_stun_changed && !refresh_due {
-            return Ok(());
+            if plan.camera_offset.is_none() {
+                return Ok(false);
+            }
+            if !character_changed && self.humanoid != 0 {
+                self.camera_offset.apply(
+                    host.process(),
+                    self.humanoid + offsets::humanoid::CAMERA_OFFSET,
+                    Vec3::default(),
+                )?;
+                return Ok(true);
+            }
         }
 
-        self.refresh(host)?;
-        self.apply(host.process(), plan)?;
-        self.refresh_stun(host.process(), settings.no_stun);
+        let result = (|| {
+            self.refresh(host)?;
+            self.apply(host.process(), plan)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            self.stun_allowed = false;
+        }
         self.requested = Some(plan);
         self.requested_no_stun = Some(settings.no_stun);
         self.last_refresh = Some(now);
-        Ok(())
+        result.map(|()| true)
     }
 
     pub(super) fn restore(&mut self, process: &dyn ProcessMemory) -> Result<(), String> {
@@ -116,9 +143,6 @@ impl PlayerCamera {
     }
 
     fn apply(&mut self, process: &dyn ProcessMemory, plan: PlayerCameraPlan) -> Result<(), String> {
-        if plan.camera_offset.is_some() && self.humanoid == 0 {
-            return Err("local Humanoid is unavailable".to_string());
-        }
         let result = (|| {
             apply_or_restore(
                 &mut self.min_zoom,
@@ -138,7 +162,7 @@ impl PlayerCamera {
                 self.local_player + offsets::player::CAMERA_MODE,
                 plan.camera_mode,
             )?;
-            if let Some(value) = plan.camera_offset {
+            if let Some(value) = plan.camera_offset.filter(|_| self.humanoid != 0) {
                 self.camera_offset.apply(
                     process,
                     self.humanoid + offsets::humanoid::CAMERA_OFFSET,
@@ -196,14 +220,26 @@ impl PlayerCamera {
         Ok(())
     }
 
-    fn refresh_stun(&mut self, process: &dyn ProcessMemory, enabled: bool) {
-        if !enabled || self.character == 0 || self.humanoid == 0 {
-            self.stun_allowed = false;
-            return;
-        }
-        let health = read_character_health(process, Instance::new(process, self.character));
-        let state = super::status_reader::read_survivor_state(process, self.character, health);
-        self.stun_allowed = clear_stun_allowed(enabled, state);
+    fn refresh_stun(&mut self, host: &dyn GameModifierHost, enabled: bool) {
+        let now_ms = crate::shared::time::unix_ms();
+        self.stun_allowed = enabled
+            && host.local_snapshot().is_some_and(|local| {
+                let state = match local.life_state {
+                    PlayerLifeState::Alive => ViolenceDistrictPlayerState::Alive,
+                    PlayerLifeState::Injured => ViolenceDistrictPlayerState::Injured,
+                    PlayerLifeState::Downed => ViolenceDistrictPlayerState::Downed,
+                    PlayerLifeState::Carried => ViolenceDistrictPlayerState::Carried,
+                    PlayerLifeState::Hooked => ViolenceDistrictPlayerState::Hooked,
+                    PlayerLifeState::Unknown => ViolenceDistrictPlayerState::Unknown,
+                };
+                super::player_role::detect_player_role(&local)
+                    == super::player_role::ViolenceDistrictRole::Survivor
+                    && local.character_address != 0
+                    && local.health.is_finite()
+                    && local.health > 0.0
+                    && super::__action_types::fresh(local.state_updated_at_ms, now_ms)
+                    && clear_stun_allowed(enabled, state)
+            });
     }
 
     fn restore_player(&mut self, process: &dyn ProcessMemory) -> Result<(), String> {

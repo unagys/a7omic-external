@@ -6,6 +6,8 @@ use serde::Deserialize;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 
+use crate::settings::FeatureMode;
+
 const __V2_HIT_REGION_LIMIT: usize = 64;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -235,13 +237,18 @@ pub(super) fn next_v2_shell_state(
     open: bool,
     key_down: bool,
     key_pressed: bool,
+    mode: FeatureMode,
     allowed: bool,
     key_was_down: &mut bool,
 ) -> Option<bool> {
     let pressed = key_pressed || (key_down && !*key_was_down);
 
     *key_was_down = key_down;
-    (allowed && pressed).then_some(!open)
+    match mode {
+        FeatureMode::Toggle => (allowed && pressed).then_some(!open),
+        FeatureMode::Hold if open && !key_down => Some(false),
+        FeatureMode::Hold => (allowed && !open && pressed).then_some(true),
+    }
 }
 
 #[cfg(test)]

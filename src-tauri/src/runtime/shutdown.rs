@@ -12,7 +12,7 @@ pub(super) struct ShutdownContext<'a> {
     pub(super) menu_visible: &'a mut bool,
 }
 
-const __FINAL_SPIN: Duration = Duration::from_micros(150);
+const __FINAL_SPIN: Duration = Duration::from_micros(600);
 
 fn next_tick_deadline(deadline: Instant, now: Instant, interval: Duration) -> Instant {
     let urgent_deadline = now + interval;
@@ -67,29 +67,18 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
         menu,
         menu_visible,
     } = context;
-    if let Some(active) = session.as_mut() {
-        let _ = crate::games::game_runtime::restore_game_modifiers(active_game, active);
-        active.clear_universal_input();
-        let restored = active.restore_player_mods();
-        emit_player_mods(app, &restored);
-        let fastflags = active.restore_fastflags();
-        let _ = app.emit("app://fastflags-state", fastflags);
+    crate::platform::platform_input::set_input_blocked(true);
+    if session.is_some() || active_game.is_some() {
+        begin_cleanup_receipt(state, "worker_shutdown");
     }
-    let _ = crate::games::game_runtime::deactivate(active_game);
-    if let Some(renderer) = renderer.as_mut() {
-        let _ = renderer.clear();
-    }
+    let cleanup_error = cleanup_profile(app, state, session, active_game, renderer).err();
     *renderer = None;
-    sync_overlay_visibility(overlay, state, false, overlay_visible);
+    sync_overlay_visibility(overlay, state, false, false, overlay_visible);
     sync_menu_visibility(menu, state, false, false, None, menu_visible);
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
-        current.target_pid = None;
-        current.target_version = None;
-        current.target_path = None;
-        current.target_identity_verified = false;
-        current.target_universe_id = None;
-        current.target_place_id = None;
+        clear_target_state(current);
+        clear_profile_state(current, cleanup_error);
     });
     emit(app, state);
 }

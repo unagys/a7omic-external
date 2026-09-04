@@ -1,8 +1,8 @@
 use base64::Engine;
 
+use super::{EspPreviewAvatarCapture, EspPreviewAvatarDto, EspPreviewMeshDto};
 use crate::shared::frame::{MeshVertex, SkinnedMesh};
 use crate::shared::shared_math::Mat4;
-use super::{EspPreviewAvatarCapture, EspPreviewAvatarDto, EspPreviewMeshDto};
 
 pub(super) fn bake_scene(scene: &[EspPreviewAvatarCapture]) -> Option<super::EspPreviewSceneDto> {
     let avatars = scene.iter().filter_map(bake_avatar).collect::<Vec<_>>();
@@ -303,6 +303,7 @@ mod tests {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [255; 4],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let baked = bake_avatar(&avatar).unwrap();

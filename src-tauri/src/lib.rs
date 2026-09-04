@@ -23,9 +23,13 @@ pub(crate) use security::{
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+
+    let _ = shared::time::started();
+
     if platform::dll_search::lock().is_err() {
         return;
     }
 
     app::bootstrap::run();
+
 }

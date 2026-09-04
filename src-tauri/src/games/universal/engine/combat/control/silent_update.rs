@@ -21,9 +21,9 @@ impl UniversalEngine {
         now: Instant,
         part_seed: u64,
     ) {
-        if input_lost {
-            if let Some(camera) = camera {
-                self.emergency_restore(players, camera.process);
+        if input_lost || !active {
+            if let Some(process) = process {
+                let _ = self.emergency_restore(players, process);
             } else {
                 self.input.release_mouse();
                 disarm_mouse_hook();
@@ -39,9 +39,14 @@ impl UniversalEngine {
         }
         if !active {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_physical_events(&events, input_allowed);
             self.silent_target = None;
-            self.state.silent_aim_status = "disabled".to_string();
+            self.state.silent_aim_status = if self.silent_restore_blocked {
+                "restore_error"
+            } else {
+                "disabled"
+            }
+            .to_string();
             self.state.silent_aim_transaction_phase = if self.silent_transaction.is_some() {
                 "restoring"
             } else {
@@ -52,15 +57,23 @@ impl UniversalEngine {
         }
         if settings.wallcheck && !self.state.wallcheck_supported {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_physical_events(&events, input_allowed);
             self.silent_target = None;
             self.state.silent_aim_status = "wallcheck_unavailable".to_string();
             return;
         }
         let Some(camera) = camera else {
+            if let Some(process) = process {
+                let _ = self.emergency_restore(players, process);
+            }
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
-            self.state.silent_aim_status = "camera_unavailable".to_string();
+            self.replay_physical_events(&events, input_allowed);
+            self.state.silent_aim_status = if self.silent_restore_blocked {
+                "restore_error"
+            } else {
+                "camera_unavailable"
+            }
+            .to_string();
             return;
         };
         let mut effective = settings.clone();
@@ -111,7 +124,7 @@ impl UniversalEngine {
         });
         let Some(selected) = selected else {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_physical_events(&events, input_allowed);
             self.silent_target = None;
             self.state.silent_aim_status = "no_target".to_string();
             return;
@@ -122,7 +135,7 @@ impl UniversalEngine {
         self.state.silent_aim_redirect_point = Some(selected.predicted_world);
         if self.silent_restore_blocked {
             disarm_mouse_hook();
-            self.replay_physical_events(&events);
+            self.replay_physical_events(&events, input_allowed);
             self.state.silent_aim_status = "restore_error".to_string();
             return;
         }
@@ -160,7 +173,12 @@ impl UniversalEngine {
             match event {
                 PhysicalMouseEvent::Down => {
                     if !armed {
-                        self.replay_silent_button(true);
+                        if input_allowed
+                            && self.silent_transaction.is_none()
+                            && !self.silent_restore_blocked
+                        {
+                            self.replay_silent_button(true);
+                        }
                     } else {
                         self.start_silent_transaction(
                             players,

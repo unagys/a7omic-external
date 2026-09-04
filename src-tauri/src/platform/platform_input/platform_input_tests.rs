@@ -7,6 +7,103 @@ use super::keyboard::{__SYNTHETIC_KEYBOARD_MARKER, keyboard_input};
 use super::pulse::key_pulse_gate;
 use super::release::KeyboardRelease;
 
+#[test]
+fn mouse_bindings_keep_their_button_and_do_not_become_keyboard_scan_codes() {
+    use super::{InputRequest, MouseButton, bound_input};
+    for (key, button) in [
+        (0x01, MouseButton::Left),
+        (0x02, MouseButton::Right),
+        (0x04, MouseButton::Middle),
+        (0x05, MouseButton::Back),
+        (0x06, MouseButton::Forward),
+    ] {
+        assert_eq!(
+            bound_input(key, 15, 100).unwrap(),
+            InputRequest::TimedMouse {
+                button,
+                release_ms: 15,
+                target_hwnd: 100
+            },
+        );
+    }
+    assert!(matches!(
+        bound_input(0x46, 15, 100),
+        Ok(InputRequest::TimedKey { .. })
+    ));
+    assert!(bound_input(0x02, 0, 100).is_err());
+    assert!(bound_input(0x02, 15, 0).is_err());
+}
+
+#[test]
+fn right_and_extra_buttons_use_matching_release_events_without_cursor_movement() {
+    use super::mouse::button_input;
+    use super::{__SYNTHETIC_MOUSE_MARKER, MouseButton};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT_MOUSE, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN,
+        MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
+    };
+
+    for (button, down_flag, up_flag, data) in [
+        (
+            MouseButton::Right,
+            MOUSEEVENTF_RIGHTDOWN,
+            MOUSEEVENTF_RIGHTUP,
+            0,
+        ),
+        (
+            MouseButton::Middle,
+            MOUSEEVENTF_MIDDLEDOWN,
+            MOUSEEVENTF_MIDDLEUP,
+            0,
+        ),
+        (MouseButton::Back, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
+        (MouseButton::Forward, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
+    ] {
+        for (released, flag) in [(false, down_flag), (true, up_flag)] {
+            let input = button_input(button, released);
+            assert_eq!(input.r#type, INPUT_MOUSE);
+            // the input discriminator above selects the mouse union member.
+            let mouse = unsafe { input.Anonymous.mi };
+            assert_eq!(mouse.dwFlags, flag);
+            assert_eq!(mouse.mouseData, data);
+            assert_eq!((mouse.dx, mouse.dy), (0, 0));
+            assert_eq!(mouse.dwExtraInfo, __SYNTHETIC_MOUSE_MARKER);
+        }
+    }
+}
+
+#[test]
+fn mouse_release_preserves_the_button_and_rejects_stale_ownership() {
+    use super::MouseButton;
+    use super::mouse_release::MouseRelease;
+
+    let release = MouseRelease::default();
+    let first = release.claim(MouseButton::Right, 1).unwrap();
+    assert!(release.claim(MouseButton::Middle, 2).is_none());
+    assert!(release.begin_release(first));
+    release.finish_release(first, false);
+    assert_eq!(release.current(), Some(first));
+    assert!(release.begin_release(first));
+    release.finish_release(first, true);
+    let next = release.claim(MouseButton::Back, 3).unwrap();
+    assert!(!release.begin_release(first));
+    release.finish_release(first, true);
+    assert_eq!(release.current(), Some(next));
+    assert_eq!(next.button, MouseButton::Back);
+    release.abandon(next);
+    assert_eq!(release.current(), None);
+}
+
+#[test]
+fn bound_mouse_rejects_other_windows_and_user_held_buttons() {
+    use super::mouse::mouse_gate;
+
+    assert!(mouse_gate(100, 100, false).is_ok());
+    assert!(mouse_gate(0, 0, false).is_err());
+    assert!(mouse_gate(100, 200, false).is_err());
+    assert!(mouse_gate(100, 100, true).is_err());
+}
+
 const __Q_KEY: PhysicalKey = PhysicalKey {
     scan_code: 0x10,
     extended: false,

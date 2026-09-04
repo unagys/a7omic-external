@@ -9,8 +9,13 @@ pub(in super::super) fn build_frame(
     state: &UniversalStateDto,
     cursor: Option<Vec2>,
 ) -> RenderFrame {
+    let projections = if settings.esp.enabled {
+        project_players(players, matrix, bounds)
+    } else {
+        Vec::new()
+    };
     build_frame_with_exact(
-        players,
+        &projections,
         matrix,
         bounds,
         settings,
@@ -21,7 +26,7 @@ pub(in super::super) fn build_frame(
 }
 
 pub(super) fn build_frame_with_exact(
-    players: &[PlayerData],
+    players: &[ProjectedPlayer<'_>],
     matrix: Mat4,
     bounds: WindowBounds,
     settings: &UniversalSettings,
@@ -34,6 +39,7 @@ pub(super) fn build_frame_with_exact(
         height: bounds.height,
         commands: Vec::new(),
         exact_scene: None,
+        world_scene: None,
     };
     let center = cursor.unwrap_or_else(|| screen_center(bounds));
     let legacy_combat_overlay = settings.combat_v2.runtime_mode != UniversalCombatRuntimeMode::V2;
@@ -103,20 +109,88 @@ pub(super) fn build_frame_with_exact(
             color: parse_color(&settings.triggerbot.prediction_point_color),
         });
     }
+    draw_crosshair(&mut frame, bounds, &settings.utilities.crosshair);
     if !settings.esp.enabled {
         return frame;
     }
     for player in players {
         draw_player(
             &mut frame,
-            player,
+            player.player,
+            player.projection,
             matrix,
             bounds,
             &settings.esp,
-            exact_players.contains(&player.key),
+            exact_players.contains(&player.player.key),
         );
     }
     frame
+}
+
+fn draw_crosshair(
+    frame: &mut RenderFrame,
+    bounds: WindowBounds,
+    settings: &crate::settings::UniversalCrosshairSettings,
+) {
+
+    if !settings.enabled {
+        return;
+    }
+    let center = screen_center(bounds);
+    let color = parse_color(&settings.color);
+    let gap = settings.gap;
+    let size = settings.size;
+    let thickness = settings.thickness;
+    for (start, end) in [
+        (
+            Vec2 {
+                x: center.x - gap - size,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x - gap,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x + gap,
+                y: center.y,
+            },
+            Vec2 {
+                x: center.x + gap + size,
+                y: center.y,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y - gap - size,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y - gap,
+            },
+        ),
+        (
+            Vec2 {
+                x: center.x,
+                y: center.y + gap,
+            },
+            Vec2 {
+                x: center.x,
+                y: center.y + gap + size,
+            },
+        ),
+    ] {
+        frame.commands.push(DrawCommand::Line {
+            start,
+            end,
+            color,
+            thickness,
+        });
+    }
+
 }
 
 pub(in super::super) fn draw_combat_v2_overlay(
@@ -241,6 +315,7 @@ pub(in super::super) fn draw_combat_v2_overlay(
 fn draw_player(
     frame: &mut RenderFrame,
     player: &PlayerData,
+    projection: crate::games::esp::CoreProjection,
     matrix: Mat4,
     bounds: WindowBounds,
     settings: &UniversalEspSettings,
@@ -254,9 +329,6 @@ fn draw_player(
     {
         return;
     }
-    let Some(projection) = project_player_core(player, matrix, bounds) else {
-        return;
-    };
     if !point_on_screen(projection.center, bounds) {
         if settings.indicator {
             draw_offscreen_indicator(

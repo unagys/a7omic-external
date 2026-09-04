@@ -3,19 +3,18 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
-use windows::Win32::System::Console::GetConsoleWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_INSERT};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+    GetWindowRect, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
     SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
-use crate::state::{AffinityStatus, SharedState};
+use crate::state::SharedState;
 
 use super::v2_window_native::{
     cursor_hits_frame, is_app_focused, keep_v2_above_overlay, mouse_button_down, release_cursor,
@@ -30,6 +29,12 @@ use super::v2_window_state::{
 
 const __V2_DOCK_TITLE: &str = "A7OMIC External";
 const __V2_FOCUS_GRACE: Duration = Duration::from_millis(500);
+
+#[path = "windows/__security.rs"]
+mod __security;
+pub(crate) use __security::{apply_stealth, apply_streamproof};
+#[path = "windows/__cadence.rs"]
+mod __cadence;
 
 pub(crate) fn is_v2_dock(window: &WebviewWindow) -> bool {
     window.title().is_ok_and(|title| title == __V2_DOCK_TITLE)
@@ -118,10 +123,26 @@ pub(crate) fn start_v2_dock_visibility(
             let mut last_target = None;
             let mut placed_bounds = None;
             let mut shell_open = state.read(|current| current.menu_open);
-            let mut insert_was_down = false;
+            let mut sampled_menu_key = 0;
+            let mut menu_key_was_down = false;
+            let mut minimize_on_ready = state.read(|current| current.settings.application.preferences.behavior.start_minimized);
+            let mut applied_topmost = None;
+            let mut cadence = __cadence::V2Cadence::new();
 
             while !state.is_cancelled() {
                 let now = Instant::now();
+                let boot_complete = dock_state.boot_complete.load(Ordering::Acquire);
+                if minimize_on_ready && boot_complete {
+                    minimize_on_ready = false;
+                    match set_v2_shell(&window, false).and_then(|_| window.minimize()) {
+                        Ok(()) => {
+                            shell_open = false;
+                            state.update(|current| current.menu_open = false);
+                        }
+                        Err(error) => eprintln!("start minimized failed: {error}"),
+                    }
+                }
+                let mut minimized = window.is_minimized().unwrap_or(false);
                 let target = crate::platform::process::target_foreground_window();
                 let target_focused = target.is_some();
                 let app_focused = is_app_focused(&window);
@@ -139,15 +160,35 @@ pub(crate) fn start_v2_dock_visibility(
                     &mut focus_lost_at,
                 );
 
-                let (capture_ready, menu_open) = state.read(|current| {
+                let input_captured = state.input_captured();
+                let (capture_ready, menu_open, menu_key, menu_mode, menu_notify, always_on_top) = state.read(|current| {
+                    let keybinds = &current.settings.application.preferences.keybinds;
+
                     (
                         !current.streamproof.menu.requested && current.streamproof.menu.applied,
                         current.menu_open,
+                        if keybinds.global_shortcuts && keybinds.menu_key_enabled {
+                            keybinds.menu_keybind
+                        } else {
+                            0
+                        },
+                        keybinds.menu_key_mode,
+                        keybinds.menu_key_notify,
+                        current.settings.application.preferences.interface.always_on_top,
                     )
                 });
-                let insert_state = unsafe { GetAsyncKeyState(VK_INSERT.0 as i32) as u16 };
-                let insert_down = insert_state & 0x8000 != 0;
-                let insert_pressed = insert_state & 0x0001 != 0;
+                let menu_key_state = if menu_key == 0 {
+                    0
+                } else {
+                    unsafe { GetAsyncKeyState(menu_key as i32) as u16 }
+                };
+                let menu_key_down = menu_key_state & 0x8000 != 0;
+                let menu_key_changed = sampled_menu_key != menu_key;
+                if menu_key_changed {
+                    sampled_menu_key = menu_key;
+                    menu_key_was_down = menu_key_down;
+                }
+                let menu_key_pressed = !menu_key_changed && menu_key_state & 0x0001 != 0;
                 let compact = dock_state.is_compact();
 
                 if shell_open
@@ -157,24 +198,31 @@ pub(crate) fn start_v2_dock_visibility(
                     shell_open = false;
                     state.update(|current| current.menu_open = false);
                 }
-                let toggle_allowed = can_toggle_v2_shell(compact, focus_allowed, capture_ready);
+                let toggle_allowed = !input_captured
+                    && can_toggle_v2_shell(compact, focus_allowed, capture_ready);
 
                 if let Some(next_open) = next_v2_shell_state(
                     shell_open,
-                    insert_down,
-                    insert_pressed,
+                    menu_key_down,
+                    menu_key_pressed,
+                    menu_mode,
                     toggle_allowed,
-                    &mut insert_was_down,
+                    &mut menu_key_was_down,
                 ) && set_v2_shell(&window, next_open).is_ok()
                 {
                     shell_open = next_open;
                     state.update(|current| current.menu_open = next_open);
+                    let _ = window.app_handle().emit("app://state", state.snapshot());
+                    if menu_notify {
+                        crate::runtime::emit_menu_notice(window.app_handle(), &state, next_open);
+                    }
                     if next_open {
+                        minimized = false;
                         release_cursor();
                     }
                 }
                 let should_show =
-                    should_show_v2_window(compact, shell_open, focus_allowed, capture_ready);
+                    !minimized && should_show_v2_window(compact, shell_open, focus_allowed, capture_ready);
                 let next_bounds = if should_show {
                     target.or(last_target).and_then(|target| v2_target_bounds(target).ok())
                 } else {
@@ -190,7 +238,7 @@ pub(crate) fn start_v2_dock_visibility(
                             .and_then(|_| {
                                 if visibility_changed {
                                     window.set_always_on_top(
-                                        dock_state.boot_complete.load(Ordering::Acquire),
+                                        boot_complete && always_on_top,
                                     )
                                 } else {
                                     Ok(())
@@ -221,10 +269,13 @@ pub(crate) fn start_v2_dock_visibility(
                     } else {
                         set_v2_cursor_ignore(&window, true)
                             .and_then(|_| window.set_always_on_top(false))
-                            .and_then(|_| window.hide())
+                            .and_then(|_| if minimized { Ok(()) } else { window.hide() })
                     };
 
                     if result.is_ok() {
+                        if visibility_changed || !should_show {
+                            applied_topmost = Some(should_show && boot_complete && always_on_top);
+                        }
                         if let Some(bounds) = next_bounds {
                             placed_bounds = Some(bounds);
                         }
@@ -238,6 +289,10 @@ pub(crate) fn start_v2_dock_visibility(
                 }
 
                 if should_show {
+                    let topmost = boot_complete && always_on_top;
+                    if applied_topmost != Some(topmost) && window.set_always_on_top(topmost).is_ok() {
+                        applied_topmost = Some(topmost);
+                    }
                     let should_ignore = next_cursor_ignore(
                         cursor_ignored,
                         mouse_button_down(),
@@ -252,17 +307,20 @@ pub(crate) fn start_v2_dock_visibility(
                             }
                         }
                     }
-                    if dock_state.boot_complete.load(Ordering::Acquire) {
+                    if topmost {
                         let _ = keep_v2_above_overlay(&window);
                     }
                 }
 
-                thread::sleep(Duration::from_millis(16));
+                cadence.wait();
             }
         });
 }
 
 fn set_v2_shell(window: &WebviewWindow, open: bool) -> tauri::Result<()> {
+    if open && window.is_minimized()? {
+        window.unminimize()?;
+    }
     let event = if open {
         "a7mc:v2-shell-open"
     } else {
@@ -292,7 +350,9 @@ fn drop_v2_window(window: &WebviewWindow, state: &V2DockState) -> tauri::Result<
 
     place_v2(window, x, y, width, height)?;
     state.set_docked();
-    window.set_always_on_top(true)?;
+    let always_on_top = window.app_handle().state::<SharedState>()
+        .read(|current| current.settings.application.preferences.interface.always_on_top);
+    window.set_always_on_top(always_on_top)?;
     window.eval(
         "window.__A7MC_V2_DOCKED__ = true; window.dispatchEvent(new Event('a7mc:v2-docked'));",
     )
@@ -335,53 +395,4 @@ fn show_without_focus(window: &WebviewWindow) -> tauri::Result<()> {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
     Ok(())
-}
-
-pub(crate) fn apply_streamproof(app: &tauri::AppHandle, state: &SharedState) {
-    let requested = state.read(|current| current.settings.application.security.stream_proof);
-    let menu = app
-        .get_webview_window("main")
-        .map(|window| {
-            let menu_requested = requested && !is_v2_dock(&window);
-            crate::platform::streamproof::apply(&window, menu_requested)
-        })
-        .unwrap_or_else(|| AffinityStatus {
-            requested,
-            applied: false,
-            affinity: 0,
-            error: Some("menu window is unavailable".to_string()),
-        });
-    let overlay = app
-        .get_window("overlay")
-        .map(|window| crate::platform::streamproof::apply(&window, requested))
-        .unwrap_or_else(|| AffinityStatus {
-            requested,
-            applied: false,
-            affinity: 0,
-            error: Some("overlay window is unavailable".to_string()),
-        });
-    let notifications = app
-        .get_webview_window("notifications")
-        .map(|window| crate::platform::streamproof::apply(&window, requested))
-        .unwrap_or_else(|| AffinityStatus {
-            requested,
-            applied: false,
-            affinity: 0,
-            error: Some("notification window is unavailable".to_string()),
-        });
-    state.update(|current| {
-        current.streamproof.menu = menu;
-        current.streamproof.notifications = notifications;
-        current.streamproof.overlay = overlay;
-    });
-}
-
-pub(crate) fn apply_stealth(state: &SharedState) {
-    let hidden = state.read(|current| current.settings.application.security.stealth_mode);
-    let console = unsafe { GetConsoleWindow() };
-    if !console.is_invalid() {
-        unsafe {
-            let _ = ShowWindow(console, if hidden { SW_HIDE } else { SW_SHOW });
-        }
-    }
 }

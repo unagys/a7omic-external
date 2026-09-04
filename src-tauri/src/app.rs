@@ -1,12 +1,13 @@
+pub(crate) mod app_state;
 pub(crate) mod bootstrap;
 pub(crate) mod bootstrap_health;
 pub(crate) mod commands;
 pub(crate) mod notifications;
 mod single_instance;
-pub(crate) mod app_state;
 pub(crate) mod v2_home;
 mod v2_window_native;
 mod v2_window_state;
 pub(crate) mod web_bridge;
 mod web_bridge_explorer;
+mod web_bridge_observer;
 pub(crate) mod windows;

@@ -59,8 +59,10 @@ fn privileged_os_calls_stay_behind_core_permits() {
 fn active_product_registers_only_the_current_v2_game_runtimes() {
     let registry = include_str!("games/registry.rs");
     let runtime = include_str!("runtime/run.rs");
+    let transition = include_str!("runtime/transition.rs");
     let settings = include_str!("settings/patches.rs");
     let blade_ball = include_str!("games/bladeball.rs");
+    let shared_esp = include_str!("games/esp.rs");
     let ability_esp = include_str!("games/bladeball/ability_esp/ability_esp_reader.rs");
     let universal_esp = include_str!("games/universal/engine/visuals.rs");
     let tauri = include_str!("../tauri.conf.json");
@@ -69,14 +71,21 @@ fn active_product_registers_only_the_current_v2_game_runtimes() {
     assert!(registry.contains("descriptor(GameProfile::ViolenceDistrict)"));
     assert!(registry.contains("create(GameProfile::Universal)"));
     assert!(!registry.contains("BladeBall"));
-    assert!(runtime.contains("registry::create_default()"));
+    assert!(registry.contains("pub(crate) fn create_default()"));
+    assert!(transition.contains("registry::create"));
     assert!(!runtime.contains("GameProfile::"));
     assert!(!runtime.contains("recorder"));
     assert!(settings.contains("blade_ball"));
     assert!(settings.contains("violence_district"));
-    assert_eq!(blade_ball.trim(), "pub(crate) mod ability_esp;");
-    assert!(ability_esp.contains("project_player_core"));
+    assert_eq!(
+        blade_ball.trim(),
+        "pub(crate) mod ability_esp;\npub(crate) mod auto_parry;"
+    );
+    assert!(shared_esp.contains("pub(crate) fn project_players"));
+    assert!(universal_esp.contains("project_players"));
     assert!(universal_esp.contains("ability_esp::draw_frame"));
+    assert!(ability_esp.contains("ProjectedPlayer"));
+    assert!(!ability_esp.contains("project_player_core"));
     assert!(tauri.contains("../v2_ui_beta/dist"));
 }
 

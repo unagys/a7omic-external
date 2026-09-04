@@ -39,3 +39,13 @@ pub(super) fn worker_panic_reason(payload: &(dyn std::any::Any + Send)) -> Strin
         })
         .unwrap_or_else(|| "unknown panic".to_string())
 }
+
+pub(super) fn default_profile_allowed(state: &SharedState) -> bool {
+    state.read(|current| {
+        !current.panic_stopped
+            && !matches!(
+                current.profile_status,
+                ProfileStatus::Error | ProfileStatus::Switching
+            )
+    })
+}

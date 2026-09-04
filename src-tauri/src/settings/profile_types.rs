@@ -171,6 +171,62 @@ impl Default for UniversalCrosshairSettings {
 #[serde(default)]
 pub struct UniversalUtilitiesSettings {
     pub crosshair: UniversalCrosshairSettings,
+    pub target_hud_enabled: bool,
+    pub anti_afk: UniversalAntiAfkSettings,
+    pub auto_clicker: UniversalAutoClickerSettings,
+    pub freecam: UniversalFreecamSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFreecamSettings {
+    pub binding: BoundFeatureSettings,
+    pub speed: f32,
+    pub sensitivity: f32,
+}
+
+impl Default for UniversalFreecamSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            speed: 30.0,
+            sensitivity: 0.2,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAntiAfkSettings {
+    pub binding: BoundFeatureSettings,
+    pub idle_seconds: u32,
+    pub key: u16,
+}
+
+impl Default for UniversalAntiAfkSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            idle_seconds: 600,
+            key: 0x20,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAutoClickerSettings {
+    pub binding: BoundFeatureSettings,
+    pub clicks_per_second: u16,
+}
+
+impl Default for UniversalAutoClickerSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            clicks_per_second: 10,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

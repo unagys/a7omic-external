@@ -61,6 +61,9 @@ impl CombatDispatcher {
             return false;
         };
         let pressed = event == PhysicalButtonEvent::Down;
+        if pressed && (self.silent_blocked || self.silent.is_some()) {
+            return false;
+        }
         match backend.send_mouse_button(pressed) {
             Ok(()) => {
                 self.pending_events.pop_front();
@@ -89,6 +92,10 @@ impl CombatDispatcher {
         if self.silent_blocked {
             return Err("silent redirect is blocked until reconnect or safe reset".to_string());
         }
+        if self.silent.is_some() {
+            return Err("silent redirect is still awaiting restore".to_string());
+        }
+        self.silent_phase = SilentDispatchPhase::Armed;
         validate_silent(frame, backend, silent)?;
         let primitive_address = backend.read_usize(
             silent
@@ -127,32 +134,6 @@ impl CombatDispatcher {
         if current_primitive != primitive_address {
             return Err("selected part primitive changed before redirect".to_string());
         }
-        if let Err(error) = backend.write_vec3(position_address, redirect_position) {
-            let restore =
-                self.restore_after_failed_redirect(backend, position_address, original_position);
-            return Err(match restore {
-                Ok(()) => format!("part redirect write failed: {error}"),
-                Err(restore_error) => format!("{error}; {restore_error}"),
-            });
-        }
-        let redirected = match backend.read_vec3(position_address) {
-            Ok(value) => value,
-            Err(error) => {
-                let restore = self.restore_after_failed_redirect(
-                    backend,
-                    position_address,
-                    original_position,
-                );
-                return Err(match restore {
-                    Ok(()) => format!("part redirect readback failed: {error}"),
-                    Err(restore_error) => format!("{error}; {restore_error}"),
-                });
-            }
-        };
-        if redirected.distance(redirect_position) > __READBACK_EPSILON {
-            self.restore_after_failed_redirect(backend, position_address, original_position)?;
-            return Err("part redirect readback did not match".to_string());
-        }
         let hold = match settings.silent.hold_mode {
             UniversalRedirectHoldMode::Auto => frame
                 .control_interval
@@ -163,7 +144,7 @@ impl CombatDispatcher {
             }
         };
         let now = backend.now_qpc();
-        self.silent = Some(SilentDispatchTransaction {
+        let transaction = SilentDispatchTransaction {
             process: frame.process,
             key: silent.key,
             character_address: silent.character_address,
@@ -174,18 +155,33 @@ impl CombatDispatcher {
             restore_at: now.saturating_add(hold),
             retry_until: now.saturating_add(__RESTORE_WINDOW),
             retries: 0,
-        });
+        };
+        self.silent = Some(transaction);
+        if let Err(error) = backend.write_vec3(position_address, redirect_position) {
+            let restore = self.restore_after_failed_redirect(backend, transaction);
+            return Err(match restore {
+                Ok(()) => format!("part redirect write failed: {error}"),
+                Err(restore_error) => format!("{error}; {restore_error}"),
+            });
+        }
+        let redirected = match backend.read_vec3(position_address) {
+            Ok(value) => value,
+            Err(error) => {
+                let restore = self.restore_after_failed_redirect(backend, transaction);
+                return Err(match restore {
+                    Ok(()) => format!("part redirect readback failed: {error}"),
+                    Err(restore_error) => format!("{error}; {restore_error}"),
+                });
+            }
+        };
+        let distance = redirected.distance(redirect_position);
+        if !distance.is_finite() || distance > __READBACK_EPSILON {
+            self.restore_after_failed_redirect(backend, transaction)?;
+            return Err("part redirect readback did not match".to_string());
+        }
         self.silent_phase = SilentDispatchPhase::Redirected;
         if let Err(error) = backend.send_mouse_button(true) {
-            let transaction = self.silent.take().expect("transaction was just stored");
-            let restore = self.restore_after_failed_redirect(
-                backend,
-                position_address,
-                transaction.original_position,
-            );
-            if restore.is_ok() {
-                self.silent_phase = SilentDispatchPhase::Restored;
-            }
+            let restore = self.restore_after_failed_redirect(backend, transaction);
             return Err(match restore {
                 Ok(()) => error,
                 Err(restore_error) => format!("{error}; {restore_error}"),
@@ -199,23 +195,19 @@ impl CombatDispatcher {
     pub(super) fn restore_after_failed_redirect(
         &mut self,
         backend: &mut impl CombatDispatchBackend,
-        position_address: usize,
-        original_position: Vec3,
+        transaction: SilentDispatchTransaction,
     ) -> Result<(), String> {
         for _ in 0..3 {
-            if backend
-                .write_vec3(position_address, original_position)
-                .is_ok()
-                && backend
-                    .read_vec3(position_address)
-                    .is_ok_and(|value| value.distance(original_position) <= __READBACK_EPSILON)
-            {
+            if self.restore_once(backend, transaction).is_ok() {
+                self.silent = None;
+                self.silent_blocked = false;
+                self.silent_phase = SilentDispatchPhase::Restored;
                 return Ok(());
             }
         }
         self.silent_blocked = true;
         self.silent_phase = SilentDispatchPhase::Blocked;
-        Err("part restore failed after redirect readback mismatch".to_string())
+        Err("part restore failed after redirect failure".to_string())
     }
 
     pub(super) fn restore_silent(
@@ -234,7 +226,7 @@ impl CombatDispatcher {
                 transaction.part_address,
             )
         {
-            self.silent = None;
+            self.silent = Some(transaction);
             self.silent_blocked = true;
             self.silent_phase = SilentDispatchPhase::Blocked;
             return Err("silent restore blocked because target generation changed".to_string());
@@ -246,7 +238,7 @@ impl CombatDispatcher {
         }
         transaction.retries = transaction.retries.saturating_add(1);
         if transaction.retries >= 3 || backend.now_qpc() > transaction.retry_until {
-            self.silent = None;
+            self.silent = Some(transaction);
             self.silent_blocked = true;
             self.silent_phase = SilentDispatchPhase::Blocked;
             return Err("silent restore failed after three attempts or 25 ms".to_string());
@@ -260,13 +252,27 @@ impl CombatDispatcher {
         backend: &mut impl CombatDispatchBackend,
         transaction: SilentDispatchTransaction,
     ) -> Result<(), String> {
+        if backend.process_identity() != transaction.process {
+            return Err("process identity changed before restore".to_string());
+        }
+        let part_pointer = transaction
+            .part_address
+            .checked_add(offsets::base_part::PRIMITIVE)
+            .ok_or_else(|| "part primitive address overflowed".to_string())?;
+        if backend.read_usize(part_pointer)? != transaction.primitive_address {
+            return Err("part primitive changed before restore".to_string());
+        }
         let position_address = transaction
             .primitive_address
             .checked_add(offsets::primitive::POSITION)
             .ok_or_else(|| "primitive position address overflowed".to_string())?;
-        backend.write_vec3(position_address, transaction.original_position)?;
+        backend.restore_vec3(position_address, transaction.original_position)?;
         let restored = backend.read_vec3(position_address)?;
-        if restored.distance(transaction.original_position) > __READBACK_EPSILON {
+        if !restored.x.is_finite()
+            || !restored.y.is_finite()
+            || !restored.z.is_finite()
+            || restored.distance(transaction.original_position) > __READBACK_EPSILON
+        {
             return Err("silent restore readback did not match".to_string());
         }
         Ok(())

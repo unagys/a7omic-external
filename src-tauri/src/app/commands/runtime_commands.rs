@@ -9,7 +9,10 @@ pub(crate) fn set_menu_open(
 ) -> Result<AppStateDto, String> {
     auth.require_active()?;
     state.update(|current| current.menu_open = open);
-    if !open && let Some(window) = app.get_webview_window("main") {
+    if !open
+        && let Some(window) = app.get_webview_window("main")
+        && !crate::app::windows::is_v2_dock(&window)
+    {
         window
             .set_ignore_cursor_events(true)
             .map_err(|error| error.to_string())?;
@@ -36,12 +39,12 @@ pub(crate) fn get_v2_explorer_state(
     runtime.explorer_state(request)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn rescan_game(runtime: tauri::State<'_, RuntimeControl>) -> Result<(), String> {
     runtime.rescan_game()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn select_game_profile(
     runtime: tauri::State<'_, RuntimeControl>,
     profile: Option<GameProfile>,
@@ -57,9 +60,46 @@ pub(crate) fn list_game_profiles(
     Ok(runtime::list_profiles())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn eject_game(runtime: tauri::State<'_, RuntimeControl>) -> Result<(), String> {
     runtime.eject_game()
+}
+
+#[tauri::command(async)]
+pub(crate) fn panic_stop(runtime: tauri::State<'_, RuntimeControl>) -> Result<AppStateDto, String> {
+    runtime.panic_stop()
+}
+
+#[tauri::command(async)]
+pub(crate) fn set_macro_action(
+    runtime: tauri::State<'_, RuntimeControl>,
+    action: crate::runtime::MacroAction,
+    target_generation: String,
+) -> Result<crate::runtime::MacroStateDto, String> {
+    runtime.macro_action(action, target_generation)
+}
+
+#[tauri::command]
+pub(crate) fn set_input_capture(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    captured: bool,
+) -> Result<(), String> {
+    auth.require_active()?;
+    state.set_input_captured(captured);
+    if captured {
+        crate::platform::platform_input::set_input_blocked(true);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub(crate) fn set_freecam_teleport(
+    runtime: tauri::State<'_, RuntimeControl>,
+    target_generation: String,
+    ticket: Option<String>,
+) -> Result<crate::runtime::session::FreecamTeleportDto, String> {
+    runtime.freecam_teleport(ticket, target_generation)
 }
 
 #[tauri::command]
@@ -224,7 +264,7 @@ pub(crate) fn export_workspace_dump(
     runtime.export_workspace_dump(generation)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn shutdown(
     app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,

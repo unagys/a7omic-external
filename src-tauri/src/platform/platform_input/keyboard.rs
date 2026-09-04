@@ -6,7 +6,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 
 use super::types::PhysicalKey;
 
-pub(super) const __SYNTHETIC_KEYBOARD_MARKER: usize = 0x4641_544F_4D49_4303;
+pub(crate) const __SYNTHETIC_KEYBOARD_MARKER: usize = 0x4641_544F_4D49_4303;
 
 pub(crate) fn physical_key(virtual_key: u16) -> Result<PhysicalKey, String> {
     let mapped = unsafe { MapVirtualKeyW(u32::from(virtual_key), MAPVK_VK_TO_VSC_EX) };

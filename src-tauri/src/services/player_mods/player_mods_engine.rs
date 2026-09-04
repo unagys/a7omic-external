@@ -95,6 +95,10 @@ impl PlayerModsEngine {
         };
         let character_changed =
             self.last_character != 0 && self.last_character != addresses.character;
+        if character_changed {
+            self.collision_originals.clear();
+            self.previous_noclip = false;
+        }
         self.last_character = addresses.character;
         self.last_humanoid = addresses.humanoid;
         self.last_camera = addresses.camera;
@@ -225,28 +229,30 @@ impl PlayerModsEngine {
         let mut all_written = true;
         let mut wrote_any = false;
         for (part, _) in parts {
+            let Ok(class) = part.class() else {
+                continue;
+            };
+            if !is_noclip_part(&class) {
+                continue;
+            }
             let primitive = match part.primitive() {
                 Ok(Some(primitive)) => primitive,
                 Ok(None) => continue,
-                Err(error) => {
-                    self.fail(error.to_string());
-                    all_written = false;
-                    continue;
-                }
+                Err(_) => continue,
             };
             let address = primitive + offsets::primitive::FLAGS;
             let flags = match process.read::<u8>(address) {
                 Ok(flags) => flags,
-                Err(error) => {
-                    self.fail(error.to_string());
-                    all_written = false;
-                    continue;
-                }
+                Err(_) => continue,
             };
             self.collision_originals.entry(address).or_insert(flags);
             let next = flags & !(offsets::primitive_flags::CAN_COLLIDE as u8);
-            wrote_any = true;
-            all_written &= self.write(process, address, &next);
+            if self.write(process, address, &next) {
+                wrote_any = true;
+            } else {
+                self.collision_originals.remove(&address);
+                all_written = false;
+            }
         }
         if !wrote_any && self.state.last_error.is_none() {
             self.fail("no writable character primitives were found".to_string());
@@ -312,6 +318,22 @@ pub(super) fn mod_demand(
     ModDemand {
         static_due: changed || verify,
         noclip_due: (settings.noclip_enabled || previous.noclip_enabled) && (changed || verify),
-        dynamic: settings.fall_guard_enabled || settings.fly_enabled || settings.spinbot_enabled,
+        dynamic: settings.fall_guard_enabled
+            || settings.camera_fov_enabled
+            || settings.fly_enabled
+            || settings.spinbot_enabled,
     }
+}
+
+pub(super) fn is_noclip_part(class: &str) -> bool {
+    class.ends_with("Part")
+        || matches!(
+            class,
+            "UnionOperation"
+                | "NegateOperation"
+                | "PartOperation"
+                | "SpawnLocation"
+                | "Seat"
+                | "VehicleSeat"
+        )
 }

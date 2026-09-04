@@ -2,9 +2,11 @@ use super::*;
 
 #[path = "visibility/geometry.rs"]
 mod geometry;
+#[path = "visibility/__scan.rs"]
+mod __scan;
 
 pub(in crate::games::universal::engine) use geometry::{VisibilityObb, segment_intersects_obb};
-use geometry::{instance_primitive, read_obb};
+use geometry::{instance_primitive, read_depth_part, read_obb};
 
 const __SCAN_BUDGET: Duration = Duration::from_micros(500);
 const __REFRESH_BUDGET: Duration = Duration::from_micros(500);
@@ -13,6 +15,7 @@ const __SCAN_RETRY: Duration = Duration::from_millis(250);
 const __REFRESH_INTERVAL: Duration = Duration::from_millis(100);
 const __SNAPSHOT_STALE: Duration = Duration::from_millis(750);
 const __MAX_PARTS: usize = 25_000;
+const __MAX_SCAN_NODES: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,7 +36,9 @@ pub(crate) struct VisibilityStatus {
 }
 
 struct VisibilityScan {
-    queue: VecDeque<usize>,
+    started_at: Instant,
+    query_only: bool,
+    queue: VecDeque<(usize, Option<usize>)>,
     seen: HashSet<usize>,
     ignored: HashSet<usize>,
     ignored_roots: HashSet<usize>,
@@ -71,6 +76,12 @@ impl VisibilityCache {
         (&self.snapshot, self.generation)
     }
 
+    pub(in crate::games::universal::engine) fn geometry_published_at(&self) -> Option<Instant> {
+
+        self.published_at
+
+    }
+
     pub(in crate::games::universal::engine) fn idle(
         &mut self,
         players: &[PlayerData],
@@ -79,52 +90,22 @@ impl VisibilityCache {
         (unknown(players), self.status(now))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::games::universal::engine) fn update(
-        &mut self,
-        process: &TargetProcess,
-        workspace: usize,
-        local_root_address: usize,
-        players: &[PlayerData],
-        camera_position: Option<Vec3>,
-        locked: Option<PlayerKey>,
-        background_interval: Duration,
-        now: Instant,
-    ) -> (Vec<PlayerData>, VisibilityStatus) {
-        if workspace == 0 || camera_position.is_none() {
+    pub(in crate::games::universal::engine) fn update_geometry(
+        &mut self, process: &TargetProcess, workspace: usize, local_root_address: usize,
+        players: &[PlayerData], now: Instant,
+    ) -> VisibilityStatus {
+
+        if workspace == 0 {
             self.scan = None;
             self.refresh = None;
             self.capability = VisibilityCapability::Unsupported;
-            return (unknown(players), self.status(now));
+            return self.status(now);
         }
         if self.published_at.is_none()
             && self.scan.is_none()
             && self.next_update_at.is_none_or(|next| now >= next)
         {
-            let ignored = players
-                .iter()
-                .flat_map(|player| player.part_addresses.values().copied())
-                .collect();
-            let mut ignored_roots = players
-                .iter()
-                .map(|player| player.character_address)
-                .filter(|address| *address != 0)
-                .collect::<HashSet<_>>();
-            if local_root_address != 0
-                && let Ok(Some(character)) = Instance::new(process, local_root_address).parent()
-            {
-                ignored_roots.insert(character.address);
-            }
-            self.scan = Some(VisibilityScan {
-                queue: VecDeque::from([workspace]),
-                seen: HashSet::new(),
-                ignored,
-                ignored_roots,
-                parts: Vec::new(),
-            });
-            if self.published_at.is_none() {
-                self.capability = VisibilityCapability::Scanning;
-            }
+            self.start_scan(process, workspace, local_root_address, players, now, true);
         }
         if self.published_at.is_some()
             && self.refresh.is_none()
@@ -140,8 +121,29 @@ impl VisibilityCache {
         } else {
             self.refresh_step(process, now);
         }
+        self.status(now)
 
-        let status = self.status(now);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::games::universal::engine) fn update(
+        &mut self,
+        process: &TargetProcess,
+        workspace: usize,
+        local_root_address: usize,
+        players: &[PlayerData],
+        camera_position: Option<Vec3>,
+        locked: Option<PlayerKey>,
+        background_interval: Duration,
+        now: Instant,
+    ) -> (Vec<PlayerData>, VisibilityStatus) {
+        if camera_position.is_none() {
+            self.scan = None;
+            self.refresh = None;
+            self.capability = VisibilityCapability::Unsupported;
+            return (unknown(players), self.status(now));
+        }
+        let status = self.update_geometry(process, workspace, local_root_address, players, now);
         if status.capability != VisibilityCapability::Ready {
             return (unknown(players), status);
         }
@@ -204,52 +206,6 @@ impl VisibilityCache {
             })
             .collect();
         (players, status)
-    }
-
-    fn scan_step(&mut self, process: &TargetProcess, now: Instant) {
-        let Some(scan) = self.scan.as_mut() else {
-            return;
-        };
-        let started = Instant::now();
-        while let Some(address) = scan.queue.pop_front() {
-            if !scan.seen.insert(address) {
-                continue;
-            }
-            if scan.ignored_roots.contains(&address) {
-                continue;
-            }
-            let instance = Instance::new(process, address);
-            if let Ok(children) = instance.children() {
-                scan.queue
-                    .extend(children.into_iter().map(|child| child.address));
-            }
-            if !scan.ignored.contains(&address)
-                && let Some(primitive) = instance_primitive(process, address)
-                && let Some(part) = read_obb(process, address, primitive)
-            {
-                scan.parts.push(part);
-                if scan.parts.len() > __MAX_PARTS {
-                    self.scan = None;
-                    self.snapshot.clear();
-                    self.published_at = None;
-                    self.next_update_at = Some(now + __SCAN_RETRY);
-                    self.capability = VisibilityCapability::Overflow;
-                    return;
-                }
-            }
-            if started.elapsed() >= __SCAN_BUDGET {
-                return;
-            }
-        }
-
-        let Some(scan) = self.scan.take() else {
-            return;
-        };
-        self.snapshot = scan.parts;
-        self.published_at = Some(now);
-        self.next_update_at = Some(now + __REFRESH_INTERVAL);
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.capability = VisibilityCapability::Ready;
     }
 
     fn refresh_step(&mut self, process: &TargetProcess, now: Instant) {

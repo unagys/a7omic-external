@@ -35,8 +35,14 @@ impl HotkeyState {
         mut read: impl FnMut(u16) -> bool,
     ) -> HotkeySample {
         let keybinds = &settings.application.preferences.keybinds;
-        let menu_key = enabled_key(keybinds.menu_key_enabled, keybinds.menu_keybind);
-        let panic_key = enabled_key(keybinds.panic_key_enabled, keybinds.panic_keybind);
+        let menu_key = enabled_key(
+            keybinds.global_shortcuts && keybinds.menu_key_enabled,
+            keybinds.menu_keybind,
+        );
+        let panic_key = enabled_key(
+            keybinds.global_shortcuts && keybinds.panic_key_enabled,
+            keybinds.panic_keybind,
+        );
         let menu_down = menu_key != 0 && read(menu_key);
         let panic_down = if panic_key == menu_key {
             menu_down

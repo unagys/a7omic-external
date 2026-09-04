@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "__bladeball_apply.rs"]
+mod __bladeball_apply;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BladeBallParryType {
@@ -152,15 +155,36 @@ impl Default for BladeBallEspSettings {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BladeBallSettings {
     pub auto_parry: BladeBallAutoParrySettings,
+    pub auto_spam: BladeBallAutoSpamSettings,
+    pub manual_spam: BladeBallManualSpamSettings,
+    pub triggerbot: BladeBallTriggerSettings,
+    pub ability_triggerbot: BladeBallTriggerSettings,
+    pub trigger_singularity_check: bool,
     pub ball_stats: BladeBallBallStatsSettings,
     pub esp: BladeBallEspSettings,
 }
 
+impl Default for BladeBallSettings {
+    fn default() -> Self {
+        Self {
+            auto_parry: BladeBallAutoParrySettings::default(),
+            auto_spam: BladeBallAutoSpamSettings::default(),
+            manual_spam: BladeBallManualSpamSettings::default(),
+            triggerbot: BladeBallTriggerSettings::default(),
+            ability_triggerbot: BladeBallTriggerSettings::default(),
+            trigger_singularity_check: true,
+            ball_stats: BladeBallBallStatsSettings::default(),
+            esp: BladeBallEspSettings::default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BladeBallAutoParryPatch {
     pub anti_phantom: Option<BladeBallAntiPhantomPatch>,
     pub enabled: Option<bool>,
@@ -204,8 +228,14 @@ pub struct BladeBallEspPatch {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BladeBallPatch {
     pub auto_parry: Option<BladeBallAutoParryPatch>,
+    pub auto_spam: Option<BladeBallAutoSpamPatch>,
+    pub manual_spam: Option<BladeBallManualSpamPatch>,
+    pub triggerbot: Option<BladeBallTriggerPatch>,
+    pub ability_triggerbot: Option<BladeBallTriggerPatch>,
+    pub trigger_singularity_check: Option<bool>,
     pub ball_stats: Option<BladeBallBallStatsPatch>,
     pub esp: Option<BladeBallEspPatch>,
 }
@@ -333,26 +363,6 @@ impl BladeBallAutoCurveSettings {
                 ));
             }
         }
-        Ok(())
-    }
-}
-
-impl BladeBallSettings {
-    pub(crate) fn apply(&mut self, patch: BladeBallPatch) -> Result<(), String> {
-        let mut next = self.clone();
-        if let Some(patch) = patch.auto_parry {
-            next.auto_parry.apply(patch)?;
-        }
-        if let Some(patch) = patch.ball_stats {
-            next.ball_stats.apply(patch)?;
-        }
-        if let Some(patch) = patch.esp {
-            set(&mut next.esp.enabled, patch.enabled);
-            set(&mut next.esp.ability_esp, patch.ability_esp);
-            set_color(&mut next.esp.ability_esp_color, patch.ability_esp_color)?;
-        }
-        next.auto_parry.validate()?;
-        *self = next;
         Ok(())
     }
 }

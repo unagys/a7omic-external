@@ -2,13 +2,14 @@
 
 use std::collections::HashMap;
 
+use crate::games::bladeball::auto_parry::blade_ball_loaded;
 use crate::sdk::Instance;
 use crate::settings::{AppSettings, BladeBallEspSettings};
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont, TextSegment};
 use crate::shared::render::parse_color;
-use crate::shared::shared_math::{Mat4, Vec2};
+use crate::shared::shared_math::Vec2;
 use crate::{
-    games::esp::{point_on_screen, project_player_core},
+    games::esp::{ProjectedPlayer, point_on_screen},
     platform::process_session::ResolvedAddresses,
     process::TargetProcess,
     process::WindowBounds,
@@ -65,13 +66,19 @@ pub(crate) fn enrich_players(
     addresses: &ResolvedAddresses,
     settings: &AppSettings,
     players: &mut [PlayerData],
-) {
+) -> Result<(), String> {
+
     if !settings.blade_ball.esp.enabled || !settings.blade_ball.esp.ability_esp {
-        return;
+        return Ok(());
+    }
+    if !blade_ball_loaded(process, addresses.data_model) {
+        clear_player_abilities(players);
+        return Ok(());
     }
     refresh_ability_icons(Instance::new(process, addresses.data_model));
     for player in players {
         if player.bot {
+            player.equipped_ability = None;
             continue;
         }
         player.equipped_ability = read_target_ability(
@@ -79,6 +86,16 @@ pub(crate) fn enrich_players(
             addresses.local_player,
         );
     }
+    Ok(())
+
+}
+
+fn clear_player_abilities(players: &mut [PlayerData]) {
+
+    for player in players {
+        player.equipped_ability = None;
+    }
+
 }
 
 fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String> {
@@ -112,8 +129,7 @@ fn read_ability_icon_catalog(data_model: Instance<'_>) -> HashMap<String, String
 
 pub(crate) fn draw_frame(
     frame: &mut RenderFrame,
-    players: &[PlayerData],
-    matrix: Mat4,
+    players: &[ProjectedPlayer<'_>],
     bounds: WindowBounds,
     settings: &BladeBallEspSettings,
 ) {
@@ -121,11 +137,14 @@ pub(crate) fn draw_frame(
         return;
     }
     for player in players {
-        let Some(projection) = project_player_core(player, matrix, bounds) else {
-            continue;
-        };
-        if point_on_screen(projection.center, bounds) {
-            draw_label(frame, player, projection.min, projection.max, settings);
+        if point_on_screen(player.projection.center, bounds) {
+            draw_label(
+                frame,
+                player.player,
+                player.projection.min,
+                player.projection.max,
+                settings,
+            );
         }
     }
 }
@@ -195,6 +214,7 @@ fn draw_ability_pill(
     };
     if let Some(image) = icon_cache::ability_image(ability) {
         frame.commands.push(DrawCommand::TextureRect {
+            alpha: 255,
             min: Vec2 {
                 x: icon_center.x - style.ability_size * 0.5,
                 y: icon_center.y - style.ability_size * 0.5,

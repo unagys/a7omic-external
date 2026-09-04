@@ -122,6 +122,36 @@ mod tests {
     }
 
     #[test]
+    fn decodes_a_numeric_attribute() {
+        let fake = FakeProcess::default();
+        let instance = 0x1000;
+        let component = 0x2000;
+        let entry = 0x3000;
+        let listing = 0x4000;
+        let key = 0x5000;
+        fake.set(instance + __ATTRIBUTE_COMPONENT_MAP, component);
+        fake.set(component, 0x2100_usize);
+        fake.set(component + 0x8, 0x2110_usize);
+        fake.set(0x2100, entry);
+        fake.set(entry, 1_u32);
+        fake.set(entry + 0x10, listing);
+        fake.set(listing, key);
+        fake.set_bytes(key + __ATTRIBUTE_KEY_NAME, b"RepairProgress");
+        fake.set(
+            key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            14_u64,
+        );
+        fake.set(listing + __ATTRIBUTE_VALUE, 0.63_f64);
+
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .attribute_number("RepairProgress")
+                .unwrap(),
+            Some(0.63)
+        );
+    }
+
+    #[test]
     fn scans_attributes_past_invalid_component_counts() {
         let fake = FakeProcess::default();
         let instance = 0x1000;
@@ -183,5 +213,17 @@ mod tests {
         let instance = Instance::new(&fake, usize::MAX);
 
         assert!(instance.attribute_names().is_err());
+    }
+
+    #[test]
+    fn rejects_overflowing_class_descriptor_addresses() {
+        let fake = FakeProcess::default();
+        let instance = 0x1000;
+        fake.set(
+            instance + offsets::instance::CLASS_DESCRIPTOR,
+            usize::MAX,
+        );
+
+        assert!(Instance::new(&fake, instance).class().is_err());
     }
 }

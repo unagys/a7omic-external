@@ -13,10 +13,10 @@ use crate::shared::time::unix_ms;
 
 mod catalog;
 mod fastflag_engine;
+mod fastflag_lookup;
 #[path = "fastflags/fastflags_tests.rs"]
 #[cfg(test)]
 mod fastflag_tests;
-mod fastflag_lookup;
 mod fastflag_types;
 
 pub(crate) use catalog::*;

@@ -98,13 +98,12 @@ pub(super) fn build_combat_frame(
         .age_ms
         .map(|age| timestamp_qpc.saturating_sub(Duration::from_millis(age)))
         .unwrap_or_default();
-    let camera_position = camera
-        .and_then(|camera| {
-            process
-                .read::<Vec3>(camera.address + offsets::camera::POSITION)
-                .ok()
-        })
-        .unwrap_or_default();
+    let camera_position = camera.and_then(|camera| {
+        process
+            .read::<Vec3>(camera.address + offsets::camera::POSITION)
+            .ok()
+            .filter(|position| finite_vec3(*position))
+    });
     let camera_rotation = camera.and_then(|camera| {
         process
             .read::<Mat3>(camera.address + offsets::camera::ROTATION)
@@ -143,7 +142,7 @@ pub(super) fn build_combat_frame(
         anchor,
         crosshair_anchor: screen_center(bounds),
         cursor_anchor,
-        camera_position,
+        camera_position: camera_position.unwrap_or_default(),
         camera_forward,
         camera_address: camera.map(|camera| camera.address).unwrap_or_default(),
         camera_rotation: camera_rotation.unwrap_or_default(),
@@ -155,7 +154,7 @@ pub(super) fn build_combat_frame(
         physical_events,
         capabilities: CombatCapabilities {
             relative_mouse: true,
-            camera_read: camera.is_some() && camera_rotation.is_some(),
+            camera_read: camera_position.is_some() && camera_rotation.is_some(),
             camera_write: camera.is_some() && process.can_write(),
             primitive_read: process.is_alive(),
             primitive_write: process.can_write(),
@@ -165,6 +164,59 @@ pub(super) fn build_combat_frame(
         },
         players: players.clone(),
     }
+}
+
+pub(super) fn silent_status(
+    active: bool,
+    hook_ready: bool,
+    decision: &CombatDecision,
+    receipt: &DispatchReceipt,
+) -> &'static str {
+
+    use crate::games::universal::engine::combat::dispatch::SilentDispatchPhase;
+
+    if receipt.blocked {
+        return "blocked";
+    }
+    if !active {
+        return "disabled";
+    }
+    if receipt.error.is_some() {
+        return "dispatch_error";
+    }
+    if receipt.silent_restored {
+        return "restored";
+    }
+    if receipt.silent_redirected {
+        return "redirected";
+    }
+    match decision.drop_reason {
+        Some(CombatDropReason::Inactive) => "disabled",
+        Some(CombatDropReason::VisibilityStale) => "wallcheck_unavailable",
+        Some(CombatDropReason::MissingCapability) => "write_unavailable",
+        Some(CombatDropReason::NoTarget) => "no_target",
+        Some(
+            CombatDropReason::AuthenticationLost
+            | CombatDropReason::InputBlocked
+            | CombatDropReason::MenuOpen,
+        ) => "input_blocked",
+        Some(
+            CombatDropReason::InvalidPrediction
+            | CombatDropReason::ProjectileUnavailable
+            | CombatDropReason::ProjectileNoSolution
+            | CombatDropReason::TrajectoryUnverified,
+        ) => "prediction_unavailable",
+        Some(_) => "stale_or_unfocused",
+        None if receipt.silent_phase == SilentDispatchPhase::Restoring => "restoring",
+        None if matches!(
+            receipt.silent_phase,
+            SilentDispatchPhase::Redirected | SilentDispatchPhase::ClickReplayed,
+        ) => "redirecting",
+        None if decision.silent.is_none() => "no_target",
+        None if !hook_ready => "hook_starting",
+        None => "armed",
+    }
+
 }
 
 #[cfg(test)]

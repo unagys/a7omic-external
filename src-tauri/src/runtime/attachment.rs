@@ -11,6 +11,7 @@ pub(super) fn attach_session(
             state.update(|current| {
                 current.connection = ConnectionStatus::Attached;
                 current.target_pid = Some(attached.process.pid);
+                current.target_generation = Some(uuid::Uuid::new_v4().to_string());
                 current.target_version = Some(attached.process.version.clone());
                 current.target_path = Some(attached.process.executable_path.clone());
                 current.target_identity_verified = true;
@@ -31,6 +32,7 @@ pub(super) fn attach_session(
                     ConnectionStatus::Error
                 };
                 current.target_pid = None;
+                current.target_generation = None;
                 current.target_version = None;
                 current.target_path = None;
                 current.target_identity_verified = false;

@@ -28,6 +28,15 @@ pub struct SkinnedMesh {
     pub bones: Arc<[Mat4]>,
     pub model: Mat4,
     pub occluded_color: [u8; 4],
+    pub style: ExactMeshStyle,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ExactMeshStyle {
+    #[default]
+    OccludedFill,
+    Silhouette,
+    SilhouetteGlow,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +51,29 @@ pub struct ExactScene {
     pub view_projection: Mat4,
     pub depth_meshes: Arc<[DepthMesh]>,
     pub avatars: Arc<[SkinnedMesh]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WorldMeshInstance {
+    pub model: Mat4,
+    pub fill_color: [u8; 4],
+    pub outline_color: [u8; 4],
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldMeshBatch {
+    pub key: u64,
+    pub vertices: Arc<[MeshVertex]>,
+    pub indices: Arc<[u32]>,
+    pub instances: Arc<[WorldMeshInstance]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldScene {
+    pub generation: u64,
+    pub view_projection: Mat4,
+    pub depth_meshes: Arc<[DepthMesh]>,
+    pub batches: Arc<[WorldMeshBatch]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,12 +124,14 @@ pub enum DrawCommand {
     AvatarCircle {
         center: Vec2,
         radius: f32,
+        alpha: u8,
         image: Option<AvatarImage>,
         fallback_color: [u8; 4],
     },
     TextureRect {
         min: Vec2,
         max: Vec2,
+        alpha: u8,
         image: AvatarImage,
     },
     Circle {
@@ -125,4 +159,5 @@ pub struct RenderFrame {
     pub height: u32,
     pub commands: Vec<DrawCommand>,
     pub exact_scene: Option<ExactScene>,
+    pub world_scene: Option<WorldScene>,
 }

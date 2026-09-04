@@ -1,0 +1,192 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
+import { __universal_defaults, type fastflag_state } from "../lib/__universal";
+import { __UniversalFastFlags } from "./__universal_fastflags";
+
+const __bridge = vi.hoisted(() => ({
+
+  mode: "template" as "app" | "native" | "template",
+
+}));
+
+const __events = vi.hoisted(() => ({
+
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
+
+}));
+
+vi.mock("../lib/__bridge", () => ({
+
+  get_runtime_mode: () => __bridge.mode,
+
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+
+  listen: vi.fn(async (name: string, callback: (event: { payload: unknown }) => void) => {
+
+    __events.listeners.set(name, callback);
+
+    return () => __events.listeners.delete(name);
+
+  }),
+
+}));
+
+function settings_snapshot(fps_boost = false): settings_snapshot {
+
+  const universal = structuredClone(__universal_defaults);
+
+  universal.fastflags.fps_boost = fps_boost;
+
+  return {
+
+    error: null,
+    loading: false,
+    pending_fields: [],
+    revision: 1,
+    save_state: "idle",
+    state: {
+
+      connection: "attached",
+      profile_error: null,
+      profile_status: "active",
+      selected_game: "universal",
+      settings: { universal },
+      target_generation: "fastflag-test-session",
+      target_version: "version-test",
+
+    } as app_state,
+
+  };
+
+}
+
+function create_store(snapshot: settings_snapshot) {
+
+  const update       = vi.fn().mockResolvedValue({ error: null, state: snapshot.state, status: "saved" });
+  const queue_slider = vi.fn();
+  const store        = {
+
+    flush_slider: vi.fn().mockResolvedValue(undefined),
+    get_snapshot: () => snapshot,
+    queue_slider,
+    retry: vi.fn().mockResolvedValue(undefined),
+    start: vi.fn().mockResolvedValue(undefined),
+    stop: vi.fn(),
+    subscribe: () => () => undefined,
+    update,
+
+  } satisfies settings_store;
+
+  return { queue_slider, store, update };
+
+}
+
+function runtime_state(overrides: Partial<fastflag_state> = {}): fastflag_state {
+
+  return {
+
+    actions: [],
+    assets_ready: true,
+    last_error: null,
+    live_supported: true,
+    presets: [],
+    rollback_status: "idle",
+    status: "idle",
+    target_version: "version-test",
+    updated_at_ms: 1,
+    ...overrides,
+
+  };
+
+}
+
+describe("Universal FastFlags", () => {
+
+  afterEach(cleanup);
+
+  beforeEach(() => {
+
+    __bridge.mode = "template";
+    __events.listeners.clear();
+
+  });
+
+  it("writes every Universal preset and dynamic value through the shared settings owner", () => {
+
+    const { queue_slider, store, update } = create_store(settings_snapshot());
+
+    render(<__UniversalFastFlags store={store} />);
+
+    for (const label of [
+
+      "FPS Boost",
+      "Gray Sky",
+      "Force Region",
+      "Lag Ball",
+      "Disable Shadows",
+      "Ping Boost",
+      "Low Quality",
+      "Display Roblox FPS",
+      "FPS + Ping Boost Streamable",
+
+    ]) fireEvent.click(screen.getByRole("switch", { name: `${label} enabled` }));
+
+    expect(update).toHaveBeenCalledTimes(9);
+    expect(update).toHaveBeenCalledWith({ universal: { fastflags: { fps_boost: true } } });
+    expect(update).toHaveBeenCalledWith({ universal: { fastflags: { fps_ping_boost_streamable: true } } });
+
+    fireEvent.change(screen.getByRole("slider", { name: "Disable Shadows Value" }), { target: { value: "7" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Low Quality Value" }), { target: { value: "88" } });
+
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { fastflags: { disable_shadows_value: 7 } } });
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { fastflags: { low_quality_value: 88 } } });
+
+  });
+
+  it("locks unsupported presets but still lets an enabled preset be restored", async () => {
+
+    __bridge.mode = "native";
+    const { store, update } = create_store(settings_snapshot(true));
+
+    render(<__UniversalFastFlags store={store} />);
+    await waitFor(() => expect(__events.listeners.has("app://fastflags-state")).toBe(true));
+
+    act(() => __events.listeners.get("app://fastflags-state")?.({ payload: runtime_state({
+
+      live_supported: false,
+      status: "unsupported_version",
+
+    }) }));
+
+    expect(screen.getByRole("switch", { name: "Gray Sky enabled" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "FPS Boost enabled" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("switch", { name: "FPS Boost enabled" }));
+    expect(update).toHaveBeenCalledWith({ universal: { fastflags: { fps_boost: false } } });
+
+  });
+
+  it("shows verified runtime application status", async () => {
+
+    __bridge.mode = "native";
+    const { store } = create_store(settings_snapshot(true));
+
+    render(<__UniversalFastFlags store={store} />);
+    await waitFor(() => expect(__events.listeners.has("app://fastflags-state")).toBe(true));
+
+    act(() => __events.listeners.get("app://fastflags-state")?.({ payload: runtime_state({
+
+      presets: [{ applied: true, enabled: true, error: null, file: "fps.json", key: "fps_boost", name: "FPS Boost", preset: "fps_boost" }],
+      status: "applied",
+
+    }) }));
+
+    expect(screen.getByText("Applied")).toBeInTheDocument();
+    expect(screen.getByText(/Apply the bundled frame-rate preset\. Applied and verified/)).toBeInTheDocument();
+
+  });
+
+});

@@ -5,10 +5,38 @@ use super::*;
 #[test]
 fn performance_snapshot_reports_present_percentiles_and_deadline_misses() {
     let metrics = RuntimeMetrics::for_tests(false, 16);
+    let frame = RenderFrame {
+        world_scene: Some(crate::shared::frame::WorldScene {
+            generation: 1,
+            view_projection: crate::shared::shared_math::Mat4::default(),
+            depth_meshes: std::sync::Arc::from([crate::shared::frame::DepthMesh {
+                vertices: std::sync::Arc::from([
+                    crate::shared::shared_math::Vec3::default(),
+                    crate::shared::shared_math::Vec3::default(),
+                    crate::shared::shared_math::Vec3::default(),
+                ]),
+                indices: std::sync::Arc::from([0, 1, 2]),
+                model: crate::shared::shared_math::Mat4::default(),
+            }]),
+            batches: std::sync::Arc::from([crate::shared::frame::WorldMeshBatch {
+                key: 1,
+                vertices: std::sync::Arc::from([]),
+                indices: std::sync::Arc::from([]),
+                instances: std::sync::Arc::from([crate::shared::frame::WorldMeshInstance {
+                    model: crate::shared::shared_math::Mat4::default(),
+                    fill_color: [0; 4],
+                    outline_color: [0; 4],
+                }]),
+            }]),
+        }),
+        ..Default::default()
+    };
+    metrics.record_frame(&frame);
     let start = Instant::now();
     for frame in 0..6 {
         metrics.record_present(frame, start + Duration::from_millis(frame * 2));
     }
+    metrics.record_present(6, start + Duration::from_millis(20));
     metrics.record_lane(
         RuntimeLane::Control,
         Duration::from_millis(3),
@@ -17,14 +45,23 @@ fn performance_snapshot_reports_present_percentiles_and_deadline_misses() {
 
     let snapshot = metrics.snapshot(479.0, 7, 10, "captured", 42, Some(1), 84, Some(2), Some(1));
 
-    assert_eq!(snapshot.present_interval.p95_us, 2_000);
-    assert_eq!(snapshot.present_fps, 500.0);
+    assert_eq!(snapshot.present_interval.p50_us, 2_000);
+    assert_eq!(snapshot.present_interval.p95_us, 10_000);
+    assert_eq!(snapshot.present_fps, 300.0);
     assert_eq!(snapshot.control.deadline_misses, 1);
     assert_eq!(snapshot.dropped_frames, 7);
     assert_eq!(snapshot.coalesced_events, 10);
     assert_eq!(snapshot.viewport_generation, 42);
     assert_eq!(snapshot.world_generation, 84);
     assert_eq!(snapshot.output_intent_age_ms, Some(1));
+    assert!(snapshot.frame_world_scene);
+    assert!(!snapshot.frame_world_drawn);
+    assert_eq!(snapshot.frame_world_depth_meshes, 1);
+    assert_eq!(snapshot.frame_world_depth_triangles, 1);
+    assert_eq!(snapshot.frame_world_batches, 1);
+    assert_eq!(snapshot.frame_world_instances, 1);
+    assert!(!snapshot.world_renderer_ready);
+    assert_eq!(snapshot.world_renderer_error, None);
 }
 
 #[test]

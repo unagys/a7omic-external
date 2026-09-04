@@ -1,11 +1,11 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::super::{PlayerData, VisibilityObb};
-use super::assets::MeshFit;
 use super::assets::mesh::MeshAsset;
+use super::assets::{MeshFit, NativeShape};
 use crate::settings::UniversalEspSettings;
-use crate::shared::frame::{DepthMesh, SkinnedMesh};
+use crate::shared::frame::{DepthMesh, ExactMeshStyle, MeshVertex, SkinnedMesh};
 use crate::shared::render::{parse_color, with_alpha};
 use crate::shared::shared_math::{Mat3, Mat4, Vec3};
 
@@ -38,8 +38,76 @@ pub(super) fn skinned_part(
         bones: skin_pose(asset, model, live_pose)?,
         model,
         occluded_color: with_alpha(parse_color(&settings.not_visible_color), 210),
+        style: ExactMeshStyle::OccludedFill,
     })
 }
+
+pub(super) fn native_part(
+    shape: NativeShape,
+    position: Vec3,
+    rotation: Mat3,
+    size: Vec3,
+    settings: &UniversalEspSettings,
+) -> Option<SkinnedMesh> {
+    if !valid_transform(position, rotation, size) {
+        return None;
+    }
+    let (vertices, indices) = native_mesh(shape);
+    let model = Mat4 {
+        data: [
+            rotation.data[0] * size.x,
+            rotation.data[1] * size.y,
+            rotation.data[2] * size.z,
+            position.x,
+            rotation.data[3] * size.x,
+            rotation.data[4] * size.y,
+            rotation.data[5] * size.z,
+            position.y,
+            rotation.data[6] * size.x,
+            rotation.data[7] * size.y,
+            rotation.data[8] * size.z,
+            position.z,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ],
+    };
+
+    Some(SkinnedMesh {
+        vertices: Arc::clone(vertices),
+        indices: Arc::clone(indices),
+        bones: Arc::from([identity()]),
+        model,
+        occluded_color: with_alpha(parse_color(&settings.not_visible_color), 210),
+        style: ExactMeshStyle::OccludedFill,
+    })
+}
+
+pub(crate) fn native_asset(shape: NativeShape) -> MeshAsset {
+
+    let (vertices, indices) = native_mesh(shape);
+    MeshAsset {
+        vertices: Arc::clone(vertices),
+        indices: Arc::clone(indices),
+        bones: Arc::from([]),
+        center: [0.0; 3],
+        extent: [1.0; 3],
+    }
+
+}
+
+#[cfg(test)]
+#[path = "__native_geometry_tests.rs"]
+mod __native_geometry_tests;
+
+#[path = "__native_mesh.rs"]
+mod __native_mesh;
+use __native_mesh::native_mesh;
+
+#[path = "__mesh_transform.rs"]
+mod __mesh_transform;
+use __mesh_transform::*;
 
 fn skin_pose(
     asset: &MeshAsset,
@@ -146,242 +214,12 @@ fn pose_for_bone(bone: &str, live_pose: &HashMap<String, (Vec3, Mat3)>) -> Optio
         .and_then(|(_, name)| live_pose.get(*name).copied())
 }
 
-fn midpoint(left: Vec3, right: Vec3) -> Vec3 {
-    Vec3 {
-        x: (left.x + right.x) * 0.5,
-        y: (left.y + right.y) * 0.5,
-        z: (left.z + right.z) * 0.5,
-    }
-}
 
-fn transform(position: Vec3, rotation: Mat3) -> Mat4 {
-    Mat4 {
-        data: [
-            rotation.data[0],
-            rotation.data[1],
-            rotation.data[2],
-            position.x,
-            rotation.data[3],
-            rotation.data[4],
-            rotation.data[5],
-            position.y,
-            rotation.data[6],
-            rotation.data[7],
-            rotation.data[8],
-            position.z,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-        ],
-    }
-}
+#[path = "__depth_mesh.rs"]
+mod __depth_mesh;
+pub(super) use __depth_mesh::{depth_mesh, world_depth_meshes};
 
-fn multiply(left: Mat4, right: Mat4) -> Mat4 {
-    let mut data = [0.0; 16];
-    for row in 0..4 {
-        for column in 0..4 {
-            data[row * 4 + column] = (0..4)
-                .map(|index| left.data[row * 4 + index] * right.data[index * 4 + column])
-                .sum();
-        }
-    }
-    Mat4 { data }
-}
 
-fn inverse_affine(matrix: Mat4) -> Option<Mat4> {
-    let a = matrix.data;
-    let determinant = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8])
-        + a[2] * (a[4] * a[9] - a[5] * a[8]);
-    if !determinant.is_finite() || determinant.abs() < 0.000001 {
-        return None;
-    }
-    let inverse = 1.0 / determinant;
-    let linear = [
-        (a[5] * a[10] - a[6] * a[9]) * inverse,
-        (a[2] * a[9] - a[1] * a[10]) * inverse,
-        (a[1] * a[6] - a[2] * a[5]) * inverse,
-        (a[6] * a[8] - a[4] * a[10]) * inverse,
-        (a[0] * a[10] - a[2] * a[8]) * inverse,
-        (a[2] * a[4] - a[0] * a[6]) * inverse,
-        (a[4] * a[9] - a[5] * a[8]) * inverse,
-        (a[1] * a[8] - a[0] * a[9]) * inverse,
-        (a[0] * a[5] - a[1] * a[4]) * inverse,
-    ];
-    let translation = [a[3], a[7], a[11]];
-    Some(Mat4 {
-        data: [
-            linear[0],
-            linear[1],
-            linear[2],
-            -linear[0] * translation[0] - linear[1] * translation[1] - linear[2] * translation[2],
-            linear[3],
-            linear[4],
-            linear[5],
-            -linear[3] * translation[0] - linear[4] * translation[1] - linear[5] * translation[2],
-            linear[6],
-            linear[7],
-            linear[8],
-            -linear[6] * translation[0] - linear[7] * translation[1] - linear[8] * translation[2],
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-        ],
-    })
-}
-
-fn valid_transform(position: Vec3, rotation: Mat3, size: Vec3) -> bool {
-    if [position.x, position.y, position.z, size.x, size.y, size.z]
-        .into_iter()
-        .any(|value| !value.is_finite())
-        || rotation.data.iter().any(|value| !value.is_finite())
-        || [size.x, size.y, size.z]
-            .into_iter()
-            .any(|value| !(0.0001..=10_000.0).contains(&value.abs()))
-    {
-        return false;
-    }
-    let axes = [
-        [rotation.data[0], rotation.data[3], rotation.data[6]],
-        [rotation.data[1], rotation.data[4], rotation.data[7]],
-        [rotation.data[2], rotation.data[5], rotation.data[8]],
-    ];
-    let length =
-        |axis: [f32; 3]| (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let dot = |left: [f32; 3], right: [f32; 3]| {
-        left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
-    };
-    let cross = [
-        axes[1][1] * axes[2][2] - axes[1][2] * axes[2][1],
-        axes[1][2] * axes[2][0] - axes[1][0] * axes[2][2],
-        axes[1][0] * axes[2][1] - axes[1][1] * axes[2][0],
-    ];
-    axes.iter()
-        .all(|axis| (0.85..=1.15).contains(&length(*axis)))
-        && dot(axes[0], axes[1]).abs() < 0.15
-        && dot(axes[0], axes[2]).abs() < 0.15
-        && dot(axes[1], axes[2]).abs() < 0.15
-        && (0.75..=1.25).contains(&dot(axes[0], cross).abs())
-}
-
-fn mesh_model(
-    position: Vec3,
-    rotation: Mat3,
-    size: Vec3,
-    fit: MeshFit,
-    center: [f32; 3],
-    extent: [f32; 3],
-) -> Mat4 {
-    let scale = match fit {
-        MeshFit::Bounds => [
-            size.x.abs() / extent[0],
-            size.y.abs() / extent[1],
-            size.z.abs() / extent[2],
-        ],
-        MeshFit::Authored(scale) => [scale.x, scale.y, scale.z],
-    };
-    let center = match fit {
-        MeshFit::Bounds => center,
-        MeshFit::Authored(_) => [0.0; 3],
-    };
-    let translation = [
-        position.x
-            - rotation.data[0] * scale[0] * center[0]
-            - rotation.data[1] * scale[1] * center[1]
-            - rotation.data[2] * scale[2] * center[2],
-        position.y
-            - rotation.data[3] * scale[0] * center[0]
-            - rotation.data[4] * scale[1] * center[1]
-            - rotation.data[5] * scale[2] * center[2],
-        position.z
-            - rotation.data[6] * scale[0] * center[0]
-            - rotation.data[7] * scale[1] * center[1]
-            - rotation.data[8] * scale[2] * center[2],
-    ];
-    Mat4 {
-        data: [
-            rotation.data[0] * scale[0],
-            rotation.data[1] * scale[1],
-            rotation.data[2] * scale[2],
-            translation[0],
-            rotation.data[3] * scale[0],
-            rotation.data[4] * scale[1],
-            rotation.data[5] * scale[2],
-            translation[1],
-            rotation.data[6] * scale[0],
-            rotation.data[7] * scale[1],
-            rotation.data[8] * scale[2],
-            translation[2],
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-        ],
-    }
-}
-
-pub(super) fn depth_mesh(geometry: &[VisibilityObb]) -> Option<DepthMesh> {
-    let mut vertices = Vec::with_capacity(geometry.len().saturating_mul(8));
-    let mut indices = Vec::with_capacity(geometry.len().saturating_mul(36));
-    for obb in geometry {
-        let base = vertices.len() as u32;
-        for local in __CUBE_VERTICES {
-            vertices.push(world_vertex(*obb, local));
-        }
-        indices.extend(__CUBE_INDICES.map(|index| base + index));
-    }
-    (!vertices.is_empty()).then(|| DepthMesh {
-        vertices: Arc::from(vertices),
-        indices: Arc::from(indices),
-        model: identity(),
-    })
-}
-
-fn world_vertex(obb: VisibilityObb, local: [f32; 3]) -> Vec3 {
-    let scaled = [
-        local[0] * obb.size.x,
-        local[1] * obb.size.y,
-        local[2] * obb.size.z,
-    ];
-    Vec3 {
-        x: obb.position.x
-            + obb.rotation.data[0] * scaled[0]
-            + obb.rotation.data[1] * scaled[1]
-            + obb.rotation.data[2] * scaled[2],
-        y: obb.position.y
-            + obb.rotation.data[3] * scaled[0]
-            + obb.rotation.data[4] * scaled[1]
-            + obb.rotation.data[5] * scaled[2],
-        z: obb.position.z
-            + obb.rotation.data[6] * scaled[0]
-            + obb.rotation.data[7] * scaled[1]
-            + obb.rotation.data[8] * scaled[2],
-    }
-}
-
-fn identity() -> Mat4 {
-    Mat4 {
-        data: [
-            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-        ],
-    }
-}
-
-const __CUBE_VERTICES: [[f32; 3]; 8] = [
-    [-0.5, -0.5, -0.5],
-    [0.5, -0.5, -0.5],
-    [0.5, 0.5, -0.5],
-    [-0.5, 0.5, -0.5],
-    [-0.5, -0.5, 0.5],
-    [0.5, -0.5, 0.5],
-    [0.5, 0.5, 0.5],
-    [-0.5, 0.5, 0.5],
-];
-const __CUBE_INDICES: [u32; 36] = [
-    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0,
-    4, 3, 4, 7,
-];
 
 #[cfg(test)]
 #[path = "geometry_tests.rs"]

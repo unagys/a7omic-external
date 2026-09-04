@@ -4,6 +4,18 @@ use crate::offsets;
 use crate::process::{ProcessError, ProcessIo, read_value};
 use crate::shared::shared_math::{Mat3, Vec3};
 
+#[path = "roblox/__attributes.rs"]
+mod __attributes;
+pub use __attributes::Attributes;
+
+#[path = "roblox/__children.rs"]
+mod __children;
+pub use __children::HierarchyError;
+
+#[path = "roblox/__string.rs"]
+mod __string;
+pub use __string::read_string;
+
 const __ATTRIBUTE_COMPONENT_MAP: usize = 0x38;
 const __ATTRIBUTE_KEY_NAME: usize = 0x8;
 const __ATTRIBUTE_VALUE: usize = 0x18;
@@ -45,7 +57,10 @@ impl<'a> Instance<'a> {
         if descriptor == 0 {
             return Ok(String::new());
         }
-        let name: usize = read_value(self.process, descriptor + offsets::instance::CLASS_NAME)?;
+        let name: usize = read_value(
+            self.process,
+            add(descriptor, offsets::instance::CLASS_NAME)?,
+        )?;
         if name == 0 {
             return Ok(String::new());
         }
@@ -110,6 +125,13 @@ impl<'a> Instance<'a> {
         Ok((address != 0).then(|| Self::new(self.process, address)))
     }
 
+    pub fn primary_part(&self) -> Result<Option<Self>, ProcessError> {
+
+        let address = read_value(self.process, add(self.address, offsets::model::PRIMARY_PART)?)?;
+        Ok((address != 0).then(|| Self::new(self.process, address)))
+
+    }
+
     pub fn position(&self) -> Result<Option<Vec3>, ProcessError> {
         self.primitive_value(offsets::primitive::POSITION)
     }
@@ -141,6 +163,13 @@ impl<'a> Instance<'a> {
         self.primitive_value(offsets::primitive::SIZE)
     }
 
+    pub fn transparency(&self) -> Result<f32, ProcessError> {
+        read_value(
+            self.process,
+            self.address + offsets::base_part::TRANSPARENCY,
+        )
+    }
+
     pub fn attribute_bool(&self, name: &str) -> Result<Option<bool>, ProcessError> {
         let Some(address) = self.find_attribute(name)? else {
             return Ok(None);
@@ -157,6 +186,53 @@ impl<'a> Instance<'a> {
             return Ok(None);
         };
         read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
+    }
+
+    pub fn attribute_bool_string(
+        &self,
+        bool_name: &str,
+        string_name: &str,
+    ) -> Result<(Option<bool>, Option<String>), ProcessError> {
+
+        let mut bool_value = None;
+        let mut string_value = None;
+        for address in self.attribute_addresses()? {
+            let key: usize = read_value(self.process, address)?;
+            let Some(key_name) = key.checked_add(__ATTRIBUTE_KEY_NAME) else {
+                continue;
+            };
+            let Ok(name) = read_string(self.process, key_name) else {
+                continue;
+            };
+            if name == bool_name {
+                bool_value = match read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?)?
+                {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                };
+            } else if name == string_name {
+                string_value = Some(read_string(self.process, add(address, __ATTRIBUTE_VALUE)?)?);
+            }
+            if bool_value.is_some() && string_value.is_some() {
+                break;
+            }
+        }
+        Ok((bool_value, string_value))
+
+    }
+
+    pub fn typed_attributes(&self) -> Result<Option<Attributes>, ProcessError> {
+
+        __attributes::read(self.process, self.address)
+
+    }
+
+    pub fn attribute_number(&self, name: &str) -> Result<Option<f64>, ProcessError> {
+        let Some(address) = self.find_attribute(name)? else {
+            return Ok(None);
+        };
+        read_value(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
     }
 
     pub fn attribute_names(&self) -> Result<Vec<String>, ProcessError> {
@@ -298,24 +374,6 @@ impl<'a> Instance<'a> {
 
 fn plausible_user_address(address: usize) -> bool {
     (__MIN_USER_ADDRESS..__MAX_USER_ADDRESS).contains(&address)
-}
-
-pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, ProcessError> {
-    if address == 0 {
-        return Err(ProcessError::InvalidString);
-    }
-    let length: u64 = read_value(process, add(address, offsets::misc::STRING_LENGTH)?)?;
-    if length > 255 {
-        return Err(ProcessError::InvalidString);
-    }
-    let data = if length >= 16 {
-        read_value(process, address)?
-    } else {
-        address
-    };
-    let mut bytes = vec![0; length as usize];
-    process.read_bytes(data, &mut bytes)?;
-    String::from_utf8(bytes).map_err(|_| ProcessError::InvalidString)
 }
 
 fn add(address: usize, offset: usize) -> Result<usize, ProcessError> {

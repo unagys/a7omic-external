@@ -37,15 +37,21 @@ pub(super) fn capture(
         .keys()
         .filter(|name| body_part(name))
         .count();
+    let expected_parts = player
+        .part_addresses
+        .keys()
+        .filter(|name| avatar_part(name))
+        .count();
     let mut rendered_body_parts = 0;
+    let mut rendered_parts = 0;
     let mut meshes = Vec::new();
 
     for (name, address) in &player.part_addresses {
-        let Some(part_asset) = cache.part_assets.get(address).and_then(|entry| entry.0) else {
-            if body_part(name) {
-                return;
-            }
+        if !avatar_part(name) {
             continue;
+        }
+        let Some(part_asset) = cache.part_assets.get(address).and_then(|entry| entry.0) else {
+            return;
         };
         let Some(pose) = cache.poses.get(address).copied() else {
             return;
@@ -69,6 +75,9 @@ pub(super) fn capture(
                     settings,
                 )
             }
+            PartAsset::Native(shape) => {
+                native_part(shape, pose.position, pose.rotation, size, settings)
+            }
         };
         let Some(mesh) = mesh else {
             return;
@@ -76,9 +85,14 @@ pub(super) fn capture(
         if body_part(name) {
             rendered_body_parts += 1;
         }
+        rendered_parts += 1;
         meshes.push(mesh);
     }
-    if expected_body_parts == 0 || rendered_body_parts != expected_body_parts || meshes.is_empty() {
+    if expected_body_parts == 0
+        || rendered_body_parts != expected_body_parts
+        || rendered_parts != expected_parts
+        || meshes.is_empty()
+    {
         return;
     }
     crate::shared::esp_preview_scene::capture(vec![EspPreviewAvatarCapture {

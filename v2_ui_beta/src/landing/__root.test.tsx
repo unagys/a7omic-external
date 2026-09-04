@@ -67,6 +67,12 @@ vi.mock("./__app", () => ({
 
 }));
 
+vi.mock("./__notification_page", () => ({
+
+  __NotificationPage: () => <aside aria-label="Desktop notification host" />,
+
+}));
+
 function make_auth(status: auth_state["status"], failure_code: string | null = null, retryable = false): auth_state {
 
   const __active = status === "active";
@@ -124,7 +130,8 @@ describe("v2 auth root", () => {
 
     render(<__Root />);
 
-    expect(await screen.findByRole("main", { name: "V2 application" })).toBeTruthy();
+    expect(await screen.findByLabelText("Desktop notification host")).toBeTruthy();
+    expect(screen.queryByRole("main", { name: "V2 application" })).toBeNull();
     expect(__auth.restore_saved_login).not.toHaveBeenCalled();
     expect(__auth.listen_auth_state).not.toHaveBeenCalled();
 

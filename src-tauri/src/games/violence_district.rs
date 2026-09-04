@@ -1,3 +1,45 @@
+#[path = "violence_district/__action_feedback.rs"]
+mod __action_feedback;
+#[path = "violence_district/__action_observer.rs"]
+mod __action_observer;
+#[path = "violence_district/__action_prompt.rs"]
+mod __action_prompt;
+#[path = "violence_district/__action_status.rs"]
+mod __action_status;
+#[path = "violence_district/__action_target.rs"]
+mod __action_target;
+#[path = "violence_district/__action_types.rs"]
+mod __action_types;
+#[path = "violence_district/__actions.rs"]
+mod __actions;
+#[path = "violence_district/__animations.rs"]
+mod __animations;
+#[path = "violence_district/__attack.rs"]
+mod __attack;
+#[path = "violence_district/__attack_range.rs"]
+mod __attack_range;
+#[path = "violence_district/__gate_power.rs"]
+mod __gate_power;
+#[path = "violence_district/__generator_skill_check.rs"]
+mod __generator_skill_check;
+#[path = "violence_district/__generator_skill_check_observer.rs"]
+mod __generator_skill_check_observer;
+#[path = "violence_district/__generator_skill_check_runtime.rs"]
+mod __generator_skill_check_runtime;
+#[path = "violence_district/__parry.rs"]
+mod __parry;
+#[path = "violence_district/__parry_observer.rs"]
+mod __parry_observer;
+#[path = "violence_district/__parry_runtime.rs"]
+mod __parry_runtime;
+#[path = "violence_district/__runtime.rs"]
+mod __runtime;
+#[path = "violence_district/__runtime_render.rs"]
+mod __runtime_render;
+#[path = "violence_district/__targeting.rs"]
+mod __targeting;
+#[path = "violence_district/__visibility.rs"]
+mod __visibility;
 #[path = "violence_district/alerts.rs"]
 mod alerts;
 #[path = "violence_district/player_camera.rs"]
@@ -25,30 +67,78 @@ mod world_observer;
 #[path = "violence_district/world_overlay.rs"]
 mod world_overlay;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::games::game_runtime::{
-    GameCapabilities, GameDemand, GameFrameHost, GameModifierHost, GameNotificationKind,
-    GameNotificationRequest, GameRuntime, PlayerEnrichment,
+    GameCapabilities, GameDemand, GameFrameHost, GameFrameSource, GameModifierHost,
+    GameNotificationKind, GameNotificationRequest, GameRuntime, PlayerEnrichment,
 };
 use crate::platform::process_session::ResolvedAddresses;
 use crate::process::{TargetProcess, WindowBounds};
 use crate::sdk::Instance;
-use crate::services::players::{PlayerLifeState, PlayerSnapshot, read_character_health};
-use crate::services::world::{WorldEntityObservation, WorldSnapshot};
+use crate::services::players::{
+    PlayerKey, PlayerLifeState, PlayerRosterSnapshot, PlayerSnapshot, read_character_health,
+};
+use crate::services::world::{WorldEntityKind, WorldObservation, WorldSnapshot};
 use crate::settings::{
-    AppSettings, FastFlagSettings, PlayerJump, PlayerModsSettings, ViolenceDistrictJumpMode,
+    AppSettings, FastFlagSettings, PlayerJump, PlayerModsSettings, UniversalEspSettings,
+    ViolenceDistrictCombatSettings, ViolenceDistrictJumpMode, ViolenceDistrictParryMode,
+    ViolenceDistrictVisualSettings,
 };
 use crate::shared::frame::RenderFrame;
+use crate::shared::render::{parse_color, with_alpha};
 use crate::state::GameProfile;
 
+use self::__generator_skill_check_runtime::GeneratorSkillCheckRuntime;
+use self::__parry::{ParryDecision, ParryEngine, ParryFrame};
+use self::__parry_observer::ParryObserver;
 use self::alerts::AlertState;
 use self::player_camera::PlayerCamera;
-use self::visual_plan::{ViolenceDistrictVisualSettings, settings_from_app};
+use self::visual_plan::{
+    ViolenceDistrictVisualSettings as ViolenceDistrictVisualPlanSettings, settings_from_app,
+};
 use self::visuals::ViolenceDistrictVisuals;
 use self::world_observer::WorldObserver;
+use super::universal::engine::scene::ExactSceneCache;
 
 const __VISUAL_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
+const __PARRY_PLAYER_MAX_AGE: Duration = Duration::from_millis(100);
+const __PARRY_VIEW_MAX_AGE: Duration = Duration::from_millis(50);
+const __PARRY_KEY_HOLD_MS: u16 = 30;
+
+fn generator_in_range(
+    world: Option<&WorldSnapshot>,
+    max_distance: f32,
+    local: Option<&PlayerSnapshot>,
+    now_ms: u64,
+) -> bool {
+    if !max_distance.is_finite() {
+        return false;
+    }
+    let Some(position) = local
+        .filter(|local| __action_types::fresh(local.updated_at_ms, now_ms))
+        .and_then(|local| local.position)
+    else {
+        return false;
+    };
+    let max_distance = max_distance.clamp(1.0, 50.0);
+    world
+        .filter(|snapshot| snapshot.sequence != 0 && alerts::snapshot_is_fresh(snapshot, now_ms))
+        .is_some_and(|snapshot| {
+            snapshot.entities.iter().any(|entity| {
+                let distance = position.distance(entity.position);
+                entity.kind == WorldEntityKind::Generator
+                    && entity.key.address != 0
+                    && entity.key.generation != 0
+                    && entity.generator_progress.is_none_or(|progress| {
+                        progress.is_finite() && (0.0..1.0).contains(&progress)
+                    })
+                    && distance.is_finite()
+                    && distance <= max_distance
+            })
+        })
+}
 
 fn enrich_players(
     process: &TargetProcess,
@@ -78,11 +168,7 @@ fn enrich_players(
         player.life_state = if self::player_role::detect_player_role(player)
             == self::player_role::ViolenceDistrictRole::Survivor
         {
-            match self::status_reader::read_survivor_state(
-                process,
-                player.character_address,
-                health,
-            ) {
+            match self::status_reader::read_survivor_state(process, player.character_address) {
                 self::player_state::ViolenceDistrictPlayerState::Alive => PlayerLifeState::Alive,
                 self::player_state::ViolenceDistrictPlayerState::Injured => {
                     PlayerLifeState::Injured
@@ -103,248 +189,169 @@ fn enrich_players(
     Ok(())
 }
 
+fn exact_scene_settings(visuals: &ViolenceDistrictVisualSettings) -> UniversalEspSettings {
+    UniversalEspSettings {
+        enabled: visuals.esp && (visuals.survivor_esp || visuals.killer_esp),
+        team_check: false,
+        wallcheck: true,
+        render_bots: true,
+        max_distance: __visibility::player_limit(visuals),
+        not_visible_color: visuals.survivor_color.clone(),
+        ..Default::default()
+    }
+}
+
+fn game_demand(runtime: &Runtime, settings: &AppSettings) -> GameDemand {
+    let district = &settings.violence_district;
+    let visuals = &district.visuals;
+    let input_busy = runtime.input_pending
+        || runtime.actions.busy()
+        || __actions::any_action(district)
+        || district.combat.auto_attack
+        || district.combat.auto_parry
+        || district.world.auto_skill_check
+        || district.world.auto_heal_skill_check;
+
+    GameDemand {
+        dynamic_world: true,
+        full_skeleton: (visuals.esp && (visuals.survivor_esp || visuals.killer_esp))
+            || district.combat.target_indicator
+            || district.combat.attack_range_indicator
+            || district.combat.auto_attack
+            || district.combat.lunge_assist
+            || district.combat.auto_parry,
+        input_busy,
+        full_rate_control: input_busy,
+        ..Default::default()
+    }
+}
+
+fn exact_scene_players(
+    roster: &PlayerRosterSnapshot,
+    visuals: &ViolenceDistrictVisualSettings,
+) -> Vec<PlayerSnapshot> {
+    roster
+        .players
+        .iter()
+        .filter(|player| {
+            matches!(
+                self::player_role::detect_player_role(player),
+                self::player_role::ViolenceDistrictRole::Survivor if visuals.survivor_esp
+            ) || matches!(
+                self::player_role::detect_player_role(player),
+                self::player_role::ViolenceDistrictRole::Killer if visuals.killer_esp
+            )
+        })
+        .filter(|player| {
+            player.distance.is_finite()
+                && player.distance >= 0.0
+                && __visibility::distance_opacity(
+                    player.distance,
+                    __visibility::player_limit(visuals),
+                    visuals.fade_by_distance,
+                ) > 0.0
+        })
+        .cloned()
+        .map(|mut player| {
+            if !player.health.is_finite() || player.health <= 0.0 {
+                player.health = 1.0;
+            }
+            if !player.max_health.is_finite() || player.max_health <= 0.0 {
+                player.max_health = 1.0;
+            }
+            player
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub(crate) struct Runtime {
+    actions: __actions::ActionRuntime,
+    action_notes: __action_status::Notes,
+    input_pending: bool,
+    attack_note: Option<&'static str>,
+    parry_note: Option<&'static str>,
     alerts: AlertState,
+    avatar_reader: Option<TargetProcess>,
+    avatar_error: Option<String>,
+    avatar_scene: ExactSceneCache,
+    latest_players: PlayerRosterSnapshot,
+    last_attack: Option<Instant>,
+    last_attack_attempt: Option<Instant>,
+    last_parry: Option<Instant>,
+    parry: ParryEngine,
+    parry_local: Option<(PlayerKey, usize, u16)>,
+    parry_observer: Option<ParryObserver>,
+    target_view: Option<(GameFrameSource, Instant)>,
+    generator_skill_check: GeneratorSkillCheckRuntime,
     player_camera: PlayerCamera,
+    camera_error: Option<String>,
+    visual_error: Option<String>,
     latest_world: Option<WorldSnapshot>,
+    world_error: Option<String>,
+    world_scene: world_overlay::SceneCache,
+    world_depth: Arc<[crate::shared::frame::DepthMesh]>,
+    depth_error: Option<String>,
+    world_depth_ignored: Arc<[usize]>,
+    world_depth_sequence: u64,
     visuals: ViolenceDistrictVisuals,
     world_observer: Option<WorldObserver>,
-    requested_visuals: Option<ViolenceDistrictVisualSettings>,
+    requested_visuals: Option<ViolenceDistrictVisualPlanSettings>,
     last_visual_attempt: Option<Instant>,
 }
 
-impl GameRuntime for Runtime {
-    fn profile(&self) -> GameProfile {
-        GameProfile::ViolenceDistrict
+fn killer_facing_dot(
+    player: &PlayerSnapshot,
+    local_position: crate::shared::shared_math::Vec3,
+) -> Option<f32> {
+    let position = player.position?;
+    let rotation = ["HumanoidRootPart", "LowerTorso", "Torso", "UpperTorso"]
+        .iter()
+        .find_map(|name| player.part_rotations.get(*name).copied())?;
+    let forward_x = -rotation.data[2];
+    let forward_z = -rotation.data[8];
+    let direction_x = local_position.x - position.x;
+    let direction_z = local_position.z - position.z;
+    let forward_length = (forward_x * forward_x + forward_z * forward_z).sqrt();
+    let direction_length = (direction_x * direction_x + direction_z * direction_z).sqrt();
+    if !forward_length.is_finite()
+        || !direction_length.is_finite()
+        || forward_length <= 0.0001
+        || direction_length <= 0.0001
+    {
+        return None;
     }
 
-    fn capabilities(&self) -> GameCapabilities {
-        GameCapabilities {
-            dynamic_world: true,
-            ..Default::default()
-        }
+    Some(
+        ((forward_x * direction_x + forward_z * direction_z) / (forward_length * direction_length))
+            .clamp(-1.0, 1.0),
+    )
+}
+
+fn killer_closing_speed(
+    player: &PlayerSnapshot,
+    local_position: crate::shared::shared_math::Vec3,
+) -> Option<f32> {
+    let position = player.position?;
+    let velocity = player.root_velocity?;
+    let direction_x = local_position.x - position.x;
+    let direction_z = local_position.z - position.z;
+    let length = (direction_x * direction_x + direction_z * direction_z).sqrt();
+    if !length.is_finite() || length <= 0.0001 {
+        return None;
     }
 
-    fn demand(&self, settings: &AppSettings) -> GameDemand {
-        let visuals = &settings.violence_district.visuals;
-        GameDemand {
-            dynamic_world: true,
-            full_skeleton: visuals.esp
-                && visuals.skeleton
-                && (visuals.survivor_esp || visuals.killer_esp),
-            ..Default::default()
-        }
-    }
-
-    fn player_enrichment(&self, _settings: &AppSettings) -> Option<PlayerEnrichment> {
-        Some(enrich_players)
-    }
-
-    fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
-        FastFlagSettings::default()
-    }
-
-    fn control(&mut self, settings: &AppSettings, _now: Instant) -> Result<(), String> {
-        if !settings.violence_district.alerts.generator_completed {
-            self.alerts.clear_generators();
-        }
-        if !settings.violence_district.alerts.survivor_downed {
-            self.alerts.clear_survivors();
-        }
-        Ok(())
-    }
-
-    fn player_roster_committed(
-        &mut self,
-        settings: &AppSettings,
-        snapshot: &crate::services::players::PlayerRosterSnapshot,
-    ) -> Result<(), String> {
-        self.alerts
-            .update_players(settings.violence_district.alerts, snapshot);
-        Ok(())
-    }
-
-    fn player_mods(&self, settings: &AppSettings) -> Option<PlayerModsSettings> {
-        let player = settings.violence_district.player;
-        let jump = match player.jump_mode {
-            ViolenceDistrictJumpMode::Power
-                if player.jump_power.is_finite()
-                    && (0.0..=1_000.0).contains(&player.jump_power) =>
-            {
-                PlayerJump::Power(player.jump_power)
-            }
-            ViolenceDistrictJumpMode::Height
-                if player.jump_height.is_finite()
-                    && (0.0..=200.0).contains(&player.jump_height) =>
-            {
-                PlayerJump::Height(player.jump_height)
-            }
-            _ => PlayerJump::Disabled,
-        };
-        Some(PlayerModsSettings {
-            walkspeed_enabled: player.walk_speed || player.no_slow || player.auto_sprint,
-            walkspeed: if player.speed.is_finite() {
-                player.speed.clamp(10.0, 150.0)
-            } else {
-                32.0
-            },
-            jump,
-            clear_stun: player.no_stun && self.player_camera.stun_allowed(),
-            fall_guard_enabled: player.no_fall_damage,
-            camera_fov_enabled: true,
-            camera_fov_degrees: if player.fov.is_finite() {
-                player.fov.clamp(50.0, 120.0)
-            } else {
-                70.0
-            },
-            ..Default::default()
-        })
-    }
-
-    fn take_notice(&mut self) -> Option<GameNotificationRequest> {
-        if let Some(token) = self.alerts.take_generator_completed() {
-            return Some(GameNotificationRequest {
-                title: "Generator completed",
-                description: "A generator reached 100% repair progress",
-                kind: GameNotificationKind::Success,
-                source_key: token.key.into(),
-                source_sequence: token.sequence,
-                observed_at_ms: token.observed_at_ms,
-            });
-        }
-        let token = self.alerts.take_survivor_downed()?;
-        Some(GameNotificationRequest {
-            title: "Survivor downed",
-            description: "A survivor entered the downed state",
-            kind: GameNotificationKind::Warning,
-            source_key: token.key.into(),
-            source_sequence: token.sequence,
-            observed_at_ms: token.observed_at_ms,
-        })
-    }
-
-    fn world_committed(
-        &mut self,
-        settings: &AppSettings,
-        snapshot: &WorldSnapshot,
-        now_ms: u64,
-    ) -> Result<(), String> {
-        self.alerts
-            .update(settings.violence_district.alerts, snapshot, now_ms);
-        self.latest_world = Some(snapshot.clone());
-        Ok(())
-    }
-
-    fn update_modifiers(
-        &mut self,
-        host: &mut dyn GameModifierHost,
-        settings: &AppSettings,
-        now: Instant,
-    ) -> Result<(), String> {
-        self.player_camera
-            .update(host, settings.violence_district.player, now)?;
-
-        let requested = settings_from_app(settings);
-        let changed = self.requested_visuals != Some(requested);
-        let refresh_due = self
-            .last_visual_attempt
-            .is_none_or(|last| now.saturating_duration_since(last) >= __VISUAL_REFRESH_INTERVAL);
-        if !changed && !refresh_due {
-            return Ok(());
-        }
-
-        self.requested_visuals = Some(requested);
-        self.last_visual_attempt = Some(now);
-        if requested == ViolenceDistrictVisualSettings::default() {
-            self.visuals.restore(host.process())?;
-            return Ok(());
-        }
-
-        self.visuals
-            .update(host.process(), host.data_model(), requested)?;
-        Ok(())
-    }
-
-    fn restore_modifiers(&mut self, host: &mut dyn GameModifierHost) -> Result<(), String> {
-        self.alerts.clear();
-        self.latest_world = None;
-        let results = [
-            self.player_camera.restore(host.process()),
-            self.visuals.restore(host.process()),
-        ];
-        self.requested_visuals = None;
-        self.last_visual_attempt = None;
-        results
-            .into_iter()
-            .find_map(Result::err)
-            .map_or(Ok(()), Err)
-    }
-
-    fn render(
-        &mut self,
-        host: &mut dyn GameFrameHost,
-        settings: &AppSettings,
-        bounds: WindowBounds,
-    ) -> Result<RenderFrame, String> {
-        let Some(source) = host.frame_source(GameProfile::ViolenceDistrict, bounds)? else {
-            return Ok(RenderFrame {
-                width: bounds.width,
-                height: bounds.height,
-                ..Default::default()
-            });
-        };
-        if source.profile != GameProfile::ViolenceDistrict
-            || source.roster_sequence == 0
-            || source.roster.sequence != source.roster_sequence
-            || source.bounds != bounds
-        {
-            return Ok(RenderFrame {
-                width: bounds.width,
-                height: bounds.height,
-                ..Default::default()
-            });
-        }
-
-        let now_ms = crate::shared::time::unix_ms();
-        let mut frame = player_esp::build_frame(
-            &source.roster,
-            source.view_projection,
-            source.bounds,
-            &settings.violence_district.visuals,
-            now_ms,
-        );
-        if let Some(world) = self.latest_world.as_ref() {
-            frame.commands.extend(world_overlay::build_commands(
-                world,
-                source.view_projection,
-                source.bounds,
-                &settings.violence_district.visuals,
-                now_ms,
-            ));
-        }
-        Ok(frame)
-    }
-
-    fn observe_world(
-        &mut self,
-        host: &mut dyn GameModifierHost,
-        now: Instant,
-    ) -> Result<Option<Vec<WorldEntityObservation>>, String> {
-        if self.world_observer.is_none() {
-            self.world_observer = Some(WorldObserver::spawn(host.clone_reader()?)?);
-        }
-        match self
-            .world_observer
-            .as_mut()
-            .and_then(|observer| observer.refresh(host, now))
-        {
-            Some(result) => result.map(Some),
-            None => Ok(None),
-        }
-    }
+    Some((velocity.x * direction_x + velocity.z * direction_z) / length)
 }
 
 #[cfg(test)]
 #[path = "violence_district/violence_district_tests.rs"]
 mod violence_district_tests;
+
+#[cfg(test)]
+#[path = "violence_district/__targeting_tests.rs"]
+mod __targeting_tests;
+
+#[cfg(test)]
+#[path = "violence_district/__attack_tests.rs"]
+mod __attack_tests;

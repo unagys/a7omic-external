@@ -1,14 +1,57 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::{Arc, OnceLock};
 
+use super::__visibility::{distance_opacity, fade_commands};
 use crate::games::esp::point_on_screen;
 use crate::process::WindowBounds;
-use crate::services::world::{WorldEntityKind, WorldEntitySnapshot, WorldSnapshot};
+use crate::services::world::{
+    PalletState, WorldEntityKind, WorldEntitySnapshot, WorldPartGeometry, WorldSnapshot,
+};
 use crate::settings::ViolenceDistrictVisualSettings;
-use crate::shared::frame::DrawCommand;
-use crate::shared::render::{parse_color, push_text_with_outline, with_alpha};
-use crate::shared::shared_math::{Mat4, world_to_screen};
+use crate::shared::frame::{DrawCommand, WorldMeshBatch, WorldMeshInstance, WorldScene};
+use crate::shared::render::{icons, parse_color, push_text_with_outline, with_alpha};
+use crate::shared::shared_math::{Mat4, Vec2, Vec3, world_to_screen};
 
-use super::alerts::snapshot_is_fresh;
+#[path = "__world_labels.rs"]
+mod labels;
+#[path = "__world_projection.rs"]
+mod projection;
+#[path = "__world_window.rs"]
+mod window;
+#[path = "__window_mesh.rs"]
+mod window_mesh;
+
+use labels::{draw_generator_label, draw_hook_marker, draw_pallet_label, generator_color};
+use projection::{
+    entity_exact_ready, geometry_bounds, mesh_model, part_intersects_view, visibility_signature,
+};
+use window::{draw_window, window_model};
+use window_mesh::window_frame_mesh;
+
+const __GEOMETRY_VIEWPORT_MARGIN: f32 = 160.0;
+const __WORLD_VIEW_MARGIN: f32 = 0.08;
+const __WINDOW_FRAME_BATCH_KEY: u64 = 0x5749_4E44_4F57_3344;
+fn snapshot_is_visible(world: &WorldSnapshot, now_ms: u64) -> bool {
+    world.fresh(now_ms)
+}
+
+pub(super) fn occlusion_ignored_parts(world: &WorldSnapshot) -> Arc<[usize]> {
+    let mut ignored = Vec::new();
+
+    for entity in world.entities.iter() {
+        if entity.occlusion_parts.is_empty() {
+            ignored.extend(entity.geometry.iter().map(|part| part.address));
+        } else {
+            ignored.extend(entity.occlusion_parts.iter().copied());
+        }
+    }
+
+    ignored.retain(|address| *address != 0);
+    ignored.sort_unstable();
+    ignored.dedup();
+    Arc::from(ignored)
+}
 
 pub(super) fn build_commands(
     world: &WorldSnapshot,
@@ -17,18 +60,89 @@ pub(super) fn build_commands(
     settings: &ViolenceDistrictVisualSettings,
     now_ms: u64,
 ) -> Vec<DrawCommand> {
-    if !snapshot_is_fresh(world, now_ms) {
+    if !snapshot_is_visible(world, now_ms) {
         return Vec::new();
     }
 
     let mut commands = Vec::new();
     for entity in world.entities.iter() {
-        let Some((label, color)) = style(entity.kind, settings) else {
+        let Some((label, color)) = style(entity, settings) else {
             continue;
         };
         if !entity_is_valid(entity) {
             continue;
         }
+        let fade = distance_opacity(
+            entity.distance,
+            settings.distance_culling,
+            settings.fade_by_distance,
+        );
+        if fade <= 0.0 {
+            continue;
+        }
+        let start = commands.len();
+        let color = with_alpha(parse_color(color), opacity(settings.esp_opacity));
+
+        if matches!(
+            entity.kind,
+            WorldEntityKind::Generator
+                | WorldEntityKind::Pallet
+                | WorldEntityKind::Window
+                | WorldEntityKind::Hook
+        ) {
+            let Some(center) = world_to_screen(
+                entity.position,
+                matrix,
+                bounds.width as f32,
+                bounds.height as f32,
+            ) else {
+                continue;
+            };
+            if center.x < -__GEOMETRY_VIEWPORT_MARGIN
+                || center.x > bounds.width as f32 + __GEOMETRY_VIEWPORT_MARGIN
+                || center.y < -__GEOMETRY_VIEWPORT_MARGIN
+                || center.y > bounds.height as f32 + __GEOMETRY_VIEWPORT_MARGIN
+            {
+                continue;
+            }
+            if entity.kind == WorldEntityKind::Window {
+                draw_window(&mut commands, entity, matrix, bounds, color);
+                fade_commands(&mut commands[start..], fade);
+                continue;
+            }
+            let Some((minimum, maximum)) = geometry_bounds(&entity.geometry, matrix, bounds) else {
+                continue;
+            };
+            match entity.kind {
+                WorldEntityKind::Generator => {
+                    draw_generator_label(&mut commands, minimum, maximum, entity, settings, color)
+                }
+                WorldEntityKind::Pallet => draw_pallet_label(
+                    &mut commands,
+                    Vec2 {
+                        x: (minimum.x + maximum.x) * 0.5,
+                        y: minimum.y,
+                    },
+                    entity,
+                    settings,
+                    color,
+                ),
+                WorldEntityKind::Hook => draw_hook_marker(
+                    &mut commands,
+                    Vec2 {
+                        x: (minimum.x + maximum.x) * 0.5,
+                        y: minimum.y,
+                    },
+                    entity,
+                    settings,
+                    color,
+                ),
+                _ => {}
+            }
+            fade_commands(&mut commands[start..], fade);
+            continue;
+        }
+
         let Some(position) = world_to_screen(
             entity.position,
             matrix,
@@ -40,41 +154,202 @@ pub(super) fn build_commands(
         if !point_on_screen(position, bounds) {
             continue;
         }
-
         let mut text = label.to_string();
+
         if settings.world_distance {
             let _ = write!(text, " · {:.0} studs", entity.distance);
-        }
-        if settings.generator_progress
-            && entity.kind == WorldEntityKind::Generator
-            && let Some(progress) = entity
-                .generator_progress
-                .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
-        {
-            let _ = write!(text, " · {:.0}%", progress * 100.0);
         }
         push_text_with_outline(
             &mut commands,
             position,
             text,
-            with_alpha(parse_color(color), opacity(settings.esp_opacity)),
+            color,
             true,
             settings.text_size,
             settings.text_outline,
         );
+        fade_commands(&mut commands[start..], fade);
     }
     commands
 }
 
-fn style(
-    kind: WorldEntityKind,
+struct BatchBuilder {
+    vertices: Arc<[crate::shared::frame::MeshVertex]>,
+    indices: Arc<[u32]>,
+    instances: Vec<WorldMeshInstance>,
+}
+
+#[derive(Default)]
+pub(super) struct SceneCache {
+    sequence: u64,
+    generation: u64,
+    visibility: Option<u64>,
+    settings: Option<ViolenceDistrictVisualSettings>,
+    batches: Arc<[WorldMeshBatch]>,
+}
+
+pub(super) fn build_scene(
+    cache: &mut SceneCache,
+    world: &WorldSnapshot,
+    matrix: Mat4,
+    depth_meshes: Arc<[crate::shared::frame::DepthMesh]>,
     settings: &ViolenceDistrictVisualSettings,
-) -> Option<(&'static str, &str)> {
-    match kind {
+    now_ms: u64,
+) -> Option<WorldScene> {
+    if !snapshot_is_visible(world, now_ms) {
+        return None;
+    }
+    let visibility = visibility_signature(world, matrix, settings);
+
+    if cache.sequence == world.sequence
+        && cache.visibility == Some(visibility)
+        && cache.settings.as_ref() == Some(settings)
+    {
+        return (!cache.batches.is_empty()).then(|| WorldScene {
+            generation: cache.generation,
+            view_projection: matrix,
+            depth_meshes,
+            batches: Arc::clone(&cache.batches),
+        });
+    }
+    let mut batches = BTreeMap::<u64, BatchBuilder>::new();
+
+    for entity in world.entities.iter() {
+        if !entity_is_valid(entity) {
+            continue;
+        }
+        let Some((_, color)) = style(entity, settings) else {
+            continue;
+        };
+        let fade = distance_opacity(
+            entity.distance,
+            settings.distance_culling,
+            settings.fade_by_distance,
+        );
+        if fade <= 0.0 {
+            continue;
+        }
+        let outline_color = with_alpha(
+            parse_color(color),
+            (f32::from(opacity(settings.esp_opacity)) * fade).round() as u8,
+        );
+
+        if entity.kind == WorldEntityKind::Window {
+            let Some(part) = entity
+                .geometry
+                .first()
+                .filter(|part| part_intersects_view(part, matrix))
+            else {
+                continue;
+            };
+            let (vertices, indices) = window_frame_mesh();
+            let batch = batches
+                .entry(__WINDOW_FRAME_BATCH_KEY)
+                .or_insert_with(|| BatchBuilder {
+                    vertices: Arc::clone(vertices),
+                    indices: Arc::clone(indices),
+                    instances: Vec::new(),
+                });
+
+            for (scale, alpha) in [(1.035, 0.14), (1.018, 0.32), (1.0, 1.0)] {
+                let Some(model) = window_model(part, scale) else {
+                    continue;
+                };
+                let mut layer_color = outline_color;
+
+                layer_color[3] = ((layer_color[3] as f32) * alpha).round() as u8;
+                batch.instances.push(WorldMeshInstance {
+                    model,
+                    fill_color: [layer_color[0], layer_color[1], layer_color[2], 0],
+                    outline_color: layer_color,
+                });
+            }
+            continue;
+        }
+        if !entity_exact_ready(entity) {
+            continue;
+        }
+        let mut outline_color = outline_color;
+        let mut fill_color = outline_color;
+        fill_color[3] = if entity.kind == WorldEntityKind::Hook {
+            0
+        } else {
+            ((fill_color[3] as f32) * 0.18).round() as u8
+        };
+        if entity.kind == WorldEntityKind::Generator {
+            outline_color = generator_color(outline_color);
+            fill_color = outline_color;
+            fill_color[3] = (f32::from(outline_color[3]) * 0.08).round() as u8;
+            outline_color[3] = (f32::from(outline_color[3]) * 0.72).round() as u8;
+        }
+
+        for part in entity.geometry.iter() {
+            if !part_intersects_view(part, matrix) {
+                continue;
+            }
+            let Some(mesh) = part.mesh.as_ref() else {
+                continue;
+            };
+            let Some(model) = mesh_model(part, mesh.center, mesh.extent) else {
+                continue;
+            };
+            if mesh.render_vertices.len() < 3 || mesh.render_indices.len() < 3 {
+                continue;
+            }
+            let key = part.mesh_id.unwrap_or_else(|| {
+                let pointer = Arc::as_ptr(mesh) as usize as u64;
+
+                pointer ^ (mesh.render_vertices.len() as u64).rotate_left(23)
+            });
+            let batch = batches.entry(key).or_insert_with(|| BatchBuilder {
+                vertices: Arc::clone(&mesh.render_vertices),
+                indices: Arc::clone(&mesh.render_indices),
+                instances: Vec::new(),
+            });
+
+            batch.instances.push(WorldMeshInstance {
+                model,
+                fill_color,
+                outline_color,
+            });
+        }
+    }
+    cache.sequence = world.sequence;
+    cache.generation = cache.generation.wrapping_add(1).max(1);
+    cache.visibility = Some(visibility);
+    cache.settings = Some(settings.clone());
+    cache.batches = Arc::from(
+        batches
+            .into_iter()
+            .map(|(key, batch)| WorldMeshBatch {
+                key,
+                vertices: batch.vertices,
+                indices: batch.indices,
+                instances: Arc::from(batch.instances),
+            })
+            .collect::<Vec<_>>(),
+    );
+    (!cache.batches.is_empty()).then(|| WorldScene {
+        generation: cache.generation,
+        view_projection: matrix,
+        depth_meshes,
+        batches: Arc::clone(&cache.batches),
+    })
+}
+
+fn style<'a>(
+    entity: &WorldEntitySnapshot,
+    settings: &'a ViolenceDistrictVisualSettings,
+) -> Option<(&'static str, &'a str)> {
+    match entity.kind {
         WorldEntityKind::Generator if settings.generators => {
             Some(("Generator", &settings.generator_color))
         }
-        WorldEntityKind::Pallet if settings.pallets => Some(("Pallet", &settings.pallet_color)),
+        WorldEntityKind::Pallet if settings.pallets => match entity.pallet_state {
+            Some(PalletState::Available) => Some(("Pallet", &settings.pallet_color)),
+            Some(PalletState::Dropped) => Some(("Pallet", "#E66B61")),
+            None => None,
+        },
         WorldEntityKind::Window if settings.windows => Some(("Window", &settings.window_color)),
         WorldEntityKind::ExitGate if settings.exit_gates => {
             Some(("Exit Gate", &settings.exit_gate_color))
@@ -98,3 +373,7 @@ fn entity_is_valid(entity: &WorldEntitySnapshot) -> bool {
 fn opacity(value: f32) -> u8 {
     (value.clamp(0.0, 100.0) * 2.55).round() as u8
 }
+
+#[cfg(test)]
+#[path = "__world_exact_geometry_tests.rs"]
+mod exact_geometry_tests;

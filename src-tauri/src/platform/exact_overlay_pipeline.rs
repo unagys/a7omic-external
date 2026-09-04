@@ -12,6 +12,11 @@ pub(super) struct PipelineState {
     pub(super) empty_bind_group: wgpu::BindGroup,
     pub(super) depth: wgpu::RenderPipeline,
     pub(super) target_occluded: wgpu::RenderPipeline,
+    pub(super) target_outline: wgpu::RenderPipeline,
+    pub(super) target_cutout: wgpu::RenderPipeline,
+    pub(super) silhouette_depth: wgpu::RenderPipeline,
+    pub(super) silhouette_fill: wgpu::RenderPipeline,
+    pub(super) world_depth_layout: wgpu::BindGroupLayout,
 }
 
 pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> PipelineState {
@@ -80,7 +85,7 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
             }],
         },
         fragment: None,
-        primitive: primitive_state(),
+        primitive: primitive_state(wgpu::Face::Back),
         depth_stencil: Some(depth_state(wgpu::CompareFunction::LessEqual, true)),
         multisample: Default::default(),
         multiview: None,
@@ -92,7 +97,60 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         &shader,
         &target_pipeline_layout,
         wgpu::CompareFunction::Greater,
+        wgpu::Face::Back,
+        wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+        false, Some("fs_skin"),
         "a7omic exact occluded target pipeline",
+    );
+    let target_outline = target_pipeline(
+        device,
+        color_format,
+        &shader,
+        &target_pipeline_layout,
+        wgpu::CompareFunction::Always,
+        wgpu::Face::Back,
+        wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+        false, Some("fs_skin"),
+        "a7omic exact silhouette outline pipeline",
+    );
+    let target_cutout = target_pipeline(
+        device,
+        color_format,
+        &shader,
+        &target_pipeline_layout,
+        wgpu::CompareFunction::Always,
+        wgpu::Face::Back,
+        wgpu::BlendState::REPLACE,
+        false, Some("fs_skin"),
+        "a7omic exact silhouette cutout pipeline",
+    );
+    let world_depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("a7omic silhouette world depth layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    });
+    let silhouette_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("a7omic silhouette fill layout"),
+        bind_group_layouts: &[&empty_layout, &target_layout, &world_depth_layout],
+        push_constant_ranges: &[],
+    });
+    let silhouette_depth = target_pipeline(
+        device, color_format, &shader, &target_pipeline_layout,
+        wgpu::CompareFunction::LessEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
+        true, None, "a7omic silhouette front depth",
+    );
+    let silhouette_fill = target_pipeline(
+        device, color_format, &shader, &silhouette_layout,
+        wgpu::CompareFunction::LessEqual, wgpu::Face::Back, wgpu::BlendState::REPLACE,
+        false, Some("fs_silhouette"), "a7omic silhouette occluded fill",
     );
 
     PipelineState {
@@ -101,17 +159,32 @@ pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -
         empty_bind_group,
         depth,
         target_occluded,
+        target_outline,
+        target_cutout,
+        silhouette_depth,
+        silhouette_fill,
+        world_depth_layout,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn target_pipeline(
     device: &wgpu::Device,
     color_format: wgpu::TextureFormat,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     compare: wgpu::CompareFunction,
+    cull_mode: wgpu::Face,
+    blend: wgpu::BlendState,
+    write_depth: bool,
+    fragment: Option<&str>,
     label: &str,
 ) -> wgpu::RenderPipeline {
+    let color_targets = [Some(wgpu::ColorTargetState {
+        format: color_format,
+        blend: Some(blend),
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -146,18 +219,14 @@ fn target_pipeline(
                 ],
             }],
         },
-        fragment: Some(wgpu::FragmentState {
+        fragment: fragment.map(|entry| wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_skin"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &color_targets,
         }),
-        primitive: primitive_state(),
-        depth_stencil: Some(depth_state(compare, false)),
+        primitive: primitive_state(cull_mode),
+        depth_stencil: Some(depth_state(compare, write_depth)),
         multisample: Default::default(),
         multiview: None,
         cache: None,
@@ -177,12 +246,12 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
     }
 }
 
-fn primitive_state() -> wgpu::PrimitiveState {
+fn primitive_state(cull_mode: wgpu::Face) -> wgpu::PrimitiveState {
     wgpu::PrimitiveState {
         topology: wgpu::PrimitiveTopology::TriangleList,
         strip_index_format: None,
         front_face: wgpu::FrontFace::Ccw,
-        cull_mode: Some(wgpu::Face::Back),
+        cull_mode: Some(cull_mode),
         unclipped_depth: false,
         polygon_mode: wgpu::PolygonMode::Fill,
         conservative: false,

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
+  __SettingsButton as __Button,
   __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
   __SettingsSelect as __Select,
@@ -115,11 +116,14 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
   const __state                   = __snapshot.state as world_app_state | null;
   const [controls, set_controls]  = useState<world_controls>(__defaults);
   const [notice_hidden, set_notice_hidden] = useState(false);
-  const __available               = __mode === "template" || (
+  const __settings_ready          = __mode === "template" || Boolean(store && __state?.settings.universal && !__snapshot.loading);
+  const __available               = __settings_ready && (__mode === "template" || (
     __state?.connection === "attached"
     && __state.selected_game === "universal"
     && __state.profile_status === "active"
-  );
+  ));
+  const __can_disable             = __mode !== "template" && __settings_ready && __state?.profile_status === "error"
+    && (controls.fov_enabled || controls.time.enabled || controls.brightness.enabled || controls.ambient.enabled || controls.fog.enabled);
 
   useEffect(() => {
 
@@ -135,6 +139,12 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
     });
 
   }, [__snapshot.revision, __snapshot.state]);
+
+  useEffect(() => () => {
+
+    void store?.flush_slider();
+
+  }, [store]);
 
   function save(patch: settings_patch, next: Partial<world_controls>, delayed = false) {
 
@@ -156,6 +166,29 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
   function save_fov(patch: Record<string, unknown>, next: Partial<world_controls>, delayed = false) {
 
     save({ universal: { player_mods: { camera_fov: patch } } }, next, delayed);
+
+  }
+
+  function disable_world() {
+
+    if (!__can_disable || !store) return;
+    void store.update({
+
+      universal: {
+
+        player_mods: { camera_fov: { binding: { enabled: false } } },
+        world: {
+
+          ambient: { enabled: false },
+          brightness: { enabled: false },
+          fog: { enabled: false },
+          time: { enabled: false },
+
+        },
+
+      },
+
+    });
 
   }
 
@@ -184,6 +217,11 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
 
     <div className="flex min-w-0 flex-col gap-6" data-layout="grouped-rows" data-universal-page="world">
       {__notice_description && !notice_hidden ? <__Notice description={__notice_description} on_close={() => set_notice_hidden(true)} title={__notice_title} tone="warning" /> : null}
+      {__can_disable && <__Card>
+        <__Row description="Turn off saved camera and lighting overrides before starting Universal again." label="Saved overrides">
+          <__Button disabled={__snapshot.save_state === "saving"} label="Disable world controls" on_click={disable_world} />
+        </__Row>
+      </__Card>}
       <fieldset aria-label="Universal world controls" className="contents" disabled={!__available}>
         <__SettingsGroup label="Camera">
           <__Card>

@@ -41,11 +41,11 @@ pub(super) fn paint(
                 let stroke_offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
                 for &(offset_x, offset_y) in &stroke_offsets {
                     let mut x = start.x;
-                    for galley in &galleys {
+                    for (segment, galley) in segments.iter().zip(&galleys) {
                         painter.galley_with_override_text_color(
                             Pos2::new(x + offset_x, start.y + offset_y),
                             galley.clone(),
-                            Color32::BLACK,
+                            color32([0, 0, 0, segment.color[3]]),
                         );
                         x += galley.size().x;
                     }
@@ -130,6 +130,7 @@ pub(super) fn paint(
         DrawCommand::AvatarCircle {
             center,
             radius,
+            alpha,
             image,
             fallback_color,
         } => {
@@ -138,18 +139,18 @@ pub(super) fn paint(
                 .and_then(|image| avatars.get(&image.key))
                 .map(TextureHandle::id);
             if let Some(texture) = texture {
-                paint_avatar(painter, *center, *radius, texture);
+                paint_avatar(painter, *center, *radius, texture, *alpha);
             } else {
                 painter.circle_filled(pos(*center), *radius, color32(*fallback_color));
             }
         }
-        DrawCommand::TextureRect { min, max, image } => {
+        DrawCommand::TextureRect { min, max, image, alpha } => {
             if let Some(texture) = avatars.get(&image.key).map(TextureHandle::id) {
                 painter.image(
                     texture,
                     Rect::from_two_pos(pos(*min), pos(*max)),
                     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
+                    color32([255, 255, 255, *alpha]),
                 );
             }
         }
@@ -194,13 +195,14 @@ fn paint_avatar(
     center: crate::shared::shared_math::Vec2,
     radius: f32,
     texture: egui::TextureId,
+    alpha: u8,
 ) {
     const SEGMENTS: u32 = 24;
     let mut mesh = egui::Mesh::with_texture(texture);
     mesh.vertices.push(egui::epaint::Vertex {
         pos: pos(center),
         uv: Pos2::new(0.5, 0.5),
-        color: Color32::WHITE,
+        color: color32([255, 255, 255, alpha]),
     });
     for index in 0..=SEGMENTS {
         let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
@@ -209,7 +211,7 @@ fn paint_avatar(
         mesh.vertices.push(egui::epaint::Vertex {
             pos: Pos2::new(center.x + x * radius, center.y + y * radius),
             uv: Pos2::new((x + 1.0) * 0.5, (y + 1.0) * 0.5),
-            color: Color32::WHITE,
+            color: color32([255, 255, 255, alpha]),
         });
     }
     for index in 0..SEGMENTS {
@@ -223,7 +225,7 @@ fn pos(value: crate::shared::shared_math::Vec2) -> Pos2 {
 }
 
 fn color32(color: [u8; 4]) -> Color32 {
-    Color32::from_rgba_premultiplied(color[0], color[1], color[2], color[3])
+    Color32::from_rgba_unmultiplied(color[0], color[1], color[2], color[3])
 }
 
 #[cfg(test)]
@@ -231,7 +233,18 @@ mod tests {
     use super::preferred_present_mode;
 
     #[test]
-    fn overlay_prefers_immediate_present_without_fifo_backpressure() {
+    fn shared_straight_alpha_colors_are_premultiplied_before_painting() {
+
+        assert_eq!(super::color32([255, 255, 255, 0]), egui::Color32::TRANSPARENT);
+        assert_eq!(super::color32([47, 212, 177, 255]), egui::Color32::from_rgb(47, 212, 177));
+        let faded = super::color32([255, 255, 255, 128]);
+        assert_eq!(faded.a(), 128);
+        assert!(faded.r() < 255 && faded.g() < 255 && faded.b() < 255);
+
+    }
+
+    #[test]
+    fn overlay_prefers_mailbox_present_without_fifo_backpressure() {
         let available = [
             wgpu::PresentMode::Fifo,
             wgpu::PresentMode::Immediate,
@@ -240,7 +253,7 @@ mod tests {
 
         assert_eq!(
             preferred_present_mode(&available),
-            wgpu::PresentMode::Immediate
+            wgpu::PresentMode::Mailbox
         );
     }
 

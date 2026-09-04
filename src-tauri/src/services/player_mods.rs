@@ -20,6 +20,6 @@ mod player_mods_types;
 mod static_mods;
 
 #[cfg(test)]
-use player_mods_engine::mod_demand;
+use player_mods_engine::{is_noclip_part, mod_demand};
 use player_mods_math::*;
 pub(crate) use player_mods_types::*;

@@ -53,12 +53,32 @@ pub struct StreamproofStatus {
     pub overlay: AffinityStatus,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupStatus {
+    #[default]
+    Idle,
+    Pending,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct CleanupReceiptDto {
+    pub sequence: u64,
+    pub reason: String,
+    pub status: CleanupStatus,
+    pub pending: Vec<String>,
+    pub errors: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AppStateDto {
     pub state_epoch: String,
     pub state_revision: u64,
     pub connection: ConnectionStatus,
     pub target_pid: Option<u32>,
+    pub target_generation: Option<String>,
     pub target_version: Option<String>,
     pub target_path: Option<String>,
     pub target_identity_verified: bool,
@@ -67,6 +87,9 @@ pub struct AppStateDto {
     pub selected_game: Option<GameProfile>,
     pub profile_status: ProfileStatus,
     pub profile_error: Option<String>,
+    pub profile_note: Option<String>,
+    pub panic_stopped: bool,
+    pub cleanup_receipt: CleanupReceiptDto,
     pub menu_open: bool,
     pub error: Option<String>,
     pub notification_receipt: NotificationReceiptDto,
@@ -83,6 +106,7 @@ impl Default for AppStateDto {
             state_revision: 0,
             connection: ConnectionStatus::Searching,
             target_pid: None,
+            target_generation: None,
             target_version: None,
             target_path: None,
             target_identity_verified: false,
@@ -91,6 +115,9 @@ impl Default for AppStateDto {
             selected_game: None,
             profile_status: ProfileStatus::Idle,
             profile_error: None,
+            profile_note: None,
+            panic_stopped: false,
+            cleanup_receipt: CleanupReceiptDto::default(),
             menu_open: false,
             error: None,
             notification_receipt: NotificationReceiptDto::default(),
@@ -106,6 +133,8 @@ impl Default for AppStateDto {
 pub struct SharedState {
     inner: Arc<RwLock<AppStateDto>>,
     cancelled: Arc<AtomicBool>,
+    input_captured: Arc<AtomicBool>,
+    game_input_captured: Arc<AtomicBool>,
 }
 
 impl Default for SharedState {
@@ -143,6 +172,8 @@ impl SharedState {
         Self {
             inner: Arc::new(RwLock::new(state)),
             cancelled: Arc::new(AtomicBool::new(false)),
+            input_captured: Arc::new(AtomicBool::new(false)),
+            game_input_captured: Arc::new(AtomicBool::new(true)),
         }
     }
 
@@ -218,6 +249,22 @@ impl SharedState {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_input_captured(&self, captured: bool) {
+        self.input_captured.store(captured, Ordering::Release);
+    }
+
+    pub(crate) fn input_captured(&self) -> bool {
+        self.input_captured.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_game_input_captured(&self, captured: bool) {
+        self.game_input_captured.store(captured, Ordering::Release);
+    }
+
+    pub(crate) fn game_input_captured(&self) -> bool {
+        self.game_input_captured.load(Ordering::Acquire)
     }
 }
 

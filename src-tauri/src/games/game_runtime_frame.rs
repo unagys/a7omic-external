@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use crate::process::WindowBounds;
-use crate::services::players::PlayerRosterSnapshot;
+use crate::services::players::{PlayerRosterSnapshot, PlayerSnapshot};
 use crate::shared::shared_math::Mat4;
 use crate::state::GameProfile;
 
@@ -8,6 +10,7 @@ pub(crate) struct GameFrameSource {
     pub(crate) profile: GameProfile,
     pub(crate) roster_sequence: u64,
     pub(crate) roster: PlayerRosterSnapshot,
+    pub(crate) local_player: Option<Arc<PlayerSnapshot>>,
     pub(crate) view_projection: Mat4,
     pub(crate) bounds: WindowBounds,
 }

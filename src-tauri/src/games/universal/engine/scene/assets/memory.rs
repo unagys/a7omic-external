@@ -1,153 +1,7 @@
 use super::*;
 
-pub(super) fn content_node(process: &TargetProcess, character: usize, id: u64) -> Option<usize> {
-    let mut root = Instance::new(process, character);
-    for _ in 0..64 {
-        let Some(parent) = root.parent().ok()? else {
-            break;
-        };
-        root = parent;
-    }
-    let provider = root.find_class("ContentProvider").ok()??;
-    let (_, head, count) = (0..=0x800)
-        .step_by(8)
-        .find_map(|offset| content_map(process, provider.address + offset))?;
-    let mut node = process.read::<usize>(head).ok()?;
-    for _ in 0..count.min(100_000) {
-        if node == 0 || node == head {
-            break;
-        }
-        let key = read_string(process, node + offsets::mesh_content_provider::ASSET_ID)
-            .unwrap_or_default();
-        if asset_id(&key) == Some(id) || key == id.to_string() {
-            return Some(node);
-        }
-        node = process.read::<usize>(node).ok()?;
-    }
-    None
-}
-
-pub(super) fn content_map(
-    process: &TargetProcess,
-    address: usize,
-) -> Option<(usize, usize, usize)> {
-    let head = process.read::<usize>(address).ok()?;
-    let count = process.read::<usize>(address + 0x8).ok()?;
-    let start = process.read::<usize>(address + 0x10).ok()?;
-    let end = process.read::<usize>(address + 0x18).ok()?;
-    let capacity = process.read::<usize>(address + 0x20).ok()?;
-    let mask = process.read::<usize>(address + 0x28).ok()?;
-    let buckets = process.read::<usize>(address + 0x30).ok()?;
-    let span = end.checked_sub(start)?;
-    (heap_address(head)
-        && count > 0
-        && count < 1_000_000
-        && heap_address(start)
-        && capacity >= end
-        && span == buckets.checked_mul(16)?
-        && buckets >= 8
-        && buckets.is_power_of_two()
-        && mask + 1 == buckets)
-        .then_some((address, head, count))
-}
-
-pub(super) fn cache_mesh_data(process: &TargetProcess, root: usize, id: u64) -> Option<usize> {
-    let region = process.private_region(root)?;
-    let slab_start = root & !0xffff;
-    let slab_end = slab_start.checked_add(0x10000)?;
-    if root < region.base || root >= region.base.checked_add(region.size)? {
-        return None;
-    }
-    let mut queue = VecDeque::from([root]);
-    let mut seen = HashSet::new();
-    while let Some(node) = queue.pop_front() {
-        if seen.len() >= 512 || !seen.insert(node) {
-            continue;
-        }
-        let mut words = [0_usize; 104];
-        if process
-            .read_bytes(node, bytemuck::cast_slice_mut(&mut words))
-            .is_err()
-        {
-            continue;
-        }
-        for value in words {
-            if value >= slab_start && value < slab_end && value % 8 == 0 {
-                queue.push_back(value);
-                continue;
-            }
-            if heap_address(value)
-                && process.read::<usize>(value + 0x28).ok() == Some(15)
-                && let Some(mesh_data) = record_mesh_data(process, value, id)
-            {
-                return Some(mesh_data);
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn find_bytes(data: &[u8], pattern: &[u8]) -> Vec<usize> {
-    data.windows(pattern.len())
-        .enumerate()
-        .filter_map(|(index, value)| (value == pattern).then_some(index))
-        .collect()
-}
-
 pub(super) fn heap_address(address: usize) -> bool {
     address >= 0x1_0000_0000 && address < 0x0000_8000_0000_0000 && address % 8 == 0
-}
-
-pub(super) fn record_mesh_data(process: &TargetProcess, record: usize, id: u64) -> Option<usize> {
-    let content = process.read::<usize>(record).ok()?;
-    let mut url = [0_u8; 128];
-    process.read_bytes(content, &mut url).ok()?;
-    let needle = id.to_string();
-    if !find_bytes(&url, needle.as_bytes())
-        .into_iter()
-        .any(|index| {
-            index >= 3
-                && url.get(index - 3..index) == Some(b"id=")
-                && url
-                    .get(index + needle.len())
-                    .is_none_or(|byte| !byte.is_ascii_digit())
-        })
-    {
-        return None;
-    }
-    let cached_item = process.read::<usize>(record + 0x38).ok()?;
-    let cached_ref = process.read::<usize>(record + 0x40).ok()?;
-    if cached_item != cached_ref.checked_add(0x18)?
-        || !rtti_name(process, cached_ref)?.contains("CachedItem@CacheableContentProvider")
-    {
-        return None;
-    }
-    let mesh_data = process.read::<usize>(cached_ref + 0x40).ok()?;
-    let mesh_ref = process.read::<usize>(cached_ref + 0x48).ok()?;
-    (mesh_data == mesh_ref.checked_add(0x18)?
-        && rtti_name(process, mesh_ref)?.contains("FileMeshData"))
-    .then_some(mesh_data)
-}
-
-pub(super) fn rtti_name(process: &TargetProcess, object: usize) -> Option<String> {
-    let table = process.read::<usize>(object).ok()?;
-    if table < process.module_base
-        || table >= process.module_base.checked_add(process.module_size)?
-    {
-        return None;
-    }
-    let locator = process.read::<usize>(table.checked_sub(8)?).ok()?;
-    if process.read::<u32>(locator).ok()? != 1 {
-        return None;
-    }
-    let type_rva = process.read::<u32>(locator + 0xc).ok()? as usize;
-    let self_rva = process.read::<u32>(locator + 0x14).ok()? as usize;
-    let image = locator.checked_sub(self_rva)?;
-    let address = image.checked_add(type_rva)?.checked_add(0x10)?;
-    let mut bytes = [0_u8; 192];
-    process.read_bytes(address, &mut bytes).ok()?;
-    let end = bytes.iter().position(|byte| *byte == 0)?;
-    std::str::from_utf8(&bytes[..end]).ok().map(str::to_string)
 }
 
 pub(super) fn read_file_mesh(
@@ -170,6 +24,16 @@ pub(super) fn read_file_mesh(
     process
         .read_bytes(face_start, &mut face_bytes)
         .map_err(|error| error.to_string())?;
+    for (offset, expected) in [
+        (0x00, vertex_start), (0x08, vertex_end), (0x10, vertex_capacity),
+        (0x30, face_start), (0x38, face_end), (0x40, face_capacity),
+    ] {
+        let address = mesh_data.checked_add(offset)
+            .ok_or_else(|| "memory mesh address overflowed".to_string())?;
+        if read_usize(process, address)? != expected {
+            return Err("memory mesh spans changed during the read".into());
+        }
+    }
     let vertices = vertex_bytes
         .chunks_exact(40)
         .map(|row| {

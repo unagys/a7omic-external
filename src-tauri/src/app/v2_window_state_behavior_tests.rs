@@ -132,21 +132,140 @@ fn insert_toggles_the_v2_shell_once_per_press() {
     let mut key_was_down = false;
 
     assert_eq!(
-        next_v2_shell_state(true, true, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            true,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         Some(false)
     );
     assert_eq!(
-        next_v2_shell_state(false, true, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         None
     );
     assert_eq!(
-        next_v2_shell_state(false, false, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            false,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         None
     );
     assert_eq!(
-        next_v2_shell_state(false, false, true, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            false,
+            true,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         Some(true)
     );
+}
+
+#[test]
+fn menu_press_while_input_is_captured_is_consumed() {
+    let mut key_was_down = false;
+
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            false,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            false,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        Some(true)
+    );
+}
+
+#[test]
+fn hold_menu_opens_on_a_fresh_press_and_closes_on_release() {
+
+    let mut key_was_down = false;
+
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Hold,
+            true,
+            &mut key_was_down,
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            true,
+            true,
+            false,
+            FeatureMode::Hold,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            true,
+            false,
+            false,
+            FeatureMode::Hold,
+            false,
+            &mut key_was_down,
+        ),
+        Some(false)
+    );
+
 }
 
 #[test]

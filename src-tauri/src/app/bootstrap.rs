@@ -1,5 +1,7 @@
 use tauri::webview::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
+use windows::Win32::Foundation::COLORREF;
+use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
 
 use super::bootstrap_health::BootstrapHealth;
 use super::commands::*;
@@ -34,6 +36,12 @@ pub(crate) fn run() {
         .manage(bootstrap_health)
         .manage(notification_queue.clone())
         .manage(v2_dock_state.clone())
+        .on_page_load(|webview, _| {
+            let app = webview.app_handle();
+            if let Some(state) = app.try_state::<SharedState>() {
+                apply_streamproof(app, state.inner());
+            }
+        })
         .setup(move |app| {
             let notification_width = 275.0;
             let notification_height = 62.0;
@@ -72,13 +80,12 @@ pub(crate) fn run() {
                 .map_err(|error| format!("notification cursor setup failed: {error}"))?;
             let notification_affinity = crate::platform::streamproof::apply(&notifications, true);
             if !notification_affinity.applied {
-                return Err(format!(
+                eprintln!(
                     "notification capture exclusion failed: {}",
                     notification_affinity
                         .error
                         .unwrap_or_else(|| "Windows rejected the display affinity".to_string())
-                )
-                .into());
+                );
             }
             #[cfg(debug_assertions)]
             start_notification_test_server(app.handle().clone(), notification_queue.clone());
@@ -95,10 +102,15 @@ pub(crate) fn run() {
             overlay
                 .set_ignore_cursor_events(true)
                 .map_err(|error| format!("overlay cursor setup failed: {error}"))?;
+            unsafe { SetLayeredWindowAttributes(overlay.hwnd()?, COLORREF(0), 255, LWA_ALPHA) }
+                .map_err(|error| format!("overlay layered window setup failed: {error}"))?;
             let menu = app.get_webview_window("main");
             let v2_dock = menu.as_ref().is_some_and(is_v2_dock);
             apply_streamproof(app.handle(), &state);
             apply_stealth(&state);
+            if let Err(error) = crate::platform::raw_input::install() {
+                eprintln!("raw input unavailable: {error}");
+            }
             if v2_dock && let Some(menu) = menu {
                 menu.set_ignore_cursor_events(true)
                     .map_err(|error| format!("v2 cursor setup failed: {error}"))?;
@@ -142,6 +154,10 @@ pub(crate) fn run() {
             select_game_profile,
             rescan_game,
             eject_game,
+            panic_stop,
+            set_macro_action,
+            set_freecam_teleport,
+            set_input_capture,
             list_configs,
             save_config,
             preview_config,
@@ -170,8 +186,14 @@ pub(crate) fn run() {
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.update(|current| current.menu_open = false);
                 }
-                let _ = window.set_ignore_cursor_events(true);
-                let _ = window.hide();
+                if window
+                    .app_handle()
+                    .get_webview_window("main")
+                    .is_none_or(|view| !crate::app::windows::is_v2_dock(&view))
+                {
+                    let _ = window.set_ignore_cursor_events(true);
+                    let _ = window.hide();
+                }
             }
         })
         .run(tauri::generate_context!())

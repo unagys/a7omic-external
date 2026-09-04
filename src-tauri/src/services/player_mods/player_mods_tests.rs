@@ -103,4 +103,33 @@ mod tests {
 
         assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
     }
+
+    #[test]
+    fn camera_fov_keeps_the_dynamic_lane_active() {
+        let now = Instant::now();
+        let settings = PlayerModsSettings {
+            camera_fov_enabled: true,
+            ..Default::default()
+        };
+
+        let demand = mod_demand(
+            &settings,
+            &settings,
+            Some(now),
+            now + Duration::from_millis(2),
+        );
+
+        assert!(demand.dynamic);
+        assert!(!demand.static_due);
+    }
+
+    #[test]
+    fn noclip_only_reads_primitive_addresses_from_base_parts() {
+        assert!(is_noclip_part("Part"));
+        assert!(is_noclip_part("MeshPart"));
+        assert!(is_noclip_part("UnionOperation"));
+        assert!(!is_noclip_part("Humanoid"));
+        assert!(!is_noclip_part("Attachment"));
+        assert!(!is_noclip_part("ParticleEmitter"));
+    }
 }

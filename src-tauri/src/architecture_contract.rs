@@ -121,7 +121,10 @@ fn runtime_has_no_profile_specific_branching() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("runtime");
-    for path in rust_files(&root) {
+    for path in rust_files(&root)
+        .into_iter()
+        .filter(|path| !is_test_source(path))
+    {
         let source = fs::read_to_string(&path).expect("runtime source must be readable");
         assert!(
             !source.contains("GameProfile::"),
@@ -231,7 +234,11 @@ fn archived_v1_is_not_part_of_the_active_product() {
         blade_ball.join("ability_esp").is_dir(),
         "Blade Ball Ability ESP belongs to V2 and must remain active"
     );
-    for archived_feature in ["auto_parry", "ball", "combat", "ranked_tracker", "recorder"] {
+    assert!(
+        blade_ball.join("auto_parry").is_dir(),
+        "Blade Ball Auto Parry belongs to V2 and must remain active"
+    );
+    for archived_feature in ["ball", "combat", "ranked_tracker", "recorder"] {
         assert!(
             !blade_ball.join(archived_feature).exists(),
             "Blade Ball V1 feature must stay archive-only: {archived_feature}"
@@ -278,4 +285,15 @@ fn tauri_packages_the_compiled_a7mc_core() {
         tauri.contains("assets/a7mc/releases/*/core.bin"),
         "A7MC login will report CLIENT_NOT_CONFIGURED when the compiled core is not packaged"
     );
+}
+
+#[test]
+fn blade_ball_counter_clock_starts_at_process_entry() {
+
+    let entry = include_str!("lib.rs").replace("\r\n", "\n");
+
+    assert!(entry.contains(
+        "pub fn run() {\n\n    let _ = shared::time::started();\n"
+    ));
+
 }

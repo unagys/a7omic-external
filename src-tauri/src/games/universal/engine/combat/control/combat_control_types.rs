@@ -8,6 +8,10 @@ pub(crate) struct CameraAccess<'a> {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct UniversalActivity {
+    pub freecam: bool,
+    pub anti_afk: bool,
+    pub auto_clicker: bool,
+    pub session_input_blocked: bool,
     pub aimbot: bool,
     pub aimbot_prediction: bool,
     pub aimbot_shake: bool,
@@ -19,6 +23,10 @@ pub struct UniversalActivity {
 
 impl UniversalActivity {
     pub(crate) fn busy(self) -> bool {
+        self.combat_busy() || self.auto_clicker || self.freecam
+    }
+
+    pub(crate) fn combat_busy(self) -> bool {
         self.aimbot || self.silent_aim || self.triggerbot
     }
 }
@@ -79,7 +87,10 @@ pub struct CombatShadowDiffDto {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct UniversalStateDto {
     pub active: bool,
+    pub session_tools: SessionToolsStateDto,
+    pub freecam: FreecamStateDto,
     pub input_allowed: bool,
+    pub input_block_reason: Option<String>,
     pub wallcheck_supported: bool,
     pub visibility_capability: VisibilityCapability,
     pub visibility_generation: u64,
@@ -137,6 +148,7 @@ pub struct UniversalStateDto {
 
 pub struct UniversalEngine {
     pub(crate) input: WindowsInput,
+    pub(crate) session_tools: SessionTools,
     pub(crate) visibility: VisibilityCache,
     pub(crate) viewport: ViewportTracker,
     pub(crate) last_viewport: Option<ViewportSample>,
@@ -144,8 +156,9 @@ pub struct UniversalEngine {
     pub(crate) targeting_v2: TargetingEngine,
     pub(crate) dispatcher_v2: CombatDispatcher,
     pub(crate) combat_frame_v2: Option<CombatFrame>,
-    pub(crate) render_players: Option<std::sync::Arc<[PlayerData]>>,
+    pub(crate) render_players: Option<(u64, std::sync::Arc<[PlayerData]>)>,
     pub(in crate::games::universal::engine) exact_scene: ExactSceneCache,
+    pub(in crate::games::universal::engine) world_depth: Option<crate::games::universal::engine::__world_depth::WorldDepth>,
     pub(in crate::games::universal::engine) aim_lock: Option<AimTargetLock>,
     pub(in crate::games::universal::engine) target_challenge: Option<TargetChallenge>,
     pub(in crate::games::universal::engine) air_state: AirState,
@@ -175,6 +188,7 @@ impl Default for UniversalEngine {
     fn default() -> Self {
         Self {
             input: WindowsInput::default(),
+            session_tools: SessionTools::default(),
             visibility: VisibilityCache::default(),
             viewport: ViewportTracker::default(),
             last_viewport: None,
@@ -184,6 +198,7 @@ impl Default for UniversalEngine {
             combat_frame_v2: None,
             render_players: None,
             exact_scene: ExactSceneCache::default(),
+            world_depth: None,
             aim_lock: None,
             target_challenge: None,
             air_state: AirState::default(),

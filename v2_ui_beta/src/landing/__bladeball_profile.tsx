@@ -13,6 +13,7 @@ import {
 } from "../components/__settings_frame";
 import { __BladeBallFeatureControl } from "./__bladeball_combat";
 import { __BladeBallBallStats } from "./__bladeball_ball_stats";
+import { __BladeBallSpam } from "./__bladeball_spam";
 import type { settings_store } from "../lib/__settings_state";
 import { useState } from "react";
 
@@ -88,27 +89,10 @@ export function __BladeBallProfile({ page, store }: { page: bladeball_profile_pa
     walk_speed: 16,
 
   });
-  const [auto_spam_enabled, set_auto_spam_enabled] = useState(false);
-  const [auto_spam_keybind, set_auto_spam_keybind] = useState("None");
-  const [auto_spam_mode, set_auto_spam_mode]       = useState("Toggle");
-  const [auto_spam_type, set_auto_spam_type]       = useState("Keyboard");
-  const [spam_threshold, set_spam_threshold]       = useState(3);
-  const [manual_spam_enabled, set_manual_spam_enabled] = useState(false);
-  const [manual_spam_keybind, set_manual_spam_keybind] = useState("None");
-  const [manual_spam_mode, set_manual_spam_mode]       = useState("Hold");
-  const [manual_spam_type, set_manual_spam_type]       = useState("Keyboard");
-  const [target_cps, set_target_cps]                   = useState(12);
-  const [auto_spam_detections, set_auto_spam_detections] = useState({
-
-    dribble: false,
-    pulse: false,
-    singularity: true,
-
-  });
   const [fastflags, set_fastflags] = useState<Record<string, boolean>>(() => Object.fromEntries(__flag_items.map((label) => [label, false])));
   const [ranked_tracker, set_ranked_tracker] = useState(false);
   const [webhook_ready, set_webhook_ready]     = useState(false);
-  const [menu_key, set_menu_key]               = useState("Insert");
+  const [menu_key, set_menu_key]               = useState(";");
   const [accent_color, set_accent_color]       = useState("#478AF7");
   const [background_dimming, set_background_dimming] = useState(true);
   const [snowfall, set_snowfall]               = useState(false);
@@ -124,56 +108,9 @@ export function __BladeBallProfile({ page, store }: { page: bladeball_profile_pa
 
   }
 
-  function update_auto_spam_detection(key: keyof typeof auto_spam_detections, value: boolean) {
+  if (page === "blade_auto_spam" || page === "blade_manual_spam") {
 
-    set_auto_spam_detections((current) => ({ ...current, [key]: value }));
-
-  }
-
-  if (page === "blade_auto_spam") {
-
-    return (
-
-      <div className="flex w-full flex-col gap-6" data-blade-ball-page="auto-spam" data-layout="grouped-rows">
-        <__SettingsGroup label="Auto Spam">
-          <__Card>
-            <__BladeBallFeatureControl description="Repeat the selected parry input when the spam threshold is reached" enabled={auto_spam_enabled} keybind={auto_spam_keybind} label="Auto Spam" mode={auto_spam_mode} on_enabled_change={set_auto_spam_enabled} on_keybind_change={set_auto_spam_keybind} on_mode_change={set_auto_spam_mode} />
-          </__Card>
-        </__SettingsGroup>
-        <__SettingsGroup label="Spam Settings">
-          <__Card>
-            <__SettingRow description="Input used by the spam worker" label="Parry Type"><__Select label="Auto Spam parry type" on_change={set_auto_spam_type} options={["Keyboard", "Mouse", "Use Ability"]} value={auto_spam_type} /></__SettingRow>
-            <__SettingRow description="Number of target events required before spamming" label="Spam Threshold"><__Slider label="Spam threshold" max={20} min={1} on_change={set_spam_threshold} suffix="" value={spam_threshold} /></__SettingRow>
-            <__SettingRow description="Skip singularity states before sending input" label="Singularity Check"><__Toggle checked={auto_spam_detections.singularity} label="Auto Spam singularity check enabled" on_change={(value) => update_auto_spam_detection("singularity", value)} /></__SettingRow>
-            <__SettingRow description="Auto Spam Dribble is unavailable until its own counter signal is proven" label="Dribble Detection"><__Toggle checked={false} disabled label="Auto Spam dribble detection enabled" on_change={() => undefined} /></__SettingRow>
-            <__SettingRow description="Recognize pulse timing before sending input" label="Pulse Detection"><__Toggle checked={auto_spam_detections.pulse} label="Auto Spam pulse detection enabled" on_change={(value) => update_auto_spam_detection("pulse", value)} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-      </div>
-
-    );
-
-  }
-
-  if (page === "blade_manual_spam") {
-
-    return (
-
-      <div className="flex w-full flex-col gap-6" data-blade-ball-page="manual-spam" data-layout="grouped-rows">
-        <__SettingsGroup label="Manual Spam">
-          <__Card>
-            <__BladeBallFeatureControl description="Repeat the selected parry input while the activation key is held" enabled={manual_spam_enabled} keybind={manual_spam_keybind} label="Manual Spam" mode={manual_spam_mode} on_enabled_change={set_manual_spam_enabled} on_keybind_change={set_manual_spam_keybind} on_mode_change={set_manual_spam_mode} />
-          </__Card>
-        </__SettingsGroup>
-        <__SettingsGroup label="Spam Settings">
-          <__Card>
-            <__SettingRow description="Input used by the manual spam worker" label="Parry Type"><__Select label="Manual Spam parry type" on_change={set_manual_spam_type} options={["Keyboard", "Mouse", "Use Ability"]} value={manual_spam_type} /></__SettingRow>
-            <__SettingRow description="Target input rate used while Manual Spam is active" label="Target CPS"><__Slider label="Target CPS" max={30} min={1} on_change={set_target_cps} suffix=" CPS" value={target_cps} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-      </div>
-
-    );
+    return <__BladeBallSpam manual={page === "blade_manual_spam"} store={store} />;
 
   }
 

@@ -13,7 +13,12 @@ pub enum ViolenceDistrictBoxMode {
 pub struct ViolenceDistrictVisualSettings {
     pub esp: bool,
     pub survivor_esp: bool,
+    pub survivor_avatar: bool,
+    pub survivor_display_name: bool,
     pub killer_esp: bool,
+    pub killer_avatar: bool,
+    pub killer_display_name: bool,
+    pub facing_direction: bool,
     pub box_enabled: bool,
     pub box_mode: ViolenceDistrictBoxMode,
     pub name: bool,
@@ -25,6 +30,8 @@ pub struct ViolenceDistrictVisualSettings {
     pub role: bool,
     pub downed_indicator: bool,
     pub player_max_distance: f32,
+    pub distance_culling: f32,
+    pub fade_by_distance: bool,
     pub survivor_color: String,
     pub downed_survivor_color: String,
     pub killer_color: String,
@@ -56,20 +63,27 @@ impl Default for ViolenceDistrictVisualSettings {
     fn default() -> Self {
         Self {
             esp: false,
-            survivor_esp: false,
-            killer_esp: false,
+            survivor_esp: true,
+            survivor_avatar: true,
+            survivor_display_name: true,
+            killer_esp: true,
+            killer_avatar: true,
+            killer_display_name: true,
+            facing_direction: true,
             box_enabled: false,
             box_mode: ViolenceDistrictBoxMode::Full,
-            name: false,
-            player_distance: false,
-            health_bar: false,
+            name: true,
+            player_distance: true,
+            health_bar: true,
             skeleton: false,
             skeleton_thickness: 1.5,
             tracer: false,
             role: false,
             downed_indicator: false,
             player_max_distance: 1_000.0,
-            survivor_color: "#57C786".to_string(),
+            distance_culling: 1_500.0,
+            fade_by_distance: false,
+            survivor_color: "#55E6EA".to_string(),
             downed_survivor_color: "#E5AC55".to_string(),
             killer_color: "#E66B61".to_string(),
             box_thickness: 1.5,
@@ -85,11 +99,11 @@ impl Default for ViolenceDistrictVisualSettings {
             hatch: false,
             world_distance: false,
             generator_progress: false,
-            generator_color: "#E5AC55".to_string(),
-            pallet_color: "#35D7B3".to_string(),
-            window_color: "#F2F2F2".to_string(),
+            generator_color: "#478AF7".to_string(),
+            pallet_color: "#57C786".to_string(),
+            window_color: "#35D4FF".to_string(),
             exit_gate_color: "#478AF7".to_string(),
-            hook_color: "#E66B61".to_string(),
+            hook_color: "#9867E8".to_string(),
             hatch_color: "#A77BFF".to_string(),
             full_bright: false,
             no_fog: false,
@@ -98,11 +112,30 @@ impl Default for ViolenceDistrictVisualSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictAlertSettings {
+    pub exit_gates_powered: bool,
+    pub killer_nearby: bool,
+    pub killer_nearby_range: f32,
+    pub killer_nearby_rearm_range: f32,
     pub generator_completed: bool,
     pub survivor_downed: bool,
+}
+
+impl Default for ViolenceDistrictAlertSettings {
+    fn default() -> Self {
+
+        Self {
+            exit_gates_powered: false,
+            killer_nearby: false,
+            killer_nearby_range: 50.0,
+            killer_nearby_rearm_range: 60.0,
+            generator_completed: false,
+            survivor_downed: false,
+        }
+
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -145,6 +178,7 @@ pub struct ViolenceDistrictPlayerSettings {
     pub no_stun: bool,
     pub no_fall_damage: bool,
     pub auto_wiggle: bool,
+    pub fov_override: bool,
     pub fov: f32,
     pub no_camera_shake: bool,
     pub third_person: bool,
@@ -163,9 +197,83 @@ impl Default for ViolenceDistrictPlayerSettings {
             no_stun: false,
             no_fall_damage: false,
             auto_wiggle: false,
+            fov_override: false,
             fov: 70.0,
             no_camera_shake: false,
             third_person: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictParryMode {
+    Legit,
+    #[default]
+    Normal,
+    Aggressive,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictTargetMode {
+    #[default]
+    Nearest,
+    ClosestToCrosshair,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ViolenceDistrictCombatSettings {
+    pub lunge_assist: bool,
+    pub lunge_distance: f32,
+    pub auto_carry: bool,
+    pub auto_hook: bool,
+    pub auto_attack: bool,
+    pub attack_range: f32,
+    pub attack_range_indicator: bool,
+    pub attack_interval_ms: u16,
+    pub auto_parry: bool,
+    pub parry_mode: ViolenceDistrictParryMode,
+    pub parry_distance: f32,
+    pub reaction_delay_ms: u16,
+    pub require_facing: bool,
+    pub prediction: bool,
+    pub prediction_strength: f32,
+    pub parry_cooldown_ms: u16,
+    pub parry_key: u16,
+    pub target_mode: ViolenceDistrictTargetMode,
+    pub target_max_distance: f32,
+    pub target_fov: f32,
+    pub ignore_downed: bool,
+    pub target_indicator: bool,
+}
+
+impl Default for ViolenceDistrictCombatSettings {
+    fn default() -> Self {
+        Self {
+            lunge_assist: false,
+            lunge_distance: 18.0,
+            auto_carry: false,
+            auto_hook: false,
+            auto_attack: false,
+            attack_range: 12.0,
+            attack_range_indicator: false,
+            attack_interval_ms: 2_000,
+            auto_parry: false,
+            parry_mode: ViolenceDistrictParryMode::Normal,
+            parry_distance: 18.0,
+            reaction_delay_ms: 40,
+            require_facing: true,
+            prediction: true,
+            prediction_strength: 65.0,
+            parry_cooldown_ms: 650,
+            parry_key: 0x02,
+            target_mode: ViolenceDistrictTargetMode::Nearest,
+            target_max_distance: 150.0,
+            target_fov: 120.0,
+            ignore_downed: true,
+            target_indicator: false,
         }
     }
 }
@@ -221,104 +329,14 @@ impl Default for ViolenceDistrictWorldSettings {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictSettings {
+    pub bindings: ViolenceDistrictBindings,
     pub alerts: ViolenceDistrictAlertSettings,
+    pub combat: ViolenceDistrictCombatSettings,
     pub player: ViolenceDistrictPlayerSettings,
     pub visuals: ViolenceDistrictVisualSettings,
     pub world: ViolenceDistrictWorldSettings,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-pub struct ViolenceDistrictAlertPatch {
-    pub generator_completed: Option<bool>,
-    pub survivor_downed: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct ViolenceDistrictVisualPatch {
-    pub esp: Option<bool>,
-    pub survivor_esp: Option<bool>,
-    pub killer_esp: Option<bool>,
-    pub box_enabled: Option<bool>,
-    pub box_mode: Option<ViolenceDistrictBoxMode>,
-    pub name: Option<bool>,
-    pub player_distance: Option<bool>,
-    pub health_bar: Option<bool>,
-    pub skeleton: Option<bool>,
-    pub skeleton_thickness: Option<f32>,
-    pub tracer: Option<bool>,
-    pub role: Option<bool>,
-    pub downed_indicator: Option<bool>,
-    pub player_max_distance: Option<f32>,
-    pub survivor_color: Option<String>,
-    pub downed_survivor_color: Option<String>,
-    pub killer_color: Option<String>,
-    pub box_thickness: Option<f32>,
-    pub tracer_thickness: Option<f32>,
-    pub text_size: Option<f32>,
-    pub text_outline: Option<bool>,
-    pub esp_opacity: Option<f32>,
-    pub generators: Option<bool>,
-    pub pallets: Option<bool>,
-    pub windows: Option<bool>,
-    pub exit_gates: Option<bool>,
-    pub hooks: Option<bool>,
-    pub hatch: Option<bool>,
-    pub world_distance: Option<bool>,
-    pub generator_progress: Option<bool>,
-    pub generator_color: Option<String>,
-    pub pallet_color: Option<String>,
-    pub window_color: Option<String>,
-    pub exit_gate_color: Option<String>,
-    pub hook_color: Option<String>,
-    pub hatch_color: Option<String>,
-    pub full_bright: Option<bool>,
-    pub no_fog: Option<bool>,
-    pub no_blur: Option<bool>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-pub struct ViolenceDistrictPlayerPatch {
-    pub auto_sprint: Option<bool>,
-    pub walk_speed: Option<bool>,
-    pub speed: Option<f32>,
-    pub jump_mode: Option<ViolenceDistrictJumpMode>,
-    pub jump_power: Option<f32>,
-    pub jump_height: Option<f32>,
-    pub no_slow: Option<bool>,
-    pub no_stun: Option<bool>,
-    pub no_fall_damage: Option<bool>,
-    pub auto_wiggle: Option<bool>,
-    pub fov: Option<f32>,
-    pub no_camera_shake: Option<bool>,
-    pub third_person: Option<bool>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-pub struct ViolenceDistrictWorldPatch {
-    pub auto_generator: Option<bool>,
-    pub auto_skill_check: Option<bool>,
-    pub skill_check_delay_ms: Option<u16>,
-    pub perfect_skill_check: Option<bool>,
-    pub generator_range: Option<f32>,
-    pub auto_self_heal: Option<bool>,
-    pub auto_heal_teammates: Option<bool>,
-    pub heal_range: Option<f32>,
-    pub auto_heal_skill_check: Option<bool>,
-    pub auto_unhook: Option<bool>,
-    pub auto_self_unhook: Option<bool>,
-    pub unhook_range: Option<f32>,
-    pub auto_pallet: Option<bool>,
-    pub pallet_range: Option<f32>,
-    pub auto_vault: Option<bool>,
-    pub vault_range: Option<f32>,
-    pub auto_open_exit_gate: Option<bool>,
-    pub exit_gate_range: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct ViolenceDistrictPatch {
-    pub alerts: Option<ViolenceDistrictAlertPatch>,
-    pub player: Option<ViolenceDistrictPlayerPatch>,
-    pub visuals: Option<ViolenceDistrictVisualPatch>,
-    pub world: Option<ViolenceDistrictWorldPatch>,
-}
+#[path = "__vd_patches.rs"]
+mod patches;
+pub use patches::*;

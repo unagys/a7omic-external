@@ -187,6 +187,12 @@ async fn invoke(
             super::v2_home::get_v2_home_state(app.state(), app.state(), app.state()).await,
         ),
         "get_v2_explorer_state" => super::web_bridge_explorer::invoke(&app, args),
+        "get_bladeball_combat_receipt"
+        | "start_game_observer"
+        | "stop_game_observer"
+        | "get_game_observer_status" => {
+            super::web_bridge_observer::invoke(&app, command.as_str(), args)
+        }
         "set_v2_player_action" => {
             let args = match parse::<PlayerActionArgs>(args) {
                 Ok(args) => args,
@@ -206,6 +212,7 @@ async fn invoke(
                 Err(error) => return *error,
             };
             json_result(super::v2_home::update_v2_home_mods(
+                app.clone(),
                 app.state(),
                 app.state(),
                 args.patch,
@@ -250,6 +257,9 @@ async fn invoke(
         }
         "rescan_game" => json_result(commands::rescan_game(app.state())),
         "eject_game" => json_result(commands::eject_game(app.state())),
+        "panic_stop" | "set_macro_action" | "set_input_capture" | "set_freecam_teleport" => {
+            web_bridge_universal::invoke(&app, command.as_str(), args)
+        }
         "list_configs" => json_result(commands::list_configs(app.state())),
         "save_config" => {
             let args = match parse::<NameArgs>(args) {
@@ -371,6 +381,9 @@ async fn invoke(
 mod web_bridge_http;
 use web_bridge_http::{asset, authorize, json_value, logs};
 pub(super) use web_bridge_http::{json_result, parse};
+
+#[path = "web_bridge_universal.rs"]
+mod web_bridge_universal;
 
 #[cfg(test)]
 #[path = "web_bridge_tests.rs"]

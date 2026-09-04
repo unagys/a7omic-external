@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::ops::Range;
 
 use bytemuck::{Pod, bytes_of, bytes_of_mut};
 use thiserror::Error;
@@ -91,18 +92,8 @@ pub(crate) struct MemoryRegion {
     pub(crate) size: usize,
 }
 
-impl std::fmt::Debug for TargetProcess {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TargetProcess")
-            .field("pid", &self.pid)
-            .field("module_base", &self.module_base)
-            .field("module_size", &self.module_size)
-            .field("version", &self.version)
-            .field("executable_path", &self.executable_path)
-            .finish_non_exhaustive()
-    }
-}
+#[path = "memory/__debug.rs"]
+mod __debug;
 
 unsafe impl Send for TargetProcess {}
 unsafe impl Sync for TargetProcess {}
@@ -169,6 +160,12 @@ impl ProcessWrite for TargetProcess {
 }
 
 impl TargetProcess {
+    pub(crate) fn auth(&self) -> AuthService {
+
+        self.auth.clone()
+
+    }
+
     pub(crate) fn try_clone_reader(&self) -> Result<Self, ProcessError> {
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, self.pid)? };
@@ -334,6 +331,59 @@ impl TargetProcess {
         self.process_start_time_100ns
     }
 
+    pub(crate) fn readable_regions(
+        &self,
+        range: Range<usize>,
+        private_only: bool,
+    ) -> Vec<MemoryRegion> {
+
+        let mut regions = Vec::new();
+        let mut address = range.start;
+        while address < range.end {
+            let mut info = MEMORY_BASIC_INFORMATION::default();
+            let written = unsafe {
+                VirtualQueryEx(
+                    self.handle,
+                    Some(address as *const c_void),
+                    &mut info,
+                    std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+                )
+            };
+            if written == 0 || info.RegionSize == 0 {
+                break;
+            }
+            let base = info.BaseAddress as usize;
+            let Some(end) = base.checked_add(info.RegionSize) else {
+                break;
+            };
+            let start = base.max(range.start);
+            let finish = end.min(range.end);
+            if start < finish
+                && info.State == MEM_COMMIT
+                && (!private_only || info.Type == MEM_PRIVATE)
+                && !info.Protect.contains(PAGE_GUARD)
+                && !info.Protect.contains(PAGE_NOACCESS)
+            {
+                regions.push(MemoryRegion {
+                    base: start,
+                    size: finish - start,
+                });
+            }
+            if end <= address {
+                break;
+            }
+            address = end;
+        }
+        regions
+
+    }
+
+    pub(crate) fn identity_sha256(&self) -> &str {
+
+        &self.identity_manifest.sha256
+
+    }
+
     pub(crate) fn cleanup(&self) -> CleanupProcess<'_> {
         CleanupProcess { process: self }
     }
@@ -387,6 +437,8 @@ impl TargetProcess {
 }
 
 mod io;
+mod reader;
 pub(crate) use io::CleanupProcess;
 use io::close_handle;
 pub use io::{WindowBounds, read_value, write_value};
+pub(crate) use reader::ProcessStart;

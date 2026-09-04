@@ -165,7 +165,7 @@ describe("v2 settings", () => {
       ...structuredClone(__universal_defaults),
       fastflags: {
 
-        channel: "balanced",
+        ...structuredClone(__universal_defaults.fastflags),
         fps_boost: true,
         low_quality_value: 44,
 
@@ -183,7 +183,6 @@ describe("v2 settings", () => {
     expect(page.getByRole("columnheader", { name: "Value" })).toBeTruthy();
     expect(page.getByRole("row", { name: "fps_boost true" })).toBeTruthy();
     expect(page.getByRole("row", { name: "low_quality_value 44" })).toBeTruthy();
-    expect(page.getByRole("row", { name: "channel balanced" })).toBeTruthy();
 
     fireEvent.click(page.getByRole("button", { name: "Export FFlags" }));
 

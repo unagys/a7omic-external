@@ -131,7 +131,7 @@ pub(crate) fn report_launch_ready(
     health.report_ready()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn sign_out(
     app: tauri::AppHandle,
     auth: tauri::State<'_, AuthControl>,

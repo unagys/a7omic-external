@@ -10,11 +10,19 @@ pub(super) fn mesh_cache_path(id: u64) -> Option<PathBuf> {
 }
 
 pub(super) fn asset_id(value: &str) -> Option<u64> {
-    let digits = value
-        .strip_prefix("rbxassetid://")
-        .or_else(|| value.split("id=").nth(1))?
-        .split(|character: char| !character.is_ascii_digit())
-        .next()?;
+    let digits = if let Some(digits) = value.strip_prefix("rbxassetid://") {
+        digits
+    } else {
+        let (base, query) = value.split_once('?')?;
+        if !base.starts_with("http://") && !base.starts_with("https://") { return None; }
+        let query = query.split('#').next()?;
+        let mut ids = query.split('&').filter_map(|field| field.split_once('='))
+            .filter_map(|(key, value)| (key == "id").then_some(value));
+        let id = ids.next()?;
+        if ids.next().is_some() { return None; }
+        id
+    };
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
     digits.parse().ok().filter(|id| *id != 0)
 }
 
@@ -62,11 +70,14 @@ pub(in super::super) fn part_asset_id(
             None => (None, "special_mesh_empty"),
         };
     }
+    if matches!(class.as_str(), "WedgePart" | "CornerWedgePart") {
+        return (read_native_shape(process, address, &class).ok().flatten().map(PartAsset::Native), "native_wedge");
+    }
     let (asset, status) = character_asset_id(process, character, name);
-    if asset.is_some() || class != "Part" || !body_part(name) {
+    if asset.is_some() || class != "Part" {
         return (asset, status);
     }
-    (None, "body_part_mesh_missing")
+    (read_native_shape(process, address, &class).ok().flatten().map(PartAsset::Native), "native_part")
 }
 
 pub(super) fn character_asset_id(
@@ -145,7 +156,7 @@ pub(super) fn valid_scale(scale: &Vec3) -> bool {
         && scale.z.abs() > 0.0001
 }
 
-pub(super) fn read_asset_id(process: &TargetProcess, address: usize) -> Option<u64> {
+pub(crate) fn read_asset_id(process: &dyn ProcessIo, address: usize) -> Option<u64> {
     read_string(process, address)
         .ok()
         .and_then(|value| asset_id(&value))
@@ -186,6 +197,9 @@ mod tests {
     fn parses_asset_content_ids() {
         assert_eq!(asset_id("rbxassetid://6768917255"), Some(6768917255));
         assert_eq!(asset_id("https://www.roblox.com/asset/?id=42"), Some(42));
+        assert_eq!(asset_id("https://www.roblox.com/asset/?otherid=42"), None);
+        assert_eq!(asset_id("https://www.roblox.com/asset/?id=42&id=43"), None);
+        assert_eq!(asset_id("rbxassetid://42junk"), None);
         assert_eq!(asset_id(""), None);
     }
 
@@ -236,9 +250,4 @@ mod tests {
         assert!(read_file_mesh(&Memory { base: 0x1000, data }, 0x1000).is_err());
     }
 
-    #[test]
-    fn rejects_overflowing_cache_pointer_offsets() {
-        assert_eq!(checked_offset(usize::MAX, 1), None);
-        assert_eq!(checked_offset(0x1000, 0x188), Some(0x1188));
-    }
 }

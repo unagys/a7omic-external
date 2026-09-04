@@ -1,8 +1,10 @@
 use super::*;
 
+#[path = "__silent_restore.rs"]
+mod __silent_restore;
+
 const __RESTORE_RETRY_WINDOW: Duration = Duration::from_millis(25);
 const __RESTORE_EPSILON: f32 = 0.001;
-
 #[derive(Clone)]
 pub(super) struct SilentTarget {
     pub(super) key: PlayerKey,
@@ -13,9 +15,10 @@ pub(super) struct SilentTarget {
     pub(super) predicted_world: Vec3,
     pub(super) screen_distance: f32,
 }
-
+#[derive(Clone, Copy)]
 pub(crate) struct SilentTransaction {
     pid: u32,
+    process_token: u64,
     key: PlayerKey,
     character_address: usize,
     part_address: usize,
@@ -28,13 +31,26 @@ pub(crate) struct SilentTransaction {
 }
 
 impl UniversalEngine {
-    pub(crate) fn emergency_restore(&mut self, players: &[PlayerData], process: &TargetProcess) {
+    pub(crate) fn emergency_restore(
+        &mut self,
+        players: &[PlayerData],
+        process: &TargetProcess,
+    ) -> Result<(), String> {
         let Some(transaction) = self.silent_transaction.take() else {
             self.input.release_mouse();
             disarm_mouse_hook();
-            return;
+            return if self.silent_restore_blocked {
+                Err(self
+                    .state
+                    .silent_aim_restore_error
+                    .clone()
+                    .unwrap_or_else(|| "silent restore is blocked".to_string()))
+            } else {
+                Ok(())
+            };
         };
         let identity_valid = process.pid == transaction.pid
+            && process.identity_token() == transaction.process_token
             && silent_identity_matches(
                 players,
                 transaction.key,
@@ -44,25 +60,15 @@ impl UniversalEngine {
         let mut restored = false;
         if identity_valid {
             for _ in 0..3 {
-                restored = process
-                    .write(
-                        transaction.primitive_address + offsets::primitive::POSITION,
-                        &transaction.original_position,
-                    )
-                    .and_then(|_| {
-                        process.read::<Vec3>(
-                            transaction.primitive_address + offsets::primitive::POSITION,
-                        )
-                    })
-                    .is_ok_and(|position| {
-                        position.distance(transaction.original_position) <= __RESTORE_EPSILON
-                    });
+                restored = restore_position(process, &transaction);
                 if restored {
                     break;
                 }
             }
         }
         if restored {
+            self.silent_restore_blocked = false;
+            self.state.silent_aim_restore_error = None;
             self.state.silent_aim_restored = true;
             self.state.silent_aim_transaction_phase = "restored".to_string();
         } else {
@@ -78,14 +84,31 @@ impl UniversalEngine {
             } else {
                 "restore skipped because the character generation changed".to_string()
             });
+            self.silent_transaction = Some(transaction);
         }
         self.input.release_mouse();
         disarm_mouse_hook();
+        self.state
+            .silent_aim_restore_error
+            .clone()
+            .map_or(Ok(()), Err)
     }
 
-    pub(super) fn replay_physical_events(&mut self, events: &[PhysicalMouseEvent]) {
+    pub(super) fn replay_physical_events(
+        &mut self,
+        events: &[PhysicalMouseEvent],
+        allow_presses: bool,
+    ) {
         for event in events {
-            self.replay_silent_button(*event == PhysicalMouseEvent::Down);
+            let pressed = *event == PhysicalMouseEvent::Down;
+            if pressed
+                && (!allow_presses
+                    || self.silent_transaction.is_some()
+                    || self.silent_restore_blocked)
+            {
+                continue;
+            }
+            self.replay_silent_button(pressed);
         }
     }
 
@@ -108,7 +131,6 @@ impl UniversalEngine {
             self.state.silent_aim_status = "stale_target".to_string();
             return;
         }
-        let mut redirected_part = None;
         let result = (|| -> Result<SilentTransaction, String> {
             let primitive = camera
                 .process
@@ -121,6 +143,12 @@ impl UniversalEngine {
                 .process
                 .read::<Vec3>(primitive + offsets::primitive::POSITION)
                 .map_err(string_error)?;
+            if ![original.x, original.y, original.z]
+                .iter()
+                .all(|value| value.is_finite())
+            {
+                return Err("selected part position is invalid".to_string());
+            }
             let camera_position = camera
                 .process
                 .read::<Vec3>(camera.address + offsets::camera::POSITION)
@@ -131,20 +159,9 @@ impl UniversalEngine {
                 .map_err(string_error)?;
             let redirect = redirect_point(camera_position, rotation, selected.predicted_world)
                 .ok_or_else(|| "camera forward ray is invalid".to_string())?;
-            camera
-                .process
-                .write(primitive + offsets::primitive::POSITION, &redirect)
-                .map_err(string_error)?;
-            redirected_part = Some((primitive, original));
-            let written = camera
-                .process
-                .read::<Vec3>(primitive + offsets::primitive::POSITION)
-                .map_err(string_error)?;
-            if written.distance(redirect) > __RESTORE_EPSILON {
-                return Err("part redirect read-back did not match".to_string());
-            }
-            Ok(SilentTransaction {
+            let transaction = SilentTransaction {
                 pid: camera.process.pid,
+                process_token: camera.process.identity_token(),
                 key: selected.key,
                 character_address: selected.character_address,
                 part_address: selected.part_address,
@@ -154,7 +171,22 @@ impl UniversalEngine {
                 restore_at: now + Duration::from_millis(u64::from(settings.redirect_hold_ms)),
                 retry_until: now + __RESTORE_RETRY_WINDOW,
                 retries: 0,
-            })
+            };
+            self.silent_transaction = Some(transaction);
+            camera
+                .process
+                .write(primitive + offsets::primitive::POSITION, &redirect)
+                .map_err(string_error)?;
+            let written = camera
+                .process
+                .read::<Vec3>(primitive + offsets::primitive::POSITION)
+                .map_err(string_error)?;
+            if !written.distance(redirect).is_finite()
+                || written.distance(redirect) > __RESTORE_EPSILON
+            {
+                return Err("part redirect read-back did not match".to_string());
+            }
+            Ok(transaction)
         })();
         match result {
             Ok(transaction) => {
@@ -166,20 +198,21 @@ impl UniversalEngine {
             }
             Err(error) => {
                 self.state.silent_aim_status = "redirect_failed".to_string();
-                if let Some((primitive, original)) = redirected_part {
-                    if restore_position(camera.process, primitive, original) {
-                        self.state.silent_aim_restored = true;
-                        self.state.silent_aim_transaction_phase = "restored".to_string();
-                        self.state.silent_aim_restore_error = Some(error);
-                    } else {
-                        self.silent_restore_blocked = true;
-                        self.state.silent_aim_restore_error =
-                            Some(format!("{error}; part restore failed after three attempts"));
-                    }
+                let cleanup = self
+                    .silent_transaction
+                    .is_some()
+                    .then(|| self.emergency_restore(players, camera.process).err())
+                    .flatten();
+                self.state.silent_aim_restore_error = Some(match cleanup {
+                    Some(cleanup) => format!("{error}; {cleanup}"),
+                    None => error,
+                });
+                if self.silent_restore_blocked {
+                    self.input.release_mouse();
+                    disarm_mouse_hook();
                 } else {
-                    self.state.silent_aim_restore_error = Some(error);
+                    self.replay_silent_button(true);
                 }
-                self.replay_silent_button(true);
             }
         }
     }
@@ -197,64 +230,6 @@ impl UniversalEngine {
         }
     }
 
-    pub(super) fn restore_silent(
-        &mut self,
-        players: &[PlayerData],
-        process: &TargetProcess,
-        now: Instant,
-    ) {
-        let Some(mut transaction) = self.silent_transaction.take() else {
-            return;
-        };
-        if now < transaction.restore_at {
-            self.silent_transaction = Some(transaction);
-            return;
-        }
-        let identity_valid = process.pid == transaction.pid
-            && silent_identity_matches(
-                players,
-                transaction.key,
-                transaction.character_address,
-                transaction.part_address,
-            );
-        if !identity_valid {
-            self.silent_restore_blocked = true;
-            self.state.silent_aim_status = "restore_stale_generation".to_string();
-            self.state.silent_aim_restore_error =
-                Some("restore skipped because the character generation changed".to_string());
-            self.input.release_mouse();
-            return;
-        }
-        let restored = process
-            .write(
-                transaction.primitive_address + offsets::primitive::POSITION,
-                &transaction.original_position,
-            )
-            .and_then(|_| {
-                process.read::<Vec3>(transaction.primitive_address + offsets::primitive::POSITION)
-            })
-            .is_ok_and(|position| {
-                position.distance(transaction.original_position) <= __RESTORE_EPSILON
-            });
-        if restored {
-            self.state.silent_aim_restored = true;
-            self.state.silent_aim_transaction_phase = "restored".to_string();
-            self.state.silent_aim_status = "armed".to_string();
-            return;
-        }
-        transaction.retries += 1;
-        if restore_retry_allowed(transaction.retries, now, transaction.retry_until) {
-            transaction.restore_at = now;
-            self.silent_transaction = Some(transaction);
-            self.state.silent_aim_transaction_phase = "restore_retry".to_string();
-            return;
-        }
-        self.silent_restore_blocked = true;
-        self.state.silent_aim_status = "restore_error".to_string();
-        self.state.silent_aim_restore_error =
-            Some("part restore failed after three attempts".to_string());
-        self.input.release_mouse();
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -370,15 +345,16 @@ pub(crate) fn restore_retry_allowed(retries: u8, now: Instant, deadline: Instant
     retries < 3 && now <= deadline
 }
 
-fn restore_position(process: &TargetProcess, primitive: usize, original: Vec3) -> bool {
-    for _ in 0..3 {
-        let restored = process
-            .write(primitive + offsets::primitive::POSITION, &original)
-            .and_then(|_| process.read::<Vec3>(primitive + offsets::primitive::POSITION))
-            .is_ok_and(|position| position.distance(original) <= __RESTORE_EPSILON);
-        if restored {
-            return true;
-        }
+fn restore_position(process: &TargetProcess, transaction: &SilentTransaction) -> bool {
+    if process
+        .read::<usize>(transaction.part_address + offsets::base_part::PRIMITIVE)
+        .ok()
+        != Some(transaction.primitive_address)
+    {
+        return false;
     }
-    false
+    let address = transaction.primitive_address + offsets::primitive::POSITION;
+    crate::process::write_value(&process.cleanup(), address, &transaction.original_position)
+        .and_then(|_| process.read::<Vec3>(address))
+        .is_ok_and(|position| position.distance(transaction.original_position) <= __RESTORE_EPSILON)
 }

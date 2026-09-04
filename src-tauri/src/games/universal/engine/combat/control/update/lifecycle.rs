@@ -34,17 +34,26 @@ impl UniversalEngine {
         self.state = UniversalStateDto::default();
     }
 
+    pub(crate) fn quiesce_input(&mut self, cancel_macro: bool) -> Result<(), String> {
+        disarm_mouse_hook();
+        if cancel_macro {
+            self.session_tools.stop_all(&mut self.input)?;
+        } else {
+            self.session_tools.stop(&mut self.input)?;
+        }
+        self.input.quiesce()
+    }
+
     pub(crate) fn emergency_restore_v2(
         &mut self,
         players: &[PlayerData],
         process: &TargetProcess,
     ) -> DispatchReceipt {
-        let now_qpc = Instant::now().saturating_duration_since(self.started);
         let mut backend = RuntimeDispatchBackend {
             process,
             input: &mut self.input,
             settings_revision: 0,
-            now_qpc,
+            started: self.started,
         };
         self.dispatcher_v2.emergency_restore(players, &mut backend)
     }

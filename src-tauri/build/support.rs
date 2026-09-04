@@ -338,6 +338,14 @@ fn generate_offsets() {
         .get("Roblox Version")
         .and_then(Value::as_str)
         .expect("offsets JSON is missing Roblox Version");
+    let fastflag_version = fastflag_data
+        .get("Roblox Version")
+        .and_then(Value::as_str)
+        .expect("FastFlag offsets JSON is missing Roblox Version");
+    assert_eq!(
+        version, fastflag_version,
+        "FastFlag offsets version does not match the main offset dump"
+    );
     let mut output = String::new();
     writeln!(output, "pub const CLIENT_VERSION: &str = {version:?};").unwrap();
 
@@ -411,8 +419,18 @@ fn generate_offsets() {
     add_module(
         &mut output,
         &data,
+        "model",
+        &[("PRIMARY_PART", "Model", "PrimaryPart")],
+    );
+    add_module(
+        &mut output,
+        &data,
         "base_part",
-        &[("PRIMITIVE", "BasePart", "Primitive")],
+        &[
+            ("PRIMITIVE", "BasePart", "Primitive"),
+            ("TRANSPARENCY", "BasePart", "Transparency"),
+            ("SHAPE", "BasePart", "Shape"),
+        ],
     );
     add_module(
         &mut output,
@@ -427,7 +445,12 @@ fn generate_offsets() {
         &[
             ("CACHE", "MeshContentProvider", "Cache"),
             ("LRU_CACHE", "MeshContentProvider", "LRUCache"),
+            ("HEAD", "MeshContentProvider", "Head"),
+            ("COUNT", "MeshContentProvider", "Count"),
+            ("CACHED_ITEM", "MeshContentProvider", "CachedItem"),
+            ("CACHED_ITEM_REF", "MeshContentProvider", "CachedItemRef"),
             ("MESH_DATA", "MeshContentProvider", "MeshData"),
+            ("MESH_DATA_REF", "MeshContentProvider", "MeshDataRef"),
             ("TO_MESH_DATA", "MeshContentProvider", "ToMeshData"),
             ("ASSET_ID", "MeshContentProvider", "AssetID"),
         ],
@@ -504,6 +527,18 @@ fn generate_offsets() {
     add_module(
         &mut output,
         &data,
+        "user_input_service",
+        &[("WINDOW_INPUT_STATE", "UserInputService", "WindowInputState")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "window_input_state",
+        &[("CURRENT_TEXT_BOX", "WindowInputState", "CurrentTextBox")],
+    );
+    add_module(
+        &mut output,
+        &data,
         "camera",
         &[
             ("POSITION", "Camera", "Position"),
@@ -552,11 +587,19 @@ fn generate_offsets() {
     add_module(
         &mut output,
         &data,
+        "animator",
+        &[("ACTIVE_ANIMATIONS", "Animator", "ActiveAnimations")],
+    );
+    add_module(
+        &mut output,
+        &data,
         "animation_track",
         &[
+            ("ANIMATOR", "AnimationTrack", "Animator"),
             ("ANIMATION", "AnimationTrack", "Animation"),
             ("SPEED", "AnimationTrack", "Speed"),
             ("TIME_POSITION", "AnimationTrack", "TimePosition"),
+            ("LOOPED", "AnimationTrack", "Looped"),
             ("IS_PLAYING", "AnimationTrack", "IsPlaying"),
         ],
     );
@@ -600,6 +643,7 @@ fn generate_offsets() {
         &[
             ("STRING_LENGTH", "Misc", "StringLength"),
             ("ANIMATION_ID", "Misc", "AnimationId"),
+            ("VALUE", "Misc", "Value"),
         ],
     );
     add_fastflag_module(&mut output, &fastflag_data);

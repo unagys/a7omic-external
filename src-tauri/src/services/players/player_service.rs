@@ -5,8 +5,16 @@ use crate::services::signal::Signal;
 
 use super::*;
 
+#[path = "__local.rs"]
+mod __local;
+
+use super::player_service_helpers::{emit_change, emit_value, identity, validate_roster};
+
 #[derive(Default)]
 pub(crate) struct PlayerService {
+    local: Option<Arc<PlayerSnapshot>>,
+    local_generation: u64,
+    local_sequence: u64,
     players: HashMap<usize, PlayerSnapshot>,
     generations: HashMap<usize, u64>,
     sequence: u64,
@@ -30,6 +38,7 @@ impl PlayerService {
     }
 
     pub(crate) fn clear(&mut self, updated_at_ms: u64) {
+        self.local = None;
         if self.players.is_empty() && self.snapshot.status == PlayerRosterStatus::Loading {
             return;
         }
@@ -94,6 +103,7 @@ impl PlayerService {
     }
 
     pub(crate) fn fail(&mut self, error: String, updated_at_ms: u64) {
+        self.local = None;
         self.sequence = self.sequence.wrapping_add(1);
         let status = if self.players.is_empty() {
             PlayerRosterStatus::Error
@@ -222,6 +232,7 @@ impl PlayerService {
             *generation = generation.wrapping_add(1).max(1);
         }
         player.key.generation = *generation;
+        player.state_updated_at_ms = updated_at_ms;
         player.updated_at_ms = updated_at_ms;
         player.sequence = sequence;
 
@@ -330,69 +341,4 @@ impl PlayerService {
         };
         self.on_snapshot_updated.emit(&self.snapshot);
     }
-}
-
-fn identity(player: &PlayerSnapshot) -> PlayerIdentity {
-    PlayerIdentity {
-        name: player.name.clone(),
-        display_name: player.display_name.clone(),
-        bot: player.bot,
-        staff_signal: player.staff_signal,
-    }
-}
-
-fn validate_roster(players: &[PlayerSnapshot]) -> Result<(), String> {
-    let mut seen = HashSet::new();
-    for player in players {
-        if player.key.player_address == 0 || player.character_address == 0 {
-            return Err("player roster contains an invalid address".to_string());
-        }
-        if !seen.insert(player.key.player_address) {
-            return Err("player roster contains a duplicate player".to_string());
-        }
-    }
-    Ok(())
-}
-
-fn emit_value<T: Clone + PartialEq + 'static>(
-    signal: &Signal<PlayerValueChanged<T>>,
-    player: PlayerKey,
-    previous: &T,
-    current: &T,
-    updated_at_ms: u64,
-    sequence: u64,
-) {
-    if previous == current {
-        return;
-    }
-    signal.emit(&PlayerValueChanged {
-        player,
-        previous: previous.clone(),
-        current: current.clone(),
-        updated_at_ms,
-        sequence,
-    });
-}
-
-fn emit_change<T: Clone + PartialEq + 'static>(
-    signal: &Signal<PlayerValueChanged<T>>,
-    player: PlayerKey,
-    previous: &mut T,
-    current: T,
-    updated_at_ms: u64,
-    sequence: u64,
-) -> bool {
-    if *previous == current {
-        return false;
-    }
-    let event = PlayerValueChanged {
-        player,
-        previous: previous.clone(),
-        current: current.clone(),
-        updated_at_ms,
-        sequence,
-    };
-    *previous = current;
-    signal.emit(&event);
-    true
 }

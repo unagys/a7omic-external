@@ -9,19 +9,32 @@ pub(super) fn scan_motion(
         .players
         .players
         .iter()
+        .chain(request.local_player.as_deref())
         .map(|player| player.key)
         .collect::<HashSet<_>>();
     primitive_cache
         .parts
         .retain(|(player, _), _| live_players.contains(player));
-    let local_position = read_local_position(
-        process,
-        primitive_cache,
-        request.local_root_address,
-        request.local_position,
+    let local_key = request.local_player.as_deref().map(|player| player.key);
+    let Some(local_position) =
+        read_local_position(process, primitive_cache, request.local_root_address)
+    else {
+        return MotionScan {
+            local_position: None,
+            local_key,
+            updated_at_ms: unix_ms(),
+            samples: Vec::new(),
+        };
+    };
+    let mut samples = Vec::with_capacity(
+        request.players.players.len() + usize::from(request.local_player.is_some()),
     );
-    let mut samples = Vec::with_capacity(request.players.players.len());
-    for player in request.players.players.iter() {
+    for player in request
+        .players
+        .players
+        .iter()
+        .chain(request.local_player.as_deref())
+    {
         let mut parts = HashMap::with_capacity(player.part_addresses.len());
         let mut part_rotations = HashMap::with_capacity(player.part_addresses.len());
         let mut root_velocity = None;
@@ -51,7 +64,7 @@ pub(super) fn scan_motion(
                 primitive_cache.parts.remove(&key);
                 continue;
             }
-            if request.selection.full {
+            if request.selection.full || name == "HumanoidRootPart" {
                 let Some(address) = primitive.checked_add(offsets::primitive::ROTATION) else {
                     continue;
                 };
@@ -60,14 +73,17 @@ pub(super) fn scan_motion(
                 }
             }
         }
-        let position = parts.get("HumanoidRootPart").copied();
-        let distance = position
-            .map(|root| root.distance(local_position))
-            .unwrap_or(player.distance);
+        let Some(position) = parts.get("HumanoidRootPart").copied() else {
+            continue;
+        };
+        let distance = position.distance(local_position);
+        if !distance.is_finite() {
+            continue;
+        }
         samples.push(PlayerMotionSample {
             player_address: player.key.player_address,
             character_address: player.character_address,
-            position,
+            position: Some(position),
             root_velocity,
             distance,
             health: player.health,
@@ -80,7 +96,9 @@ pub(super) fn scan_motion(
         });
     }
     MotionScan {
-        local_position,
+        local_position: Some(local_position),
+        local_key,
+        updated_at_ms: unix_ms(),
         samples,
     }
 }
@@ -89,18 +107,17 @@ fn read_local_position(
     process: &TargetProcess,
     primitive_cache: &mut MotionPrimitiveCache,
     part: usize,
-    fallback: crate::shared::shared_math::Vec3,
-) -> crate::shared::shared_math::Vec3 {
+) -> Option<crate::shared::shared_math::Vec3> {
     if part == 0 {
         primitive_cache.local = None;
-        return fallback;
+        return None;
     }
     let primitive = match primitive_cache.local {
         Some((cached_part, primitive)) if cached_part == part => primitive,
         _ => {
             let Some(primitive) = read_primitive_address(process, part) else {
                 primitive_cache.local = None;
-                return fallback;
+                return None;
             };
             primitive_cache.local = Some((part, primitive));
             primitive
@@ -108,9 +125,9 @@ fn read_local_position(
     };
     let Some(position) = read_primitive_position(process, primitive) else {
         primitive_cache.local = None;
-        return fallback;
+        return None;
     };
-    position
+    Some(position)
 }
 
 fn read_part_primitive(
@@ -139,7 +156,14 @@ fn read_primitive_position(
     primitive: usize,
 ) -> Option<crate::shared::shared_math::Vec3> {
     let address = primitive.checked_add(offsets::primitive::POSITION)?;
-    process.read(address).ok()
+    process
+        .read(address)
+        .ok()
+        .filter(|position: &crate::shared::shared_math::Vec3| {
+        [position.x, position.y, position.z]
+            .into_iter()
+            .all(f32::is_finite)
+        })
 }
 
 fn read_primitive_motion(process: &TargetProcess, primitive: usize) -> Option<PrimitiveMotion> {
@@ -147,11 +171,54 @@ fn read_primitive_motion(process: &TargetProcess, primitive: usize) -> Option<Pr
     if offsets::primitive::ASSEMBLY_LINEAR_VELOCITY
         == offsets::primitive::POSITION + std::mem::size_of::<crate::shared::shared_math::Vec3>()
     {
-        return process.read(position).ok();
+        return process
+            .read(position)
+            .ok()
+            .filter(primitive_motion_is_finite);
     }
     let velocity = primitive.checked_add(offsets::primitive::ASSEMBLY_LINEAR_VELOCITY)?;
-    Some(PrimitiveMotion {
+    let motion = PrimitiveMotion {
         position: process.read(position).ok()?,
         velocity: process.read(velocity).ok()?,
-    })
+    };
+    primitive_motion_is_finite(&motion).then_some(motion)
+}
+
+fn primitive_motion_is_finite(motion: &PrimitiveMotion) -> bool {
+    [
+        motion.position.x,
+        motion.position.y,
+        motion.position.z,
+        motion.velocity.x,
+        motion.velocity.y,
+        motion.velocity.z,
+    ]
+    .into_iter()
+    .all(f32::is_finite)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_nonfinite_motion_samples() {
+        let valid = PrimitiveMotion {
+            position: crate::shared::shared_math::Vec3 {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+            },
+            velocity: crate::shared::shared_math::Vec3 {
+                x: 4.0,
+                y: 5.0,
+                z: 6.0,
+            },
+        };
+        assert!(primitive_motion_is_finite(&valid));
+
+        let mut invalid = valid;
+        invalid.velocity.z = f32::NAN;
+        assert!(!primitive_motion_is_finite(&invalid));
+    }
 }

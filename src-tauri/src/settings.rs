@@ -8,6 +8,7 @@ mod application_keybinds;
 mod application_keybinds_tests;
 mod application_types;
 mod application_validation;
+mod bladeball_combat_types;
 mod bladeball_profile_types;
 mod bladeball_types;
 mod patches;
@@ -28,8 +29,11 @@ mod universal_visual_apply;
 mod validate;
 mod violence_district_apply;
 mod violence_district_types;
+#[path = "settings/__vd_actions.rs"]
+mod vd_actions;
 
 pub(crate) use application_types::*;
+pub(crate) use bladeball_combat_types::*;
 pub(crate) use bladeball_profile_types::*;
 pub(crate) use bladeball_types::*;
 pub(crate) use patches::*;
@@ -42,3 +46,4 @@ pub(crate) use universal_patches::*;
 pub(crate) use universal_types::*;
 use validate::*;
 pub(crate) use violence_district_types::*;
+pub(crate) use vd_actions::*;

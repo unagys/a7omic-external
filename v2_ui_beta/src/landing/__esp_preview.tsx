@@ -1,6 +1,6 @@
 import { RiCamera3Line, RiEyeLine } from "@remixicon/react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
@@ -51,8 +51,17 @@ type screen_box = {
 type scene_api = {
 
   dispose: () => void;
+  get_view: () => preview_view;
   reset_camera: () => void;
   set_avatar: (avatar: esp_preview_avatar) => boolean;
+  set_view: (view: preview_view) => void;
+
+};
+
+export type preview_view = {
+
+  position: [number, number, number];
+  target: [number, number, number];
 
 };
 
@@ -78,18 +87,14 @@ function decode_bytes(value: string) {
 function decode_f32(value: string) {
 
   const __bytes = decode_bytes(value);
-  const __copy  = __bytes.buffer.slice(__bytes.byteOffset, __bytes.byteOffset + __bytes.byteLength);
-
-  return new Float32Array(__copy);
+  return new Float32Array(__bytes.buffer);
 
 }
 
 function decode_u32(value: string) {
 
   const __bytes = decode_bytes(value);
-  const __copy  = __bytes.buffer.slice(__bytes.byteOffset, __bytes.byteOffset + __bytes.byteLength);
-
-  return new Uint32Array(__copy);
+  return new Uint32Array(__bytes.buffer);
 
 }
 
@@ -296,9 +301,17 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
       dispose_character(__avatar);
       __ground.geometry.dispose();
       (__ground.material as THREE.Material).dispose();
+      __key.shadow.dispose();
+      __scene.clear();
       __renderer.dispose();
 
     },
+    get_view: (): preview_view => ({
+
+      position: [__camera.position.x, __camera.position.y, __camera.position.z],
+      target: [__controls.target.x, __controls.target.y, __controls.target.z],
+
+    }),
     reset_camera,
     set_avatar: (avatar) => {
 
@@ -316,12 +329,20 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
       return true;
 
     },
+    set_view: (view) => {
+
+      __camera.position.set(...view.position);
+      __controls.target.set(...view.target);
+      __controls.update();
+      update_box();
+
+    },
 
   } satisfies scene_api;
 
 }
 
-async function load_scene(active: () => boolean) {
+async function load_scene(active: () => boolean, signal: AbortSignal) {
 
   if (has_backend()) {
     for (let __attempt = 0; __attempt < 60 && active(); __attempt += 1) {
@@ -337,8 +358,10 @@ async function load_scene(active: () => boolean) {
     }
   }
 
+  if (!active()) return null;
+
   try {
-    const __response = await fetch("/__esp-preview/scene.json", { cache: "no-store" });
+    const __response = await fetch("/__esp-preview/scene.json", { cache: "no-store", signal });
 
     if (!__response.ok) return null;
     const __scene = await __response.json() as esp_preview_scene;
@@ -415,12 +438,13 @@ function __EspHud({ avatar, box, settings }: { avatar: esp_preview_avatar; box: 
 }
 
 /**begin universal preview */
-export function __UniversalPreview({ settings }: { settings: universal_esp_settings }) {
+export function __UniversalPreview({ settings, view }: { settings: universal_esp_settings; view?: RefObject<preview_view | null> }) {
 
   const __reduced_motion             = useReducedMotion();
   const __canvas_ref                 = useRef<HTMLCanvasElement>(null);
   const __host_ref                   = useRef<HTMLDivElement>(null);
   const __scene_ref                  = useRef<scene_api | null>(null);
+  const __ready_ref                  = useRef(false);
   const [avatar, set_avatar]         = useState<esp_preview_avatar | null>(null);
   const [box, set_box]               = useState<screen_box | null>(null);
   const [status, set_status]         = useState<preview_status>("loading");
@@ -437,6 +461,8 @@ export function __UniversalPreview({ settings }: { settings: universal_esp_setti
       __scene_ref.current = __scene;
       return () => {
 
+        if (view && __ready_ref.current) view.current = __scene.get_view();
+        __ready_ref.current = false;
         __scene.dispose();
         __scene_ref.current = null;
 
@@ -446,13 +472,14 @@ export function __UniversalPreview({ settings }: { settings: universal_esp_setti
       return;
     }
 
-  }, []);
+  }, [view]);
 
   useEffect(() => {
 
     let __active = true;
+    const __abort = new AbortController();
 
-    void load_scene(() => __active).then((next_avatar) => {
+    void load_scene(() => __active, __abort.signal).then((next_avatar) => {
 
       if (!__active) return;
       const __loaded = next_avatar ? __scene_ref.current?.set_avatar(next_avatar) === true : false;
@@ -461,6 +488,8 @@ export function __UniversalPreview({ settings }: { settings: universal_esp_setti
         set_status("unavailable");
         return;
       }
+      if (view?.current) __scene_ref.current?.set_view(view.current);
+      __ready_ref.current = true;
       set_avatar(next_avatar);
       set_status("ready");
 
@@ -469,10 +498,11 @@ export function __UniversalPreview({ settings }: { settings: universal_esp_setti
     return () => {
 
       __active = false;
+      __abort.abort();
 
     };
 
-  }, []);
+  }, [view]);
 
   const __status_text = status === "ready"
     ? "Local avatar · GPU"

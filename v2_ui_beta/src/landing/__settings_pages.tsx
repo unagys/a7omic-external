@@ -35,6 +35,7 @@ import type {
   application_settings,
   settings_patch,
   settings_snapshot,
+  settings_store,
 } from "../lib/__settings_state";
 
 export type settings_page_id =
@@ -60,12 +61,13 @@ export type settings_page_id =
 type settings_pages_props = {
 
   flush_slider: () => Promise<void>;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_notify: () => void;
   page: settings_page_id;
   queue_slider: (patch: settings_patch) => void;
   retry: () => Promise<void>;
   snapshot: settings_snapshot;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
@@ -158,7 +160,7 @@ type performance_alert = {
 
 };
 
-type config_scope = "bundle" | "settings" | "universal";
+type config_scope = "bundle" | "settings" | "universal" | "violence_district";
 
 type config_entry = {
 
@@ -166,7 +168,7 @@ type config_entry = {
   id?: string;
   modified_at_ms: number;
   name: string;
-  profile: "universal" | null;
+  profile: "universal" | "violence_district" | null;
   scope: config_scope;
   size: number;
   version?: number;
@@ -241,6 +243,7 @@ function scope_label(entry: Pick<config_entry, "profile" | "scope">): string {
     bundle: "Full Bundle",
     settings: "Settings",
     universal: "Universal External",
+    violence_district: "Violence District",
 
   } as const)[scope];
 
@@ -253,8 +256,9 @@ function scope_value(label: string): config_scope | null {
     "Full Bundle": "bundle",
     "Settings": "settings",
     "Universal External": "universal",
+    "Violence District": "violence_district",
 
-  } as const)[label as "Full Bundle" | "Settings" | "Universal External"] ?? null;
+  } as const)[label as "Full Bundle" | "Settings" | "Universal External" | "Violence District"] ?? null;
 
 }
 
@@ -565,12 +569,12 @@ function use_fastflag_values(fallback: Record<string, unknown>, revision: number
 }
 
 /**begin settings pages */
-export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
+export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
 
   if (snapshot.loading) return <__Notice description="Reading the authoritative application state." on_close={() => undefined} title="Loading settings" />;
   if (!snapshot.state) return <__Notice description={snapshot.error ?? "The application state is unavailable."} on_close={() => void retry()} title="Settings unavailable" tone="warning" />;
 
-  const props = { flush_slider, queue_slider, state: snapshot.state, update };
+  const props = { flush_slider, on_hotkey_change, queue_slider, state: snapshot.state, update };
   let content;
 
   if (page === "profile") content = <__ProfilePage />;
@@ -685,9 +689,10 @@ function __PreferencesOverview({ application }: { application: application_setti
 type application_page_props = {
 
   flush_slider: () => Promise<void>;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   queue_slider: (patch: settings_patch) => void;
   state: app_state;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
@@ -739,7 +744,7 @@ function __BehaviorPage({ state, update }: application_page_props) {
 
 }
 
-function __KeybindsPage({ state, update }: application_page_props) {
+function __KeybindsPage({ on_hotkey_change, state, update }: application_page_props) {
 
   const value = state.settings.application.preferences.keybinds;
   const set = (patch: Partial<typeof value>) => void update({ application: { preferences: { keybinds: patch } } });
@@ -755,7 +760,8 @@ function __KeybindsPage({ state, update }: application_page_props) {
           <__Row description="Use the real Rescan button until a shortcut consumer is added" label="Rescan Roblox"><__Unavailable /></__Row>
           <__Row description="No transactional shortcut consumer is active yet" label="Apply active config"><__Unavailable /></__Row>
           <__Row description="No Roblox launcher command is active yet" label="Quick launch"><__Unavailable /></__Row>
-          <__Row label="Menu key"><__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => set({ menu_keybind })} value={value.menu_keybind} /></__Row>
+          <__Row label="Menu key"><__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => on_hotkey_change ? on_hotkey_change("menu", menu_keybind) : set({ menu_keybind })} value={value.menu_keybind} /></__Row>
+          <__Row label="Panic key"><__Keybind disabled={!value.panic_key_enabled} label="Panic key" on_change={(panic_keybind) => on_hotkey_change ? on_hotkey_change("panic", panic_keybind) : set({ panic_keybind })} value={value.panic_keybind} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Shortcut policy">
@@ -763,8 +769,10 @@ function __KeybindsPage({ state, update }: application_page_props) {
           <__Row label="Menu key enabled"><__Toggle checked={value.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set({ menu_key_enabled })} /></__Row>
           <__Row label="Menu key mode"><__Select label={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} on_change={(next) => set({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} /></__Row>
           <__Row label="Menu key notification"><__Toggle checked={value.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set({ menu_key_notify })} /></__Row>
-          <__Row description="Menu key remains blocked while editing inputs" label="Allow while typing"><__Unavailable /></__Row>
-          <__Row description="Only the existing menu key consumer is active" label="Global shortcuts"><__Unavailable /></__Row>
+          <__Row label="Panic key enabled"><__Toggle checked={value.panic_key_enabled} label="Panic key enabled" on_change={(panic_key_enabled) => set({ panic_key_enabled })} /></__Row>
+          <__Row label="Panic key notification"><__Toggle checked={value.panic_key_notify} label="Panic key notification" on_change={(panic_key_notify) => set({ panic_key_notify })} /></__Row>
+          <__Row description="Allow the menu key to open the shell while editing inputs" label="Allow while typing"><__Toggle checked={value.allow_while_typing} label="Allow while typing" on_change={(allow_while_typing) => set({ allow_while_typing })} /></__Row>
+          <__Row description="Enable the active menu and panic shortcuts" label="Global shortcuts"><__Toggle checked={value.global_shortcuts} label="Global shortcuts" on_change={(global_shortcuts) => set({ global_shortcuts })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -1204,9 +1212,9 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
     if (!name) return;
     const fallback = scope_value(scope) ?? "settings";
-    const requested = window.prompt("Scope: settings, universal, or bundle", fallback);
+    const requested = window.prompt("Scope: settings, universal, violence_district, or bundle", fallback);
 
-    if (!requested || !(["settings", "universal", "bundle"] as string[]).includes(requested)) return;
+    if (!requested || !(["settings", "universal", "violence_district", "bundle"] as string[]).includes(requested)) return;
     try {
 
       await invoke_backend("save_config", { name, scope: requested });
@@ -1419,7 +1427,7 @@ function __ConfigurationPage({ state }: { state: app_state }) {
         <label className="ml-auto flex h-8 min-w-[170px] items-center rounded-lg border border-settings-border bg-settings-primary px-2">
           <input aria-label="Search configs" className="w-full border-0 bg-transparent text-[13px] outline-none placeholder:text-settings-text-tertiary" onChange={(event) => set_query(event.target.value)} placeholder="Search configs" value={query} />
         </label>
-        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Full Bundle"]} value={scope} />
+        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Violence District", "Full Bundle"]} value={scope} />
         <__Select label={sort} on_change={set_sort} options={["Modified", "Name", "Size"]} value={sort} />
       </div>
       <div className="overflow-x-auto rounded-2xl border border-settings-separator bg-settings-secondary">

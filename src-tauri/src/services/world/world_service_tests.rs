@@ -12,7 +12,10 @@ fn observation(address: usize, kind: WorldEntityKind, position: Vec3) -> WorldEn
         kind,
         name: format!("entity-{address}"),
         position,
+        geometry: Vec::new(),
+        occlusion_parts: Vec::new(),
         generator_progress: None,
+        pallet_state: (kind == WorldEntityKind::Pallet).then_some(PalletState::Available),
     }
 }
 
@@ -32,6 +35,7 @@ fn snapshot_normalizes_all_world_kinds_distance_and_generator_progress() {
         current: 25.0,
         maximum: 100.0,
     });
+    generator.occlusion_parts = vec![0x2000, 0x2fff];
     let observations = vec![
         generator,
         observation(11, WorldEntityKind::Pallet, Vec3::default()),
@@ -65,6 +69,14 @@ fn snapshot_normalizes_all_world_kinds_distance_and_generator_progress() {
     );
     assert_eq!(snapshot.entities[0].distance, 5.0);
     assert_eq!(snapshot.entities[0].generator_progress, Some(0.25));
+    assert_eq!(
+        snapshot.entities[0].occlusion_parts.as_ref(),
+        &[0x2000, 0x2fff]
+    );
+    assert_eq!(
+        snapshot.entities[1].pallet_state,
+        Some(PalletState::Available)
+    );
     assert!(
         snapshot.entities[1..]
             .iter()
@@ -134,4 +146,57 @@ fn rejected_observations_keep_the_last_good_snapshot_and_clear_publishes_empty()
     assert!(service.snapshot().entities.is_empty());
     assert_eq!(service.snapshot().updated_at_ms, 3);
     assert_eq!(sequences.lock().as_slice(), &[1, 2]);
+}
+
+#[test]
+fn queued_world_observation_keeps_its_read_time_when_committed() {
+
+    let mut service = WorldService::default();
+    let batch = WorldObservation {
+        updated_at_ms: 1_000,
+        entities: vec![observation(10, WorldEntityKind::Pallet, Vec3::default())],
+        issues: Vec::new(),
+    };
+    service.commit_observation(batch, Vec3::default(), 1_600).unwrap();
+    let snapshot = service.snapshot();
+    assert_eq!(snapshot.updated_at_ms, 1_000, "mailbox delivery must not refresh old world data");
+    assert!(snapshot.fresh(2_000));
+    assert!(!snapshot.fresh(2_001));
+
+}
+
+#[test]
+fn invalid_or_late_world_observations_do_not_replace_the_current_snapshot() {
+
+    let mut service = WorldService::default();
+    service.commit_observations(vec![observation(10, WorldEntityKind::Pallet, Vec3::default())],
+        Vec3::default(), 1_000).unwrap();
+    let expected = service.snapshot();
+    for (updated_at_ms, now_ms) in [(0, 1_200), (1_201, 1_200), (1_000, 2_001), (999, 1_200)] {
+        let batch = WorldObservation {
+            updated_at_ms,
+            entities: vec![observation(11, WorldEntityKind::Generator, Vec3::default())],
+            issues: Vec::new(),
+        };
+        assert!(service.commit_observation(batch, Vec3::default(), now_ms).is_err());
+        assert_eq!(service.snapshot(), expected);
+    }
+
+}
+
+#[test]
+fn empty_current_world_observation_clears_entities_without_inventing_a_timestamp() {
+
+    let mut service = WorldService::default();
+    service.commit_observations(vec![observation(10, WorldEntityKind::Generator, Vec3::default())],
+        Vec3::default(), 1_000).unwrap();
+    service.commit_observation(WorldObservation {
+        updated_at_ms: 1_100, entities: Vec::new(), issues: Vec::new(),
+    }, Vec3::default(), 1_200).unwrap();
+    let snapshot = service.snapshot();
+    assert_eq!(snapshot.updated_at_ms, 1_100);
+    assert!(snapshot.entities.is_empty());
+    assert!(snapshot.fresh(1_200));
+    assert!(!WorldSnapshot::default().fresh(1_200));
+
 }

@@ -9,15 +9,17 @@ pub(super) struct MotionSelection {
 
 #[derive(Debug)]
 pub(super) struct MotionScanRequest {
-    pub(super) local_position: crate::shared::shared_math::Vec3,
     pub(super) local_root_address: usize,
+    pub(super) local_player: Option<Arc<PlayerData>>,
     pub(super) players: PlayerRosterSnapshot,
     pub(super) selection: MotionSelection,
 }
 
 #[derive(Debug)]
 pub(super) struct MotionScan {
-    pub(super) local_position: crate::shared::shared_math::Vec3,
+    pub(super) local_position: Option<crate::shared::shared_math::Vec3>,
+    pub(super) local_key: Option<PlayerKey>,
+    pub(super) updated_at_ms: u64,
     pub(super) samples: Vec<PlayerMotionSample>,
 }
 
@@ -56,7 +58,7 @@ struct RosterScanRequest {
 #[derive(Debug)]
 pub(super) struct RosterScan {
     pub(super) local_preview: Option<PlayerData>,
-    pub(super) local_position: crate::shared::shared_math::Vec3,
+    pub(super) local_position: Option<crate::shared::shared_math::Vec3>,
     pub(super) local_root_address: usize,
     pub(super) local_team: usize,
     pub(super) players: Vec<PlayerData>,

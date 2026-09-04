@@ -2,6 +2,8 @@ use super::combat::{
     CameraAccess, CombatFrame, CombatTargetChannel, combat_fov_radius_pixels, resolve_fov_anchor,
 };
 use super::*;
+use crate::games::game_runtime::GameFrameSource;
+use crate::state::GameProfile;
 
 mod visual_labels;
 mod visual_render;
@@ -108,32 +110,39 @@ pub(crate) fn update_runtime(
     );
     apply_exact_stats(&mut engine.state, engine.exact_scene.stats());
     let state = engine.state.clone();
-    engine.render_players = Some(players);
+    engine.render_players = Some((world_generation, players));
     Ok(state)
 }
 
 pub(crate) fn build_runtime_frame(
     engine: &mut UniversalEngine,
-    process: &TargetProcess,
-    render_engine: usize,
-    players: &[PlayerData],
+    source: Option<&GameFrameSource>,
     local_preview: Option<&PlayerData>,
     settings: &UniversalSettings,
     ability_esp: &crate::settings::BladeBallEspSettings,
+    blade_ball_active: bool,
     bounds: WindowBounds,
-) -> Result<RenderFrame, String> {
-    let (matrix, cursor) = if let Some(viewport) = engine
-        .last_viewport
-        .filter(|viewport| viewport.bounds == bounds)
-    {
-        (viewport.matrix, Some(viewport.anchor))
-    } else {
-        let matrix: Mat4 = process
-            .read(render_engine + offsets::visual_engine::VIEW_MATRIX)
-            .map_err(string_error)?;
-        (matrix, cursor_position(process.hwnd))
-    };
-    let players = engine.render_players.as_deref().unwrap_or(players);
+    cursor: Option<Vec2>,
+) -> RenderFrame {
+
+    let source = source.filter(|source| {
+        source.profile == GameProfile::Universal
+            && source.roster_sequence != 0
+            && source.roster.sequence == source.roster_sequence
+            && source.bounds == bounds
+    });
+    let players = source
+        .map(|source| source.roster.players.as_ref())
+        .unwrap_or(&[]);
+    let matrix = source
+        .map(|source| source.view_projection)
+        .or_else(|| {
+            engine
+                .last_viewport
+                .filter(|viewport| viewport.bounds == bounds)
+                .map(|viewport| viewport.matrix)
+        })
+        .unwrap_or_default();
     let (geometry, geometry_generation) = engine.visibility.exact_geometry();
     let exact = engine.exact_scene.build(
         players,
@@ -144,8 +153,15 @@ pub(crate) fn build_runtime_frame(
         &settings.esp,
     );
     apply_exact_build(&mut engine.state, &exact);
+    let ability_esp_active =
+        blade_ball_active && ability_esp.enabled && ability_esp.ability_esp;
+    let projections = if settings.esp.enabled || ability_esp_active {
+        project_players(players, matrix, bounds)
+    } else {
+        Vec::new()
+    };
     let mut frame = build_frame_with_exact(
-        players,
+        &projections,
         matrix,
         bounds,
         settings,
@@ -156,15 +172,17 @@ pub(crate) fn build_runtime_frame(
     if let Some(combat_frame) = engine.combat_frame_v2.as_ref() {
         draw_combat_v2_overlay(&mut frame, combat_frame, settings, &engine.state);
     }
-    crate::games::bladeball::ability_esp::draw_frame(
-        &mut frame,
-        players,
-        matrix,
-        bounds,
-        ability_esp,
-    );
+    if ability_esp_active {
+        crate::games::bladeball::ability_esp::draw_frame(
+            &mut frame,
+            &projections,
+            bounds,
+            ability_esp,
+        );
+    }
     frame.exact_scene = exact.scene;
-    Ok(frame)
+    frame
+
 }
 
 fn apply_exact_build(state: &mut UniversalStateDto, exact: &ExactSceneBuild) {

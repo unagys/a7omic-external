@@ -12,7 +12,11 @@ pub(crate) fn toggle_menu(
     sample: HotkeySample,
 ) -> Option<bool> {
     let keybinds = &settings.application.preferences.keybinds;
-    if !allowed || !keybinds.menu_key_enabled {
+    if !allowed
+        || state.input_captured()
+        || !keybinds.global_shortcuts
+        || !keybinds.menu_key_enabled
+    {
         return None;
     }
     let open = match keybinds.menu_key_mode {
@@ -156,13 +160,14 @@ pub(crate) fn sync_overlay_visibility(
     window: &Window,
     state: &SharedState,
     requested_visible: bool,
+    renderer_ready: bool,
     visible: &mut bool,
 ) {
-    let should_show = requested_visible
-        && state.read(|current| {
-            let requested = current.settings.application.security.stream_proof;
-            capture_ready(requested, &current.streamproof.overlay)
-        });
+    let capture_ready = state.read(|current| {
+        let requested = current.settings.application.security.stream_proof;
+        capture_ready(requested, &current.streamproof.overlay)
+    });
+    let should_show = should_show_overlay_surface(requested_visible, capture_ready, renderer_ready);
     if should_show == *visible {
         return;
     }
@@ -174,6 +179,14 @@ pub(crate) fn sync_overlay_visibility(
     if result.is_ok() {
         *visible = should_show;
     }
+}
+
+fn should_show_overlay_surface(
+    requested_visible: bool,
+    capture_ready: bool,
+    renderer_ready: bool,
+) -> bool {
+    requested_visible && capture_ready && renderer_ready
 }
 
 pub(crate) fn capture_ready(requested: bool, status: &AffinityStatus) -> bool {
@@ -330,5 +343,13 @@ mod tests {
         assert_eq!(polls, 3);
         assert!(!pressed.menu_pressed);
         assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn overlay_stays_hidden_until_a_matching_frame_was_presented() {
+        assert!(!should_show_overlay_surface(true, true, false));
+        assert!(!should_show_overlay_surface(true, false, true));
+        assert!(should_show_overlay_surface(true, true, true));
+        assert!(!should_show_overlay_surface(false, true, true));
     }
 }

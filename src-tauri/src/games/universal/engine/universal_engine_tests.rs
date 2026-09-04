@@ -250,6 +250,157 @@ fn silent_aim_fov_renders_before_silent_aim_activation() {
 }
 
 #[test]
+fn crosshair_renders_without_esp_at_the_viewport_center() {
+
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = false;
+    settings.utilities.crosshair.enabled = true;
+    settings.utilities.crosshair.color = "#336699".to_string();
+    settings.utilities.crosshair.size = 8.0;
+    settings.utilities.crosshair.gap = 4.0;
+    settings.utilities.crosshair.thickness = 2.0;
+
+    let frame = build_frame(
+        &[],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        Some(Vec2 { x: 50.0, y: 70.0 }),
+    );
+    let lines = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::Line {
+                start,
+                end,
+                color,
+                thickness,
+            } => Some((*start, *end, *color, *thickness)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(lines.len(), 4);
+    assert!(lines.contains(&(
+        Vec2 { x: 388.0, y: 300.0 },
+        Vec2 { x: 396.0, y: 300.0 },
+        [51, 102, 153, 255],
+        2.0,
+    )));
+    assert!(lines.contains(&(
+        Vec2 { x: 400.0, y: 304.0 },
+        Vec2 { x: 400.0, y: 312.0 },
+        [51, 102, 153, 255],
+        2.0,
+    )));
+
+}
+
+#[test]
+fn ability_esp_renders_when_universal_esp_is_disabled() {
+
+    let mut player = test_player();
+    player.equipped_ability = Some("Rapture".to_string());
+    let bounds = test_bounds();
+    let source = crate::games::game_runtime::GameFrameSource {
+        profile: crate::state::GameProfile::Universal,
+        roster_sequence: 7,
+        roster: crate::services::players::PlayerRosterSnapshot {
+            sequence: 7,
+            status: crate::services::players::PlayerRosterStatus::Ready,
+            players: Arc::from([player]),
+            ..Default::default()
+        },
+        local_player: None,
+        view_projection: test_matrix(),
+        bounds,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = false;
+    let ability_esp = crate::settings::BladeBallEspSettings {
+        enabled: true,
+        ability_esp: true,
+        ability_esp_color: "#FF6B6B".to_string(),
+    };
+
+    let frame = build_runtime_frame(
+        &mut UniversalEngine::default(),
+        Some(&source),
+        None,
+        &settings,
+        &ability_esp,
+        true,
+        bounds,
+        None,
+    );
+
+    assert!(frame.commands.iter().any(|command| {
+        matches!(
+            command,
+            DrawCommand::TextLine { segments, .. }
+                if segments.iter().any(|segment| segment.text == "Rapture")
+        )
+    }));
+
+}
+
+#[test]
+fn ability_esp_does_not_render_outside_blade_ball() {
+
+    let mut player = test_player();
+    player.equipped_ability = Some("Rapture".to_string());
+    let bounds = test_bounds();
+    let source = crate::games::game_runtime::GameFrameSource {
+        profile: crate::state::GameProfile::Universal,
+        roster_sequence: 7,
+        roster: crate::services::players::PlayerRosterSnapshot {
+            sequence: 7,
+            status: crate::services::players::PlayerRosterStatus::Ready,
+            players: Arc::from([player]),
+            ..Default::default()
+        },
+        local_player: None,
+        view_projection: test_matrix(),
+        bounds,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = false;
+    let ability_esp = crate::settings::BladeBallEspSettings {
+        enabled: true,
+        ability_esp: true,
+        ability_esp_color: "#FF6B6B".to_string(),
+    };
+
+    let frame = build_runtime_frame(
+        &mut UniversalEngine::default(),
+        Some(&source),
+        None,
+        &settings,
+        &ability_esp,
+        false,
+        bounds,
+        None,
+    );
+
+    assert!(!frame.commands.iter().any(|command| {
+        matches!(
+            command,
+            DrawCommand::TextLine { segments, .. }
+                if segments.iter().any(|segment| segment.text == "Rapture")
+        )
+    }));
+
+}
+
+#[test]
 fn wallcheck_never_falls_back_to_white_rectangles() {
     let mut settings = UniversalSettings {
         esp: UniversalEspSettings {
@@ -488,8 +639,10 @@ fn esp_info_pills_share_one_aligned_row() {
                 position,
                 segments,
                 size,
+                font,
+                outline,
                 ..
-            } => Some((segments[0].text.as_str(), *position, *size)),
+            } => Some((segments[0].text.as_str(), *position, *size, *font, *outline)),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -501,6 +654,11 @@ fn esp_info_pills_share_one_aligned_row() {
     assert!(labels.iter().all(|label| (label.2 - 10.0).abs() < 0.001));
     assert!(labels.iter().all(|label| label.1.y == labels[0].1.y));
     assert!(labels[0].1.x < labels[1].1.x && labels[1].1.x < labels[2].1.x);
+    assert!(
+        labels
+            .iter()
+            .all(|label| { label.3 == crate::shared::frame::TextFont::InterMedium && !label.4 })
+    );
 }
 
 #[test]
@@ -1169,13 +1327,14 @@ fn runtime_frame_keeps_the_visibility_enriched_snapshot() {
     enriched.part_visibility.insert("Head".to_string(), false);
 
     let engine = UniversalEngine {
-        render_players: Some(vec![enriched].into()),
+        render_players: Some((7, vec![enriched].into())),
         ..Default::default()
     };
 
     let players = engine
         .render_players
-        .as_deref()
+        .as_ref()
+        .map(|(_, players)| players.as_ref())
         .unwrap_or(std::slice::from_ref(&raw));
 
     assert_eq!(players[0].visible, Some(false));
@@ -1248,6 +1407,8 @@ fn visibility_segment_uses_oriented_box_geometry() {
         1,
         1,
         true,
+        true,
+        None,
         Vec3 {
             z: 5.0,
             ..Default::default()
@@ -1630,6 +1791,7 @@ fn v2_overlay_draws_fov_prediction_and_selected_shape_from_real_telemetry() {
         height: 600,
         commands: Vec::new(),
         exact_scene: None,
+        world_scene: None,
     };
 
     draw_combat_v2_overlay(&mut render, &combat_frame, &settings, &state);

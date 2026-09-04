@@ -31,6 +31,10 @@ struct MouseHookState {
 
 static __HOOK: OnceLock<Arc<MouseHookState>> = OnceLock::new();
 static __START: Once = Once::new();
+#[cfg(debug_assertions)]
+const __E2E_MOUSE_MARKER: usize = 0xA70C_E2E1;
+#[cfg(debug_assertions)]
+static __ALLOW_E2E_MOUSE: OnceLock<bool> = OnceLock::new();
 
 fn state() -> &'static Arc<MouseHookState> {
     let state = __HOOK.get_or_init(|| {
@@ -105,7 +109,7 @@ unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     };
     let mouse = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-    if mouse.flags & LLMHF_INJECTED != 0 || mouse.dwExtraInfo == __SYNTHETIC_MOUSE_MARKER {
+    if ignore_mouse_event(mouse.flags, mouse.dwExtraInfo) {
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }
     let message = wparam.0 as u32;
@@ -126,7 +130,25 @@ unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) ->
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
+fn ignore_mouse_event(flags: u32, extra: usize) -> bool {
+    if extra == __SYNTHETIC_MOUSE_MARKER {
+        return true;
+    }
+    if flags & LLMHF_INJECTED == 0 {
+        return false;
+    }
+    #[cfg(debug_assertions)]
+    if extra == __E2E_MOUSE_MARKER
+        && *__ALLOW_E2E_MOUSE.get_or_init(|| {
+            std::env::var("A7OMIC_E2E_MOUSE").is_ok_and(|value| value == "1")
+        })
+    {
+        return false;
+    }
+    true
+}
+
 #[cfg(test)]
 pub(in crate::games::universal::engine) fn hook_ignores(flags: u32, extra: usize) -> bool {
-    flags & LLMHF_INJECTED != 0 || extra == __SYNTHETIC_MOUSE_MARKER
+    ignore_mouse_event(flags, extra)
 }

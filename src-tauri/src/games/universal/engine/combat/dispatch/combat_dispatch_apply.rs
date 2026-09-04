@@ -10,7 +10,7 @@ impl CombatDispatcher {
     ) -> DispatchReceipt {
         let started = backend.now_qpc();
         let process_changed = self.sync_context(frame, settings);
-        if matches!(
+        let input_loss = matches!(
             decision.drop_reason,
             Some(
                 CombatDropReason::FocusLost
@@ -19,11 +19,15 @@ impl CombatDispatcher {
                     | CombatDropReason::MenuOpen
                     | CombatDropReason::InvalidProcess
             )
-        ) {
+        );
+        if input_loss {
             self.reset_output_tracking(self.sensitivity);
         }
         self.update_mouse_calibration(frame);
         self.queue_events(frame);
+        if input_loss {
+            self.pending_events.clear();
+        }
         let mut receipt = DispatchReceipt {
             silent_phase: self.silent_phase,
             blocked: self.silent_blocked,
@@ -31,8 +35,8 @@ impl CombatDispatcher {
         };
 
         if process_changed {
-            let lost_silent = self.silent.take().is_some();
-            let needed_release = self.trigger_down || self.physical_down;
+            let lost_silent = self.silent.is_some();
+            let needed_release = self.trigger_down || self.physical_down || self.release_pending;
             receipt.owner = Some(CombatInputOwner::EmergencyRestore);
             if needed_release {
                 match backend.send_mouse_button(false) {
@@ -68,7 +72,9 @@ impl CombatDispatcher {
             }
         }
 
-        if let Some(transaction) = self.silent {
+        if let Some(transaction) = self.silent
+            && !self.silent_blocked
+        {
             let release_requested = self
                 .pending_events
                 .iter()
@@ -98,12 +104,9 @@ impl CombatDispatcher {
             }
         }
 
-        if receipt.blocked && self.silent.is_some() {
-            return self.finish_receipt(receipt, started, backend);
-        }
-
         if self.release_pending
-            || (decision.drop_reason.is_some() && (self.trigger_down || self.physical_down))
+            || ((decision.drop_reason.is_some() || receipt.blocked)
+                && (self.trigger_down || self.physical_down))
         {
             receipt.owner = Some(CombatInputOwner::EmergencyRestore);
             match backend.send_mouse_button(false) {
@@ -119,6 +122,10 @@ impl CombatDispatcher {
                     receipt.error = Some(error);
                 }
             }
+            return self.finish_receipt(receipt, started, backend);
+        }
+
+        if receipt.blocked || self.silent.is_some() {
             return self.finish_receipt(receipt, started, backend);
         }
 
@@ -161,7 +168,10 @@ impl CombatDispatcher {
                     receipt.error = Some(error);
                     receipt.blocked = self.silent_blocked;
                     receipt.silent_phase = self.silent_phase;
-                    let replayed = self.replay_next_event(backend, &mut receipt);
+                    receipt.silent_restored = self.silent_phase == SilentDispatchPhase::Restored;
+                    let replayed = !self.silent_blocked
+                        && self.silent.is_none()
+                        && self.replay_next_event(backend, &mut receipt);
                     receipt.applied = replayed;
                     receipt.physical_replayed = replayed;
                     return self.finish_receipt(receipt, started, backend);

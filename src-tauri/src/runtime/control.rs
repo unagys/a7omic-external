@@ -1,6 +1,12 @@
+use super::*;
+
+use crate::games::universal::engine::{MacroAction, MacroStateDto};
 use crate::runtime::session::{
-    HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
+    FreecamTeleportDto, HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
 };
+
+#[path = "control/__requests.rs"]
+mod requests;
 
 pub struct RuntimeControl {
     auth: AuthControl,
@@ -15,40 +21,69 @@ pub struct RuntimeControl {
 }
 
 pub(crate) enum RuntimeRequest {
-    SelectProfile(Option<GameProfile>, Sender<Result<AppStateDto, String>>),
-    Rescan(Sender<Result<(), String>>),
-    Eject(Sender<Result<(), String>>),
+    SelectProfile(
+        Option<GameProfile>,
+        Instant,
+        Sender<Result<AppStateDto, String>>,
+    ),
+    Rescan(Instant, Sender<Result<(), String>>),
+    Eject(Instant, Sender<Result<(), String>>),
+    PanicStop(Sender<Result<AppStateDto, String>>),
+    FreecamTeleport(
+        Option<String>,
+        String,
+        Instant,
+        Sender<Result<FreecamTeleportDto, String>>,
+    ),
+    Macro(
+        MacroAction,
+        String,
+        Instant,
+        Sender<Result<MacroStateDto, String>>,
+    ),
     HomeSnapshot(Sender<Result<HomeSnapshot, String>>),
     HomePlayerAction(
         HomePlayerAction,
         HomePlayerSelector,
         bool,
+        String,
+        Instant,
         Sender<Result<HomePlayerActions, String>>,
     ),
     ExplorerState(ExplorerRequestDto, Sender<Result<ExplorerStateDto, String>>),
     ScanWorkspace(Sender<Result<WorkspaceScanDto, String>>),
+    StartObserver(
+        GameObserverStartDto,
+        Sender<Result<GameObserverStatusDto, String>>,
+    ),
+    StopObserver(Sender<Result<GameObserverStatusDto, String>>),
+    ObserverStatus(Sender<Result<GameObserverStatusDto, String>>),
 }
 
 #[derive(Default)]
 pub(crate) struct FeatureKeys {
+    pub(crate) bladeball_triggers: [crate::games::bladeball::auto_parry::TriggerParryState; 2],
     pub(crate) settings_revision: Option<u64>,
     pub(crate) settings: Option<Arc<AppSettings>>,
-    pub(crate) universal_aimbot: bool,
-    pub(crate) universal_aimbot_prediction: bool,
-    pub(crate) universal_aimbot_shake: bool,
-    pub(crate) universal_silent_aim: bool,
-    pub(crate) universal_triggerbot: bool,
-    pub(crate) universal_triggerbot_prediction: bool,
-    pub(crate) universal_walkspeed: bool,
-    pub(crate) universal_jump_power: bool,
-    pub(crate) universal_camera_fov: bool,
-    pub(crate) universal_noclip: bool,
-    pub(crate) universal_fly: bool,
-    pub(crate) universal_spinbot: bool,
+    pub(crate) universal_aimbot: KeyState,
+    pub(crate) universal_aimbot_prediction: KeyState,
+    pub(crate) universal_aimbot_shake: KeyState,
+    pub(crate) universal_silent_aim: KeyState,
+    pub(crate) universal_triggerbot: KeyState,
+    pub(crate) universal_triggerbot_prediction: KeyState,
+    pub(crate) universal_walkspeed: KeyState,
+    pub(crate) universal_jump_power: KeyState,
+    pub(crate) universal_camera_fov: KeyState,
+    pub(crate) universal_noclip: KeyState,
+    pub(crate) universal_fly: KeyState,
+    pub(crate) universal_spinbot: KeyState,
+    pub(crate) universal_anti_afk: KeyState,
+    pub(crate) universal_auto_clicker: KeyState,
+    pub(crate) universal_freecam: KeyState,
 }
 
 #[derive(Default)]
-pub(crate) struct MenuKey {
+pub(crate) struct KeyState {
     pub(crate) down: bool,
     pub(crate) keybind: u16,
 }
@@ -153,141 +188,6 @@ impl RuntimeControl {
         }
     }
 
-    pub fn scan_workspace(&self) -> Result<WorkspaceScanDto, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::ScanWorkspace(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(15))
-            .map_err(|_| "workspace scan timed out".to_string())?
-    }
-
-    pub fn rescan_game(&self) -> Result<(), String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::Rescan(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "game rescan timed out".to_string())?
-    }
-
-    pub fn select_game_profile(&self, profile: Option<GameProfile>) -> Result<AppStateDto, String> {
-        self.auth.require_active()?;
-        if let Some(profile) = profile {
-            crate::games::require_available(profile)?;
-        }
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::SelectProfile(profile, reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(5))
-            .map_err(|_| "game profile switch timed out".to_string())?
-    }
-
-    pub fn eject_game(&self) -> Result<(), String> {
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::Eject(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "game eject timed out".to_string())?
-    }
-
-    pub fn get_universal_state(&self) -> Result<UniversalStateDto, String> {
-        self.auth.require_active()?;
-        Ok(self.universal_state.read().clone())
-    }
-
-    pub fn get_runtime_performance(&self) -> Result<RuntimePerfDto, String> {
-        self.auth.require_active()?;
-        Ok(self.runtime_perf.read().clone())
-    }
-
-    pub fn get_runtime_trace(&self) -> Result<Vec<RuntimeTraceEventDto>, String> {
-        self.auth.require_active()?;
-        Ok(self.runtime_metrics.trace_snapshot())
-    }
-
-    pub(crate) fn home_snapshot(&self) -> Result<HomeSnapshot, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::HomeSnapshot(reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "home state timed out".to_string())?
-    }
-
-    pub(crate) fn set_home_player_action(
-        &self,
-        action: HomePlayerAction,
-        player: HomePlayerSelector,
-        enabled: bool,
-    ) -> Result<HomePlayerActions, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::HomePlayerAction(
-                action, player, enabled, reply_tx,
-            ))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "player action timed out".to_string())?
-    }
-
-    pub(crate) fn explorer_state(
-        &self,
-        request: ExplorerRequestDto,
-    ) -> Result<ExplorerStateDto, String> {
-        self.auth.require_active()?;
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.requests
-            .send(RuntimeRequest::ExplorerState(request, reply_tx))
-            .map_err(|_| "runtime worker is unavailable".to_string())?;
-        reply_rx
-            .recv_timeout(Duration::from_secs(3))
-            .map_err(|_| "explorer refresh timed out".to_string())?
-    }
-
-    pub fn get_workspace_nodes(
-        &self,
-        generation: u64,
-        parent_id: Option<&str>,
-        query: Option<&str>,
-        offset: usize,
-        limit: usize,
-    ) -> Result<WorkspacePageDto, String> {
-        self.auth.require_active()?;
-        let workspace = self.workspace.read();
-        let snapshot = workspace
-            .as_ref()
-            .ok_or_else(|| "workspace has not been scanned".to_string())?;
-        if snapshot.summary.generation != generation {
-            return Err("workspace scan is stale; refresh it".to_string());
-        }
-        snapshot.page(parent_id, query, offset, limit)
-    }
-
-    pub fn export_workspace_dump(&self, generation: u64) -> Result<String, String> {
-        self.auth.require_active()?;
-        let workspace = self.workspace.read();
-        let snapshot = workspace
-            .as_ref()
-            .ok_or_else(|| "workspace has not been scanned".to_string())?;
-        if snapshot.summary.generation != generation {
-            return Err("workspace scan is stale; refresh it".to_string());
-        }
-        snapshot.export()
-    }
-
 }
 
 impl Drop for RuntimeControl {
@@ -295,4 +195,3 @@ impl Drop for RuntimeControl {
         self.stop();
     }
 }
-use super::*;

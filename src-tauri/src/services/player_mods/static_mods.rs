@@ -51,8 +51,8 @@ impl PlayerModsEngine {
         }
         self.previous_stun = self.platform_stand.active() || self.auto_rotate.active();
 
-        if settings.camera_fov_enabled && due {
-            let result = self.camera_fov.apply(
+        if settings.camera_fov_enabled {
+            let result = self.camera_fov.ensure(
                 process,
                 addresses.camera + offsets::camera::FIELD_OF_VIEW,
                 settings.camera_fov_degrees.round().to_radians(),

@@ -1,8 +1,9 @@
-use std::collections::{HashSet, VecDeque};
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
+use std::time::Duration;
 
 use self::mesh::{MeshAsset, from_memory_geometry, parse_mesh};
 use crate::offsets;
@@ -12,8 +13,12 @@ use crate::shared::frame::MeshVertex;
 use crate::shared::shared_math::Vec3;
 
 const __MAX_MESH_BYTES: usize = 80 * 1024 * 1024;
+const __ASSET_DELIVERY: &str = "https://assetdelivery.roblox.com/v1/asset/";
 
-pub(super) mod mesh;
+pub(crate) mod mesh;
+
+mod __native_shape;
+pub(crate) use __native_shape::{NativeShape, read_native_shape};
 
 pub(super) enum AssetRequest {
     Bind(TargetProcess),
@@ -34,19 +39,21 @@ pub(super) enum MeshFit {
 #[derive(Clone, Copy)]
 pub(super) enum PartAsset {
     Mesh { id: u64, fit: MeshFit },
+    Native(NativeShape),
 }
 
 impl PartAsset {
-    pub(super) fn id(self) -> u64 {
+    pub(super) fn id(self) -> Option<u64> {
         match self {
-            Self::Mesh { id, .. } => id,
+            Self::Mesh { id, .. } => Some(id),
+            Self::Native(_) => None,
         }
     }
 }
 
 pub(super) fn asset_worker(requests: Receiver<AssetRequest>, results: Sender<AssetResult>) {
     let mut process = None;
-    let mut cache_roots = Vec::new();
+    let mut cache_roots: Vec<__mesh_lru::Root> = Vec::new();
     while let Ok(request) = requests.recv() {
         match request {
             AssetRequest::Bind(next) => {
@@ -64,104 +71,120 @@ pub(super) fn asset_worker(requests: Receiver<AssetRequest>, results: Sender<Ass
     }
 }
 
-fn load_mesh(
+pub(crate) fn load_mesh(
     process: Option<&TargetProcess>,
     id: u64,
     character: usize,
-    cache_roots: &mut Vec<usize>,
+    cache_roots: &mut Vec<__mesh_lru::Root>,
 ) -> Result<MeshAsset, String> {
     let cached = load_cached_mesh(id);
     match cached {
-        Ok(mesh) => {
-            if cache_roots.is_empty()
-                && let Some(process) = process
-                && let Some((root, _)) = discover_cache_root(process, id, character)
-            {
-                cache_roots.push(root);
-            }
-            Ok(mesh)
-        }
+        Ok(mesh) => Ok(mesh),
         Err(cache_error) => {
             let process = process.ok_or_else(|| format!("mesh {id}: {cache_error}"))?;
-            load_memory_mesh(process, id, character, cache_roots).map_err(|memory_error| {
-                format!("mesh {id}: {cache_error}; memory lookup failed: {memory_error}")
-            })
+            match load_memory_mesh(process, id, character, cache_roots) {
+                Ok(mesh) => Ok(mesh),
+                Err(memory_error) => load_remote_mesh(id).map_err(|remote_error| {
+                    format!(
+                        "mesh {id}: {cache_error}; memory lookup failed: {memory_error}; asset delivery failed: {remote_error}"
+                    )
+                }),
+            }
         }
     }
 }
 
 fn load_cached_mesh(id: u64) -> Result<MeshAsset, String> {
     let path = mesh_cache_path(id).ok_or_else(|| "local mesh cache is unavailable".to_string())?;
-    let data = fs::read(path).map_err(|_| "not present in the local mesh cache".to_string())?;
+    // model-pack shape guesses cannot establish the requested asset's identity.
+    let data = fs::read(path).map_err(|error| format!("mesh {id} local cache unavailable: {error}"))?;
     parse_mesh(&data)
+}
+
+
+fn load_remote_mesh(id: u64) -> Result<MeshAsset, String> {
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .user_agent("A7OMIC/1.0")
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(format!("{__ASSET_DELIVERY}?id={id}"))
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| error.to_string())?;
+    if response
+        .content_length()
+        .is_some_and(|length| length == 0 || length > __MAX_MESH_BYTES as u64)
+    {
+        return Err("remote mesh size is invalid".to_string());
+    }
+    let mut data = Vec::new();
+
+    response
+        .take(__MAX_MESH_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|error| error.to_string())?;
+    if data.is_empty() || data.len() > __MAX_MESH_BYTES {
+        return Err("remote mesh size is invalid".to_string());
+    }
+    let mesh = parse_mesh(&data)?;
+
+    if let Some(path) = mesh_cache_path(id)
+        && let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_ok()
+    {
+        let _ = fs::write(path, &data);
+    }
+    Ok(mesh)
 }
 
 fn load_memory_mesh(
     process: &TargetProcess,
     id: u64,
     character: usize,
-    cache_roots: &mut Vec<usize>,
+    cache_roots: &mut Vec<__mesh_lru::Root>,
 ) -> Result<MeshAsset, String> {
-    for root in cache_roots.iter().copied() {
-        if let Some(mesh_data) = cache_mesh_data(process, root, id)
-            && let Ok(mesh) = read_file_mesh(process, mesh_data)
-        {
-            return Ok(mesh);
-        }
-    }
 
-    let Some((root, mesh_data)) = discover_cache_root(process, id, character) else {
-        return Err("resident asset has no valid decoded mesh".to_string());
-    };
-    if !cache_roots.contains(&root) {
-        cache_roots.push(root);
+    let end = process.module_base.checked_add(process.module_size)
+        .ok_or_else(|| "resident module bounds overflowed".to_string())?;
+    let image = process.module_base..end;
+    cache_roots.retain(|root| __mesh_lru::current(process, *root, &image));
+    if cache_roots.is_empty() {
+        let image_regions = process
+            .readable_regions(image.clone(), false)
+            .into_iter()
+            .map(|region| region.base..region.base + region.size)
+            .collect::<Vec<_>>();
+        let private_regions = process
+            .readable_regions(0x1_0000..0x8000_0000_0000, true)
+            .into_iter()
+            .map(|region| region.base..region.base + region.size)
+            .collect::<Vec<_>>();
+        *cache_roots = __mesh_lru::discover(
+            process,
+            character,
+            &image,
+            &image_regions,
+            &private_regions,
+        );
     }
-    read_file_mesh(process, mesh_data)
-}
+    cache_roots
+        .iter()
+        .find_map(|root| __mesh_lru::load(process, *root, id, &image).ok())
+        .ok_or_else(|| format!("mesh {id} is not in a current typed mesh cache"))
 
-fn discover_cache_root(
-    process: &TargetProcess,
-    id: u64,
-    character: usize,
-) -> Option<(usize, usize)> {
-    let node = content_node(process, character, id)?;
-    let record = process
-        .read::<usize>(node + offsets::mesh_content_provider::TO_MESH_DATA)
-        .ok()?;
-    let mut pointers = [0_usize; 96];
-    process
-        .read_bytes(record, bytemuck::cast_slice_mut(&mut pointers))
-        .ok()?;
-    for state in pointers
-        .into_iter()
-        .filter(|address| heap_address(*address))
-    {
-        let Some(loader_address) = checked_offset(state, 0x48) else {
-            continue;
-        };
-        let Ok(loader) = process.read::<usize>(loader_address) else {
-            continue;
-        };
-        let Some(cache_root_address) = checked_offset(loader, 0x188) else {
-            continue;
-        };
-        let Ok(cache_root) = process.read::<usize>(cache_root_address) else {
-            continue;
-        };
-        let Some(mesh_data) = cache_mesh_data(process, cache_root, id) else {
-            continue;
-        };
-        return Some((cache_root, mesh_data));
-    }
-    None
-}
-
-fn checked_offset(address: usize, offset: usize) -> Option<usize> {
-    address.checked_add(offset)
 }
 
 mod memory;
 use memory::*;
+mod __mesh_lru;
 mod asset_cache;
+pub(crate) use asset_cache::read_asset_id;
 use asset_cache::*;
 pub(super) use asset_cache::{body_part, part_asset_id};
+
+#[cfg(test)]
+mod __model_pack_tests;

@@ -13,9 +13,11 @@ pub(super) fn envelope(name: &str, scope: ConfigScope, settings: &AppSettings) -
     match scope {
         ConfigScope::Settings => value.application = Some(settings.application.clone()),
         ConfigScope::Universal => value.profiles.universal = Some(settings.universal.clone()),
+        ConfigScope::ViolenceDistrict => value.profiles.violence_district = Some(settings.violence_district.clone()),
         ConfigScope::Bundle => {
             value.application = Some(settings.application.clone());
             value.profiles.universal = Some(settings.universal.clone());
+            value.profiles.violence_district = Some(settings.violence_district.clone());
         }
     }
     value
@@ -31,9 +33,11 @@ pub(super) fn validate_envelope(value: &ConfigEnvelope) -> Result<(), String> {
     validate_name(&value.name)?;
     let application = value.application.is_some();
     let universal = value.profiles.universal.is_some();
+    let violence_district = value.profiles.violence_district.is_some();
     let valid = match value.scope {
-        ConfigScope::Settings => application && !universal,
-        ConfigScope::Universal => !application && universal,
+        ConfigScope::Settings => application && !universal && !violence_district,
+        ConfigScope::Universal => !application && universal && !violence_district,
+        ConfigScope::ViolenceDistrict => !application && !universal && violence_district,
         ConfigScope::Bundle => application && universal,
     };
     if !valid {
@@ -51,6 +55,9 @@ pub(super) fn apply_envelope(value: ConfigEnvelope, settings: &mut AppSettings) 
     if let Some(universal) = value.profiles.universal {
         settings.universal = universal;
     }
+    if let Some(violence_district) = value.profiles.violence_district {
+        settings.violence_district = violence_district;
+    }
 }
 
 pub(super) fn affected_scopes(value: &ConfigEnvelope) -> Vec<ConfigScope> {
@@ -60,6 +67,9 @@ pub(super) fn affected_scopes(value: &ConfigEnvelope) -> Vec<ConfigScope> {
     }
     if value.profiles.universal.is_some() {
         scopes.push(ConfigScope::Universal);
+    }
+    if value.profiles.violence_district.is_some() {
+        scopes.push(ConfigScope::ViolenceDistrict);
     }
     scopes
 }

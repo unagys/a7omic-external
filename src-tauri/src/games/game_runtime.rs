@@ -1,11 +1,12 @@
 use std::time::{Duration, Instant};
 
+use crate::games::game_observer::{GameObserverStart, GameObserverStatusDto};
 use crate::platform::process_session::ResolvedAddresses;
 use crate::process::ProcessMemory;
 use crate::process::TargetProcess;
 use crate::process::WindowBounds;
 use crate::services::players::{PlayerRosterSnapshot, PlayerSnapshot};
-use crate::services::world::{WorldEntityObservation, WorldSnapshot};
+use crate::services::world::{WorldObservation, WorldSnapshot};
 use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
@@ -26,6 +27,8 @@ pub(crate) struct GameDemand {
     pub(crate) universal_tools: bool,
     pub(crate) dynamic_world: bool,
     pub(crate) full_skeleton: bool,
+    pub(crate) full_rate_control: bool,
+    pub(crate) input_busy: bool,
     pub(crate) maintenance_interval: Duration,
 }
 
@@ -35,6 +38,8 @@ impl Default for GameDemand {
             universal_tools: false,
             dynamic_world: false,
             full_skeleton: false,
+            full_rate_control: false,
+            input_busy: false,
             maintenance_interval: Duration::from_millis(50),
         }
     }
@@ -58,16 +63,104 @@ pub(crate) trait GameFrameHost: GameFrameSourceHost {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String>;
+
+    fn build_universal_frame_scoped(
+        &mut self,
+        settings: &AppSettings,
+        bounds: WindowBounds,
+        _blade_ball_active: bool,
+    ) -> Result<RenderFrame, String> {
+
+        self.build_universal_frame(settings, bounds)
+
+    }
 }
 
 pub(crate) trait GameModifierHost {
     fn process(&self) -> &dyn ProcessMemory;
 
+    fn restore_memory(
+        &self,
+        restore: &mut dyn FnMut(&dyn ProcessMemory) -> Result<(), String>,
+    ) -> Result<(), String> {
+        restore(self.process())
+    }
+
     fn data_model(&self) -> usize;
+
+    fn lighting(&self) -> usize {
+        0
+    }
 
     fn workspace(&self) -> usize;
 
     fn clone_reader(&self) -> Result<TargetProcess, String>;
+
+    fn prepare_process(&self, _writable: bool) -> Result<crate::process::ProcessStart, String> {
+
+        Err("game modifier host cannot prepare its process".to_string())
+
+    }
+
+    fn local_player(&self) -> Option<PlayerSnapshot> {
+        None
+    }
+
+    fn local_snapshot(&self) -> Option<std::sync::Arc<PlayerSnapshot>> {
+
+        self.local_player().map(std::sync::Arc::new)
+
+    }
+
+    fn player_roster(&self) -> PlayerRosterSnapshot {
+        PlayerRosterSnapshot::default()
+    }
+
+    fn world_entities(&self) -> WorldSnapshot {
+        WorldSnapshot::default()
+    }
+
+    fn ping_ms(&self) -> Option<f32> {
+        None
+    }
+
+    fn press_key(&mut self, _key: u16, _release_ms: u16) -> Result<bool, String> {
+        Err("game input is unavailable".to_string())
+    }
+
+    fn click_primary(&mut self, _release_ms: u16) -> Result<bool, String> {
+        Err("game mouse input is unavailable".to_string())
+    }
+
+    fn begin_hold(&mut self, _key: u16) -> Result<Option<u64>, String> {
+
+        Err("game hold input is unavailable".into())
+
+    }
+
+    fn renew_hold(&mut self, _token: u64) -> Result<bool, String> {
+
+        Ok(false)
+
+    }
+
+    fn end_hold(&mut self, _token: u64) -> Result<(), String> {
+
+        Ok(())
+
+    }
+
+    fn release_input(&mut self) -> Result<(), String> {
+
+        Err("game input recovery is unavailable".into())
+
+    }
+
+    fn refresh_world_depth(
+        &mut self,
+        ignored_parts: std::sync::Arc<[usize]>,
+        now: Instant,
+    ) -> Result<std::sync::Arc<[crate::shared::frame::DepthMesh]>, String>;
 }
 
 pub(crate) trait GameRuntime: Send {
@@ -107,6 +200,33 @@ pub(crate) trait GameRuntime: Send {
         None
     }
 
+    fn action_note(&self) -> Option<&str> {
+
+        None
+
+    }
+
+    fn start_observer(
+        &mut self,
+        _start: GameObserverStart,
+    ) -> Result<GameObserverStatusDto, String> {
+
+        Err("game observer is unavailable for the active game".to_string())
+
+    }
+
+    fn stop_observer(&mut self) -> Result<GameObserverStatusDto, String> {
+
+        Err("game observer is unavailable for the active game".to_string())
+
+    }
+
+    fn observer_status(&self) -> Result<GameObserverStatusDto, String> {
+
+        Err("game observer is unavailable for the active game".to_string())
+
+    }
+
     fn activate(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -128,6 +248,7 @@ pub(crate) trait GameRuntime: Send {
         &mut self,
         _host: &mut dyn GameModifierHost,
         _settings: &AppSettings,
+        _input_allowed: bool,
         _now: Instant,
     ) -> Result<(), String> {
         Ok(())
@@ -137,7 +258,7 @@ pub(crate) trait GameRuntime: Send {
         &mut self,
         _host: &mut dyn GameModifierHost,
         _now: Instant,
-    ) -> Result<Option<Vec<WorldEntityObservation>>, String> {
+    ) -> Result<Option<WorldObservation>, String> {
         Ok(None)
     }
 
@@ -152,6 +273,14 @@ pub(crate) trait GameRuntime: Send {
 
     fn restore_modifiers(&mut self, _host: &mut dyn GameModifierHost) -> Result<(), String> {
         Ok(())
+    }
+
+    fn pause_input(
+        &mut self, _host: &mut dyn GameModifierHost, _settings: &AppSettings, _now: Instant,
+    ) -> Result<(), String> {
+
+        Ok(())
+
     }
 
     fn render(
@@ -178,28 +307,43 @@ pub(crate) trait GameRuntime: Send {
         Ok(())
     }
 
+    fn quiesce_input(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
+
     fn restore(&mut self) -> Result<(), String> {
         self.deactivate()
     }
 }
 
 pub(crate) fn deactivate(active: &mut Option<Box<dyn GameRuntime>>) -> Result<(), String> {
-    let Some(mut game) = active.take() else {
+
+    if let Some(game) = active.as_mut()
+        && !game.quiesce_input()?
+    {
+        return Err("game input release is pending".to_string());
+    }
+
+    let Some(game) = active.as_mut() else {
         return Ok(());
     };
-    game.restore()
+    game.restore()?;
+    *active = None;
+    Ok(())
+
 }
 
 pub(crate) fn update_game_modifiers(
     active: &mut Option<Box<dyn GameRuntime>>,
     host: &mut dyn GameModifierHost,
     settings: &AppSettings,
+    input_allowed: bool,
     now: Instant,
 ) -> Result<(), String> {
     let Some(game) = active.as_mut() else {
         return Ok(());
     };
-    game.update_modifiers(host, settings, now)
+    game.update_modifiers(host, settings, input_allowed, now)
 }
 
 pub(crate) fn restore_game_modifiers(
@@ -212,151 +356,24 @@ pub(crate) fn restore_game_modifiers(
     game.restore_modifiers(host)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+pub(crate) fn pause_game_input(
+    active: &mut Option<Box<dyn GameRuntime>>,
+    host: &mut dyn GameModifierHost,
+    settings: &AppSettings,
+    now: Instant,
+) -> Result<(), String> {
 
-    use crate::process::{ProcessError, ProcessIo, ProcessWrite};
-
-    use super::*;
-
-    struct FailingRuntime {
-        dropped: Arc<AtomicBool>,
+    let profile = active.as_mut().map_or(Ok(()), |game| game.pause_input(host, settings, now));
+    let native = host.release_input();
+    match (profile, native) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(format!("Profile: {error}")),
+        (Ok(()), Err(error)) => Err(format!("Native: {error}")),
+        (Err(profile), Err(native)) => Err(format!("Profile: {profile} | Native: {native}")),
     }
 
-    struct FakeProcess;
-
-    impl ProcessIo for FakeProcess {
-        fn read_bytes(&self, address: usize, _buffer: &mut [u8]) -> Result<(), ProcessError> {
-            Err(ProcessError::PartialTransfer {
-                address,
-                actual: 0,
-                expected: 1,
-            })
-        }
-    }
-
-    impl ProcessWrite for FakeProcess {
-        fn write_bytes(&self, _address: usize, _buffer: &[u8]) -> Result<(), ProcessError> {
-            Err(ProcessError::WriteUnavailable)
-        }
-    }
-
-    struct FakeHost {
-        process: FakeProcess,
-    }
-
-    impl GameModifierHost for FakeHost {
-        fn process(&self) -> &dyn crate::process::ProcessMemory {
-            &self.process
-        }
-
-        fn data_model(&self) -> usize {
-            0x1000
-        }
-
-        fn workspace(&self) -> usize {
-            0
-        }
-
-        fn clone_reader(&self) -> Result<crate::process::TargetProcess, String> {
-            Err("test host has no process reader".to_string())
-        }
-    }
-
-    struct TrackingRuntime {
-        updates: Arc<AtomicUsize>,
-        restores: Arc<AtomicUsize>,
-    }
-
-    impl GameRuntime for TrackingRuntime {
-        fn profile(&self) -> GameProfile {
-            GameProfile::Universal
-        }
-
-        fn capabilities(&self) -> GameCapabilities {
-            GameCapabilities::default()
-        }
-
-        fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
-            FastFlagSettings::default()
-        }
-
-        fn update_modifiers(
-            &mut self,
-            _host: &mut dyn GameModifierHost,
-            _settings: &AppSettings,
-            _now: Instant,
-        ) -> Result<(), String> {
-            self.updates.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        }
-
-        fn restore_modifiers(&mut self, _host: &mut dyn GameModifierHost) -> Result<(), String> {
-            self.restores.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        }
-    }
-
-    impl GameRuntime for FailingRuntime {
-        fn profile(&self) -> GameProfile {
-            GameProfile::Universal
-        }
-
-        fn capabilities(&self) -> GameCapabilities {
-            GameCapabilities::default()
-        }
-
-        fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
-            FastFlagSettings::default()
-        }
-
-        fn deactivate(&mut self) -> Result<(), String> {
-            Err("cleanup failed".to_string())
-        }
-    }
-
-    impl Drop for FailingRuntime {
-        fn drop(&mut self) {
-            self.dropped.store(true, Ordering::Release);
-        }
-    }
-
-    #[test]
-    fn cleanup_failure_drops_the_runtime_and_fails_closed() {
-        let dropped = Arc::new(AtomicBool::new(false));
-        let mut active: Option<Box<dyn GameRuntime>> = Some(Box::new(FailingRuntime {
-            dropped: dropped.clone(),
-        }));
-
-        assert_eq!(deactivate(&mut active).unwrap_err(), "cleanup failed");
-        assert!(active.is_none());
-        assert!(dropped.load(Ordering::Acquire));
-    }
-
-    #[test]
-    fn modifier_dispatch_uses_the_active_game_and_restores_through_the_same_host() {
-        let updates = Arc::new(AtomicUsize::new(0));
-        let restores = Arc::new(AtomicUsize::new(0));
-        let mut active: Option<Box<dyn GameRuntime>> = Some(Box::new(TrackingRuntime {
-            updates: updates.clone(),
-            restores: restores.clone(),
-        }));
-        let mut host = FakeHost {
-            process: FakeProcess,
-        };
-
-        update_game_modifiers(
-            &mut active,
-            &mut host,
-            &AppSettings::default(),
-            Instant::now(),
-        )
-        .unwrap();
-        restore_game_modifiers(&mut active, &mut host).unwrap();
-
-        assert_eq!(updates.load(Ordering::Relaxed), 1);
-        assert_eq!(restores.load(Ordering::Relaxed), 1);
-    }
 }
+
+#[cfg(test)]
+#[path = "__game_runtime_tests.rs"]
+mod tests;

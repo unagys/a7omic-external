@@ -1,5 +1,7 @@
 mod character_reader;
 mod player_events;
+#[path = "players/__player_service_helpers.rs"]
+mod player_service_helpers;
 mod player_service;
 mod player_types;
 

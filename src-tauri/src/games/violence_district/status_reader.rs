@@ -1,6 +1,5 @@
 use crate::process::ProcessIo;
 use crate::sdk::Instance;
-use crate::services::players::CharacterHealth;
 
 use super::player_state::{
     ViolenceDistrictPlayerState, ViolenceDistrictStateEvidence, detect_state,
@@ -9,25 +8,20 @@ use super::player_state::{
 pub(crate) fn read_survivor_state(
     process: &dyn ProcessIo,
     character_address: usize,
-    health: CharacterHealth,
 ) -> ViolenceDistrictPlayerState {
     if character_address == 0 {
         return ViolenceDistrictPlayerState::Unknown;
     }
 
     let character = Instance::new(process, character_address);
-    let root = character.find_child("HumanoidRootPart").ok().flatten();
+    let Some(attributes) = character.typed_attributes().ok().flatten() else {
+        return ViolenceDistrictPlayerState::Unknown;
+    };
 
     detect_state(ViolenceDistrictStateEvidence {
-        health: health.current,
-        max_health: health.maximum,
-        knocked: read_bool(character, "Knocked"),
-        hooked: read_bool(character, "IsHooked"),
-        carried: read_bool(character, "IsCarried"),
-        can_get_healed: root.and_then(|root| read_bool(root, "CanGetHealed")),
+        knocked: attributes.boolean("Knocked"),
+        hook_progress_depleting: attributes.boolean("HookProgressDepleting"),
+        hooked_progress: attributes.number("HookedProgress"),
+        remaining_carry_time: attributes.number("RemainingCarryTime"),
     })
-}
-
-fn read_bool(instance: Instance<'_>, name: &str) -> Option<bool> {
-    instance.attribute_bool(name).ok().flatten()
 }

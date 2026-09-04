@@ -95,6 +95,7 @@ fn gpu_depth_and_skin_passes_encode() {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [255, 255, 255, 192],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
@@ -152,6 +153,7 @@ fn visible_exact_mesh_stays_transparent() {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [0, 255, 0, 255],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -197,6 +199,105 @@ fn visible_exact_mesh_stays_transparent() {
         let colored = bytes.chunks_exact(4).filter(|pixel| pixel[3] != 0).count();
 
         assert_eq!(colored, 0, "visible exact target leaked {colored} pixels");
+    });
+}
+
+#[test]
+fn silhouette_glow_keeps_the_avatar_interior_transparent() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+            })
+            .await
+            .unwrap();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .unwrap();
+        let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("a7omic silhouette glow test"),
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let scene = ExactScene {
+            view_projection: identity(),
+            depth_meshes: Arc::from([]),
+            avatars: Arc::from([SkinnedMesh {
+                vertices: Arc::from([
+                    skin_vertex_with_normal(-0.45, -0.45, 0.5, [-0.7, -0.7, 0.0]),
+                    skin_vertex_with_normal(0.45, -0.45, 0.5, [0.7, -0.7, 0.0]),
+                    skin_vertex_with_normal(0.0, 0.45, 0.5, [0.0, 1.0, 0.0]),
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                bones: Arc::from([identity()]),
+                model: identity(),
+                occluded_color: [85, 230, 234, 255],
+                style: ExactMeshStyle::SilhouetteGlow,
+            }]),
+        };
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("a7omic silhouette glow readback"),
+            size: 64 * 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+
+        assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &color,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(64),
+                },
+            },
+            wgpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                sender.send(result).unwrap();
+            });
+        device.poll(wgpu::PollType::wait()).unwrap();
+        receiver.recv().unwrap().unwrap();
+        let bytes = readback.slice(..).get_mapped_range();
+        let colored = bytes.chunks_exact(4).filter(|pixel| pixel[3] != 0).count();
+        let center_alpha = bytes[32 * 256 + 32 * 4 + 3];
+
+        assert!(colored > 0, "silhouette glow produced no visible ring");
+        assert_eq!(
+            center_alpha, 0,
+            "silhouette glow filled the avatar interior"
+        );
     });
 }
 
@@ -269,6 +370,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [255, 0, 0, 255],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -392,6 +494,7 @@ fn occluded_surfaces_keep_3d_depth_shading() {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [255, 64, 32, 255],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -454,6 +557,89 @@ fn invalid_triangle_indices_fail_closed() {
 }
 
 #[test]
+fn quiet_silhouette_is_readable_and_only_fills_wall_hidden_front_surfaces() {
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+        let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("quiet silhouette regression"),
+            size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let target = SkinnedMesh {
+            vertices: Arc::from([
+                skin_vertex_with_normal(-0.5, -0.5, 0.5, [-0.7, -0.7, 0.0]),
+                skin_vertex_with_normal(0.5, -0.5, 0.5, [0.7, -0.7, 0.0]),
+                skin_vertex_with_normal(0.5, 0.5, 0.5, [0.7, 0.7, 0.0]),
+                skin_vertex_with_normal(-0.5, 0.5, 0.5, [-0.7, 0.7, 0.0]),
+            ]),
+            indices: Arc::from([0, 1, 2, 0, 2, 3]),
+            bones: Arc::from([identity()]), model: identity(),
+            occluded_color: [85, 230, 234, 255], style: ExactMeshStyle::Silhouette,
+        };
+        let wall = DepthMesh {
+            vertices: Arc::from([
+                crate::shared::shared_math::Vec3 { x: -1.0, y: -1.0, z: 0.25 },
+                crate::shared::shared_math::Vec3 { x: 0.0, y: -1.0, z: 0.25 },
+                crate::shared::shared_math::Vec3 { x: 0.0, y: 1.0, z: 0.25 },
+                crate::shared::shared_math::Vec3 { x: -1.0, y: 1.0, z: 0.25 },
+            ]),
+            indices: Arc::from([0, 1, 2, 0, 2, 3]), model: identity(),
+        };
+        for (wall_present, front_visible) in [(false, false), (true, false), (true, true)] {
+            let mut avatars = vec![target.clone()];
+            if front_visible {
+                let mut front = target.clone();
+                front.vertices = Arc::from(front.vertices.iter().copied().map(|mut vertex| {
+                    vertex.position[2] = 0.1;
+                    vertex
+                }).collect::<Vec<_>>());
+                avatars.push(front);
+            }
+            let scene = ExactScene {
+                view_projection: identity(),
+                depth_meshes: if wall_present { Arc::from([wall.clone()]) } else { Arc::from([]) },
+                avatars: Arc::from(avatars),
+            };
+            let readback = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("quiet silhouette pixels"), size: 64 * 256,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let view = color.create_view(&Default::default());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo { texture: &color, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0, bytes_per_row: Some(256), rows_per_image: Some(64),
+                } },
+                wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
+            );
+            queue.submit([encoder.finish()]);
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+            readback.slice(..).map_async(wgpu::MapMode::Read, move |result| { sender.send(result).unwrap(); });
+            device.poll(wgpu::PollType::wait()).unwrap();
+            receiver.recv().unwrap().unwrap();
+            let pixels = readback.slice(..).get_mapped_range();
+            let pixel = |x: usize, y: usize| &pixels[y * 256 + x * 4..y * 256 + x * 4 + 4];
+            assert_eq!(pixel(40, 32)[3], 0, "visible half was filled");
+            assert_eq!(pixel(31, 32)[3], if wall_present && !front_visible { 20 } else { 0 });
+            assert_eq!(pixel(32, 32)[3], 0, "fill crossed the exact wall edge");
+            assert!(pixels.chunks_exact(4).any(|pixel| pixel == [85, 230, 234, 255]), "outline was shaded or missing");
+            assert_eq!(pixel(11, 32)[3], 0, "wide glow leaked outside the outline");
+        }
+    });
+
+}
+
+#[test]
 fn invalid_skin_joint_fails_closed() {
     pollster::block_on(async {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
@@ -474,13 +660,18 @@ fn invalid_skin_joint_fails_closed() {
             bones: Arc::from([identity()]),
             model: identity(),
             occluded_color: [255; 4],
+            style: crate::shared::frame::ExactMeshStyle::OccludedFill,
         };
         let scene = ExactScene {
             view_projection: identity(),
             depth_meshes: Arc::from([]),
             avatars: Arc::from([]),
         };
-        assert!(renderer.upload_target(&device, &scene, &mesh).is_none());
+        assert!(
+            renderer
+                .upload_target(&device, &scene, &mesh, 16, 16)
+                .is_none()
+        );
     });
 }
 
@@ -511,6 +702,15 @@ fn skin_vertex(x: f32, y: f32, z: f32) -> MeshVertex {
     MeshVertex {
         position: [x, y, z],
         normal: [0.0, 0.0, 1.0],
+        joints: [0; 4],
+        weights: [1.0, 0.0, 0.0, 0.0],
+    }
+}
+
+fn skin_vertex_with_normal(x: f32, y: f32, z: f32, normal: [f32; 3]) -> MeshVertex {
+    MeshVertex {
+        position: [x, y, z],
+        normal,
         joints: [0; 4],
         weights: [1.0, 0.0, 0.0, 0.0],
     }
