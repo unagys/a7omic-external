@@ -25,7 +25,6 @@ pub(crate) fn handle_requests(
     feature_keys: &mut FeatureKeys,
     renderer: &mut Option<PresentationWorker>,
 ) {
-
     poll_transition(
         app,
         state,
@@ -135,17 +134,12 @@ pub(crate) fn handle_requests(
                             | crate::games::universal::engine::MacroAction::Play
                     ) {
                         auth.require_active()?;
-                        require_runtime_writes(
-                            state,
-                            pending,
-                            *profile_stopped,
-                            session.as_ref(),
-                        )?;
+                        require_runtime_writes(state, pending, *profile_stopped, session.as_ref())?;
                         if state.read(|current| {
                             current.settings.universal.utilities.freecam.binding.enabled
                         }) {
                             return Err(
-                                "turn off Freecam before recording or playing a macro".to_string(),
+                                "turn off Freecam before recording or playing a macro".to_string()
                             );
                         }
                         if !active_game
@@ -153,7 +147,7 @@ pub(crate) fn handle_requests(
                             .is_some_and(|game| game.capabilities().universal_tools)
                         {
                             return Err(
-                                "macro recording requires the Universal profile".to_string(),
+                                "macro recording requires the Universal profile".to_string()
                             );
                         }
                     }
@@ -172,7 +166,7 @@ pub(crate) fn handle_requests(
                 let result = auth.require_active().and_then(|_| {
                     if *profile_stopped || pending.is_some() {
                         return Err(
-                            "runtime is stopped; select a profile or retry cleanup".to_string(),
+                            "runtime is stopped; select a profile or retry cleanup".to_string()
                         );
                     }
                     session
@@ -196,7 +190,7 @@ pub(crate) fn handle_requests(
                         .is_some_and(|game| game.capabilities().universal_tools);
                     if !universal_active || !state.read(|current| current.menu_open) {
                         return Err(
-                            "open Universal utilities before confirming a teleport".to_string(),
+                            "open Universal utilities before confirming a teleport".to_string()
                         );
                     }
                     session
@@ -216,12 +210,7 @@ pub(crate) fn handle_requests(
             ) => {
                 let result = auth.require_active().and_then(|_| {
                     if enabled || action == session::HomePlayerAction::Teleport {
-                        require_runtime_writes(
-                            state,
-                            pending,
-                            *profile_stopped,
-                            session.as_ref(),
-                        )?;
+                        require_runtime_writes(state, pending, *profile_stopped, session.as_ref())?;
                     }
                     if action == session::HomePlayerAction::Spectate
                         && enabled
@@ -318,7 +307,6 @@ pub(crate) fn handle_requests(
         feature_keys,
         renderer,
     );
-
 }
 
 fn require_runtime_writes(
@@ -327,7 +315,6 @@ fn require_runtime_writes(
     profile_stopped: bool,
     session: Option<&EngineSession>,
 ) -> Result<(), String> {
-
     if profile_stopped
         || pending.is_some()
         || state.is_cancelled()
@@ -338,11 +325,9 @@ fn require_runtime_writes(
     session
         .ok_or_else(|| "game is not attached".to_string())?
         .require_connection()
-
 }
 
 pub(super) fn clear_target_state(current: &mut AppStateDto) {
-
     current.target_pid = None;
     current.target_generation = None;
     current.target_version = None;
@@ -352,11 +337,9 @@ pub(super) fn clear_target_state(current: &mut AppStateDto) {
     current.target_place_id = None;
     clear_profile_state(current, None);
     current.error = None;
-
 }
 
 pub(super) fn clear_profile_state(current: &mut AppStateDto, error: Option<String>) {
-
     current.selected_game = None;
     current.profile_note = None;
     current.profile_status = if error.is_some() {
@@ -365,7 +348,6 @@ pub(super) fn clear_profile_state(current: &mut AppStateDto, error: Option<Strin
         ProfileStatus::Idle
     };
     current.profile_error = error;
-
 }
 
 pub(super) fn set_cleanup_state(
@@ -373,7 +355,6 @@ pub(super) fn set_cleanup_state(
     error: Option<String>,
     detached: ConnectionStatus,
 ) {
-
     if error.is_some() {
         current.connection = ConnectionStatus::Error;
         clear_profile_state(current, error);
@@ -381,7 +362,6 @@ pub(super) fn set_cleanup_state(
         clear_target_state(current);
         current.connection = detached;
     }
-
 }
 
 #[cfg(test)]

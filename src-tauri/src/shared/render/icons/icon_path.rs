@@ -1,5 +1,11 @@
 use std::sync::Arc;
 
+use lyon_tessellation::math::Point;
+use lyon_tessellation::path::Path;
+use lyon_tessellation::{
+    BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, VertexBuffers,
+};
+
 use crate::shared::shared_math::Vec2;
 
 pub(super) struct IconData {
@@ -14,74 +20,111 @@ enum Token {
 }
 
 pub(super) fn load(source: &str) -> IconData {
-    let path = source
-        .split("<path")
-        .nth(1)
-        .and_then(|value| value.split("d=\"").nth(1))
-        .and_then(|value| value.split('"').next())
-        .expect("shared icon path is missing");
-    let mut points = parse(path);
-    if points.first() == points.last() {
-        points.pop();
+    let mut geometry = VertexBuffers::<Vec2, u32>::new();
+    let mut tessellator = FillTessellator::new();
+
+    // these embedded centralicons use untransformed, filled paths in a 24px viewbox.
+    for tag in source.split("<path").skip(1) {
+        let tag = tag
+            .split('>')
+            .next()
+            .expect("shared icon path is incomplete");
+        let path = tag
+            .split("d=\"")
+            .nth(1)
+            .and_then(|value| value.split('"').next())
+            .expect("shared icon path is missing");
+        let rule = if tag.contains("fill-rule=\"evenodd\"") {
+            FillRule::EvenOdd
+        } else {
+            FillRule::NonZero
+        };
+        let options = FillOptions::default()
+            .with_fill_rule(rule)
+            .with_tolerance(0.02);
+
+        tessellator
+            .tessellate_path(
+                &parse(path),
+                &options,
+                &mut BuffersBuilder::new(&mut geometry, |vertex: FillVertex<'_>| {
+                    let position = vertex.position();
+                    Vec2 {
+                        x: position.x,
+                        y: position.y,
+                    }
+                }),
+            )
+            .expect("shared icon fill could not be tessellated");
     }
-    let indices = triangulate(&points);
+    assert!(
+        !geometry.indices.is_empty(),
+        "shared icon has no filled paths"
+    );
+
     IconData {
-        points: points.into(),
-        indices: indices.into(),
+        points: geometry.vertices.into(),
+        indices: geometry.indices.into(),
     }
 }
 
-fn parse(path: &str) -> Vec<Vec2> {
+fn parse(path: &str) -> Path {
     let tokens = tokenize(path);
-    let mut points = Vec::new();
+    let mut builder = Path::builder();
     let mut index = 0;
     let mut command = ' ';
-    let mut current = Vec2::default();
-    let mut start = Vec2::default();
+    let mut current = Point::zero();
+    let mut start = Point::zero();
+    let mut open = false;
 
     while index < tokens.len() {
         if let Token::Command(next) = tokens[index] {
             command = next;
             index += 1;
             if command == 'Z' || command == 'z' {
-                points.push(start);
+                builder.end(true);
                 current = start;
+                open = false;
                 continue;
             }
         }
         match command {
             'M' => {
+                if open {
+                    builder.end(true);
+                }
                 current = point(&tokens, &mut index);
                 start = current;
-                points.push(current);
+                builder.begin(current);
+                open = true;
                 command = 'L';
             }
             'L' => {
                 current = point(&tokens, &mut index);
-                points.push(current);
+                builder.line_to(current);
             }
             'H' => {
                 current.x = number(&tokens, &mut index);
-                points.push(current);
+                builder.line_to(current);
             }
             'V' => {
                 current.y = number(&tokens, &mut index);
-                points.push(current);
+                builder.line_to(current);
             }
             'C' => {
                 let first = point(&tokens, &mut index);
                 let second = point(&tokens, &mut index);
                 let end = point(&tokens, &mut index);
-                for step in 1..=5 {
-                    let t = step as f32 / 5.0;
-                    points.push(cubic(current, first, second, end, t));
-                }
+                builder.cubic_bezier_to(first, second, end);
                 current = end;
             }
             _ => panic!("unsupported shared icon path command: {command}"),
         }
     }
-    points
+    if open {
+        builder.end(true);
+    }
+    builder.build()
 }
 
 fn tokenize(path: &str) -> Vec<Token> {
@@ -95,7 +138,7 @@ fn tokenize(path: &str) -> Vec<Token> {
             index += 1;
             continue;
         }
-        if byte == b' ' || byte == b',' {
+        if byte.is_ascii_whitespace() || byte == b',' {
             index += 1;
             continue;
         }
@@ -118,10 +161,10 @@ fn tokenize(path: &str) -> Vec<Token> {
     tokens
 }
 
-fn point(tokens: &[Token], index: &mut usize) -> Vec2 {
+fn point(tokens: &[Token], index: &mut usize) -> Point {
     let x = number(tokens, index);
     let y = number(tokens, index);
-    Vec2 { x, y }
+    Point::new(x, y)
 }
 
 fn number(tokens: &[Token], index: &mut usize) -> f32 {
@@ -132,92 +175,6 @@ fn number(tokens: &[Token], index: &mut usize) -> f32 {
     value
 }
 
-fn cubic(start: Vec2, first: Vec2, second: Vec2, end: Vec2, t: f32) -> Vec2 {
-    let inverse = 1.0 - t;
-    Vec2 {
-        x: inverse.powi(3) * start.x
-            + 3.0 * inverse.powi(2) * t * first.x
-            + 3.0 * inverse * t.powi(2) * second.x
-            + t.powi(3) * end.x,
-        y: inverse.powi(3) * start.y
-            + 3.0 * inverse.powi(2) * t * first.y
-            + 3.0 * inverse * t.powi(2) * second.y
-            + t.powi(3) * end.y,
-    }
-}
-
-fn triangulate(points: &[Vec2]) -> Vec<u32> {
-    let clockwise = area(points) > 0.0;
-    let mut remaining = (0..points.len()).collect::<Vec<_>>();
-    let mut triangles = Vec::with_capacity(points.len().saturating_sub(2) * 3);
-    let mut guard = 0;
-    while remaining.len() > 2 && guard < points.len() * points.len() {
-        let mut clipped = false;
-        for position in 0..remaining.len() {
-            let previous = remaining[(position + remaining.len() - 1) % remaining.len()];
-            let current = remaining[position];
-            let next = remaining[(position + 1) % remaining.len()];
-            if !convex(points[previous], points[current], points[next], clockwise) {
-                continue;
-            }
-            if remaining.iter().copied().any(|candidate| {
-                candidate != previous
-                    && candidate != current
-                    && candidate != next
-                    && inside(
-                        points[candidate],
-                        points[previous],
-                        points[current],
-                        points[next],
-                    )
-            }) {
-                continue;
-            }
-            triangles.extend([previous as u32, current as u32, next as u32]);
-            remaining.remove(position);
-            clipped = true;
-            break;
-        }
-        if !clipped {
-            break;
-        }
-        guard += 1;
-    }
-    if remaining.len() == 3 {
-        triangles.extend(remaining.into_iter().map(|index| index as u32));
-    }
-    triangles
-}
-
-fn area(points: &[Vec2]) -> f32 {
-    points
-        .iter()
-        .zip(points.iter().cycle().skip(1))
-        .take(points.len())
-        .map(|(left, right)| left.x * right.y - right.x * left.y)
-        .sum::<f32>()
-        * 0.5
-}
-
-fn convex(previous: Vec2, current: Vec2, next: Vec2, clockwise: bool) -> bool {
-    let cross = (current.x - previous.x) * (next.y - current.y)
-        - (current.y - previous.y) * (next.x - current.x);
-    if clockwise {
-        cross > 0.00001
-    } else {
-        cross < -0.00001
-    }
-}
-
-fn inside(point: Vec2, first: Vec2, second: Vec2, third: Vec2) -> bool {
-    let first_sign = sign(point, first, second);
-    let second_sign = sign(point, second, third);
-    let third_sign = sign(point, third, first);
-    let epsilon = 0.00001;
-    (first_sign > epsilon && second_sign > epsilon && third_sign > epsilon)
-        || (first_sign < -epsilon && second_sign < -epsilon && third_sign < -epsilon)
-}
-
-fn sign(point: Vec2, first: Vec2, second: Vec2) -> f32 {
-    (point.x - second.x) * (first.y - second.y) - (first.x - second.x) * (point.y - second.y)
-}
+#[cfg(test)]
+#[path = "icon_path/__tests.rs"]
+mod tests;

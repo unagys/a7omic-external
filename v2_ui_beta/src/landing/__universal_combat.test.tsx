@@ -125,7 +125,7 @@ describe("Universal Combat state wiring", () => {
 
     expect(__aimbot_binding.contains(screen.getByRole("button", { name: /Aimbot keybind:/ }))).toBe(true);
     expect(__aimbot_binding.contains(screen.getByRole("button", { name: "Aimbot activation" }))).toBe(true);
-    expect(__aimbot_binding.contains(screen.getByRole("switch", { name: "Aimbot notifications" }))).toBe(true);
+    expect(__aimbot_binding.contains(screen.getByRole("button", { name: "Aimbot notifications" }))).toBe(true);
     expect(__aimbot_binding.contains(screen.getByRole("switch", { name: "Aimbot enabled" }))).toBe(true);
     expect((screen.getByRole("button", { name: /Aimbot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Aimbot team check" }) as HTMLButtonElement).disabled).toBe(false);
@@ -150,6 +150,7 @@ describe("Universal Combat state wiring", () => {
     expect((screen.getByRole("button", { name: /Trigger Bot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Trigger Bot delay") as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByLabelText("Trigger Bot FOV radius") as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByRole("switch", { name: "Trigger Bot sticky target" })).toBeNull();
 
     const __locked = Array.from(container.querySelectorAll<HTMLElement>("[disabled], [aria-disabled='true']"))
       .map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim() ?? control.tagName);
@@ -460,7 +461,84 @@ describe("Universal Combat state wiring", () => {
 
   });
 
-  it("does not expose runtime and tuning internals", async () => {
+  it.each([
+
+    ["universal_aimbot", "Aimbot", "aimbot"],
+    ["universal_silent_aim", "Silent Aim", "silent"],
+
+  ] as const)("exposes and persists the full %s sticky targeting contract", async (page, feature, feature_key) => {
+
+    const __state = app_state();
+
+    __bridge.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
+      if (command === "get_universal_state") return __runtime_ready;
+      throw new Error(`unexpected command ${command}`);
+
+    });
+
+    render(<__UniversalCombat page={page} store={shared_store()} />);
+    await waitFor(() => expect(screen.getByRole("switch", { name: `${feature} sticky target` }).getAttribute("aria-checked")).toBe("true"));
+    __bridge.invoke.mockClear();
+    fireEvent.click(screen.getByRole("switch", { name: `${feature} sticky target` }));
+
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { combat_v2: { [feature_key]: { targeting: { sticky: false } } } } },
+
+    }));
+
+    __bridge.invoke.mockClear();
+    expect(screen.queryByLabelText(`${feature} switch threshold`)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Show ${feature} Targeting Details` }));
+    expect(screen.getByLabelText(`${feature} switch threshold`)).not.toBeNull();
+    expect(screen.getByLabelText(`${feature} switch delay`)).not.toBeNull();
+    expect(screen.getByLabelText(`${feature} FOV break delay`)).not.toBeNull();
+    expect(screen.getByLabelText(`${feature} occlusion break delay`)).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText(`${feature} switch threshold`), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText(`${feature} switch delay`), { target: { value: "125" } });
+    fireEvent.change(screen.getByLabelText(`${feature} FOV break delay`), { target: { value: "180" } });
+    fireEvent.change(screen.getByLabelText(`${feature} occlusion break delay`), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("switch", { name: `${feature} don't reacquire` }));
+
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: {
+
+        universal: {
+
+          combat_v2: {
+
+            [feature_key]: {
+
+              targeting: {
+
+                break_dwell_ms: 180,
+                dont_reacquire: true,
+                occlusion_break_ms: 90,
+                switch_dwell_ms: 125,
+                switch_margin: 0.3,
+
+              },
+
+            },
+
+          },
+
+        },
+
+      },
+
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: `Hide ${feature} Targeting Details` }));
+    expect(screen.getByRole("button", { name: `Show ${feature} Targeting Details` }).getAttribute("aria-expanded")).toBe("false");
+
+  });
+
+  it("keeps runtime and unrelated tuning internals hidden", async () => {
 
     const __state = app_state();
 
@@ -475,8 +553,8 @@ describe("Universal Combat state wiring", () => {
     render(<__UniversalCombat store={shared_store()} />);
     await waitFor(() => expect(screen.getByRole("switch", { name: "Aimbot enabled" })).not.toBeNull());
     expect(screen.queryByText("Runtime")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Show Targeting Details" })).toBeNull();
-    expect(screen.queryByLabelText("Aimbot switch margin")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show Aimbot Targeting Details" })).not.toBeNull();
+    expect(screen.queryByLabelText("Aimbot switch threshold")).toBeNull();
     expect(screen.queryByLabelText("Aimbot horizontal lead")).toBeNull();
     expect(screen.queryByLabelText("Aimbot confidence gate")).toBeNull();
 

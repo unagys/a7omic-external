@@ -79,7 +79,7 @@ fn samples_fps_from_consecutive_rendered_frames() {
 fn runtime_refreshes_cadence_from_the_fastest_display() {
     let runtime = include_str!("run.rs");
     assert!(runtime.contains("RuntimeCadence::for_system()"));
-    assert!(runtime.contains("__CADENCE_REFRESH_INTERVAL"));
+    assert!(runtime.contains("__cadence_refresh_interval"));
 }
 
 #[test]

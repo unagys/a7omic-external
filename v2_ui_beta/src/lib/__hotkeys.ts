@@ -30,6 +30,7 @@ const __bindings = [
   { id: "anti_afk", label: "Anti-AFK", path: ["universal", "utilities", "anti_afk", "binding", "keybind"] },
   { id: "auto_clicker", label: "Auto Clicker", path: ["universal", "utilities", "auto_clicker", "binding", "keybind"] },
   { id: "freecam", label: "Freecam", path: ["universal", "utilities", "freecam", "binding", "keybind"] },
+  { id: "vd_mouse_free", label: "Mouse Free", path: ["violence_district", "mouse_free", "keybind"] },
 
 ] as const;
 
@@ -42,6 +43,7 @@ export function get_hotkeys(state: app_state | null, include_reserved = false): 
     const { id, label, path } = binding;
 
     if ((!include_reserved && "reserved" in binding) || (path[0] === "universal" && state.selected_game !== "universal")) return [];
+    if (path[0] === "violence_district" && state.selected_game !== "violence_district") return [];
     let value: unknown = state.settings;
 
     for (const key of path) {

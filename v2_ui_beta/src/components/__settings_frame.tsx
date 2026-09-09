@@ -70,6 +70,7 @@ type settings_row_props = {
   children: ReactNode;
   description?: string;
   label: string;
+  tooltip?: string;
 
 };
 
@@ -693,14 +694,14 @@ export function __SettingsCard({ children }: { children: ReactNode }) {
 }
 
 /**begin settings row */
-export function __SettingsRow({ children, description, label }: settings_row_props) {
+export function __SettingsRow({ children, description, label, tooltip }: settings_row_props) {
 
   return (
 
-    <div className="flex min-h-[52px] w-full items-center justify-between gap-4 border-b border-settings-separator py-2.5 pr-2.5 last:border-b-0">
+    <div className="flex min-h-[52px] w-full items-center justify-between gap-4 border-b border-settings-separator py-2.5 pr-2.5 last:border-b-0" title={tooltip ?? description}>
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-[14px] leading-5 font-normal text-settings-text-primary">{label}</p>
-        {description && <p className="m-0 max-w-[404px] text-[13px] leading-[18px] text-settings-text-secondary">{description}</p>}
+        {description && <p className="m-0 max-w-[404px] truncate text-[13px] leading-[18px] text-settings-text-secondary">{description}</p>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

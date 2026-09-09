@@ -1,5 +1,14 @@
 use super::*;
 
+pub(super) fn auto_reconnect(settings: &AppSettings) -> bool {
+    let application = &settings.application;
+    application.preferences.behavior.auto_reconnect
+        && application.client.auto_detect
+        && application.client.watch_process
+        && application.launch.auto_attach
+        && application.preferences.behavior.auto_detect_roblox
+}
+
 pub(super) struct PrepareTick<'a> {
     pub(super) app: &'a AppHandle,
     pub(super) state: &'a SharedState,
@@ -181,7 +190,7 @@ pub(super) fn after_prepare(context: AfterPrepare<'_>) -> PrepareResult {
         return PrepareResult::Stop;
     }
     let settings = cached_settings(state, feature_keys);
-    let hotkey_sample = hotkey_state.sample(&settings);
+    let hotkey_sample = hotkey_state.sample(&settings, options.manage_menu);
     if hotkey_sample.panic_pressed {
         *feature_keys = FeatureKeys::default();
         *profile_stopped = true;
@@ -211,23 +220,15 @@ pub(super) fn after_prepare(context: AfterPrepare<'_>) -> PrepareResult {
         );
         return PrepareResult::Idle;
     }
-    if (!*profile_stopped
-        || state.read(|current| current.profile_status == ProfileStatus::Idle))
+    if (!*profile_stopped || state.read(|current| current.profile_status == ProfileStatus::Idle))
         && session
             .as_ref()
             .is_some_and(|active| !active.process.is_alive())
     {
         let already_stopped = *profile_stopped;
         *profile_stopped = true;
-        let auto_select_game = !already_stopped
-            && state.read(|current| {
-                let application = &current.settings.application;
-                application.preferences.behavior.auto_reconnect
-                    && application.client.auto_detect
-                    && application.client.watch_process
-                    && application.launch.auto_attach
-                    && application.preferences.behavior.auto_detect_roblox
-            });
+        let auto_select_game =
+            !already_stopped && state.read(|current| auto_reconnect(&current.settings));
         *attach_enabled = false;
         begin_transition(
             app,

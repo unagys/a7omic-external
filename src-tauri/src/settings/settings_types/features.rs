@@ -18,6 +18,7 @@ impl Default for PlayerJump {
 pub struct PlayerModsSettings {
     pub walkspeed_enabled: bool,
     pub walkspeed: f32,
+    pub walkspeed_floor: bool,
     pub jump: PlayerJump,
     pub clear_stun: bool,
     pub fall_guard_enabled: bool,
@@ -35,6 +36,7 @@ impl Default for PlayerModsSettings {
         Self {
             walkspeed_enabled: false,
             walkspeed: 32.0,
+            walkspeed_floor: false,
             jump: PlayerJump::Disabled,
             clear_stun: false,
             fall_guard_enabled: false,

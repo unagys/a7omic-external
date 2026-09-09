@@ -29,10 +29,7 @@ mod workers;
 pub(super) use avatar_parts::read_avatar_parts;
 use motion::scan_motion;
 use roster::scan_players;
-use workers::{
-    MotionPrimitiveCache, MotionScan, MotionScanRequest, MotionSelection, PrimitiveMotion,
-    RosterScan,
-};
+use workers::{MotionPrimitiveCache, MotionScan, MotionScanRequest, MotionSelection, RosterScan};
 pub(crate) use workers::{MotionWorker, RosterWorker};
 
 impl EngineSession {
@@ -64,20 +61,28 @@ impl EngineSession {
     }
 
     fn apply_player_scan(&mut self, scan: RosterScan) -> Result<(), String> {
-        let now_ms = unix_ms();
         let RosterScan {
+            sampled_at_ms,
             local_preview,
             local_position,
             local_root_address,
             local_team,
             players,
         } = scan;
-        self.services.players.commit_roster(players, now_ms)?;
-        self.services.players.commit_local(local_preview, now_ms);
+        self.services
+            .players
+            .commit_roster(players, sampled_at_ms)?;
+        self.services
+            .players
+            .commit_local(local_preview, sampled_at_ms);
         self.local_preview = self.services.players.local();
         if let Some(position) = local_position {
-            self.local_position = position;
-            self.local_position_updated_at_ms = now_ms;
+            if self.local_root_address != local_root_address
+                || sampled_at_ms >= self.local_position_updated_at_ms
+            {
+                self.local_position = position;
+                self.local_position_updated_at_ms = sampled_at_ms;
+            }
         } else {
             self.local_position = Default::default();
             self.local_position_updated_at_ms = 0;
@@ -90,10 +95,7 @@ impl EngineSession {
     pub fn refresh_player_motion(&mut self, full: bool) {
         self.poll_motion();
         let locked = self.universal.locked_motion_parts();
-        self.request_motion(MotionSelection {
-            locked,
-            full,
-        });
+        self.request_motion(MotionSelection { locked, full });
     }
 
     fn poll_motion(&mut self) {

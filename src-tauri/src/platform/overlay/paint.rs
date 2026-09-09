@@ -1,10 +1,6 @@
 use super::*;
 
-pub(super) fn paint(
-    painter: &egui::Painter,
-    command: &DrawCommand,
-    avatars: &HashMap<u64, TextureHandle>,
-) {
+pub(super) fn paint(painter: &egui::Painter, command: &DrawCommand, avatars: &Images) {
     match command {
         DrawCommand::TextLine {
             position,
@@ -14,8 +10,10 @@ pub(super) fn paint(
             centered,
             outline,
         } => {
-            let medium = matches!(font, TextFont::InterMedium);
-            let family = FontFamily::Name(__inter.into());
+            let family = FontFamily::Name(match font {
+                TextFont::Inter => __inter.into(),
+                TextFont::InterMedium => __inter_medium.into(),
+            });
             let font_id = FontId::new(*size, family);
             let galleys = segments
                 .iter()
@@ -46,20 +44,6 @@ pub(super) fn paint(
                             Pos2::new(x + offset_x, start.y + offset_y),
                             galley.clone(),
                             color32([0, 0, 0, segment.color[3]]),
-                        );
-                        x += galley.size().x;
-                    }
-                }
-            }
-
-            if medium {
-                for (offset_x, offset_y) in [(-0.5, 0.0), (0.5, 0.0)] {
-                    let mut x = start.x;
-                    for (segment, galley) in segments.iter().zip(&galleys) {
-                        painter.galley(
-                            Pos2::new(x + offset_x, start.y + offset_y),
-                            galley.clone(),
-                            color32(segment.color),
                         );
                         x += galley.size().x;
                     }
@@ -144,7 +128,12 @@ pub(super) fn paint(
                 painter.circle_filled(pos(*center), *radius, color32(*fallback_color));
             }
         }
-        DrawCommand::TextureRect { min, max, image, alpha } => {
+        DrawCommand::TextureRect {
+            min,
+            max,
+            image,
+            alpha,
+        } => {
             if let Some(texture) = avatars.get(&image.key).map(TextureHandle::id) {
                 painter.image(
                     texture,
@@ -197,15 +186,15 @@ fn paint_avatar(
     texture: egui::TextureId,
     alpha: u8,
 ) {
-    const SEGMENTS: u32 = 24;
+    const __segments: u32 = 24;
     let mut mesh = egui::Mesh::with_texture(texture);
     mesh.vertices.push(egui::epaint::Vertex {
         pos: pos(center),
         uv: Pos2::new(0.5, 0.5),
         color: color32([255, 255, 255, alpha]),
     });
-    for index in 0..=SEGMENTS {
-        let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+    for index in 0..=__segments {
+        let angle = index as f32 / __segments as f32 * std::f32::consts::TAU;
         let x = angle.cos();
         let y = angle.sin();
         mesh.vertices.push(egui::epaint::Vertex {
@@ -214,7 +203,7 @@ fn paint_avatar(
             color: color32([255, 255, 255, alpha]),
         });
     }
-    for index in 0..SEGMENTS {
+    for index in 0..__segments {
         mesh.indices.extend([0, index + 1, index + 2]);
     }
     painter.add(egui::Shape::mesh(mesh));
@@ -234,7 +223,6 @@ mod tests {
 
     #[test]
     fn identical_draw_commands_reuse_the_prepared_frame() {
-
         let mut frame = crate::shared::frame::RenderFrame {
             width: 1920,
             height: 1080,
@@ -257,18 +245,21 @@ mod tests {
         end.x = 31.0;
 
         assert_ne!(paint_signature(&frame), original);
-
     }
 
     #[test]
     fn shared_straight_alpha_colors_are_premultiplied_before_painting() {
-
-        assert_eq!(super::color32([255, 255, 255, 0]), egui::Color32::TRANSPARENT);
-        assert_eq!(super::color32([47, 212, 177, 255]), egui::Color32::from_rgb(47, 212, 177));
+        assert_eq!(
+            super::color32([255, 255, 255, 0]),
+            egui::Color32::TRANSPARENT
+        );
+        assert_eq!(
+            super::color32([47, 212, 177, 255]),
+            egui::Color32::from_rgb(47, 212, 177)
+        );
         let faded = super::color32([255, 255, 255, 128]);
         assert_eq!(faded.a(), 128);
         assert!(faded.r() < 255 && faded.g() < 255 && faded.b() < 255);
-
     }
 
     #[test]

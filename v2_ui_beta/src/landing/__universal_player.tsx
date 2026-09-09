@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
+  __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
@@ -81,20 +82,14 @@ function __BindingRows({ binding, feature, on_change, on_keybind }: {
 
   return (
 
-    <>
-      <__Row label="Enabled">
+    <__Row label={feature}>
+      <div aria-label={`${feature} shortcut controls`} className="flex items-center justify-end gap-2">
+        <__Notify checked={binding.notify} label={`${feature} notifications`} on_change={(notify) => on_change({ notify })} />
+        <__Select label={`${feature} activation`} on_change={(value) => on_change({ mode: option_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
+        <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
         <__Toggle checked={binding.enabled} label={`${feature} enabled`} on_change={(enabled) => on_change({ enabled })} />
-      </__Row>
-      <__Row label="Shortcut">
-        <div aria-label={`${feature} shortcut controls`} className="flex items-center justify-end gap-2">
-          <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
-          <__Select label={`${feature} activation`} on_change={(value) => on_change({ mode: option_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
-        </div>
-      </__Row>
-      <__Row description="Show a notification when the shortcut changes this modifier." label="Notifications">
-        <__Toggle checked={binding.notify} label={`${feature} notifications`} on_change={(notify) => on_change({ notify })} />
-      </__Row>
-    </>
+      </div>
+    </__Row>
 
   );
 

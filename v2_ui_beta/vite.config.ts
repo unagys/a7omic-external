@@ -73,10 +73,41 @@ function latest_scene() {
 
   if (!__local) return null;
   try {
-    const __scene = readFileSync(join(__local, "A7OMIC", "esp_preview_scene.json"));
-    const __json  = JSON.parse(__scene.toString("utf8")) as { avatars?: unknown[] };
+    const __live_path = join(__local, "A7OMIC", "esp_preview_scene.json");
+    const __scene     = readFileSync(__live_path);
+    const __json      = JSON.parse(__scene.toString("utf8")) as {
 
-    return __json.avatars?.length ? __scene : null;
+      avatars?: Array<{ is_local?: unknown; model_key?: unknown; user_id?: unknown }>;
+
+    };
+    const __avatar = __json.avatars?.find((avatar) => avatar.is_local === true);
+
+    if (!__avatar || !Number.isSafeInteger(__avatar.user_id) || Number(__avatar.user_id) <= 0) return null;
+    try {
+      const __exact_path = join(__local, "A7OMIC", "avatar_models", String(__avatar.user_id), "esp_preview_scene.json");
+      const __exact      = readFileSync(__exact_path);
+      const __exact_json = JSON.parse(__exact.toString("utf8")) as {
+
+        avatars?: Array<{ is_local?: unknown; model_key?: unknown; user_id?: unknown }>;
+        format?: unknown;
+        source?: unknown;
+
+      };
+      const __exact_avatar = __exact_json.avatars?.length === 1 ? __exact_json.avatars[0] : null;
+      const __live_key     = typeof __avatar.model_key === "string" ? __avatar.model_key : "";
+      const __exact_key    = typeof __exact_avatar?.model_key === "string" ? __exact_avatar.model_key : "";
+      const __legacy_fresh = !__live_key && statSync(__exact_path).mtimeMs >= statSync(__live_path).mtimeMs;
+
+      if (__exact_json.format === 2
+        && __exact_json.source === "exact_local_cache"
+        && __exact_avatar?.is_local === true
+        && __exact_avatar.user_id === __avatar.user_id
+        && __exact_key
+        && (__legacy_fresh || __exact_key === __live_key)) return __exact;
+    } catch {
+      // exact cache is optional
+    }
+    return __scene;
   } catch {
     return null;
   }
@@ -202,6 +233,11 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/__test_setup.ts"],
+
+  },
+  worker: {
+
+    format: "es",
 
   },
 

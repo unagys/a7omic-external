@@ -267,7 +267,7 @@ pub fn lease_transcript(lease: &LeaseClaims) -> Result<Vec<u8>, String> {
     require_token(&lease.build_id, "lease build id")?;
     let min_client_version = lease.min_client_version.to_string();
     let mut output = Vec::with_capacity(256 + lease.build_id.len() + min_client_version.len());
-    push_lp(&mut output, __LEASE_DOMAIN)?;
+    push_lp(&mut output, __lease_domain)?;
     push_lp(&mut output, &1u16.to_be_bytes())?;
     push_lp(&mut output, b"ext.luaegis.net")?;
     push_lp(&mut output, lease.session_id.as_bytes())?;
@@ -305,7 +305,7 @@ pub fn lease_v2_transcript(lease: &LeaseClaimsV2) -> Result<Vec<u8>, String> {
     let mut output = Vec::with_capacity(
         320 + lease.auth_build_id.len() + lease.client_build_id.len() + min_client_version.len(),
     );
-    push_lp(&mut output, __LEASE_V2_DOMAIN)?;
+    push_lp(&mut output, __lease_v2_domain)?;
     push_lp(&mut output, &2u16.to_be_bytes())?;
     push_lp(&mut output, b"ext.luaegis.net")?;
     push_lp(&mut output, lease.session_id.as_bytes())?;

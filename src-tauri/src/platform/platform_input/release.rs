@@ -5,9 +5,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
 
 use super::{PhysicalKey, send_count};
 
-const __GENERATION_MASK: u64 = (1 << 46) - 1;
-const __GENERATION_SHIFT: u32 = 17;
-const __RELEASING: u64 = 1 << 63;
+const __generation_mask: u64 = (1 << 46) - 1;
+const __generation_shift: u32 = 17;
+const __releasing: u64 = 1 << 63;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KeyboardClaim {
@@ -24,7 +24,7 @@ impl KeyboardRelease {
     pub(super) fn claim(&self, key: PhysicalKey, sequence: u64) -> Option<KeyboardClaim> {
         let claim = KeyboardClaim {
             key,
-            generation: (sequence & __GENERATION_MASK).max(1),
+            generation: (sequence & __generation_mask).max(1),
         };
         self.owned
             .compare_exchange(0, encode(claim), Ordering::AcqRel, Ordering::Acquire)
@@ -42,7 +42,7 @@ impl KeyboardRelease {
         self.owned
             .compare_exchange(
                 encode(claim),
-                encode(claim) | __RELEASING,
+                encode(claim) | __releasing,
                 Ordering::AcqRel,
                 Ordering::Acquire,
             )
@@ -52,7 +52,7 @@ impl KeyboardRelease {
     pub(super) fn finish_release(&self, claim: KeyboardClaim, released: bool) {
         let next = if released { 0 } else { encode(claim) };
         let _ = self.owned.compare_exchange(
-            encode(claim) | __RELEASING,
+            encode(claim) | __releasing,
             next,
             Ordering::AcqRel,
             Ordering::Acquire,
@@ -95,16 +95,16 @@ pub(super) fn release_keyboard_input(input: INPUT, error: &Mutex<Option<String>>
 fn encode(claim: KeyboardClaim) -> u64 {
     u64::from(claim.key.scan_code)
         | if claim.key.extended { 1 << 16 } else { 0 }
-        | (claim.generation << __GENERATION_SHIFT)
+        | (claim.generation << __generation_shift)
 }
 
 fn decode(value: u64) -> Option<KeyboardClaim> {
-    let value = value & !__RELEASING;
+    let value = value & !__releasing;
     (value != 0).then_some(KeyboardClaim {
         key: PhysicalKey {
             scan_code: value as u16,
             extended: value & (1 << 16) != 0,
         },
-        generation: value >> __GENERATION_SHIFT,
+        generation: value >> __generation_shift,
     })
 }

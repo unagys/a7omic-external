@@ -4,14 +4,18 @@ pub(super) fn resolve_addresses(
     process: &dyn ProcessIo,
     base: usize,
 ) -> Result<ResolvedAddresses, ProcessError> {
-    let fake: usize = read_value(process, base + offsets::fake_data_model::POINTER)?;
-    let data_model: usize = read_value(process, fake + offsets::fake_data_model::REAL_DATA_MODEL)?;
-    let mut render_engine: usize = read_value(process, base + offsets::visual_engine::POINTER)?;
+    let fake: usize = read_value(process, base + offsets::fake_data_model::__pointer)?;
+    let data_model: usize =
+        read_value(process, fake + offsets::fake_data_model::__real_data_model)?;
+    let mut render_engine: usize = read_value(process, base + offsets::visual_engine::__pointer)?;
     if render_engine == 0 {
-        let first: usize = read_value(process, data_model + offsets::data_model::TO_RENDER_VIEW_1)?;
-        let second: usize = read_value(process, first + offsets::data_model::TO_RENDER_VIEW_2)?;
-        let view: usize = read_value(process, second + offsets::data_model::TO_RENDER_VIEW_3)?;
-        render_engine = read_value(process, view + offsets::render_view::VISUAL_ENGINE)?;
+        let first: usize = read_value(
+            process,
+            data_model + offsets::data_model::__to_render_view_1,
+        )?;
+        let second: usize = read_value(process, first + offsets::data_model::__to_render_view_2)?;
+        let view: usize = read_value(process, second + offsets::data_model::__to_render_view_3)?;
+        render_engine = read_value(process, view + offsets::render_view::__visual_engine)?;
     }
     if fake == 0 || data_model == 0 || render_engine == 0 {
         return Err(ProcessError::InvalidString);
@@ -39,7 +43,7 @@ pub(super) fn resolve_addresses(
         .map(|item| item.address)
         .unwrap_or(0);
     let local_player = if players != 0 {
-        read_value(process, players + offsets::player::LOCAL_PLAYER)?
+        read_value(process, players + offsets::player::__local_player)?
     } else {
         0
     };
@@ -53,6 +57,10 @@ pub(super) fn resolve_addresses(
             .unwrap_or(0),
         user_input_service: data
             .find_class("UserInputService")?
+            .map(|item| item.address)
+            .unwrap_or(0),
+        mouse_service: data
+            .find_class("MouseService")?
             .map(|item| item.address)
             .unwrap_or(0),
         data_model,
@@ -80,7 +88,7 @@ pub(super) fn require_connection(process: &dyn ProcessIo, client: usize) -> Resu
 
 pub(super) fn read_user_id(process: &TargetProcess, player: usize) -> Option<u64> {
     process
-        .read::<u64>(player + offsets::player::USER_ID)
+        .read::<u64>(player + offsets::player::__user_id)
         .ok()
         .filter(|value| *value != 0)
 }
@@ -103,7 +111,7 @@ pub(super) fn text_input(process: &dyn ProcessIo, service: usize) -> Result<bool
     }
     let window = read_value::<usize>(
         process,
-        service + offsets::user_input_service::WINDOW_INPUT_STATE,
+        service + offsets::user_input_service::__window_input_state,
     )
     .map_err(|_| "Roblox text input state is unreadable".to_string())?;
     if window < 0x1_0000 || window % std::mem::align_of::<usize>() != 0 {
@@ -111,7 +119,7 @@ pub(super) fn text_input(process: &dyn ProcessIo, service: usize) -> Result<bool
     }
     read_value::<usize>(
         process,
-        window + offsets::window_input_state::CURRENT_TEXT_BOX,
+        window + offsets::window_input_state::__current_text_box,
     )
     .map(|textbox| textbox != 0)
     .map_err(|_| "Roblox text input focus is unreadable".to_string())
@@ -141,7 +149,7 @@ pub(super) fn read_metric(process: &dyn ProcessIo, item: usize) -> Option<f32> {
     if item == 0 {
         return None;
     }
-    let address = item + offsets::stats_item::VALUE;
+    let address = item + offsets::stats_item::__value;
     let double = read_value::<f64>(process, address).ok()?;
     if double.is_finite() && (0.0..=100_000.0).contains(&double) && double >= 0.01 {
         return Some(double as f32);

@@ -2,7 +2,7 @@ use std::mem::size_of;
 
 use crate::shared::frame::MeshVertex;
 
-use super::{InstanceData, __DEPTH_FORMAT};
+use super::{__depth_format, InstanceData};
 
 pub(super) fn create_depth_pipeline(
     device: &wgpu::Device,
@@ -65,6 +65,7 @@ pub(super) fn create_pipeline(
     depth_compare: wgpu::CompareFunction,
     stencil: wgpu::StencilState,
     bias: wgpu::DepthBiasState,
+    color_writes: wgpu::ColorWrites,
     label: &str,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -83,7 +84,7 @@ pub(super) fn create_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: color_format,
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: color_writes,
             })],
         }),
         primitive: wgpu::PrimitiveState {
@@ -96,7 +97,7 @@ pub(super) fn create_pipeline(
             conservative: false,
         },
         depth_stencil: Some(wgpu::DepthStencilState {
-            format: __DEPTH_FORMAT,
+            format: __depth_format,
             depth_write_enabled: false,
             depth_compare,
             stencil,
@@ -110,12 +111,28 @@ pub(super) fn create_pipeline(
 
 pub(super) fn fill_stencil() -> wgpu::StencilState {
     let face = wgpu::StencilFaceState {
-        compare: wgpu::CompareFunction::Always,
+        compare: wgpu::CompareFunction::NotEqual,
         fail_op: wgpu::StencilOperation::Keep,
         depth_fail_op: wgpu::StencilOperation::Replace,
         pass_op: wgpu::StencilOperation::Replace,
     };
 
+    wgpu::StencilState {
+        front: face,
+        back: face,
+        read_mask: 0xff,
+        write_mask: 0xff,
+    }
+}
+
+/**BEGIN visible stencil */
+pub(super) fn visible_stencil() -> wgpu::StencilState {
+    let face = wgpu::StencilFaceState {
+        compare: wgpu::CompareFunction::Always,
+        fail_op: wgpu::StencilOperation::Keep,
+        depth_fail_op: wgpu::StencilOperation::Keep,
+        pass_op: wgpu::StencilOperation::Replace,
+    };
     wgpu::StencilState {
         front: face,
         back: face,
@@ -150,7 +167,7 @@ pub(super) fn outline_stencil() -> wgpu::StencilState {
 
 pub(super) fn depth_state(compare: wgpu::CompareFunction, write: bool) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
-        format: __DEPTH_FORMAT,
+        format: __depth_format,
         depth_write_enabled: write,
         depth_compare: compare,
         stencil: Default::default(),
@@ -173,7 +190,7 @@ pub(super) fn create_depth_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: __DEPTH_FORMAT,
+        format: __depth_format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     })

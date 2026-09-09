@@ -9,7 +9,7 @@ use crate::app::notifications::NotificationReceiptDto;
 use crate::services::player_mods::PlayerModsStateDto;
 use crate::settings::AppSettings;
 
-const __MAX_STATE_REVISION: u64 = 9_007_199_254_740_991;
+const __max_state_revision: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -238,7 +238,7 @@ impl SharedState {
         next.state_revision = current
             .state_revision
             .checked_add(1)
-            .filter(|revision| *revision <= __MAX_STATE_REVISION)
+            .filter(|revision| *revision <= __max_state_revision)
             .unwrap_or_else(|| std::process::abort());
         *current = next;
     }

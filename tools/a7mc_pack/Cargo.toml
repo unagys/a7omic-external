@@ -14,3 +14,6 @@ sha2 = "0.10"
 wat = "=1.239.0"
 wasmi = "=1.1.0"
 zeroize = "1"
+
+[lints.rust]
+non_upper_case_globals = "allow"

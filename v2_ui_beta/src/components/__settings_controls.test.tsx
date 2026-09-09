@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { __SettingsKeybind, __SettingsSelect, __SettingsToggle } from "./__settings_controls";
+import { __SettingsKeybind, __SettingsNotify, __SettingsSelect, __SettingsToggle } from "./__settings_controls";
 
 describe("settings controls", () => {
 
@@ -39,6 +39,32 @@ describe("settings controls", () => {
 
   });
 
+  it("removes an assigned keybind without entering capture mode", () => {
+
+    const __change = vi.fn();
+
+    render(<__SettingsKeybind label="Combat binding" on_change={__change} value={69} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear Combat binding" }));
+
+    expect(__change).toHaveBeenCalledWith(0);
+    expect(screen.queryByRole("button", { name: "Combat binding: press a shortcut" })).toBeNull();
+
+  });
+
+  it("uses the local filled bell as a pressed notification control", () => {
+
+    const __change = vi.fn();
+
+    render(<__SettingsNotify checked={false} label="Aimbot notifications" on_change={__change} />);
+    const __button = screen.getByRole("button", { name: "Aimbot notifications" });
+
+    expect(__button).toHaveAttribute("aria-pressed", "false");
+    expect(__button.querySelector("img")?.getAttribute("src")).toContain("central-icons-fill/bell-off.svg");
+    fireEvent.click(__button);
+    expect(__change).toHaveBeenCalledWith(true);
+
+  });
+
   it("keeps Select controlled by its value prop", () => {
 
     const __change = vi.fn();
@@ -53,6 +79,28 @@ describe("settings controls", () => {
     rerender(<__SettingsSelect label="Aim type" on_change={__change} options={["Mouse", "Camera"]} value="Camera" />);
 
     expect(screen.getByRole("button", { name: "Aim type" }).textContent).toContain("Camera");
+
+  });
+
+  it("renders descriptive flat Select rows with only a check marking the selection", () => {
+
+    render(<__SettingsSelect label="Aim type" option_descriptions={{ Camera: "Follow the game camera", Mouse: "Move the cursor toward the target" }} options={["Mouse", "Camera"]} value="Mouse" />);
+    fireEvent.click(screen.getByRole("button", { name: "Aim type" }));
+
+    const __menu     = screen.getByRole("listbox", { name: "Aim type options" });
+    const __selected = screen.getByRole("option", { name: "Mouse" });
+
+    expect(screen.getByText("Move the cursor toward the target")).not.toBeNull();
+    expect(__menu.classList.contains("w-[218px]")).toBe(true);
+    expect(__menu.classList.contains("rounded-[14px]")).toBe(true);
+    expect(__menu.classList.contains("ring-1")).toBe(true);
+    expect(__menu.classList.contains("[scrollbar-width:none]")).toBe(true);
+    expect(__selected).toHaveAttribute("aria-selected", "true");
+    expect(__selected.classList.contains("h-auto")).toBe(true);
+    expect(__selected.classList.contains("py-1.5")).toBe(true);
+    expect(__selected.classList.contains("rounded-[11px]")).toBe(true);
+    expect(__selected.classList.contains("bg-settings-primary-hover")).toBe(false);
+    expect(__selected.querySelector("svg")).not.toBeNull();
 
   });
 
@@ -80,7 +128,8 @@ describe("settings controls", () => {
 
     const __menu = screen.getByRole("listbox", { name: "Aim type options" });
 
-    expect(__menu).toHaveStyle({ left: "34px", maxHeight: "288px", top: "124px" });
+    expect(__menu).toHaveStyle({ left: "82px", maxHeight: "196px", top: "124px" });
+    expect(screen.getByRole("option", { name: "Mouse" }).classList.contains("min-h-7")).toBe(true);
     expect(__menu.classList.contains("overflow-y-auto")).toBe(true);
     expect(__menu.classList.contains("[scrollbar-gutter:stable]")).toBe(false);
 
@@ -110,7 +159,7 @@ describe("settings controls", () => {
 
     const __menu = screen.getByRole("listbox", { name: "Aim type options" });
 
-    expect(__menu).toHaveStyle({ bottom: "72px", maxHeight: "288px" });
+    expect(__menu).toHaveStyle({ bottom: "72px", maxHeight: "196px" });
     expect(__menu.classList.contains("origin-bottom-right")).toBe(true);
 
   });

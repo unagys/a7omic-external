@@ -3,12 +3,12 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
-use crate::services::notification::GameNotificationSourceKey;
+use crate::services::notification::{GameNotificationRequest, GameNotificationSourceKey};
 use crate::state::SharedState;
 
 use super::TestNotificationDto;
 
-const __MAX_NOTIFICATION_ID: u64 = 9_007_199_254_740_991;
+const __max_notification_id: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -95,7 +95,7 @@ pub(super) fn reserve_notice(
     let Some(notification_id) = owner
         .next_id
         .checked_add(1)
-        .filter(|value| *value <= __MAX_NOTIFICATION_ID)
+        .filter(|value| *value <= __max_notification_id)
     else {
         return Err(receipt(
             None,
@@ -123,6 +123,71 @@ pub(super) fn reserve_notice(
             false,
         ),
     ))
+}
+
+pub(super) fn reserve_game_notice(
+    owner: &mut NotificationOwner,
+    enabled: bool,
+    take: impl FnOnce() -> Option<GameNotificationRequest>,
+) -> Result<Option<(GameNotificationRequest, u64, NotificationReceiptDto)>, NotificationReceiptDto>
+{
+    if !enabled {
+        let Some(request) = take() else {
+            return Ok(None);
+        };
+        return Err(receipt(
+            None,
+            NotificationReceiptStatus::Unavailable,
+            Some(NotificationReceiptReason::Disabled),
+            Some(NotificationSource {
+                key: request.source_key,
+                sequence: request.source_sequence,
+                observed_at_ms: request.observed_at_ms,
+            }),
+            false,
+            false,
+        ));
+    }
+    if owner.active.is_some() || owner.next_id >= __max_notification_id {
+        return Err(receipt(
+            None,
+            NotificationReceiptStatus::Unavailable,
+            Some(if owner.active.is_some() {
+                NotificationReceiptReason::Busy
+            } else {
+                NotificationReceiptReason::RenderUnavailable
+            }),
+            None,
+            false,
+            false,
+        ));
+    }
+    let Some(mut request) = take() else {
+        return Ok(None);
+    };
+    let source = NotificationSource {
+        key: request.source_key,
+        sequence: request.source_sequence,
+        observed_at_ms: request.observed_at_ms,
+    };
+    request.title = request.title.trim();
+    request.description = request.description.trim();
+    if request.title.is_empty()
+        || request.description.is_empty()
+        || request.title.chars().count() > 80
+        || request.description.chars().count() > 160
+    {
+        return Err(receipt(
+            None,
+            NotificationReceiptStatus::Error,
+            Some(NotificationReceiptReason::InvalidPayload),
+            Some(source),
+            false,
+            false,
+        ));
+    }
+    let (id, receipt) = reserve_notice(owner, Some(source))?;
+    Ok(Some((request, id, receipt)))
 }
 
 pub(super) fn receipt(
@@ -247,6 +312,84 @@ mod tests {
         assert_eq!(
             owner.active.as_ref().map(|active| active.id),
             Some(notification_id)
+        );
+    }
+
+    fn request() -> GameNotificationRequest {
+        GameNotificationRequest {
+            title: " Generator completed ",
+            description: " A generator reached 100% repair progress ",
+            kind: NotificationKind::Success,
+            source_key: GameNotificationSourceKey {
+                address: 0x1000,
+                generation: 2,
+            },
+            source_sequence: 7,
+            observed_at_ms: 1_000,
+        }
+    }
+
+    #[test]
+    fn busy_surface_preserves_the_game_event_until_a_slot_is_reserved() {
+        let mut owner = NotificationOwner::default();
+        let (active, _) = reserve_notice(&mut owner, None).unwrap();
+        let mut pending = Some(request());
+        let blocked = reserve_game_notice(&mut owner, true, || pending.take()).unwrap_err();
+        assert_eq!(blocked.reason, Some(NotificationReceiptReason::Busy));
+        assert!(pending.is_some());
+        assert_eq!(owner.active.as_ref().unwrap().id, active);
+        owner.active = None;
+        let (notice, id, receipt) = reserve_game_notice(&mut owner, true, || pending.take())
+            .unwrap()
+            .unwrap();
+        assert!(pending.is_none());
+        assert!(id > active);
+        assert_eq!(notice.title, "Generator completed");
+        assert_eq!(receipt.observed_at_ms, Some(1_000));
+        assert_eq!(owner.active.as_ref().unwrap().source.unwrap().sequence, 7);
+        assert_eq!(receipt.status, NotificationReceiptStatus::Submitted);
+    }
+
+    #[test]
+    fn absent_or_invalid_events_do_not_claim_a_notification_slot() {
+        let mut owner = NotificationOwner::default();
+        assert!(
+            reserve_game_notice(&mut owner, true, || None)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(owner.next_id, 0);
+        let invalid = GameNotificationRequest {
+            title: " ",
+            ..request()
+        };
+        let failed = reserve_game_notice(&mut owner, true, || Some(invalid)).unwrap_err();
+        assert_eq!(
+            failed.reason,
+            Some(NotificationReceiptReason::InvalidPayload)
+        );
+        assert_eq!(failed.observed_at_ms, Some(1_000));
+        assert!(owner.active.is_none());
+        owner.next_id = __max_notification_id;
+        let mut pending = Some(request());
+        assert!(reserve_game_notice(&mut owner, true, || pending.take()).is_err());
+        assert!(pending.is_some());
+    }
+
+    #[test]
+    fn muted_game_events_are_consumed_without_replacing_the_active_notice() {
+        let mut owner = NotificationOwner::default();
+        let (active, _) = reserve_notice(&mut owner, None).unwrap();
+        let mut pending = Some(request());
+        let disabled = reserve_game_notice(&mut owner, false, || pending.take()).unwrap_err();
+        assert_eq!(disabled.reason, Some(NotificationReceiptReason::Disabled));
+        assert!(pending.is_none());
+        assert_eq!(owner.active.as_ref().unwrap().id, active);
+        owner.active = None;
+        assert!(
+            reserve_game_notice(&mut owner, true, || pending.take())
+                .unwrap()
+                .is_none()
         );
     }
 }

@@ -13,8 +13,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    ClipCursor, GetForegroundWindow, GetWindowThreadProcessId, SW_RESTORE, SW_SHOWNOACTIVATE,
-    SetForegroundWindow, ShowWindow,
+    ClipCursor, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_RESTORE,
+    SW_SHOWNOACTIVATE, SetForegroundWindow, ShowWindow,
 };
 
 use crate::auth_services::{AuthControl, AuthService};
@@ -25,13 +25,13 @@ pub(crate) mod session;
 
 pub use crate::games::game_observer::{GameObserverStartDto, GameObserverStatusDto};
 use crate::games::game_runtime::{GameDemand, GameRuntime};
-pub(crate) use crate::games::universal::engine::{MacroAction, MacroStateDto};
 pub use crate::games::universal::engine::UniversalStateDto;
+pub(crate) use crate::games::universal::engine::{MacroAction, MacroStateDto};
 use crate::games::universal::engine::{UniversalActivity, ViewportAnchorMode};
 use crate::process::WindowBounds;
 use crate::services::fastflags::FastFlagStateDto;
 use crate::services::player_mods::{MovementKeys, PlayerModsStateDto};
-use crate::services::players::ROSTER_POLL_INTERVAL;
+use crate::services::players::__roster_poll_interval;
 use crate::settings::{
     AppSettings, BoundFeatureSettings, FastFlagSettings, FeatureMode, PlayerModsSettings,
 };
@@ -44,25 +44,21 @@ use crate::state::{
 };
 
 pub(crate) fn game_observer_receipt() -> impl Serialize {
-
     crate::games::bladeball::auto_parry::combat_receipt()
-
 }
 
 pub(crate) fn display_frame_interval() -> Duration {
-
     RuntimeCadence::for_system().render_interval()
-
 }
 use session::EngineSession;
 
+pub(crate) use crate::games::violence_district::__radar as radar;
 pub(crate) use crate::games::{GameProfileDescriptorDto, list_profiles};
 
-const __FOCUS_GRACE: Duration = Duration::from_millis(150);
-const __LIVE_METRIC_INTERVAL: Duration = Duration::from_millis(100);
+const __focus_grace: Duration = Duration::from_millis(150);
+const __live_metric_interval: Duration = Duration::from_millis(100);
 
 mod alerts;
-mod attachment;
 mod cadence;
 mod control;
 mod gameplay;
@@ -71,6 +67,8 @@ mod hotkeys;
 #[path = "runtime/__input_pause.rs"]
 mod input_pause;
 mod keys;
+#[path = "runtime/lifecycle.services.rs"]
+mod lifecycle;
 mod metrics;
 mod modifiers;
 mod presentation;
@@ -80,13 +78,10 @@ mod run;
 #[cfg(test)]
 #[path = "runtime/runtime_tests.rs"]
 mod runtime_tests;
-mod shutdown;
 mod system_telemetry;
 mod transition;
 mod window;
-mod worker_panic;
 
-use attachment::*;
 use cadence::*;
 pub use control::RuntimeControl;
 use control::*;
@@ -95,6 +90,7 @@ use gates::*;
 use hotkeys::*;
 use input_pause::InputPause;
 use keys::*;
+use lifecycle::*;
 use metrics::*;
 pub use metrics::{RuntimePerfDto, RuntimeTraceEventDto};
 use modifiers::*;
@@ -102,10 +98,8 @@ use presentation::*;
 use presentation_worker::*;
 use requests::*;
 use run::*;
-use shutdown::*;
 use transition::*;
 use window::*;
-use worker_panic::*;
 
 fn emit_feature_notice(app: &AppHandle, state: &SharedState, notice: FeatureNoticeDto) {
     let _ = app.emit("app://feature-notice", &notice);
@@ -134,7 +128,6 @@ fn emit_feature_notice(app: &AppHandle, state: &SharedState, notice: FeatureNoti
 }
 
 pub(crate) fn emit_menu_notice(app: &AppHandle, state: &SharedState, enabled: bool) {
-
     emit_feature_notice(
         app,
         state,
@@ -143,7 +136,6 @@ pub(crate) fn emit_menu_notice(app: &AppHandle, state: &SharedState, enabled: bo
             enabled,
         },
     );
-
 }
 
 fn emit_client_notice(app: &AppHandle, state: &SharedState, connected: bool) {

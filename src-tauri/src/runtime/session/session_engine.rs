@@ -1,8 +1,9 @@
 use super::*;
+use std::time::Instant;
 
-const __FPS_MAX_COUNTER_STEP: u32 = 4_000;
-const __FPS_MIN_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
-const __LOCAL_POSITION_MAX_AGE_MS: u64 = 1_000;
+const __fps_max_counter_step: u32 = 4_000;
+const __fps_min_window: std::time::Duration = std::time::Duration::from_millis(400);
+const __local_position_max_age_ms: u64 = 1_000;
 
 #[path = "engine/frame_rate.rs"]
 mod frame_rate;
@@ -18,8 +19,9 @@ pub(crate) struct EngineSession {
     pub(crate) local_team: usize,
     pub(crate) render_fps: Option<f32>,
     pub(crate) roblox_fps: Option<f32>,
-    pub(crate) text_input: bool,
-    pub(crate) text_input_error: Option<String>,
+    pub(crate) input_captured: bool,
+    pub(crate) input_capture_reason: Option<String>,
+    input_capture: super::input_capture::Capture,
     fps_tracker: FrameRateTracker,
     pub(crate) ping_ms: Option<f32>,
     pub(crate) ping_sampled_at: Option<std::time::Instant>,
@@ -34,36 +36,38 @@ pub(crate) struct EngineSession {
     pub(super) home_root: usize,
     pub(crate) universal: UniversalEngine,
     pub(crate) freecam: universal::Freecam,
+    pub(crate) mouse_free: crate::games::violence_district::__mouse_free::Cursor,
     pub(super) freecam_teleport: Option<super::freecam::FreecamTeleport>,
     pub(super) motion_worker: super::player_cache::MotionWorker,
     pub(super) roster_worker: super::player_cache::RosterWorker,
 }
 
 impl EngineSession {
-    pub(crate) fn update_text_input(&mut self) {
-        match super::session_resolver::text_input(&self.process, self.addresses.user_input_service)
-        {
-            Ok(captured) => {
-                self.text_input = captured;
-                self.text_input_error = None;
-            }
-            Err(error) => {
-                self.text_input = true;
-                self.text_input_error = Some(error);
-            }
-        }
+    pub(crate) fn update_input_capture(&mut self) {
+        self.input_capture_reason = self.input_capture.refresh(
+            self.process_session.addresses.data_model,
+            self.process_session.addresses.user_input_service,
+            Instant::now(),
+        );
+        self.input_captured = self.input_capture_reason.is_some();
+    }
+
+    pub(crate) fn pause_input_capture(&mut self) {
+        self.input_capture.pause();
+        self.input_captured = false;
+        self.input_capture_reason = None;
     }
 
     pub(crate) fn game_identity(&self) -> (Option<u64>, Option<u64>) {
         let data_model = self.process_session.addresses.data_model;
         let universe_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::GAME_ID)
+            .read::<u64>(data_model + offsets::data_model::__game_id)
             .ok()
             .filter(|value| *value != 0);
         let place_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::PLACE_ID)
+            .read::<u64>(data_model + offsets::data_model::__place_id)
             .ok()
             .filter(|value| *value != 0);
         (universe_id, place_id)
@@ -85,6 +89,12 @@ impl EngineSession {
                 .map_err(|error| error.to_string())?,
         )?;
         let fastflags = FastFlagEngine::new(&process);
+        let input_capture = super::input_capture::Capture::spawn(
+            process
+                .try_clone_reader()
+                .map_err(|error| error.to_string())?,
+        )?;
+        let mouse_free = crate::games::violence_district::__mouse_free::Cursor::spawn(&process);
         Ok(Self {
             process_session: ProcessSession { process, addresses },
             services: ServiceHub::default(),
@@ -95,8 +105,9 @@ impl EngineSession {
             local_team: 0,
             render_fps: None,
             roblox_fps: None,
-            text_input: false,
-            text_input_error: None,
+            input_captured: true,
+            input_capture_reason: Some("Waiting for current Roblox input state".into()),
+            input_capture,
             fps_tracker: FrameRateTracker::default(),
             ping_ms: None,
             ping_sampled_at: None,
@@ -111,6 +122,7 @@ impl EngineSession {
             home_root: 0,
             universal: UniversalEngine::with_auth(auth),
             freecam: universal::Freecam::default(),
+            mouse_free,
             freecam_teleport: None,
             motion_worker,
             roster_worker,
@@ -126,9 +138,14 @@ impl EngineSession {
         {
             return Err("the Roblox game session changed; attach again".to_string());
         }
+        let previous_render_engine = self.addresses.render_engine;
+        refresh_fps_state(
+            &mut self.fps_tracker,
+            &mut self.roblox_fps,
+            previous_render_engine,
+            addresses.render_engine,
+        );
         self.process_session.addresses = addresses;
-        self.fps_tracker.reset();
-        self.roblox_fps = None;
         Ok(())
     }
 
@@ -155,7 +172,7 @@ impl EngineSession {
         self.ping_sampled_at = self.ping_ms.map(|_| sampled_at);
         self.roblox_fps = read_value::<u32>(
             &self.process,
-            self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
+            self.addresses.render_engine + offsets::visual_engine::__frame_counter,
         )
         .ok()
         .and_then(|counter| self.fps_tracker.update(counter, sampled_at));
@@ -251,10 +268,22 @@ impl EngineSession {
     }
 }
 
+pub(super) fn refresh_fps_state(
+    tracker: &mut FrameRateTracker,
+    fps: &mut Option<f32>,
+    previous_render_engine: usize,
+    current_render_engine: usize,
+) {
+    if previous_render_engine != current_render_engine {
+        tracker.reset();
+        *fps = None;
+    }
+}
+
 fn local_position_is_fresh(updated_at_ms: u64, now_ms: u64) -> bool {
     updated_at_ms != 0
         && updated_at_ms <= now_ms
-        && now_ms - updated_at_ms <= __LOCAL_POSITION_MAX_AGE_MS
+        && now_ms - updated_at_ms <= __local_position_max_age_ms
 }
 
 #[cfg(test)]

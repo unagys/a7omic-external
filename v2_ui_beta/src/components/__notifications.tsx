@@ -19,8 +19,11 @@ type notification_item = {
 
 };
 
+export type a7omic_notification = Omit<notification_item, "id" | "time">;
+
 type notification_stack_props = {
 
+  notification?: a7omic_notification | null;
   visible: boolean;
 
 };
@@ -448,9 +451,13 @@ export function __NotificationHost() {
 }
 
 /**begin notification stack */
-export function __NotificationStack({ visible }: notification_stack_props) {
+export function __NotificationStack({ notification = null, visible }: notification_stack_props) {
 
-  const [notifications, set_notifications] = useState<readonly notification_item[]>(visible ? __preview_notifications : []);
+  const [notifications, set_notifications] = useState<readonly notification_item[]>(visible
+    ? notification
+      ? [{ ...notification, id: "a7omic", time: "now" }]
+      : __preview_notifications
+    : []);
   const [open, set_open]                    = useState(visible);
   const __reduced_motion                    = useReducedMotion();
 

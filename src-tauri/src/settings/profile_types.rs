@@ -51,6 +51,7 @@ impl UniversalPlayerModsSettings {
         PlayerModsSettings {
             walkspeed_enabled: self.walkspeed.binding.enabled,
             walkspeed: self.walkspeed.value,
+            walkspeed_floor: false,
             jump: if self.jump_power.binding.enabled {
                 PlayerJump::Power(self.jump_power.value)
             } else {
@@ -293,6 +294,7 @@ pub struct UniversalSettings {
     pub silent_aim: UniversalSilentAimSettings,
     pub triggerbot: UniversalTriggerbotSettings,
     pub esp: UniversalEspSettings,
+    pub radar: ViolenceDistrictRadarSettings,
     pub player_mods: UniversalPlayerModsSettings,
     pub world: UniversalWorldSettings,
     pub utilities: UniversalUtilitiesSettings,

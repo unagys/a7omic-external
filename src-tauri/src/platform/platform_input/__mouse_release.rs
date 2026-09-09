@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::MouseButton;
 
-const __RELEASING: u64 = 1 << 63;
-const __GENERATION_MASK: u64 = (1 << 59) - 1;
+const __releasing: u64 = 1 << 63;
+const __generation_mask: u64 = (1 << 59) - 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct MouseClaim {
@@ -21,7 +21,7 @@ impl MouseRelease {
     pub(super) fn claim(&self, button: MouseButton, sequence: u64) -> Option<MouseClaim> {
         let claim = MouseClaim {
             button,
-            generation: (sequence & __GENERATION_MASK).max(1),
+            generation: (sequence & __generation_mask).max(1),
         };
         self.owned
             .compare_exchange(0, encode(claim), Ordering::AcqRel, Ordering::Acquire)
@@ -39,7 +39,7 @@ impl MouseRelease {
         self.owned
             .compare_exchange(
                 encode(claim),
-                encode(claim) | __RELEASING,
+                encode(claim) | __releasing,
                 Ordering::AcqRel,
                 Ordering::Acquire,
             )
@@ -49,7 +49,7 @@ impl MouseRelease {
     pub(super) fn finish_release(&self, claim: MouseClaim, released: bool) {
         let next = if released { 0 } else { encode(claim) };
         let _ = self.owned.compare_exchange(
-            encode(claim) | __RELEASING,
+            encode(claim) | __releasing,
             next,
             Ordering::AcqRel,
             Ordering::Acquire,
@@ -57,7 +57,7 @@ impl MouseRelease {
     }
 
     pub(super) fn current(&self) -> Option<MouseClaim> {
-        let value = self.owned.load(Ordering::Acquire) & !__RELEASING;
+        let value = self.owned.load(Ordering::Acquire) & !__releasing;
         Some(MouseClaim {
             button: MouseButton::from_key((value & 0x0f) as u16)?,
             generation: value >> 4,

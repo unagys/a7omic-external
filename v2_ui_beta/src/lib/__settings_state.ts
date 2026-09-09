@@ -5,6 +5,7 @@ import { __vd_binding_defaults, type vd_bindings } from "./__vd_bindings";
 import {
   __universal_defaults,
   type feature_mode,
+  type bound_feature_settings,
   type universal_settings,
 } from "./__universal";
 
@@ -178,6 +179,18 @@ export type application_settings = {
 
 export type violence_district_settings = {
 
+  mouse_free: bound_feature_settings;
+
+  aim: {
+
+    mode: "off" | "assist" | "aimbot";
+    style: "legit" | "blatant";
+    activation: "weapon_aim" | "weapon_aim_keybind";
+    keybind: number;
+    show_prediction: boolean;
+
+  };
+  silent_aim: universal_settings["combat_v2"]["silent"];
   bindings: vd_bindings;
 
   alerts: {
@@ -193,10 +206,14 @@ export type violence_district_settings = {
   };
   combat: {
 
+    flashlight_assist: boolean;
+    flashlight_key: number;
     lunge_assist: boolean;
     lunge_distance: number;
     auto_carry: boolean;
     auto_hook: boolean;
+    auto_kick: boolean;
+    auto_break: boolean;
 
     auto_attack: boolean;
     attack_range: number;
@@ -219,9 +236,27 @@ export type violence_district_settings = {
 
   };
 
+  external: {
+
+    round_status: boolean;
+    ability_hazard_esp: boolean;
+    scp_esp: boolean;
+    chase_assist: boolean;
+    cure_predictor: boolean;
+    hidden_assist: boolean;
+    hidden_key: number;
+    stalker_assist: boolean;
+    stalker_key: number;
+
+  };
+
   player: {
 
+    auto_crouch: boolean;
+    crouch_distance: number;
+    crouch_key: number;
     auto_sprint: boolean;
+    sprint_key: number;
     auto_wiggle: boolean;
     fov: number;
     fov_override: boolean;
@@ -244,9 +279,12 @@ export type violence_district_settings = {
     box_mode: "corner" | "full";
     box_thickness: number;
     downed_indicator: boolean;
+    equipped_item: boolean;
+    item_readiness: boolean;
     downed_survivor_color: string;
     esp: boolean;
     esp_opacity: number;
+    esp_preset: "minimal" | "contextual" | "focus" | "detailed";
     exit_gate_color: string;
     exit_gates: boolean;
     facing_direction: boolean;
@@ -261,6 +299,8 @@ export type violence_district_settings = {
     hooks: boolean;
     killer_color: string;
     killer_esp: boolean;
+    silent_target_esp: boolean;
+    silent_target_color: string;
     killer_avatar: boolean;
     killer_display_name: boolean;
     name: boolean;
@@ -272,6 +312,8 @@ export type violence_district_settings = {
     player_max_distance: number;
     distance_culling: number;
     fade_by_distance: boolean;
+    character_wallcheck: boolean;
+    fade_during_interactions: boolean;
     role: boolean;
     skeleton: boolean;
     skeleton_thickness: number;
@@ -305,6 +347,7 @@ export type violence_district_settings = {
       heal_range: number;
       pallet_range: number;
       perfect_skill_check: boolean;
+      skill_check_mode: "perfect" | "legit" | "randomize" | null;
       skill_check_delay_ms: number;
       unhook_range: number;
       vault_range: number;
@@ -476,6 +519,23 @@ export const __application_defaults: application_settings = {
 
 export const __violence_district_defaults: violence_district_settings = {
 
+  mouse_free: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+
+  aim: { mode: "off", style: "legit", activation: "weapon_aim", keybind: 0, show_prediction: false },
+  silent_aim: {
+
+    ...__universal_defaults.combat_v2.silent,
+    binding: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+    targeting: {
+
+      ...__universal_defaults.combat_v2.silent.targeting,
+      air_part_enabled: false,
+      render_bots: false,
+      fov: { ...__universal_defaults.combat_v2.silent.targeting.fov, circle_visible: false },
+
+    },
+
+  },
   bindings: __vd_binding_defaults,
 
   alerts: {
@@ -491,10 +551,14 @@ export const __violence_district_defaults: violence_district_settings = {
   },
   combat: {
 
+    flashlight_assist: false,
+    flashlight_key: 0x02,
     lunge_assist: false,
     lunge_distance: 18,
     auto_carry: false,
     auto_hook: false,
+    auto_kick: false,
+    auto_break: false,
 
     auto_attack: false,
     attack_range: 12,
@@ -503,7 +567,7 @@ export const __violence_district_defaults: violence_district_settings = {
     auto_parry: false,
     parry_cooldown_ms: 650,
     parry_distance: 18,
-    parry_key: 0x02,
+    parry_key: 0,
     parry_mode: "normal",
     prediction: true,
     prediction_strength: 65,
@@ -517,9 +581,27 @@ export const __violence_district_defaults: violence_district_settings = {
 
   },
 
+  external: {
+
+    ability_hazard_esp: false,
+    round_status: false,
+    scp_esp: false,
+    chase_assist: false,
+    cure_predictor: false,
+    hidden_assist: false,
+    hidden_key: 0,
+    stalker_assist: false,
+    stalker_key: 0,
+
+  },
+
   player: {
 
+    auto_crouch: false,
+    crouch_distance: 12,
+    crouch_key: 0x43,
     auto_sprint: false,
+    sprint_key: 0xA0,
     auto_wiggle: false,
     fov: 70,
     fov_override: false,
@@ -542,6 +624,8 @@ export const __violence_district_defaults: violence_district_settings = {
     box_mode: "full",
     box_thickness: 1.5,
     downed_indicator: false,
+    equipped_item: false,
+    item_readiness: false,
     downed_survivor_color: "#E5AC55",
     esp: false,
     esp_opacity: 100,
@@ -559,6 +643,8 @@ export const __violence_district_defaults: violence_district_settings = {
     hooks: false,
     killer_color: "#E66B61",
     killer_esp: true,
+    silent_target_esp: true,
+    silent_target_color: "#89CFFF",
     killer_avatar: true,
     killer_display_name: true,
     name: true,
@@ -570,6 +656,9 @@ export const __violence_district_defaults: violence_district_settings = {
     player_max_distance: 1000,
     distance_culling: 1500,
     fade_by_distance: false,
+    character_wallcheck: false,
+    fade_during_interactions: true,
+    esp_preset: "detailed",
     role: false,
     skeleton: false,
     skeleton_thickness: 1.5,
@@ -603,6 +692,7 @@ export const __violence_district_defaults: violence_district_settings = {
     heal_range: 10,
     pallet_range: 10,
     perfect_skill_check: false,
+    skill_check_mode: null,
     skill_check_delay_ms: 40,
     unhook_range: 10,
     vault_range: 8,

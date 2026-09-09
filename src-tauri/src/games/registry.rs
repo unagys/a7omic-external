@@ -47,7 +47,7 @@ pub(crate) fn create_default() -> Result<Box<dyn GameRuntime>, String> {
 }
 
 pub(crate) fn profile_for_identity(universe_id: Option<u64>) -> GameProfile {
-    if universe_id == Some(violence_district::__UNIVERSE_ID) {
+    if universe_id == Some(violence_district::__universe_id) {
         GameProfile::ViolenceDistrict
     } else {
         default_profile()
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn exact_violence_district_identity_selects_its_profile() {
         assert_eq!(
-            profile_for_identity(Some(violence_district::__UNIVERSE_ID)),
+            profile_for_identity(Some(violence_district::__universe_id)),
             GameProfile::ViolenceDistrict
         );
         assert_eq!(profile_for_identity(None), GameProfile::Universal);

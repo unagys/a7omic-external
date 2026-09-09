@@ -6,11 +6,11 @@ use std::time::Instant;
 
 use crate::auth_services::AuthService;
 
-use super::mouse_release::MouseRelease;
 use super::hold::HeldInput;
+use super::mouse_release::MouseRelease;
 use super::release::{KeyboardRelease, release_input, release_keyboard_input};
 use super::{
-    __KEYBOARD_RELEASE_RETRY, ReleaseCommand, WindowsInput, keyboard, mouse, mouse_button_input,
+    __keyboard_release_retry, ReleaseCommand, WindowsInput, keyboard, mouse, mouse_button_input,
 };
 
 impl WindowsInput {
@@ -75,7 +75,9 @@ impl Releases {
                 Some(ReleaseCommand::Keyboard { claim: old, .. }),
                 ReleaseCommand::Keyboard { claim, .. },
             ) => old == claim,
-            (Some(ReleaseCommand::Hold { token: old, .. }), ReleaseCommand::Hold { token, .. }) => old == token,
+            (Some(ReleaseCommand::Hold { token: old, .. }), ReleaseCommand::Hold { token, .. }) => {
+                old == token
+            }
             (
                 Some(ReleaseCommand::Button { claim: old, .. }),
                 ReleaseCommand::Button { claim, .. },
@@ -190,7 +192,7 @@ impl ReleaseWorker {
                 } else {
                     Some(ReleaseCommand::Mouse {
                         generation,
-                        deadline: Instant::now() + __KEYBOARD_RELEASE_RETRY,
+                        deadline: Instant::now() + __keyboard_release_retry,
                     })
                 }
             }
@@ -205,7 +207,7 @@ impl ReleaseWorker {
                 }
                 (!released).then(|| ReleaseCommand::Keyboard {
                     claim,
-                    deadline: Instant::now() + __KEYBOARD_RELEASE_RETRY,
+                    deadline: Instant::now() + __keyboard_release_retry,
                 })
             }
             ReleaseCommand::Button { claim, .. } => {
@@ -216,10 +218,12 @@ impl ReleaseWorker {
                 }
                 (!released).then(|| ReleaseCommand::Button {
                     claim,
-                    deadline: Instant::now() + __KEYBOARD_RELEASE_RETRY,
+                    deadline: Instant::now() + __keyboard_release_retry,
                 })
             }
-            ReleaseCommand::Hold { token, .. } => self.held_input.release(token, false, &self.error)
+            ReleaseCommand::Hold { token, .. } => self
+                .held_input
+                .release(token, false, &self.error)
                 .map(|deadline| ReleaseCommand::Hold { token, deadline }),
             ReleaseCommand::Stop => None,
         }
@@ -253,7 +257,7 @@ impl ReleaseWorker {
             if !pending {
                 break;
             }
-            thread::sleep(__KEYBOARD_RELEASE_RETRY);
+            thread::sleep(__keyboard_release_retry);
         }
     }
 }

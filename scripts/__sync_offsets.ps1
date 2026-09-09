@@ -9,13 +9,14 @@ $verified_frame_counters = @{
     "version-f5a60436d48947d3" = 16
 }
 $metadata_url = "https://www.rbxoffsets.com/api/v1/windows/offsets/$Version"
-$source_url   = "$metadata_url/json"
 $fastflag_url = "https://offsets.imtheo.lol/FFlags.json"
 $repo_root    = Split-Path -Parent $PSScriptRoot
 $target       = Join-Path $repo_root "src-tauri\offsets\__offsets.json"
 $fastflag_target = Join-Path $repo_root "src-tauri\offsets\__fastflags.json"
 $fastflag_assets = Join-Path $repo_root "src-tauri\assets\fastflags"
 $metadata     = Invoke-RestMethod -UseBasicParsing -Uri $metadata_url -TimeoutSec 30
+$metadata_version = [string]$metadata.version
+$source_url   = "https://www.rbxoffsets.com/api/v1/windows/offsets/$metadata_version/json"
 $response     = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
 $data         = $response.Content | ConvertFrom-Json
 $fastflag_response = Invoke-WebRequest -UseBasicParsing -Uri $fastflag_url -TimeoutSec 30
@@ -25,11 +26,27 @@ if (-not $data."Roblox Version" -or -not $data.Offsets) {
     throw "The downloaded offsets file has an invalid schema."
 }
 
-if ($Version -ne "latest" -and $data."Roblox Version" -ne $Version) {
+if (
+    $metadata.platform -ne "windows" -or
+    $metadata_version -notmatch '^version-[0-9a-f]{16}$' -or
+    $data."Roblox Version" -ne $metadata_version
+) {
+    throw "The offset metadata and snapshot identities do not match."
+}
+
+if ($Version -eq "latest" -and (-not $metadata.isProduction -or -not $metadata.isLatest)) {
+    throw "The latest offset metadata is not marked as the production snapshot."
+}
+
+if ($Version -ne "latest" -and $metadata_version -ne $Version) {
     throw "The downloaded offsets version does not match $Version."
 }
 
-$expected_hash = ($metadata.files | Where-Object { $_.format -eq "json" }).sha256
+$json_files = @($metadata.files | Where-Object { $_.format -eq "json" })
+if ($json_files.Count -ne 1 -or $json_files[0].sha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "The offset metadata does not contain one valid JSON checksum."
+}
+$expected_hash = [string]$json_files[0].sha256
 $sha256        = [Security.Cryptography.SHA256]::Create()
 try {
     $bytes       = [Text.Encoding]::UTF8.GetBytes($response.Content)
@@ -128,17 +145,36 @@ $normalized_fastflags = [ordered]@{
 $formatted = $data | ConvertTo-Json -Depth 100
 $fastflag_formatted = $normalized_fastflags | ConvertTo-Json -Depth 10
 
-[IO.File]::WriteAllText(
-    $target,
-    $formatted.TrimEnd() + [Environment]::NewLine,
-    [Text.UTF8Encoding]::new($false)
-)
+function write_utf8_atomic {
 
-[IO.File]::WriteAllText(
-    $fastflag_target,
-    $fastflag_formatted.TrimEnd() + [Environment]::NewLine,
-    [Text.UTF8Encoding]::new($false)
-)
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Content
+    )
+
+    $directory = [IO.Path]::GetDirectoryName($Path)
+    $temporary = Join-Path $directory (".{0}.{1}.tmp" -f [IO.Path]::GetFileName($Path), [Guid]::NewGuid().ToString("N"))
+
+    try {
+        [IO.File]::WriteAllText($temporary, $Content, [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temporary, $Path, $null)
+        } else {
+            [IO.File]::Move($temporary, $Path)
+        }
+    } finally {
+        if ([IO.File]::Exists($temporary)) {
+            [IO.File]::Delete($temporary)
+        }
+    }
+
+}
+
+write_utf8_atomic -Path $target -Content ($formatted.TrimEnd() + [Environment]::NewLine)
+write_utf8_atomic -Path $fastflag_target -Content ($fastflag_formatted.TrimEnd() + [Environment]::NewLine)
 
 Write-Host "Synced offsets for $($data.'Roblox Version') to $target"
 Write-Host "Synced $($selected_offsets.Count) FastFlag offsets to $fastflag_target"

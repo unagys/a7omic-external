@@ -29,13 +29,6 @@ pub(super) struct MotionPrimitiveCache {
     pub(super) parts: HashMap<(PlayerKey, usize), usize>,
 }
 
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-#[repr(C)]
-pub(super) struct PrimitiveMotion {
-    pub(super) position: crate::shared::shared_math::Vec3,
-    pub(super) velocity: crate::shared::shared_math::Vec3,
-}
-
 #[derive(Debug, Default)]
 struct MotionMailbox {
     request: LatestSlot<MotionScanRequest>,
@@ -57,6 +50,7 @@ struct RosterScanRequest {
 
 #[derive(Debug)]
 pub(super) struct RosterScan {
+    pub(super) sampled_at_ms: u64,
     pub(super) local_preview: Option<PlayerData>,
     pub(super) local_position: Option<crate::shared::shared_math::Vec3>,
     pub(super) local_root_address: usize,

@@ -102,13 +102,13 @@ describe("Universal Player Mods", () => {
     for (const feature of ["Walkspeed", "Jump Power", "Fly", "Noclip", "Spinbot", "Camera FOV"]) {
 
       expect(screen.getByRole("switch", { name: `${feature} enabled` })).toBeEnabled();
-      expect(screen.getByRole("switch", { name: `${feature} notifications` })).toBeEnabled();
+      expect(screen.getByRole("button", { name: `${feature} notifications` })).toBeEnabled();
       expect(screen.getByRole("button", { name: new RegExp(`^${feature} keybind:`) })).toBeEnabled();
 
     }
 
     fireEvent.click(screen.getByRole("switch", { name: "Walkspeed enabled" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Walkspeed notifications" }));
+    fireEvent.click(screen.getByRole("button", { name: "Walkspeed notifications" }));
     fireEvent.click(screen.getByRole("button", { name: "Walkspeed activation" }));
     fireEvent.click(screen.getByRole("option", { name: "Hold" }));
     fireEvent.change(screen.getByRole("slider", { name: "Walkspeed value" }), { target: { value: "64" } });

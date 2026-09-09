@@ -35,10 +35,10 @@ use crate::protocol_body::{
 };
 use crate::saved_license;
 
-const __FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
-const __FIXTURE_KID: &str = "oFCDfYUHBYLM9zlLCYiEfMMSy4glm4lImfbyOc8XkaU";
-const __REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-const __RETRY_INTERVAL: Duration = Duration::from_secs(2);
+const __fixture_script: &str = "11111111-1111-4111-8111-111111111111";
+const __fixture_kid: &str = "oFCDfYUHBYLM9zlLCYiEfMMSy4glm4lImfbyOc8XkaU";
+const __refresh_interval: Duration = Duration::from_secs(30);
+const __retry_interval: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthBodyVersion {

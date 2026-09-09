@@ -3,7 +3,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 use super::PhysicalKey;
-use super::keyboard::{__SYNTHETIC_KEYBOARD_MARKER, keyboard_input};
+use super::keyboard::{__synthetic_keyboard_marker, keyboard_input};
 use super::pulse::key_pulse_gate;
 use super::release::KeyboardRelease;
 
@@ -37,7 +37,7 @@ fn mouse_bindings_keep_their_button_and_do_not_become_keyboard_scan_codes() {
 #[test]
 fn right_and_extra_buttons_use_matching_release_events_without_cursor_movement() {
     use super::mouse::button_input;
-    use super::{__SYNTHETIC_MOUSE_MARKER, MouseButton};
+    use super::{__synthetic_mouse_marker, MouseButton};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT_MOUSE, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN,
         MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
@@ -67,7 +67,7 @@ fn right_and_extra_buttons_use_matching_release_events_without_cursor_movement()
             assert_eq!(mouse.dwFlags, flag);
             assert_eq!(mouse.mouseData, data);
             assert_eq!((mouse.dx, mouse.dy), (0, 0));
-            assert_eq!(mouse.dwExtraInfo, __SYNTHETIC_MOUSE_MARKER);
+            assert_eq!(mouse.dwExtraInfo, __synthetic_mouse_marker);
         }
     }
 }
@@ -104,7 +104,7 @@ fn bound_mouse_rejects_other_windows_and_user_held_buttons() {
     assert!(mouse_gate(100, 100, true).is_err());
 }
 
-const __Q_KEY: PhysicalKey = PhysicalKey {
+const __q_key: PhysicalKey = PhysicalKey {
     scan_code: 0x10,
     extended: false,
 };
@@ -124,9 +124,9 @@ fn keyboard_pulse_uses_scan_codes_and_accepts_the_exact_target() {
     assert_eq!(down_key.wVk, VIRTUAL_KEY(0));
     assert_eq!(down_key.wScan, 0x39);
     assert_eq!(down_key.dwFlags, KEYEVENTF_SCANCODE);
-    assert_eq!(down_key.dwExtraInfo, __SYNTHETIC_KEYBOARD_MARKER);
+    assert_eq!(down_key.dwExtraInfo, __synthetic_keyboard_marker);
     assert_eq!(up_key.dwFlags, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP);
-    assert_eq!(up_key.dwExtraInfo, __SYNTHETIC_KEYBOARD_MARKER);
+    assert_eq!(up_key.dwExtraInfo, __synthetic_keyboard_marker);
     let extended = keyboard_input(
         PhysicalKey {
             scan_code: 0x1d,
@@ -138,20 +138,20 @@ fn keyboard_pulse_uses_scan_codes_and_accepts_the_exact_target() {
         unsafe { extended.Anonymous.ki }.dwFlags,
         KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY
     );
-    assert_eq!(key_pulse_gate(__Q_KEY, 100, 100, false), Ok(()));
+    assert_eq!(key_pulse_gate(__q_key, 100, 100, false), Ok(()));
 }
 
 #[test]
 fn failed_release_keeps_ownership_and_bad_pulse_gates_fail_closed() {
     let release = KeyboardRelease::default();
-    let first = release.claim(__Q_KEY, 1).unwrap();
+    let first = release.claim(__q_key, 1).unwrap();
     assert!(release.begin_release(first));
     release.finish_release(first, false);
     assert_eq!(release.current(), Some(first));
     assert!(release.begin_release(first));
     release.finish_release(first, true);
     assert_eq!(release.current(), None);
-    let second = release.claim(__Q_KEY, 2).unwrap();
+    let second = release.claim(__q_key, 2).unwrap();
     assert!(!release.owns(first));
     assert!(!release.begin_release(first));
     release.finish_release(first, true);
@@ -176,15 +176,15 @@ fn failed_release_keeps_ownership_and_bad_pulse_gates_fail_closed() {
         Err("keyboard input target is unavailable")
     );
     assert_eq!(
-        key_pulse_gate(__Q_KEY, 0, 0, false),
+        key_pulse_gate(__q_key, 0, 0, false),
         Err("keyboard input target is unavailable")
     );
     assert_eq!(
-        key_pulse_gate(__Q_KEY, 100, 200, false),
+        key_pulse_gate(__q_key, 100, 200, false),
         Err("keyboard input target is not foreground")
     );
     assert_eq!(
-        key_pulse_gate(__Q_KEY, 100, 100, true),
+        key_pulse_gate(__q_key, 100, 100, true),
         Err("keyboard input key is already physically pressed")
     );
 }

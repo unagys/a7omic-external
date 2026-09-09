@@ -5,6 +5,7 @@ import {
   __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
   __SettingsKeybind as __Keybind,
+  __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
@@ -74,9 +75,10 @@ function option_value(label: string) {
 
 }
 
-function __BindingOptions({ binding, feature, on_change, on_keybind }: {
+function __BindingOptions({ binding, description, feature, on_change, on_keybind }: {
 
   binding: bound_feature_settings;
+  description: string;
   feature: string;
   on_change: (patch: Partial<bound_feature_settings>) => void;
   on_keybind: (keybind: number) => void;
@@ -85,17 +87,14 @@ function __BindingOptions({ binding, feature, on_change, on_keybind }: {
 
   return (
 
-    <>
-      <__Row label="Shortcut">
-        <div aria-label={`${feature} shortcut controls`} className="flex items-center justify-end gap-2">
-          <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
-          <__Select label={`${feature} activation`} on_change={(value) => on_change({ mode: option_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
-        </div>
-      </__Row>
-      <__Row description="Show a notification when the shortcut changes this feature." label="Notifications">
-        <__Toggle checked={binding.notify} label={`${feature} notifications`} on_change={(notify) => on_change({ notify })} />
-      </__Row>
-    </>
+    <__Row description={description} label={feature}>
+      <div aria-label={`${feature} shortcut controls`} className="flex items-center justify-end gap-2">
+        <__Notify checked={binding.notify} label={`${feature} notifications`} on_change={(notify) => on_change({ notify })} />
+        <__Select label={`${feature} activation`} on_change={(value) => on_change({ mode: option_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
+        <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
+        <__Toggle checked={binding.enabled} label={`${feature} enabled`} on_change={(enabled) => on_change({ enabled })} />
+      </div>
+    </__Row>
 
   );
 
@@ -353,10 +352,7 @@ export function __UniversalUtilities({ on_hotkey_change, store }: {
         <fieldset aria-label="Session tool controls" className="contents" disabled={!__tools_available}>
         <__SettingsGroup label="Session tools">
           <__Card>
-            <__Row description="Send left clicks while Roblox is focused. Combat takes priority." label="Auto Clicker">
-              <__Toggle checked={auto_clicker.binding.enabled} label="Auto Clicker enabled" on_change={(enabled) => save_tools({ universal: { utilities: { auto_clicker: { binding: { enabled } } } } })} />
-            </__Row>
-            <__BindingOptions binding={auto_clicker.binding} feature="Auto Clicker" on_change={(binding) => save_tools({ universal: { utilities: { auto_clicker: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("auto_clicker", keybind) : save_tools({ universal: { utilities: { auto_clicker: { binding: { keybind } } } } })} />
+            <__BindingOptions binding={auto_clicker.binding} description="Send left clicks while Roblox is focused. Combat takes priority." feature="Auto Clicker" on_change={(binding) => save_tools({ universal: { utilities: { auto_clicker: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("auto_clicker", keybind) : save_tools({ universal: { utilities: { auto_clicker: { binding: { keybind } } } } })} />
             <__Row label="Click rate">
               <__Slider label="Auto Clicker rate" max={30} min={1} on_change={(clicks_per_second) => save_tools({ universal: { utilities: { auto_clicker: { clicks_per_second } } } }, true)} step={1} suffix=" /s" value={auto_clicker.clicks_per_second} />
             </__Row>
@@ -365,10 +361,7 @@ export function __UniversalUtilities({ on_hotkey_change, store }: {
             </__Row>
           </__Card>
           <__Card>
-            <__Row description="Press the selected key after you have been idle. Pauses outside Roblox, in the menu, or while combat is active." label="Anti-AFK">
-              <__Toggle checked={anti_afk.binding.enabled} label="Anti-AFK enabled" on_change={(enabled) => save_tools({ universal: { utilities: { anti_afk: { binding: { enabled } } } } })} />
-            </__Row>
-            <__BindingOptions binding={anti_afk.binding} feature="Anti-AFK" on_change={(binding) => save_tools({ universal: { utilities: { anti_afk: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("anti_afk", keybind) : save_tools({ universal: { utilities: { anti_afk: { binding: { keybind } } } } })} />
+            <__BindingOptions binding={anti_afk.binding} description="Press a key after idling. Pauses outside Roblox and during combat." feature="Anti-AFK" on_change={(binding) => save_tools({ universal: { utilities: { anti_afk: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("anti_afk", keybind) : save_tools({ universal: { utilities: { anti_afk: { binding: { keybind } } } } })} />
             <__Row label="Idle time">
               <__Slider label="Anti-AFK idle time" max={900} min={60} on_change={(idle_seconds) => save_tools({ universal: { utilities: { anti_afk: { idle_seconds } } } }, true)} step={30} suffix=" s" value={anti_afk.idle_seconds} />
             </__Row>
@@ -384,10 +377,10 @@ export function __UniversalUtilities({ on_hotkey_change, store }: {
         </fieldset>
         <__SettingsGroup label="Macro Recorder">
           <__Card>
-            <__Row description="Record keyboard and relative mouse input only in Roblox. Close this panel and focus Roblox within 10 seconds to begin. Combat must be disabled." label="Current clip">
+            <__Row description="Focus Roblox within 10 seconds. Combat must be off." label="Current clip">
               <span className="text-right text-[13px] text-white/55" role="status">{macro ? `${macro.events} events · ${(macro.duration_ms / 1000).toFixed(1)} s` : "Waiting for the macro recorder"}</span>
             </__Row>
-            <__Row description="One clip stays in this session, up to 30 seconds or 8,192 events. Changing focus stops recording and playback. The menu and panic keys are excluded." label="Capture and playback">
+            <__Row description="One session clip, up to 30 seconds or 8,192 events." label="Capture and playback">
               <div className="grid grid-cols-2 gap-2">
                 {(["record", "play", "stop", "clear"] as const).map((action) => <button
                   className="rounded-lg bg-white/8 px-3 py-2 text-[13px] text-white/80 disabled:opacity-40"
@@ -406,17 +399,14 @@ export function __UniversalUtilities({ on_hotkey_change, store }: {
         <fieldset aria-label="Freecam controls" className="contents" disabled={!__freecam_available}>
           <__SettingsGroup label="Freecam">
             <__Card>
-              <__Row description="WASD to move, Q/E to lower or raise, Shift to move faster, and hold the right mouse button to look. Player movement and combat pause while Freecam owns the camera." label="Enabled">
-                <__Toggle checked={freecam.binding.enabled} label="Freecam enabled" on_change={(enabled) => save_freecam({ universal: { utilities: { freecam: { binding: { enabled } } } } })} />
-              </__Row>
-              <__BindingOptions binding={freecam.binding} feature="Freecam" on_change={(binding) => save_freecam({ universal: { utilities: { freecam: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("freecam", keybind) : save_freecam({ universal: { utilities: { freecam: { binding: { keybind } } } } })} />
+              <__BindingOptions binding={freecam.binding} description="Move with WASD, Q/E and Shift. Hold right mouse to look." feature="Freecam" on_change={(binding) => save_freecam({ universal: { utilities: { freecam: { binding } } } })} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("freecam", keybind) : save_freecam({ universal: { utilities: { freecam: { binding: { keybind } } } } })} />
               <__Row label="Travel speed">
                 <__Slider label="Freecam speed" min={1} max={200} step={1} suffix=" studs/s" value={freecam.speed} on_change={(speed) => save_freecam({ universal: { utilities: { freecam: { speed } } } }, true)} />
               </__Row>
               <__Row label="Mouse sensitivity">
                 <__Slider label="Freecam sensitivity" min={0.01} max={2} step={0.01} suffix="" value={freecam.sensitivity} on_change={(sensitivity) => save_freecam({ universal: { utilities: { freecam: { sensitivity } } } }, true)} />
               </__Row>
-              <__Row description="Opening the menu or changing focus restores the camera. After an error, turn Freecam off before enabling it again." label="Camera status">
+              <__Row description="Menu or focus changes restore the camera." label="Camera status">
                 <span className="max-w-80 text-right text-[13px] text-white/55" role="status">{runtime?.freecam?.error ?? (runtime?.freecam?.cleanup_pending ? "Camera restoration pending" : runtime?.freecam?.active ? __freecam_ready ? "Freecam active" : "Waiting for camera" : freecam.binding.enabled ? "Waiting for Roblox focus" : "Camera released")}</span>
               </__Row>
               <__Row description="Review the last verified camera position before moving your character." label="Teleport to camera">

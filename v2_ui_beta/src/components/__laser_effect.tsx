@@ -187,7 +187,9 @@ export function __LaserEffect({
     let fog_time = 0;
     let is_intersecting = true;
     let is_ready = false;
+    let last_height = 0;
     let last_time = 0;
+    let last_width = 0;
 
     function render_once() {
 
@@ -207,6 +209,15 @@ export function __LaserEffect({
       const width = Math.max(parent_element.clientWidth, 1);
       const height = Math.max(parent_element.clientHeight, 1);
 
+      canvas_bounds = canvas_element.getBoundingClientRect();
+      if (width === last_width && height === last_height) {
+
+        return;
+
+      }
+
+      last_width = width;
+      last_height = height;
       renderer.setSize(width, height, false);
       uniforms.iResolution.value.set(width, height, 1);
       uniforms.uBeamXFrac.value = is_nxtgen
@@ -214,7 +225,6 @@ export function __LaserEffect({
         : width < 810
           ? __defaults.beam_x_mobile
           : __defaults.beam_x_desktop;
-      canvas_bounds = canvas_element.getBoundingClientRect();
       render_once();
 
     }
@@ -339,7 +349,10 @@ export function __LaserEffect({
     const resize_observer = new ResizeObserver(handle_resize);
     const intersection_observer = new IntersectionObserver((entries) => {
 
-      is_intersecting = entries[0]?.isIntersecting ?? true;
+      const latest = entries.at(-1);
+
+      if (!latest) return;
+      is_intersecting = latest.isIntersecting;
 
       if (is_intersecting) {
 

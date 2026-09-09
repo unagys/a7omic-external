@@ -4,8 +4,8 @@ use crate::shared::shared_math::Vec2;
 
 use super::{icons, push_text_with_outline, with_alpha};
 
-const __PILL_BACKGROUND: [u8; 4] = [8, 9, 10, 232];
-const __STUD_METERS: f32 = 0.28;
+const __pill_background: [u8; 4] = [8, 9, 10, 232];
+const __stud_meters: f32 = 0.28;
 
 #[derive(Clone, Copy)]
 struct PillStyle {
@@ -74,7 +74,7 @@ pub(crate) fn draw_player_pills(
     if let Some(distance) = labels.distance_studs {
         pills.push(Pill {
             icon: PillIcon::Distance,
-            text: format!("{:.0}m", distance * __STUD_METERS),
+            text: format!("{:.0}m", distance * __stud_meters),
             icon_color: labels.text_color,
             text_color: labels.text_color,
         });
@@ -106,7 +106,9 @@ pub(crate) fn draw_player_pills(
 }
 
 fn pill_style(avatar_height: f32, text_size: Option<f32>, text_outline: bool) -> PillStyle {
-    let text_size = text_size.filter(|value| value.is_finite()).map(|value| value.clamp(10.0, 24.0));
+    let text_size = text_size
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(10.0, 24.0));
     let height = text_size.map_or_else(
         || (avatar_height * 0.13).clamp(18.0, 24.0),
         |size| (size / 0.56).max(18.0),
@@ -174,7 +176,7 @@ fn draw_pill(
             y: top + style.height,
         },
         radius: style.height * 0.5,
-        color: __PILL_BACKGROUND,
+        color: __pill_background,
     });
     draw_pill_icon(
         &mut frame.commands,

@@ -65,6 +65,7 @@ type bladeball_auto_curve_settings = {
 
 type bladeball_auto_parry_settings = {
 
+  aerodynamic_slash_detection: boolean;
   anti_phantom: bladeball_anti_phantom_settings;
   auto_curve: bladeball_auto_curve_settings;
   cooldown_protection: bound_feature_settings;
@@ -141,6 +142,7 @@ const __bound_defaults: bound_feature_settings = {
 
 const __auto_parry_defaults: bladeball_auto_parry_settings = {
 
+  aerodynamic_slash_detection: true,
   anti_phantom: {
 
     binding: { ...__bound_defaults },
@@ -294,7 +296,7 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
 
       <__SettingsGroup label="Auto Parry">
         <__Card>
-          <__BladeBallBoundControl binding={__main_binding} description="Parry the active real ball when its timing window reaches you" disabled={__disabled} label="Auto Parry" on_change={save} />
+          <__BladeBallBoundControl binding={__main_binding} description="Anticipate a confirmed approach and rearm when the ball travels away and returns" disabled={__disabled} label="Auto Parry" on_change={save} />
         </__Card>
       </__SettingsGroup>
 
@@ -315,7 +317,7 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
 
       <__SettingsGroup label="Curve Randomization">
         <__Card>
-          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Sample one multiplier per ball generation from the configured range" disabled={__disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
+          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one timing multiplier per ball pass and keep it steady until the next return" disabled={__disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
           <__SettingRow description="Lowest multiplier available to the randomized window" label="Minimum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Minimum curve multiplier" max={settings.max_curve_multiplier} min={0.1} on_change={(min_curve_multiplier) => save({ min_curve_multiplier })} step={0.01} suffix="x" value={settings.min_curve_multiplier} /></__SettingRow>
           <__SettingRow description="Highest multiplier available to the randomized window" label="Maximum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Maximum curve multiplier" max={3} min={settings.min_curve_multiplier} on_change={(max_curve_multiplier) => save({ max_curve_multiplier })} step={0.01} suffix="x" value={settings.max_curve_multiplier} /></__SettingRow>
         </__Card>
@@ -383,7 +385,7 @@ function __BladeBallAbilityDetection({ settings, notice, disabled, on_close, sav
           <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the same persisted cooldown Q protection as Auto Parry" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
           <__BladeBallDetectionRow checked={false} description="Unavailable: no same-generation Dribble gameplay method was recovered" disabled label="Dribble Detection" on_change={() => undefined} />
           <__BladeBallDetectionRow checked={false} description="Unavailable: no same-generation Bounty gameplay method was recovered" disabled label="Bounty Detection" on_change={() => undefined} />
-          <__SettingRow description="Always required by the recovered Auto Parry path" label="Aerodynamic Slash Detection"><__Toggle checked disabled label="Aerodynamic Slash Detection enabled" on_change={() => undefined} /></__SettingRow>
+          <__BladeBallDetectionRow checked={settings.aerodynamic_slash_detection} description="Hold parry during the Aerodynamic Slash protection window" disabled={disabled} label="Aerodynamic Slash Detection" on_change={(aerodynamic_slash_detection) => save({ aerodynamic_slash_detection })} />
           <__BladeBallDetectionRow checked={settings.stationary_ball_protection} description="Allow an exact-zero-speed local-target realBall past curve rejection" disabled={disabled} label="Stationary Ball Protection" on_change={(stationary_ball_protection) => save({ stationary_ball_protection })} />
           <__BladeBallBoundControl binding={settings.anti_phantom.binding} description="Use the selected protection when Anti Phantom is recognized" disabled={disabled} label="Anti Phantom" on_change={(binding) => save({ anti_phantom: { binding } })} />
           <__SettingRow description="Action used by the Anti Phantom protection" label="Protection Type"><__Select disabled={disabled} label="Anti Phantom protection" on_change={(value) => save({ anti_phantom: { protection_type: option_value(__anti_phantom_labels, value, "teleport") } })} options={Object.values(__anti_phantom_labels)} value={__anti_phantom_labels[settings.anti_phantom.protection_type]} /></__SettingRow>

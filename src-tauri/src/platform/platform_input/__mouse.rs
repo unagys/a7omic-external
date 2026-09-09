@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use super::mouse_release::MouseClaim;
 use super::release::{record_error, release_input};
 use super::{
-    __KEYBOARD_RELEASE_RETRY, __SYNTHETIC_MOUSE_MARKER, InputRequest, MouseButton, ReleaseCommand,
+    __keyboard_release_retry, __synthetic_mouse_marker, InputRequest, MouseButton, ReleaseCommand,
     TimedMouseReceipt, WindowsInput, physical_key, send_count_authorized,
 };
 
@@ -70,7 +70,7 @@ pub(super) fn button_input(button: MouseButton, released: bool) -> INPUT {
             mi: MOUSEINPUT {
                 mouseData: data,
                 dwFlags: if released { up } else { down },
-                dwExtraInfo: __SYNTHETIC_MOUSE_MARKER,
+                dwExtraInfo: __synthetic_mouse_marker,
                 ..Default::default()
             },
         },
@@ -132,7 +132,7 @@ impl WindowsInput {
             self.schedule_button_release(claim, Duration::from_millis(u64::from(release_ms)))
         {
             if !self.release_button_now() {
-                let _ = self.schedule_button_release(claim, __KEYBOARD_RELEASE_RETRY);
+                let _ = self.schedule_button_release(claim, __keyboard_release_retry);
             }
             return Err(error);
         }

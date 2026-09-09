@@ -3,6 +3,26 @@ use std::time::{Duration, Instant};
 use super::*;
 
 #[test]
+fn hidden_time_is_not_counted_as_a_visible_frame_stall() {
+    let metrics = RuntimeMetrics::for_tests(false, 16);
+    let start = Instant::now();
+    metrics.record_present(1, start);
+    metrics.record_present(2, start + Duration::from_millis(2));
+    metrics.pause_present();
+    assert_eq!(
+        metrics
+            .snapshot(500.0, 0, 0, "free", 0, None, 0, None, None)
+            .present_fps,
+        0.0
+    );
+    metrics.record_present(3, start + Duration::from_secs(10));
+    metrics.record_present(4, start + Duration::from_millis(10_002));
+    let resumed = metrics.snapshot(500.0, 0, 0, "free", 0, None, 0, None, None);
+    assert_eq!(resumed.present_fps, 500.0);
+    assert_eq!(resumed.present_interval.p95_us, 2_000);
+}
+
+#[test]
 fn performance_snapshot_reports_present_percentiles_and_deadline_misses() {
     let metrics = RuntimeMetrics::for_tests(false, 16);
     let frame = RenderFrame {

@@ -14,8 +14,8 @@ use crate::shared::frame::RenderFrame;
 use crate::shared::time::unix_ms;
 use crate::state::SharedState;
 
-const __SAMPLE_CAPACITY: usize = 512;
-const __TRACE_CAPACITY: usize = 512;
+const __sample_capacity: usize = 512;
+const __trace_capacity: usize = 512;
 
 mod __types;
 pub use __types::{RuntimeLaneDto, RuntimePerfDto, RuntimeTraceEventDto};
@@ -89,8 +89,8 @@ struct RuntimeMetricsState {
 impl RuntimeMetricsState {
     fn new(trace_enabled: bool, trace_capacity: usize) -> Self {
         Self {
-            control: SampleWindow::new(__SAMPLE_CAPACITY),
-            maintenance: SampleWindow::new(__SAMPLE_CAPACITY),
+            control: SampleWindow::new(__sample_capacity),
+            maintenance: SampleWindow::new(__sample_capacity),
             frame_commands: 0,
             frame_exact_scene: false,
             frame_world_scene: false,
@@ -183,8 +183,8 @@ struct PresentationMetricsState {
 impl PresentationMetricsState {
     fn new() -> Self {
         Self {
-            render: SampleWindow::new(__SAMPLE_CAPACITY),
-            present_interval: SampleWindow::new(__SAMPLE_CAPACITY),
+            render: SampleWindow::new(__sample_capacity),
+            present_interval: SampleWindow::new(__sample_capacity),
             last_presented_at: None,
             frame_world_drawn: false,
             world_renderer_ready: false,
@@ -212,7 +212,7 @@ impl RuntimeMetrics {
         Self {
             state: Arc::new(Mutex::new(RuntimeMetricsState::new(
                 trace_enabled,
-                __TRACE_CAPACITY,
+                __trace_capacity,
             ))),
             presentation: Arc::new(Mutex::new(PresentationMetricsState::new())),
             trace_enabled,
@@ -257,6 +257,14 @@ impl RuntimeMetrics {
                 duration_us(deadline),
             );
         }
+    }
+
+    pub(super) fn pause_present(&self) {
+        let mut presentation = self.presentation.lock();
+        presentation.last_presented_at = None;
+        presentation.present_interval.values.clear();
+        presentation.render.values.clear();
+        presentation.frame_world_drawn = false;
     }
 
     pub(super) fn record_present(&self, generation: u64, presented_at: Instant) {

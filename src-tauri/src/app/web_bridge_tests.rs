@@ -3,7 +3,7 @@ use serde_json::json;
 
 #[test]
 fn web_bridge_ports_do_not_collide_with_vite_in_debug() {
-    assert_ne!(__WEB_BRIDGE_PORT, 1111);
+    assert_ne!(__web_bridge_port, 1111);
 }
 
 #[test]

@@ -1,8 +1,11 @@
+#[cfg(test)]
+mod __depth_reuse_tests;
+mod __depth_view;
 mod __world_overlay;
 pub(crate) mod dll_search;
 mod exact_overlay;
+#[path = "platform/glass.services.rs"]
 pub(crate) mod glass;
-mod glass_bitmap;
 pub(crate) mod offsets;
 pub(crate) mod overlay;
 pub(crate) mod platform_input;

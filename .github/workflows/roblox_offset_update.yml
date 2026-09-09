@@ -1,0 +1,167 @@
+name: roblox-offset-update
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Roblox build id, or latest
+        required: false
+        default: latest
+        type: string
+      verified_frame_counter:
+        description: Optional live-verified VisualEngine.FrameCounter value
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roblox-offset-update
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: validate and propose offsets
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+
+      - name: Parse the offset sync script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath 'scripts/__sync_offsets.ps1').Path,
+            [ref]$tokens,
+            [ref]$errors
+          )
+
+          if ($errors.Count -ne 0) {
+            throw "PowerShell parse failed: $($errors -join '; ')"
+          }
+
+      - name: Sync the latest compatible snapshot
+        id: offsets
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          VERIFIED_FRAME_COUNTER: ${{ inputs.verified_frame_counter }}
+        run: |
+          $version = $env:REQUESTED_VERSION
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $version = 'latest'
+          }
+
+          $params = @{ Version = $version }
+          if (-not [string]::IsNullOrWhiteSpace($env:VERIFIED_FRAME_COUNTER)) {
+            [long]$frame_counter = 0
+            if (-not [long]::TryParse($env:VERIFIED_FRAME_COUNTER, [ref]$frame_counter) -or $frame_counter -lt 0) {
+              throw 'verified_frame_counter must be a non-negative integer'
+            }
+            $params.VerifiedFrameCounter = $frame_counter
+          }
+
+          & ./scripts/__sync_offsets.ps1 @params
+
+          $offsets = Get-Content -Raw -LiteralPath 'src-tauri/offsets/__offsets.json' | ConvertFrom-Json
+          $fastflags = Get-Content -Raw -LiteralPath 'src-tauri/offsets/__fastflags.json' | ConvertFrom-Json
+          $roblox_version = [string]$offsets.'Roblox Version'
+          if (
+            $roblox_version -notmatch '^version-[0-9a-f]{16}$' -or
+            $fastflags.'Roblox Version' -ne $roblox_version
+          ) {
+            throw 'the generated offset snapshots do not share one valid Roblox build id'
+          }
+
+          git diff --quiet -- src-tauri/offsets/__offsets.json src-tauri/offsets/__fastflags.json
+          if ($LASTEXITCODE -eq 0) {
+            $changed = 'false'
+          } elseif ($LASTEXITCODE -eq 1) {
+            $changed = 'true'
+          } else {
+            throw "git diff failed with exit code $LASTEXITCODE"
+          }
+
+          "changed=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "roblox_version=$roblox_version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Set up Rust 1.97.1
+        if: steps.offsets.outputs.changed == 'true'
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+
+      - name: Compile-check the generated offsets
+        if: steps.offsets.outputs.changed == 'true'
+        shell: pwsh
+        run: |
+          git diff --check
+          cargo check --locked --lib --manifest-path src-tauri/Cargo.toml
+
+      - name: Open or update the offset pull request
+        if: steps.offsets.outputs.changed == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ROBLOX_VERSION: ${{ steps.offsets.outputs.roblox_version }}
+        run: |
+          $branch = "codex/offsets-$env:ROBLOX_VERSION"
+          $previous = gh pr list --state all --head $branch --json number,state --limit 1 | ConvertFrom-Json
+          if ($previous.Count -gt 0 -and $previous[0].state -ne 'OPEN') {
+            "Offset PR #$($previous[0].number) was already closed. The workflow will not recreate it." |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C $branch
+          git add -- src-tauri/offsets/__offsets.json src-tauri/offsets/__fastflags.json
+          git commit -m "chore: sync Roblox offsets $env:ROBLOX_VERSION"
+
+          $remote_line = git ls-remote --heads origin "refs/heads/$branch"
+          if ($LASTEXITCODE -ne 0) {
+            throw "git ls-remote failed with exit code $LASTEXITCODE"
+          }
+          if ([string]::IsNullOrWhiteSpace($remote_line)) {
+            git push origin "HEAD:refs/heads/$branch"
+          } else {
+            $remote_sha = ($remote_line -split '\s+')[0]
+            git push "--force-with-lease=refs/heads/$branch`:$remote_sha" origin "HEAD:refs/heads/$branch"
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "git push failed with exit code $LASTEXITCODE"
+          }
+
+          if ($previous.Count -eq 0) {
+            $body = @"
+          Automated vendored offset update for `$env:ROBLOX_VERSION`.
+
+          Validation completed by this workflow:
+
+          - resolved a version-specific snapshot from production metadata
+          - verified the upstream JSON SHA-256
+          - required matching offset and FastFlag build ids
+          - compiled the generated Rust offset surface with `cargo check`
+
+          The application remains fail-closed when the attached build id does not match this snapshot. This PR intentionally requires review and is not auto-merged.
+          "@
+            gh pr create --base $env:DEFAULT_BRANCH --head $branch --title "chore: sync Roblox offsets $env:ROBLOX_VERSION" --body $body
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh pr create failed with exit code $LASTEXITCODE"
+            }
+          }

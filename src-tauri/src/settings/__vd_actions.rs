@@ -20,9 +20,11 @@ pub struct ViolenceDistrictBinding {
 
 impl Default for ViolenceDistrictBinding {
     fn default() -> Self {
-
-        Self { key: 0, mode: ViolenceDistrictInputMode::Prompt, hold_ms: 500 }
-
+        Self {
+            key: 0,
+            mode: ViolenceDistrictInputMode::Prompt,
+            hold_ms: 500,
+        }
     }
 }
 
@@ -39,6 +41,8 @@ pub struct ViolenceDistrictBindings {
     pub gate: ViolenceDistrictBinding,
     pub carry: ViolenceDistrictBinding,
     pub hook: ViolenceDistrictBinding,
+    pub kick: ViolenceDistrictBinding,
+    pub break_pallet: ViolenceDistrictBinding,
     pub wiggle: ViolenceDistrictBinding,
     pub lunge: ViolenceDistrictBinding,
 }
@@ -62,13 +66,14 @@ pub struct ViolenceDistrictBindingsPatch {
     pub gate: Option<ViolenceDistrictBindingPatch>,
     pub carry: Option<ViolenceDistrictBindingPatch>,
     pub hook: Option<ViolenceDistrictBindingPatch>,
+    pub kick: Option<ViolenceDistrictBindingPatch>,
+    pub break_pallet: Option<ViolenceDistrictBindingPatch>,
     pub wiggle: Option<ViolenceDistrictBindingPatch>,
     pub lunge: Option<ViolenceDistrictBindingPatch>,
 }
 
 impl ViolenceDistrictBinding {
     fn apply(&mut self, patch: Option<ViolenceDistrictBindingPatch>) -> Result<(), String> {
-
         let Some(patch) = patch else { return Ok(()) };
         set(&mut self.key, patch.key);
         set(&mut self.mode, patch.mode);
@@ -80,13 +85,11 @@ impl ViolenceDistrictBinding {
             return Err("Violence District action hold must be between 15 and 10000 ms".into());
         }
         Ok(())
-
     }
 }
 
 impl ViolenceDistrictBindings {
     pub(crate) fn apply(&mut self, patch: ViolenceDistrictBindingsPatch) -> Result<(), String> {
-
         let mut next = *self;
         next.repair.apply(patch.repair)?;
         next.heal.apply(patch.heal)?;
@@ -98,10 +101,11 @@ impl ViolenceDistrictBindings {
         next.gate.apply(patch.gate)?;
         next.carry.apply(patch.carry)?;
         next.hook.apply(patch.hook)?;
+        next.kick.apply(patch.kick)?;
+        next.break_pallet.apply(patch.break_pallet)?;
         next.wiggle.apply(patch.wiggle)?;
         next.lunge.apply(patch.lunge)?;
         *self = next;
         Ok(())
-
     }
 }

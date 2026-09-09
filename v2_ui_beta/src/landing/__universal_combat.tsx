@@ -1,10 +1,12 @@
+import { RiArrowDownSLine } from "@remixicon/react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { AnimatePresence } from "motion/react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 
 import {
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
+  __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
@@ -28,6 +30,7 @@ import {
   type universal_patch,
   type universal_settings,
   type universal_state,
+  type universal_targeting_settings,
 } from "../lib/__universal";
 
 const __part_labels: Record<aim_part, string> = {
@@ -198,14 +201,82 @@ function __BindingRow({ binding, feature, on_enabled, on_keybind, on_mode, on_no
 
   return (
 
-    <__SettingRow label="Enabled">
+    <__SettingRow label={feature}>
       <div aria-label={`${feature} binding controls`} className="flex items-center justify-end gap-2">
-        <__Toggle checked={binding.notify} label={`${feature} notifications`} on_change={on_notify} />
-        <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
+        <__Notify checked={binding.notify} label={`${feature} notifications`} on_change={on_notify} />
         <__Select label={`${feature} activation`} on_change={(value) => on_mode(option_value(__mode_labels, value, "hold"))} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
+        <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
         <__Toggle checked={binding.enabled} label={`${feature} enabled`} on_change={on_enabled} />
       </div>
     </__SettingRow>
+
+  );
+
+}
+
+function __TargetLock({ feature, on_change, targeting }: {
+
+  feature: string;
+  on_change: (values: universal_patch, delayed?: boolean) => void;
+  targeting: universal_targeting_settings;
+
+}) {
+
+  const [advanced, set_advanced] = useState(false);
+  const __details_id             = useId();
+  const __reduced_motion         = useReducedMotion();
+  const __details_label          = `${advanced ? "Hide" : "Show"} ${feature} Targeting Details`;
+
+  return (
+
+    <__SettingsGroup
+      action={(
+
+        <motion.button
+          aria-controls={__details_id}
+          aria-expanded={advanced}
+          aria-label={__details_label}
+          className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-settings-border bg-settings-primary px-2 text-[13px] leading-[18px] font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          onClick={() => set_advanced((current) => !current)}
+          transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+          type="button"
+          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
+          whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+        >
+          <span>Advanced</span>
+          <motion.span animate={{ rotate: advanced ? 180 : 0 }} aria-hidden="true" className="grid size-4 place-items-center text-settings-text-secondary" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}>
+            <RiArrowDownSLine className="size-4" />
+          </motion.span>
+        </motion.button>
+
+      )}
+      label="Target Lock"
+    >
+      <__Card>
+        <__SettingRow description="Keeps the current lock until a break rule or stronger challenger wins." label="Sticky Target"><__Toggle checked={targeting.sticky} label={`${feature} sticky target`} on_change={(sticky) => on_change({ sticky })} /></__SettingRow>
+        <AnimatePresence initial={false}>
+          {advanced ? (
+
+            <motion.div
+              animate={{ height: "auto", opacity: 1 }}
+              className="overflow-hidden"
+              exit={{ height: 0, opacity: 0 }}
+              id={__details_id}
+              initial={{ height: 0, opacity: 0 }}
+              key="targeting-details"
+              transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <__SettingRow description="How much better a challenger must score before switching." label="Switch Threshold"><__Slider label={`${feature} switch threshold`} max={100} on_change={(switch_margin) => on_change({ switch_margin: switch_margin / 100 }, true)} suffix="%" value={Math.round(targeting.switch_margin * 100)} /></__SettingRow>
+              <__SettingRow description="How long a better challenger must stay ahead." label="Switch Delay"><__Slider label={`${feature} switch delay`} max={1000} on_change={(switch_dwell_ms) => on_change({ switch_dwell_ms }, true)} suffix=" ms" value={targeting.switch_dwell_ms} /></__SettingRow>
+              <__SettingRow description="How long a locked target may remain outside the break radius." label="FOV Break Delay"><__Slider label={`${feature} FOV break delay`} max={1000} on_change={(break_dwell_ms) => on_change({ break_dwell_ms }, true)} suffix=" ms" value={targeting.break_dwell_ms} /></__SettingRow>
+              <__SettingRow description="How long a hidden target may remain locked when Visible Check is on." label="Occlusion Break Delay"><__Slider label={`${feature} occlusion break delay`} max={1000} on_change={(occlusion_break_ms) => on_change({ occlusion_break_ms }, true)} suffix=" ms" value={targeting.occlusion_break_ms} /></__SettingRow>
+              <__SettingRow description="After a lock breaks, wait for the next activation before selecting again." label="Don't Reacquire"><__Toggle checked={targeting.dont_reacquire} label={`${feature} don't reacquire`} on_change={(dont_reacquire) => on_change({ dont_reacquire })} /></__SettingRow>
+            </motion.div>
+
+          ) : null}
+        </AnimatePresence>
+      </__Card>
+    </__SettingsGroup>
 
   );
 
@@ -461,6 +532,8 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
           </__Card>
         </__SettingsGroup>
 
+        <__TargetLock feature="Aimbot" on_change={(values, delayed) => save_aimbot({ targeting: values }, delayed)} targeting={__aim.targeting} />
+
         <__SettingsGroup label="FOV">
           <__Card>
             <__SettingRow label="Limit Targets"><__Toggle checked={__aim.targeting.fov.gate_enabled} label="Aimbot FOV gate" on_change={(gate_enabled) => save_aimbot({ targeting: { fov: { gate_enabled } } })} /></__SettingRow>
@@ -481,6 +554,8 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
             <__SettingRow description="Accounts for movement and latency." label="Prediction"><__Toggle checked={__silent.targeting.prediction.enabled} label="Silent Aim prediction" on_change={(enabled) => save_silent({ targeting: { prediction: { enabled } } })} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
+
+        <__TargetLock feature="Silent Aim" on_change={(values, delayed) => save_silent({ targeting: values }, delayed)} targeting={__silent.targeting} />
 
         <__SettingsGroup label="FOV">
           <__Card>

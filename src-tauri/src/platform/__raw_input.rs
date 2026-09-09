@@ -1,6 +1,8 @@
 use std::mem::size_of;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering,
+};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -15,20 +17,53 @@ use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
 use super::platform_input::RecordedInput;
 
+#[path = "__raw_input/__aim.rs"]
+mod aim;
 #[path = "__raw_input/__observe.rs"]
 mod observe;
 
+pub(crate) use aim::request_aim;
+
 use observe::capture_proc;
 
-pub(crate) const __MAX_EVENTS: usize = 8192;
-pub(crate) const __MAX_DURATION: Duration = Duration::from_secs(30);
-const __SUBCLASS: usize = 0xA70C_4D41;
-static __CAPTURE: LazyLock<Mutex<Capture>> = LazyLock::new(|| Mutex::new(Capture::default()));
-static __ENABLED: AtomicBool = AtomicBool::new(false);
-static __LOST: AtomicBool = AtomicBool::new(false);
-static __COUNT: AtomicUsize = AtomicUsize::new(0);
-static __LOOK_X: AtomicI32 = AtomicI32::new(0);
-static __LOOK_Y: AtomicI32 = AtomicI32::new(0);
+pub(crate) const __max_events: usize = 8192;
+pub(crate) const __max_duration: Duration = Duration::from_secs(30);
+const __subclass: usize = 0xA70C_4D41;
+static __capture: LazyLock<Mutex<Capture>> = LazyLock::new(|| Mutex::new(Capture::default()));
+static __enabled: AtomicBool = AtomicBool::new(false);
+static __lost: AtomicBool = AtomicBool::new(false);
+static __count: AtomicUsize = AtomicUsize::new(0);
+static __look_x: AtomicI32 = AtomicI32::new(0);
+static __look_y: AtomicI32 = AtomicI32::new(0);
+static __mode: AtomicU8 = AtomicU8::new(0);
+static __aim_x: AtomicI64 = AtomicI64::new(0);
+static __aim_y: AtomicI64 = AtomicI64::new(0);
+static __aim_sequence: AtomicU64 = AtomicU64::new(0);
+static __aim_epoch: AtomicU64 = AtomicU64::new(0);
+static __aim_pressed: AtomicU8 = AtomicU8::new(0);
+static __aim_right_pressed: AtomicU8 = AtomicU8::new(0);
+static __aim_press_at: AtomicU64 = AtomicU64::new(0);
+static __aim_clock: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+enum CaptureMode {
+    #[default]
+    Record,
+    Look,
+    Aim,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AimMotion {
+    pub(crate) epoch: u64,
+    pub(crate) x: i64,
+    pub(crate) y: i64,
+    pub(crate) sequence: u64,
+    pub(crate) pressed: Option<bool>,
+    pub(crate) right_pressed: Option<bool>,
+    pub(crate) pressed_at: Option<Instant>,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MacroEvent {
@@ -73,7 +108,7 @@ struct Capture {
     clip: MacroClip,
     keys: [bool; 512],
     excluded: [u16; 2],
-    look: bool,
+    mode: CaptureMode,
     buttons: u8,
     error: Option<String>,
 }
@@ -88,7 +123,7 @@ impl Default for Capture {
             clip: MacroClip::default(),
             keys: [false; 512],
             excluded: [0; 2],
-            look: false,
+            mode: CaptureMode::Record,
             buttons: 0,
             error: None,
         }
@@ -124,7 +159,7 @@ pub(crate) fn install() -> Result<(), String> {
     if devices.len() != 2 {
         return Err("the application raw input window is unavailable".to_string());
     }
-    let mut capture = __CAPTURE.lock();
+    let mut capture = __capture.lock();
     for device in devices {
         let hwnd = device.hwndTarget;
         if capture.installed.contains(&(hwnd.0 as usize)) {
@@ -136,35 +171,89 @@ pub(crate) fn install() -> Result<(), String> {
         {
             return Err("raw input window belongs to a different thread".to_string());
         }
-        if !unsafe { SetWindowSubclass(hwnd, Some(capture_proc), __SUBCLASS, 0) }.as_bool() {
+        if !unsafe { SetWindowSubclass(hwnd, Some(capture_proc), __subclass, 0) }.as_bool() {
             return Err("raw input callback could not be installed".to_string());
         }
         capture.installed.push(hwnd.0 as usize);
     }
+    drop(capture);
+    aim::install()?;
     Ok(())
 }
 
 pub(crate) fn start_recording(target: usize, excluded: [u16; 2]) -> Result<(), String> {
-    start(target, excluded, false)
+    start(target, excluded, CaptureMode::Record)
 }
 
 pub(crate) fn start_look(target: usize) -> Result<(), String> {
-    start(target, [0; 2], true)
+    start(target, [0; 2], CaptureMode::Look)
+}
+
+/**begin aim input observation */
+fn start_aim(target: usize) -> Result<(), String> {
+    start(target, [0; 2], CaptureMode::Aim)
+}
+
+/**begin latest physical aim input */
+pub(crate) fn aim_motion() -> Option<AimMotion> {
+    if !aim::requested()
+        || !__enabled.load(Ordering::Acquire)
+        || __lost.load(Ordering::Acquire)
+        || __mode.load(Ordering::Acquire) != CaptureMode::Aim as u8
+    {
+        return None;
+    }
+    let sequence = __aim_sequence.load(Ordering::Acquire);
+    if sequence & 1 != 0 {
+        return None;
+    }
+    let x = __aim_x.load(Ordering::Acquire);
+    let y = __aim_y.load(Ordering::Acquire);
+    let epoch = __aim_epoch.load(Ordering::Acquire);
+    let pressed = __aim_pressed.load(Ordering::Acquire);
+    let right_pressed = __aim_right_pressed.load(Ordering::Acquire);
+    let pressed_at = __aim_press_at.load(Ordering::Acquire);
+    if __aim_sequence.load(Ordering::Acquire) != sequence || !__enabled.load(Ordering::Acquire) {
+        return None;
+    }
+    Some(AimMotion {
+        epoch,
+        x,
+        y,
+        sequence,
+        pressed: match pressed {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        },
+        right_pressed: match right_pressed {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        },
+        pressed_at: (pressed == 2 && pressed_at != 0)
+            .then(|| __aim_clock.checked_add(Duration::from_nanos(pressed_at - 1)))
+            .flatten(),
+    })
 }
 
 pub(crate) fn look_delta() -> Result<(i32, i32), String> {
-    if !__ENABLED.load(Ordering::Acquire) || __LOST.load(Ordering::Acquire) {
+    if !__enabled.load(Ordering::Acquire) || __lost.load(Ordering::Acquire) {
         return Err("freecam mouse input lost focus or overflowed".to_string());
     }
     Ok((
-        __LOOK_X.swap(0, Ordering::AcqRel),
-        __LOOK_Y.swap(0, Ordering::AcqRel),
+        __look_x.swap(0, Ordering::AcqRel),
+        __look_y.swap(0, Ordering::AcqRel),
     ))
 }
 
-fn start(target: usize, excluded: [u16; 2], look: bool) -> Result<(), String> {
-    let devices = registrations()?;
-    let mut capture = __CAPTURE.lock();
+fn start(target: usize, excluded: [u16; 2], mode: CaptureMode) -> Result<(), String> {
+    let mut devices = registrations()?;
+    let mut capture = __capture.lock();
+    if mode != CaptureMode::Aim && capture.mode == CaptureMode::Aim && capture.started.is_some() {
+        stop_capture(&mut capture)?;
+        devices = registrations()?;
+    }
     if !capture.previous.is_empty() || capture.started.is_some() {
         return Err("the previous raw input session has not stopped".to_string());
     }
@@ -192,37 +281,59 @@ fn start(target: usize, excluded: [u16; 2], look: bool) -> Result<(), String> {
     capture.target = target;
     capture.started = Some(Instant::now());
     capture.clip = MacroClip {
-        events: if look {
+        events: if mode != CaptureMode::Record {
             Vec::new()
         } else {
-            Vec::with_capacity(__MAX_EVENTS)
+            Vec::with_capacity(__max_events)
         },
         duration: Duration::ZERO,
     };
     capture.keys.fill(false);
     capture.excluded = excluded;
-    capture.look = look;
+    capture.mode = mode;
     capture.buttons = 0;
     capture.error = None;
-    __LOST.store(false, Ordering::Release);
-    __COUNT.store(0, Ordering::Release);
-    __LOOK_X.store(0, Ordering::Release);
-    __LOOK_Y.store(0, Ordering::Release);
+    __lost.store(false, Ordering::Release);
+    __count.store(0, Ordering::Release);
+    __look_x.store(0, Ordering::Release);
+    __look_y.store(0, Ordering::Release);
+    __aim_sequence.fetch_add(1, Ordering::AcqRel);
+    __aim_epoch.fetch_add(1, Ordering::Release);
+    __aim_x.store(0, Ordering::Release);
+    __aim_y.store(0, Ordering::Release);
+    __aim_pressed.store(0, Ordering::Release);
+    __aim_right_pressed.store(0, Ordering::Release);
+    __aim_press_at.store(0, Ordering::Release);
+    __aim_sequence.fetch_add(1, Ordering::Release);
+    __mode.store(mode as u8, Ordering::Release);
+    if mode == CaptureMode::Aim {
+        aim::set_target(target);
+    }
+    __enabled.store(true, Ordering::Release);
     drop(capture);
-    __ENABLED.store(true, Ordering::Release);
     Ok(())
 }
 
 pub(crate) fn progress() -> (usize, bool) {
     (
-        __COUNT.load(Ordering::Acquire),
-        !__ENABLED.load(Ordering::Acquire) || __LOST.load(Ordering::Acquire),
+        __count.load(Ordering::Acquire),
+        !__enabled.load(Ordering::Acquire) || __lost.load(Ordering::Acquire),
     )
 }
 
 pub(crate) fn stop() -> Result<MacroClip, String> {
-    __ENABLED.store(false, Ordering::Release);
-    let mut capture = __CAPTURE.lock();
+    let mut capture = __capture.lock();
+    let result = stop_capture(&mut capture);
+    drop(capture);
+    aim::wake();
+    result
+}
+
+fn stop_capture(capture: &mut Capture) -> Result<MacroClip, String> {
+    if capture.mode == CaptureMode::Aim {
+        aim::set_target(0);
+    }
+    __enabled.store(false, Ordering::Release);
     if !capture.previous.is_empty() {
         let current = registrations()?;
         let mut restore = Vec::new();
@@ -245,9 +356,9 @@ pub(crate) fn stop() -> Result<MacroClip, String> {
         capture.previous.clear();
     }
     if let Some(started) = capture.started.take() {
-        capture.clip.duration = started.elapsed().min(__MAX_DURATION);
+        capture.clip.duration = started.elapsed().min(__max_duration);
     }
-    if __LOST.swap(false, Ordering::AcqRel) {
+    if __lost.swap(false, Ordering::AcqRel) {
         capture.error = Some("macro capture overflowed; record a shorter clip".to_string());
     }
     if let Some(error) = capture.error.take() {

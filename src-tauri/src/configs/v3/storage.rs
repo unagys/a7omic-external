@@ -2,8 +2,8 @@ use super::*;
 
 pub(super) fn envelope(name: &str, scope: ConfigScope, settings: &AppSettings) -> ConfigEnvelope {
     let mut value = ConfigEnvelope {
-        format: __FORMAT.to_string(),
-        version: __VERSION,
+        format: __format.to_string(),
+        version: __version,
         scope,
         name: name.to_string(),
         created_at_ms: unix_ms(),
@@ -13,7 +13,9 @@ pub(super) fn envelope(name: &str, scope: ConfigScope, settings: &AppSettings) -
     match scope {
         ConfigScope::Settings => value.application = Some(settings.application.clone()),
         ConfigScope::Universal => value.profiles.universal = Some(settings.universal.clone()),
-        ConfigScope::ViolenceDistrict => value.profiles.violence_district = Some(settings.violence_district.clone()),
+        ConfigScope::ViolenceDistrict => {
+            value.profiles.violence_district = Some(settings.violence_district.clone())
+        }
         ConfigScope::Bundle => {
             value.application = Some(settings.application.clone());
             value.profiles.universal = Some(settings.universal.clone());
@@ -24,10 +26,10 @@ pub(super) fn envelope(name: &str, scope: ConfigScope, settings: &AppSettings) -
 }
 
 pub(super) fn validate_envelope(value: &ConfigEnvelope) -> Result<(), String> {
-    if value.format != __FORMAT {
+    if value.format != __format {
         return Err("format must be a7omic_config".to_string());
     }
-    if value.version != __VERSION {
+    if value.version != __version {
         return Err(format!("version {} is unsupported", value.version));
     }
     validate_name(&value.name)?;
@@ -154,7 +156,7 @@ pub(super) fn entry_for(path: &Path, value: &ConfigEnvelope) -> Result<ConfigEnt
         profile: value.scope.profile(),
         modified_at_ms,
         size: metadata.len(),
-        version: __VERSION,
+        version: __version,
         auto_load: meta.auto_load.get(&value.scope) == Some(&value.name),
     })
 }

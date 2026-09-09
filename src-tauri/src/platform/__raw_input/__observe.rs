@@ -14,11 +14,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{
-    __CAPTURE, __COUNT, __ENABLED, __LOOK_X, __LOOK_Y, __LOST, __MAX_DURATION, __MAX_EVENTS,
-    __SUBCLASS, Capture, MacroEvent,
+    __capture, __count, __enabled, __look_x, __look_y, __lost, __max_duration, __max_events,
+    __subclass, Capture, CaptureMode, MacroEvent,
 };
 use crate::platform::platform_input::{
-    __SYNTHETIC_KEYBOARD_MARKER, __SYNTHETIC_MOUSE_MARKER, PhysicalKey, RecordedInput,
+    __synthetic_keyboard_marker, __synthetic_mouse_marker, PhysicalKey, RecordedInput,
 };
 
 pub(super) unsafe extern "system" fn capture_proc(
@@ -29,15 +29,18 @@ pub(super) unsafe extern "system" fn capture_proc(
     _: usize,
     _: usize,
 ) -> LRESULT {
-    if message == WM_INPUT && __ENABLED.load(Ordering::Acquire) {
+    if message == WM_INPUT && __enabled.load(Ordering::Acquire) {
         if std::panic::catch_unwind(|| observe(lparam)).is_err() {
-            __LOST.store(true, Ordering::Release);
-            __ENABLED.store(false, Ordering::Release);
+            __lost.store(true, Ordering::Release);
+            __enabled.store(false, Ordering::Release);
+        }
+        if !__enabled.load(Ordering::Acquire) || __lost.load(Ordering::Acquire) {
+            super::aim::wake();
         }
     } else if message == WM_NCDESTROY {
-        __ENABLED.store(false, Ordering::Release);
+        __enabled.store(false, Ordering::Release);
         // this callback is running on the window's owning thread.
-        let _ = unsafe { RemoveWindowSubclass(hwnd, Some(capture_proc), __SUBCLASS) };
+        let _ = unsafe { RemoveWindowSubclass(hwnd, Some(capture_proc), __subclass) };
     }
     // Tao still receives every original message, including WM_INPUT cleanup.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
@@ -45,25 +48,25 @@ pub(super) unsafe extern "system" fn capture_proc(
 
 fn observe(lparam: LPARAM) {
     if crate::platform::platform_input::input_blocked() {
-        __ENABLED.store(false, Ordering::Release);
+        __enabled.store(false, Ordering::Release);
         return;
     }
-    let Some(mut capture) = __CAPTURE.try_lock() else {
-        if __ENABLED.load(Ordering::Acquire) {
-            __LOST.store(true, Ordering::Release);
+    let Some(mut capture) = __capture.try_lock() else {
+        if __enabled.load(Ordering::Acquire) {
+            __lost.store(true, Ordering::Release);
         }
         return;
     };
     if unsafe { GetForegroundWindow() }.0 as usize != capture.target {
-        __ENABLED.store(false, Ordering::Release);
+        __enabled.store(false, Ordering::Release);
         return;
     }
     let Some(started) = capture.started else {
         return;
     };
     let at = started.elapsed();
-    if !capture.look && at >= __MAX_DURATION {
-        __ENABLED.store(false, Ordering::Release);
+    if capture.mode == CaptureMode::Record && at >= __max_duration {
+        __enabled.store(false, Ordering::Release);
         return;
     }
     let mut raw = RAWINPUT::default();
@@ -79,10 +82,10 @@ fn observe(lparam: LPARAM) {
         )
     };
     if read == u32::MAX {
-        __LOST.store(true, Ordering::Release);
+        __lost.store(true, Ordering::Release);
         return;
     }
-    if !capture.look
+    if capture.mode == CaptureMode::Record
         && raw.header.dwType == RIM_TYPEKEYBOARD.0
         && read as usize >= size_of::<RAWINPUTHEADER>() + size_of::<RAWKEYBOARD>()
     {
@@ -91,13 +94,13 @@ fn observe(lparam: LPARAM) {
             || key.MakeCode == 0
             || key.MakeCode >= 255
             || capture.excluded.contains(&key.VKey)
-            || key.ExtraInformation == __SYNTHETIC_KEYBOARD_MARKER as u32
+            || key.ExtraInformation == __synthetic_keyboard_marker as u32
         {
             return;
         }
         if u32::from(key.Flags) & RI_KEY_E1 != 0 {
             capture.error = Some("this keyboard event cannot be replayed".to_string());
-            __ENABLED.store(false, Ordering::Release);
+            __enabled.store(false, Ordering::Release);
             return;
         }
         let pressed = u32::from(key.Flags) & RI_KEY_BREAK == 0;
@@ -126,24 +129,28 @@ fn observe(lparam: LPARAM) {
         && read as usize >= size_of::<RAWINPUTHEADER>() + size_of::<RAWMOUSE>()
     {
         let mouse = unsafe { raw.data.mouse };
-        if mouse.ulExtraInformation == __SYNTHETIC_MOUSE_MARKER as u32 {
+        if mouse.ulExtraInformation == __synthetic_mouse_marker as u32 {
             return;
         }
-        if capture.look
+        if capture.mode == CaptureMode::Look
             && unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(2) } >= 0
         {
             return;
         }
         if mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 != 0 {
             capture.error = Some("relative mouse input is required".to_string());
-            __ENABLED.store(false, Ordering::Release);
+            __enabled.store(false, Ordering::Release);
             return;
         }
-        if capture.look {
-            let _ = __LOOK_X.fetch_update(Ordering::AcqRel, Ordering::Acquire, |x| {
+        if capture.mode == CaptureMode::Aim {
+            aim(&mouse);
+            return;
+        }
+        if capture.mode == CaptureMode::Look {
+            let _ = __look_x.fetch_update(Ordering::AcqRel, Ordering::Acquire, |x| {
                 Some(x.saturating_add(mouse.lLastX))
             });
-            let _ = __LOOK_Y.fetch_update(Ordering::AcqRel, Ordering::Acquire, |y| {
+            let _ = __look_y.fetch_update(Ordering::AcqRel, Ordering::Acquire, |y| {
                 Some(y.saturating_add(mouse.lLastY))
             });
             return;
@@ -195,12 +202,52 @@ fn observe(lparam: LPARAM) {
     }
 }
 
+fn aim(mouse: &RAWMOUSE) {
+    use super::{
+        __aim_clock, __aim_press_at, __aim_pressed, __aim_right_pressed, __aim_sequence, __aim_x,
+        __aim_y,
+    };
+
+    // RIM_TYPEMOUSE selected this initialized union member above.
+    let buttons = unsafe { mouse.Anonymous.Anonymous }.usButtonFlags;
+    if mouse.lLastX == 0 && mouse.lLastY == 0 && buttons & 15 == 0 {
+        return;
+    }
+    __aim_sequence.fetch_add(1, Ordering::AcqRel);
+    let _ = __aim_x.fetch_update(Ordering::AcqRel, Ordering::Acquire, |x| {
+        Some(x.saturating_add(i64::from(mouse.lLastX)))
+    });
+    let _ = __aim_y.fetch_update(Ordering::AcqRel, Ordering::Acquire, |y| {
+        Some(y.saturating_add(i64::from(mouse.lLastY)))
+    });
+    if buttons & 1 != 0 {
+        let stamp = __aim_clock
+            .elapsed()
+            .as_nanos()
+            .min(u128::from(u64::MAX - 1)) as u64
+            + 1;
+        __aim_press_at.store(stamp, Ordering::Release);
+        __aim_pressed.store(2, Ordering::Release);
+    }
+    if buttons & 2 != 0 {
+        __aim_pressed.store(1, Ordering::Release);
+        __aim_press_at.store(0, Ordering::Release);
+    }
+    if buttons & 4 != 0 {
+        __aim_right_pressed.store(2, Ordering::Release);
+    }
+    if buttons & 8 != 0 {
+        __aim_right_pressed.store(1, Ordering::Release);
+    }
+    __aim_sequence.fetch_add(1, Ordering::Release);
+}
+
 fn push(capture: &mut Capture, at: Duration, input: RecordedInput) {
-    if capture.clip.events.len() == __MAX_EVENTS {
-        __LOST.store(true, Ordering::Release);
-        __ENABLED.store(false, Ordering::Release);
+    if capture.clip.events.len() == __max_events {
+        __lost.store(true, Ordering::Release);
+        __enabled.store(false, Ordering::Release);
         return;
     }
     capture.clip.events.push(MacroEvent { at, input });
-    __COUNT.store(capture.clip.events.len(), Ordering::Release);
+    __count.store(capture.clip.events.len(), Ordering::Release);
 }

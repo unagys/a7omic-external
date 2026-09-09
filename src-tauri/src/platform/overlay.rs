@@ -1,12 +1,11 @@
 #![allow(non_upper_case_globals)]
 
-use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::{
     ClippedPrimitive, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2,
-    RawInput, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions,
+    RawInput, Rect, Stroke, StrokeKind, TextureHandle,
 };
 use egui_wgpu::{Renderer, ScreenDescriptor};
 
@@ -15,6 +14,10 @@ use super::exact_overlay::ExactRenderer;
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont};
 
 const __inter: &str = "inter";
+const __inter_medium: &str = "inter_medium";
+
+mod __images;
+use __images::Images;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct PaintSignature {
@@ -27,6 +30,28 @@ pub struct OverlayRenderReceipt {
     pub world_drawn: bool,
 }
 
+fn fonts() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    for (name, data) in [
+        (
+            __inter,
+            include_bytes!("../../assets/inter_variable.ttf").as_slice(),
+        ),
+        (
+            __inter_medium,
+            include_bytes!("../../assets/inter_medium.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(data)));
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), vec![name.into()]);
+    }
+    fonts
+}
+
 fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
         .into_iter()
@@ -34,18 +59,32 @@ fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode 
         .unwrap_or(wgpu::PresentMode::Fifo)
 }
 
+fn device_errors(device: &wgpu::Device) -> Arc<OnceLock<String>> {
+    let error = Arc::new(OnceLock::new());
+    let lost = Arc::clone(&error);
+    device.set_device_lost_callback(move |reason, message| {
+        let _ = lost.set(format!("overlay GPU device lost ({reason:?}): {message}"));
+    });
+    let uncaptured = Arc::clone(&error);
+    device.on_uncaptured_error(Box::new(move |value: wgpu::Error| {
+        let _ = uncaptured.set(format!("overlay GPU error: {value}"));
+    }));
+    error
+}
+
 pub struct OverlayRenderer {
     _window: Arc<tauri::Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    device_error: Arc<OnceLock<String>>,
     config: wgpu::SurfaceConfiguration,
     context: Context,
     renderer: Renderer,
     exact_renderer: ExactRenderer,
     world_renderer: Option<WorldRenderer>,
     world_renderer_error: Option<String>,
-    avatars: HashMap<u64, TextureHandle>,
+    avatars: Images,
     paint_signature: Option<PaintSignature>,
     paint_size: (u32, u32),
     paint_pixels_per_point: f32,
@@ -54,7 +93,7 @@ pub struct OverlayRenderer {
 
 impl OverlayRenderer {
     pub async fn new(window: Arc<tauri::Window>) -> Result<Self, String> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| error.to_string())?;
@@ -73,6 +112,7 @@ impl OverlayRenderer {
             })
             .await
             .map_err(|error| error.to_string())?;
+        let device_error = device_errors(&device);
         let capabilities = surface.get_capabilities(&adapter);
         let format = capabilities
             .formats
@@ -98,17 +138,7 @@ impl OverlayRenderer {
         };
         surface.configure(&device, &config);
         let context = Context::default();
-        let mut fonts = FontDefinitions::default();
-        fonts.font_data.insert(
-            __inter.to_owned(),
-            Arc::new(FontData::from_static(include_bytes!(
-                "../../assets/inter_variable.ttf"
-            ))),
-        );
-        fonts
-            .families
-            .insert(FontFamily::Name(__inter.into()), vec![__inter.to_owned()]);
-        context.set_fonts(fonts);
+        context.set_fonts(fonts());
         let renderer = Renderer::new(&device, format, None, 1, false);
         let exact_renderer = ExactRenderer::new(&device, format);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -118,19 +148,23 @@ impl OverlayRenderer {
             .await
             .map(|error| error.to_string());
         let world_renderer = world_renderer_error.is_none().then_some(world_candidate);
+        if let Some(error) = device_error.get() {
+            return Err(error.clone());
+        }
 
         Ok(Self {
             _window: window,
             surface,
             device,
             queue,
+            device_error,
             config,
             context,
             renderer,
             exact_renderer,
             world_renderer,
             world_renderer_error,
-            avatars: HashMap::new(),
+            avatars: Images::default(),
             paint_signature: None,
             paint_size: (0, 0),
             paint_pixels_per_point: 1.0,
@@ -151,6 +185,15 @@ impl OverlayRenderer {
         frame: &RenderFrame,
         before_present: impl FnOnce(),
     ) -> Result<OverlayRenderReceipt, String> {
+        if frame.exact_scene.is_none() {
+            self.exact_renderer.deactivate();
+        }
+        if frame.world_scene.is_none()
+            && let Some(renderer) = self.world_renderer.as_mut()
+        {
+            renderer.deactivate();
+        }
+        self.check_device()?;
         if frame.width == 0 || frame.height == 0 {
             return Ok(OverlayRenderReceipt {
                 presented: false,
@@ -161,13 +204,16 @@ impl OverlayRenderer {
             self.config.width = frame.width;
             self.config.height = frame.height;
             self.surface.configure(&self.device, &self.config);
+            self.check_device()?;
             self.paint_signature = None;
         }
 
         let texture = match self.surface.get_current_texture() {
             Ok(texture) => texture,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                self.check_device()?;
                 self.surface.configure(&self.device, &self.config);
+                self.check_device()?;
                 self.paint_signature = None;
                 return Ok(OverlayRenderReceipt {
                     presented: false,
@@ -183,7 +229,7 @@ impl OverlayRenderer {
             Err(error) => return Err(error.to_string()),
         };
 
-        let images_changed = self.cache_images(frame);
+        let images_changed = self.avatars.update(&self.context, frame);
         let signature = paint_signature(frame);
         let repaint = self.paint_signature != Some(signature)
             || self.paint_size != (frame.width, frame.height)
@@ -290,8 +336,11 @@ impl OverlayRenderer {
         }
         self.queue
             .submit(command_buffers.into_iter().chain([encoder.finish()]));
+        self.check_device()?;
         before_present();
+        self.check_device()?;
         texture.present();
+        self.check_device()?;
 
         for id in free_textures {
             self.renderer.free_texture(&id);
@@ -302,37 +351,11 @@ impl OverlayRenderer {
         })
     }
 
-    fn cache_images(&mut self, frame: &RenderFrame) -> bool {
-        let mut changed = false;
-
-        for command in &frame.commands {
-            let image = match command {
-                DrawCommand::AvatarCircle {
-                    image: Some(image), ..
-                }
-                | DrawCommand::TextureRect { image, .. } => image,
-                _ => continue,
-            };
-            if self.avatars.contains_key(&image.key)
-                || image.width == 0
-                || image.height == 0
-                || image.pixels.len() != image.width as usize * image.height as usize * 4
-            {
-                continue;
-            }
-            let texture = self.context.load_texture(
-                format!("avatar-{}", image.key),
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [image.width as usize, image.height as usize],
-                    &image.pixels,
-                ),
-                TextureOptions::LINEAR,
-            );
-            self.avatars.insert(image.key, texture);
-            changed = true;
+    fn check_device(&self) -> Result<(), String> {
+        match self.device_error.get() {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
-
-        changed
     }
 }
 
@@ -493,3 +516,14 @@ fn hash_vec2(value: crate::shared::shared_math::Vec2, hasher: &mut impl Hasher) 
 
 mod paint;
 use paint::paint;
+
+#[cfg(test)]
+#[path = "overlay/__text_tests.rs"]
+mod text_tests;
+
+#[cfg(test)]
+#[path = "overlay/__error_tests.rs"]
+mod error_tests;
+
+#[cfg(test)]
+mod __icon_tests;

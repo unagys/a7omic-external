@@ -81,6 +81,7 @@ impl Default for BladeBallAutoCurveSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BladeBallAutoParrySettings {
+    pub aerodynamic_slash_detection: bool,
     pub anti_phantom: BladeBallAntiPhantomSettings,
     pub enabled: bool,
     pub keybind: u16,
@@ -102,6 +103,7 @@ pub struct BladeBallAutoParrySettings {
 impl Default for BladeBallAutoParrySettings {
     fn default() -> Self {
         Self {
+            aerodynamic_slash_detection: true,
             anti_phantom: BladeBallAntiPhantomSettings::default(),
             enabled: false,
             keybind: 0,
@@ -186,6 +188,7 @@ impl Default for BladeBallSettings {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BladeBallAutoParryPatch {
+    pub aerodynamic_slash_detection: Option<bool>,
     pub anti_phantom: Option<BladeBallAntiPhantomPatch>,
     pub enabled: Option<bool>,
     pub keybind: Option<u16>,
@@ -242,6 +245,10 @@ pub struct BladeBallPatch {
 
 impl BladeBallAutoParrySettings {
     fn apply(&mut self, patch: BladeBallAutoParryPatch) -> Result<(), String> {
+        set(
+            &mut self.aerodynamic_slash_detection,
+            patch.aerodynamic_slash_detection,
+        );
         if let Some(patch) = patch.anti_phantom {
             apply_bound(&mut self.anti_phantom.binding, patch.binding)?;
             set(
@@ -364,5 +371,34 @@ impl BladeBallAutoCurveSettings {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn aerodynamic_setting_survives_roundtrip_and_preserves_older_profiles() {
+        let mut settings: BladeBallSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.auto_parry.aerodynamic_slash_detection);
+        let patch: BladeBallPatch =
+            serde_json::from_str(r#"{"auto_parry":{"aerodynamic_slash_detection":false}}"#)
+                .unwrap();
+        settings.apply(patch).unwrap();
+        assert!(!settings.auto_parry.aerodynamic_slash_detection);
+
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: BladeBallSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+
+        let before = settings.clone();
+        let invalid: BladeBallPatch = serde_json::from_str(
+            r#"{"auto_parry":{"aerodynamic_slash_detection":true,"curve_multiplier":-1}}"#,
+        )
+        .unwrap();
+        assert!(settings.apply(invalid).is_err());
+        assert_eq!(settings, before);
     }
 }

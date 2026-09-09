@@ -16,6 +16,17 @@ use crate::auth_services::{AuthControl, AuthService};
 use crate::runtime::RuntimeControl;
 use crate::state::SharedState;
 
+fn auth_service(auth: &AuthControl) -> AuthService {
+
+    #[cfg(debug_assertions)]
+    if std::env::var("A7MC_DEV_NO_AUTH").as_deref() == Ok("1") {
+        return AuthService::development(auth.clone());
+    }
+
+    AuthService::new(auth.clone())
+
+}
+
 pub(crate) fn run() {
     let Ok(bootstrap_health) = BootstrapHealth::from_env() else {
         return;
@@ -25,7 +36,7 @@ pub(crate) fn run() {
     };
     let state = SharedState::with_settings(crate::configs::load_startup());
     let auth = AuthControl::default();
-    let auth_service = AuthService::new(auth.clone());
+    let auth_service = auth_service(&auth);
     let notification_queue = NotificationQueue::default();
     let v2_dock_state = V2DockState::default();
     tauri::Builder::default()
@@ -93,6 +104,7 @@ pub(crate) fn run() {
                 .title("A7OMIC Overlay")
                 .inner_size(1.0, 1.0)
                 .decorations(false)
+                .shadow(false)
                 .transparent(true)
                 .always_on_top(true)
                 .focusable(false)
@@ -107,6 +119,7 @@ pub(crate) fn run() {
             let menu = app.get_webview_window("main");
             let v2_dock = menu.as_ref().is_some_and(is_v2_dock);
             apply_streamproof(app.handle(), &state);
+            super::radar_window::install(app.handle())?;
             apply_stealth(&state);
             if let Err(error) = crate::platform::raw_input::install() {
                 eprintln!("raw input unavailable: {error}");
@@ -130,6 +143,12 @@ pub(crate) fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             get_esp_preview_scene,
+            super::radar_window::get_vd_radar_frame,
+            super::radar_window::get_vd_radar_frame_bytes,
+            super::radar_window::get_vd_radar_geometry,
+            super::radar_window::get_vd_radar_map,
+            super::radar_window::get_vd_radar_avatar,
+            super::radar_window::report_vd_radar_metrics,
             get_fastflag_values,
             get_universal_state,
             get_runtime_performance,
@@ -183,6 +202,13 @@ pub(crate) fn run() {
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
             {
                 api.prevent_close();
+                if window
+                    .app_handle()
+                    .try_state::<V2DockState>()
+                    .is_some_and(|state| state.locks_login_window())
+                {
+                    return;
+                }
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.update(|current| current.menu_open = false);
                 }

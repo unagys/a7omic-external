@@ -115,6 +115,11 @@ impl RuntimeControl {
         Ok(self.runtime_perf.read().clone())
     }
 
+    pub(crate) fn refresh_hz(&self) -> Option<f32> {
+        let hz = self.runtime_perf.read().refresh_hz;
+        (hz.is_finite() && hz > 0.0).then_some(hz)
+    }
+
     pub(crate) fn macro_action(
         &self,
         action: MacroAction,

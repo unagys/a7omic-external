@@ -1,5 +1,5 @@
-use super::*;
 use super::session_resolver::{humanoid, read_user_id};
+use super::*;
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub(crate) struct HomePlayerActions {
@@ -54,7 +54,7 @@ impl EngineSession {
         let name = local.name().unwrap_or_default();
         let display_name = read_string(
             &self.process,
-            self.addresses.local_player + offsets::player::DISPLAY_NAME,
+            self.addresses.local_player + offsets::player::__display_name,
         )
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -218,7 +218,7 @@ impl EngineSession {
         let target_root = root_primitive(&self.process, player)?;
         let target_position = self
             .process
-            .read::<Vec3>(target_root + offsets::primitive::POSITION)
+            .read::<Vec3>(target_root + offsets::primitive::__position)
             .map_err(string_error)?;
         let destination = Vec3 {
             x: target_position.x,
@@ -244,13 +244,13 @@ impl EngineSession {
             .home_position
             .apply(
                 &self.process_session.process,
-                local_root + offsets::primitive::POSITION,
+                local_root + offsets::primitive::__position,
                 destination,
             )
             .and_then(|_| {
                 self.home_velocity.apply(
                     &self.process_session.process,
-                    local_root + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+                    local_root + offsets::primitive::__assembly_linear_velocity,
                     Vec3::default(),
                 )
             });
@@ -276,7 +276,7 @@ impl EngineSession {
         self.home_camera_subject = None;
         if let Err(error) = self.home_camera.apply(
             &self.process_session.process,
-            camera + offsets::camera::CAMERA_SUBJECT,
+            camera + offsets::camera::__camera_subject,
             subject,
         ) {
             return Err(match self.restore_spectate() {
@@ -289,12 +289,10 @@ impl EngineSession {
     }
 
     fn read_camera_subject(&self) -> Result<usize, String> {
-
         let camera = current_camera(&self.process, self.addresses.workspace)?;
         self.process
-            .read(camera + offsets::camera::CAMERA_SUBJECT)
+            .read(camera + offsets::camera::__camera_subject)
             .map_err(string_error)
-
     }
 
     pub(super) fn restore_spectate(&mut self) -> Result<(), String> {
@@ -306,7 +304,10 @@ impl EngineSession {
                 );
             }
             let subject = self.read_camera_subject()?;
-            if self.home_camera_subject.is_some_and(|owned| owned != subject) {
+            if self
+                .home_camera_subject
+                .is_some_and(|owned| owned != subject)
+            {
                 self.home_camera.commit();
             } else {
                 self.home_camera
@@ -365,7 +366,7 @@ pub(super) fn root_primitive(process: &TargetProcess, player: usize) -> Result<u
 
 fn current_camera(process: &TargetProcess, workspace: usize) -> Result<usize, String> {
     process
-        .read::<usize>(workspace + offsets::workspace::CURRENT_CAMERA)
+        .read::<usize>(workspace + offsets::workspace::__current_camera)
         .map_err(string_error)
         .and_then(|camera| {
             (camera != 0)

@@ -58,6 +58,22 @@ fn runtime_input_allowed(
     auth_active && target_focused && !menu_focused && !menu_open
 }
 
+fn mouse_free_shortcuts_allowed(
+    input_ready: bool,
+    auth_active: bool,
+    target_focused: bool,
+    menu_focused: bool,
+    menu_open: bool,
+    input_captured: bool,
+    macro_busy: bool,
+) -> bool {
+    input_ready
+        && auth_active
+        && (target_focused || menu_focused || menu_open)
+        && !input_captured
+        && !macro_busy
+}
+
 pub(super) struct GameplayFrame {
     pub(super) universal_player_mods: PlayerModsSettings,
     pub(super) settings: Arc<AppSettings>,
@@ -100,23 +116,41 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         cadence,
         game_demand,
     } = context;
+    let previous_mouse_free = last_universal.mouse_free.clone();
     if game_demand.dynamic_world || game_demand.full_skeleton {
         active.refresh_player_motion(game_demand.full_skeleton);
     }
     let menu_open = state.read(|current| current.menu_open);
     let input_allowed = input_ready
         && runtime_input_allowed(auth.is_active(), target_focused, menu_focused, menu_open)
-            && !state.input_captured()
-            && !active.text_input;
+        && !state.input_captured()
+        && !active.input_captured;
+    let mouse_free_shortcuts_allowed = mouse_free_shortcuts_allowed(
+        input_ready,
+        auth.is_active(),
+        target_focused,
+        menu_focused,
+        menu_open,
+        state.input_captured() || active.input_captured,
+        active.macro_busy(),
+    );
     let (mut activity, player_mods, settings) = update_universal_keys(
         app,
         state,
         feature_keys,
         game_demand.universal_tools,
+        game_demand.silent_aim_only,
         input_allowed && !active.macro_busy(),
+        mouse_free_shortcuts_allowed,
         active.freecam.state.active,
     );
     let was_freecam = active.freecam.state.active;
+    active.mouse_free.update(
+        active.process_session.addresses.data_model,
+        game_demand.silent_aim_only && activity.mouse_free,
+        key_down(0x02),
+        input_allowed && !active.macro_busy(),
+    );
     active.update_freecam(
         &settings.universal.utilities.freecam,
         game_demand.universal_tools && activity.freecam,
@@ -153,18 +187,38 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
     }
     activity.session_input_blocked =
         game_demand.input_busy || activity.freecam || active.freecam.owns_camera();
+    activity.camera_input_blocked = game_demand.camera_busy
+        || activity.freecam
+        || active.freecam.owns_camera()
+        || active.mouse_free.state.camera_blocked;
     let control_interval = cadence.control_interval(
-        game_demand.full_rate_control || game_demand.universal_tools,
+        game_demand.full_rate_control || game_demand.universal_tools || game_demand.silent_aim_only,
         false,
         game_demand.universal_tools && activity.busy(),
         false,
         None,
     );
-    if game_demand.universal_tools && frame_due(now, last_universal_update, control_interval) {
+    if (game_demand.universal_tools || game_demand.silent_aim_only)
+        && frame_due(now, last_universal_update, control_interval)
+    {
+        let revision = feature_keys.settings_revision.unwrap_or_default();
+        let combat_settings = if game_demand.silent_aim_only {
+            if feature_keys
+                .district_combat
+                .as_ref()
+                .is_none_or(|(cached, _)| *cached != revision)
+            {
+                feature_keys.district_combat =
+                    Some((revision, district_combat_settings(&settings)));
+            }
+            &feature_keys.district_combat.as_ref().unwrap().1
+        } else {
+            &settings.universal
+        };
         *last_universal = active
             .update_universal(
-                &settings.universal,
-                feature_keys.settings_revision.unwrap_or_default(),
+                combat_settings,
+                revision,
                 activity,
                 input_allowed,
                 auth.is_active(),
@@ -192,16 +246,34 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                 updated_at_ms: unix_ms(),
                 ..Default::default()
             });
-    } else if !game_demand.universal_tools {
+    } else if !game_demand.universal_tools && !game_demand.silent_aim_only {
         *last_universal = UniversalStateDto::default();
     }
     last_universal.freecam = active.freecam.state.clone();
-    last_universal.input_block_reason = active.text_input_error.clone().or_else(|| {
-        active
-            .text_input
-            .then(|| "Roblox text input is active".to_string())
-    });
-    if now.duration_since(*last_universal_emit) >= Duration::from_millis(50) {
+    last_universal.mouse_free = active.mouse_free.state.clone();
+    last_universal.input_block_reason = if !auth.is_active() {
+        Some("Authentication is inactive".to_string())
+    } else if !target_focused {
+        Some("Roblox is not focused".to_string())
+    } else if menu_focused || menu_open {
+        Some("A7OMIC menu is active".to_string())
+    } else if active.input_captured {
+        Some(
+            active
+                .input_capture_reason
+                .clone()
+                .unwrap_or_else(|| "Roblox input is captured".to_string()),
+        )
+    } else if state.input_captured() {
+        Some("A7OMIC input capture is active".to_string())
+    } else if !input_ready {
+        Some("Input cleanup is pending".to_string())
+    } else {
+        last_universal.input_block_reason.take()
+    };
+    if previous_mouse_free != last_universal.mouse_free
+        || now.duration_since(*last_universal_emit) >= Duration::from_millis(50)
+    {
         *last_universal_emit = now;
         let _ = app.emit("app://universal-state", &last_universal);
     }
@@ -210,6 +282,18 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         settings,
         next_tick: control_interval.min(cadence.render_interval()),
     }
+}
+
+fn district_combat_settings(settings: &AppSettings) -> crate::settings::UniversalSettings {
+    let mut scoped = crate::settings::UniversalSettings::default();
+    scoped.combat_v2.runtime_mode = crate::settings::UniversalCombatRuntimeMode::V2;
+    scoped.combat_v2.silent = settings.violence_district.silent_aim.clone();
+    scoped.combat_v2.aimbot =
+        crate::games::violence_district::__aim::preset(settings.violence_district.aim);
+    scoped.combat_v2.trigger.binding.enabled = false;
+    scoped.utilities.anti_afk = settings.universal.utilities.anti_afk.clone();
+    scoped.esp.enabled = false;
+    scoped
 }
 
 #[cfg(test)]
@@ -325,5 +409,97 @@ mod tests {
     fn authoritative_open_menu_blocks_input_before_focus_arrives() {
         assert!(!runtime_input_allowed(true, true, false, true));
         assert!(runtime_input_allowed(true, true, false, false));
+    }
+
+    #[test]
+    fn mouse_free_shortcut_works_in_the_game_and_a7omic_menu_only() {
+        assert!(mouse_free_shortcuts_allowed(
+            true, true, true, false, false, false, false,
+        ));
+        assert!(mouse_free_shortcuts_allowed(
+            true, true, false, true, true, false, false,
+        ));
+        assert!(!mouse_free_shortcuts_allowed(
+            true, true, false, false, false, false, false,
+        ));
+        assert!(!mouse_free_shortcuts_allowed(
+            true, true, true, false, false, true, false,
+        ));
+    }
+
+    #[test]
+    fn district_silent_settings_do_not_enable_universal_channels() {
+        let mut settings = AppSettings::default();
+        settings.universal.combat_v2.aimbot.binding.enabled = true;
+        settings.universal.combat_v2.trigger.binding.enabled = true;
+        settings.universal.combat_v2.silent.targeting.range = 999.0;
+        settings.violence_district.silent_aim.binding.enabled = true;
+        settings.violence_district.silent_aim.targeting.range = 75.0;
+        let scoped = district_combat_settings(&settings);
+        assert!(scoped.combat_v2.silent.binding.enabled);
+        assert_eq!(
+            scoped.combat_v2.silent.targeting,
+            settings.violence_district.silent_aim.targeting
+        );
+        assert!(settings.violence_district.silent_aim.binding.enabled);
+        assert_eq!(
+            scoped.combat_v2.runtime_mode,
+            crate::settings::UniversalCombatRuntimeMode::V2
+        );
+        assert!(!scoped.combat_v2.aimbot.binding.enabled);
+        assert!(!scoped.combat_v2.trigger.binding.enabled);
+        assert!(!scoped.esp.enabled);
+        assert_eq!(settings.universal.combat_v2.silent.targeting.range, 999.0);
+    }
+
+    #[test]
+    fn district_preserves_anti_afk_without_enabling_other_session_tools() {
+        let mut settings = AppSettings::default();
+        settings.universal.utilities.anti_afk.binding.enabled = true;
+        settings.universal.utilities.anti_afk.idle_seconds = 120;
+        settings.universal.utilities.anti_afk.key = 0x41;
+        settings.universal.utilities.auto_clicker.binding.enabled = true;
+        settings.universal.utilities.freecam.binding.enabled = true;
+        let scoped = district_combat_settings(&settings);
+        assert_eq!(
+            scoped.utilities.anti_afk,
+            settings.universal.utilities.anti_afk
+        );
+        assert!(!scoped.utilities.auto_clicker.binding.enabled);
+        assert!(!scoped.utilities.freecam.binding.enabled);
+    }
+
+    #[test]
+    fn district_silent_patch_validates_and_round_trips() {
+        let mut settings = crate::settings::ViolenceDistrictSettings::default();
+        let old: crate::settings::ViolenceDistrictSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.silent_aim, settings.silent_aim);
+        assert_eq!(settings.silent_aim.binding.keybind, 0);
+        settings
+            .apply(
+                serde_json::from_value(serde_json::json!({
+                    "silent_aim": { "binding": { "enabled": true }, "targeting": { "range": 75.0 } }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(settings.silent_aim.binding.enabled);
+        assert_eq!(settings.silent_aim.targeting.range, 75.0);
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_str::<crate::settings::ViolenceDistrictSettings>(&saved).unwrap(),
+            settings
+        );
+        assert!(
+            settings
+                .apply(
+                    serde_json::from_value(serde_json::json!({
+                        "silent_aim": { "targeting": { "range": -1.0 } }
+                    }))
+                    .unwrap()
+                )
+                .is_err()
+        );
+        assert_eq!(settings.silent_aim.targeting.range, 75.0);
     }
 }

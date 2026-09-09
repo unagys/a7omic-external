@@ -25,14 +25,7 @@ impl ExactRenderer {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline.silhouette_depth);
-            pass.set_bind_group(0, &self.pipeline.empty_bind_group, &[]);
-            for mesh in &self.target_uploads {
-                pass.set_bind_group(1, &mesh.occluded.bind_group, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-            }
+            pass.execute_bundles(self.front_bundle.iter());
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -56,39 +49,40 @@ impl ExactRenderer {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline.silhouette_fill);
-            pass.set_bind_group(0, &self.pipeline.empty_bind_group, &[]);
-            pass.set_bind_group(2, &self.world_depth_bind_group, &[]);
-            for mesh in self
-                .target_uploads
-                .iter()
-                .filter(|mesh| mesh.style == ExactMeshStyle::Silhouette)
-            {
-                pass.set_bind_group(1, &mesh.occluded.bind_group, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-            }
+            pass.execute_bundles(self.fill_bundle.iter());
         }
     }
 
     pub(super) fn prepare_depth(&mut self, device: &wgpu::Device, scene: &ExactScene) {
+        self.scene_active = true;
         if Arc::ptr_eq(&self.depth_source, &scene.depth_meshes) {
             return;
         }
-        let mut meshes = scene
-            .depth_meshes
-            .iter()
-            .filter(|mesh| valid_mesh(mesh.vertices.len(), mesh.indices.as_ref()).is_some())
-            .collect::<Vec<_>>();
+        self.depth_bundle = None;
+        self.depth_camera = None;
+        self.depth_visibility.invalidate();
+        let mut meshes = scene.depth_meshes.iter().collect::<Vec<_>>();
         meshes.sort_unstable_by_key(|mesh| depth_signature(mesh));
-        let signatures = meshes
-            .iter()
-            .map(|mesh| depth_signature(mesh))
+        let mut previous = std::mem::take(&mut self.depth_signatures)
+            .into_iter()
+            .zip(std::mem::take(&mut self.depth_uploads))
             .collect::<Vec<_>>();
-        if signatures != self.depth_signatures {
-            self.depth_uploads = upload_depth_batches(device, &meshes);
-            self.depth_signatures = signatures;
+        for mesh in meshes {
+            let signature = depth_signature(mesh);
+            let upload = if let Some(index) = previous.iter().position(|(key, _)| *key == signature)
+            {
+                previous.swap_remove(index).1
+            } else {
+                if valid_mesh(mesh.vertices.len(), mesh.indices.as_ref()).is_none() {
+                    continue;
+                }
+                let Some(upload) = upload_depth_batches(device, &[mesh]).pop() else {
+                    continue;
+                };
+                upload
+            };
+            self.depth_signatures.push(signature);
+            self.depth_uploads.push(upload);
         }
         self.depth_source = Arc::clone(&scene.depth_meshes);
     }
@@ -96,11 +90,35 @@ impl ExactRenderer {
     pub(super) fn prepare_targets(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _queue: &wgpu::Queue,
         scene: &ExactScene,
     ) {
+        self.scene_active = true;
+        if Arc::ptr_eq(&self.target_source, &scene.avatars) {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.target_preparations += 1;
+        }
+        let bones = scene
+            .avatars
+            .iter()
+            .filter(|mesh| valid_pose(mesh))
+            .map(|mesh| mesh.bones.len())
+            .max()
+            .unwrap_or(0);
+        self.uploads.prepare(device, scene.avatars.len(), bones);
+        let Some(buffer) = self.uploads.buffer.clone() else {
+            self.target_source = Arc::clone(&scene.avatars);
+            return;
+        };
         let mut slot = 0;
-        for mesh in scene.avatars.iter().filter(|mesh| valid_target(mesh)) {
+        let mut changed = false;
+        for mesh in scene.avatars.iter().filter(|mesh| valid_pose(mesh)) {
+            let bone_offset = slot * self.uploads.stride;
+            let uniform_offset = bone_offset + self.uploads.bone_bytes;
+            let mut force = false;
             if self
                 .target_uploads
                 .get(slot)
@@ -114,6 +132,7 @@ impl ExactRenderer {
                     .find_map(|(index, upload)| upload.matches(mesh).then_some(index))
                 {
                     self.target_uploads.swap(slot, found);
+                    changed = true;
                 }
             }
             if self
@@ -121,31 +140,83 @@ impl ExactRenderer {
                 .get(slot)
                 .is_none_or(|upload| !upload.matches(mesh))
             {
-                let upload = self.upload_target(device, mesh);
+                // immutable geometry was already validated when its upload was created.
+                if !valid_target(mesh) {
+                    continue;
+                }
+                changed = true;
+                let upload = self.upload_target(device, mesh, &buffer, bone_offset, uniform_offset);
+                force = true;
                 if slot < self.target_uploads.len() {
                     self.target_uploads[slot] = upload;
                 } else {
                     self.target_uploads.push(upload);
                 }
             }
-            self.target_uploads[slot].update(queue, mesh);
+            let upload = &self.target_uploads[slot];
+            if upload.bones != buffer
+                || upload.bone_offset != bone_offset
+                || upload.uniform_offset != uniform_offset
+            {
+                let layers = [
+                    &upload.occluded,
+                    &upload.glow_outer,
+                    &upload.glow_inner,
+                    &upload.outline,
+                    &upload.cutout,
+                ]
+                .map(|binding| binding.value);
+                let [occluded, glow_outer, glow_inner, outline, cutout] =
+                    std::array::from_fn(|layer| {
+                        self.target_bind_group(
+                            device,
+                            &buffer,
+                            bone_offset,
+                            mesh.bones.len(),
+                            uniform_offset + layer * self.uploads.uniform_stride,
+                            layers[layer],
+                        )
+                    });
+                let upload = &mut self.target_uploads[slot];
+                upload.bones = buffer.clone();
+                upload.bone_offset = bone_offset;
+                upload.uniform_offset = uniform_offset;
+                upload.occluded = occluded;
+                upload.glow_outer = glow_outer;
+                upload.glow_inner = glow_inner;
+                upload.outline = outline;
+                upload.cutout = cutout;
+                force = true;
+            }
+            changed |= force;
+            changed |= self.target_uploads[slot].style != mesh.style;
+            self.target_uploads[slot].update(&mut self.uploads, mesh, force);
             slot += 1;
         }
+        self.target_source = Arc::clone(&scene.avatars);
+        changed |= self.target_uploads.len() != slot;
         self.target_uploads.truncate(slot);
+        if changed {
+            self.avatar_bundle = None;
+            self.front_bundle = None;
+            self.fill_bundle = None;
+        }
     }
 
-    fn upload_target(&self, device: &wgpu::Device, mesh: &SkinnedMesh) -> TargetUpload {
+    fn upload_target(
+        &self,
+        device: &wgpu::Device,
+        mesh: &SkinnedMesh,
+        buffer: &wgpu::Buffer,
+        bone_offset: usize,
+        uniform_offset: usize,
+    ) -> TargetUpload {
         let bone_data = mesh
             .bones
             .iter()
             .copied()
             .map(gpu_matrix)
             .collect::<Vec<_>>();
-        let bones = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("a7omic exact target bones"),
-            contents: bytemuck::cast_slice(&bone_data),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("a7omic exact target vertices"),
             contents: bytemuck::cast_slice(mesh.vertices.as_ref()),
@@ -156,63 +227,59 @@ impl ExactRenderer {
             contents: bytemuck::cast_slice(mesh.indices.as_ref()),
             usage: wgpu::BufferUsages::INDEX,
         });
-        let occluded = self.target_bind_group(
-            device,
-            "a7omic exact occluded target",
-            &bones,
-            mesh,
-            if mesh.style == ExactMeshStyle::Silhouette {
-                layer_color(mesh.occluded_color, 0.08)
-            } else {
-                mesh.occluded_color
-            },
-            0.0,
+        let silhouette = matches!(
+            mesh.style,
+            ExactMeshStyle::Silhouette | ExactMeshStyle::Outline
         );
-        let glow_outer = self.target_bind_group(
-            device,
-            "a7omic exact silhouette outer glow",
-            &bones,
-            mesh,
-            if mesh.style == ExactMeshStyle::Silhouette {
-                [5, 11, 14, mesh.occluded_color[3]]
-            } else {
-                layer_color(mesh.occluded_color, 0.18)
-            },
-            if mesh.style == ExactMeshStyle::Silhouette {
-                2.6
-            } else {
-                7.0
-            },
-        );
-        let glow_inner = self.target_bind_group(
-            device,
-            "a7omic exact silhouette inner glow",
-            &bones,
-            mesh,
-            layer_color(mesh.occluded_color, 0.34),
-            4.0,
-        );
-        let outline = self.target_bind_group(
-            device,
-            "a7omic exact silhouette outline",
-            &bones,
-            mesh,
-            mesh.occluded_color,
-            1.65,
-        );
-        let cutout = self.target_bind_group(
-            device,
-            "a7omic exact silhouette cutout",
-            &bones,
-            mesh,
-            [0; 4],
-            0.0,
-        );
+        let layers = [
+            target_uniform(
+                mesh,
+                if silhouette {
+                    layer_color(mesh.occluded_color, 0.08)
+                } else {
+                    mesh.occluded_color
+                },
+                0.0,
+            ),
+            target_uniform(
+                mesh,
+                if silhouette {
+                    [5, 11, 14, mesh.occluded_color[3]]
+                } else {
+                    layer_color(mesh.occluded_color, 0.18)
+                },
+                if silhouette { 2.6 } else { 7.0 },
+            ),
+            target_uniform(mesh, layer_color(mesh.occluded_color, 0.34), 4.0),
+            target_uniform(mesh, mesh.occluded_color, 1.65),
+            target_uniform(mesh, [0; 4], 0.0),
+        ];
+        let uniform_stride = self.uploads.uniform_stride;
+        let mut uniform_data = vec![0; uniform_stride * layers.len()];
+        for (slot, value) in layers.iter().enumerate() {
+            let offset = slot * uniform_stride;
+            uniform_data[offset..offset + size_of::<TargetUniform>()]
+                .copy_from_slice(bytemuck::bytes_of(value));
+        }
+        let [occluded, glow_outer, glow_inner, outline, cutout] = std::array::from_fn(|slot| {
+            self.target_bind_group(
+                device,
+                buffer,
+                bone_offset,
+                mesh.bones.len(),
+                uniform_offset + slot * uniform_stride,
+                layers[slot],
+            )
+        });
         TargetUpload {
             vertices,
             indices,
-            bones,
+            bones: buffer.clone(),
+            bone_offset,
             bone_data,
+            uniform_offset,
+            uniform_stride,
+            uniform_data,
             occluded,
             glow_outer,
             glow_inner,
@@ -229,18 +296,13 @@ impl ExactRenderer {
     fn target_bind_group(
         &self,
         device: &wgpu::Device,
-        label: &str,
-        bones: &wgpu::Buffer,
-        mesh: &SkinnedMesh,
-        color: [u8; 4],
-        outline_width: f32,
+        buffer: &wgpu::Buffer,
+        bone_offset: usize,
+        bone_count: usize,
+        offset: usize,
+        uniform: TargetUniform,
     ) -> TargetBinding {
-        let uniform = target_uniform(mesh, color, outline_width);
-        let target = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: bytemuck::bytes_of(&uniform),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let label = "a7omic exact target layer";
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.pipeline.target_layout,
@@ -251,17 +313,25 @@ impl ExactRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: target.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer,
+                        offset: offset as u64,
+                        size: std::num::NonZeroU64::new(size_of::<TargetUniform>() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: bones.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer,
+                        offset: bone_offset as u64,
+                        size: std::num::NonZeroU64::new((bone_count * size_of::<Mat4>()) as u64),
+                    }),
                 },
             ],
         });
         TargetBinding {
-            uniform: target,
             bind_group,
+            value: uniform,
         }
     }
 
@@ -269,6 +339,7 @@ impl ExactRenderer {
         if self.depth_width == width && self.depth_height == height {
             return;
         }
+        self.depth_camera = None;
         self.depth_texture = create_depth_texture(device, width, height);
         self.depth_view = self.depth_texture.create_view(&Default::default());
         self.silhouette_depth = create_depth_texture(device, width, height);
@@ -281,6 +352,7 @@ impl ExactRenderer {
                 resource: wgpu::BindingResource::TextureView(&self.depth_view),
             }],
         });
+        self.fill_bundle = None;
         self.depth_width = width;
         self.depth_height = height;
     }
@@ -297,6 +369,15 @@ fn depth_signature(mesh: &DepthMesh) -> DepthSignature {
 }
 
 fn upload_depth_batches(device: &wgpu::Device, meshes: &[&DepthMesh]) -> Vec<DepthUpload> {
+    if let [mesh] = meshes {
+        if mesh.model.data
+            == [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ]
+        {
+            return vec![upload_depth_batch(device, &mesh.vertices, &mesh.indices)];
+        }
+    }
     let mut uploads = Vec::new();
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -341,6 +422,7 @@ fn upload_depth_batch(
             usage: wgpu::BufferUsages::INDEX,
         }),
         index_count: indices.len() as u32,
+        bounds: crate::shared::__view::vertex_bounds(vertices),
     }
 }
 

@@ -103,3 +103,126 @@ pub(crate) fn feature_active(
 pub(crate) fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggle_binding_changes_only_on_press_edges() {
+        let mut enabled = false;
+        let mut previous_down = false;
+        let mut notices = Vec::new();
+        let mut state_changed = false;
+        assert!(!feature_active(
+            &mut enabled,
+            FeatureMode::Toggle,
+            false,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(feature_active(
+            &mut enabled,
+            FeatureMode::Toggle,
+            true,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(feature_active(
+            &mut enabled,
+            FeatureMode::Toggle,
+            true,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(feature_active(
+            &mut enabled,
+            FeatureMode::Toggle,
+            false,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(!feature_active(
+            &mut enabled,
+            FeatureMode::Toggle,
+            true,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(state_changed);
+    }
+
+    #[test]
+    fn hold_binding_tracks_key_and_stops_when_shortcuts_are_blocked() {
+        let mut enabled = true;
+        let mut previous_down = false;
+        let mut notices = Vec::new();
+        let mut state_changed = false;
+        assert!(!feature_active(
+            &mut enabled,
+            FeatureMode::Hold,
+            false,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(feature_active(
+            &mut enabled,
+            FeatureMode::Hold,
+            true,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(!feature_active(
+            &mut enabled,
+            FeatureMode::Hold,
+            true,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            false,
+        ));
+        assert!(!feature_active(
+            &mut enabled,
+            FeatureMode::Hold,
+            false,
+            &mut previous_down,
+            false,
+            "Mouse Free",
+            &mut notices,
+            &mut state_changed,
+            true,
+        ));
+        assert!(enabled);
+        assert!(!state_changed);
+    }
+}

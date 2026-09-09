@@ -4,7 +4,7 @@ pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, Pr
     if address == 0 {
         return Err(ProcessError::InvalidString);
     }
-    let length: u64 = read_value(process, add(address, offsets::misc::STRING_LENGTH)?)?;
+    let length: u64 = read_value(process, add(address, offsets::misc::__string_length)?)?;
     if length > 255 {
         return Err(ProcessError::InvalidString);
     }

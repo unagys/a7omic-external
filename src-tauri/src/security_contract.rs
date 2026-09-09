@@ -9,11 +9,7 @@ fn section<'a>(source: &'a str, start: &str, next: &str) -> &'a str {
 
 #[test]
 fn tauri_commands_keep_server_side_auth_gates() {
-    let source = [
-        include_str!("app/commands.rs"),
-        include_str!("app/commands/runtime_commands.rs"),
-    ]
-    .join("\n");
+    let source = include_str!("app/commands.services.rs");
     for command in [
         "get_app_state",
         "get_esp_preview_scene",
@@ -60,11 +56,11 @@ fn active_product_registers_only_the_current_v2_game_runtimes() {
     let registry = include_str!("games/registry.rs");
     let runtime = include_str!("runtime/run.rs");
     let transition = include_str!("runtime/transition.rs");
-    let settings = include_str!("settings/patches.rs");
+    let settings = include_str!("settings/core.services.rs");
     let blade_ball = include_str!("games/bladeball.rs");
     let shared_esp = include_str!("games/esp.rs");
-    let ability_esp = include_str!("games/bladeball/ability_esp/ability_esp_reader.rs");
-    let universal_esp = include_str!("games/universal/engine/visuals.rs");
+    let ability_esp = include_str!("games/bladeball/ability_esp.services.rs");
+    let universal_esp = include_str!("games/universal/visuals.services.rs");
     let tauri = include_str!("../tauri.conf.json");
 
     assert!(registry.contains("descriptor(GameProfile::Universal)"));
@@ -79,7 +75,7 @@ fn active_product_registers_only_the_current_v2_game_runtimes() {
     assert!(settings.contains("violence_district"));
     assert_eq!(
         blade_ball.trim(),
-        "pub(crate) mod ability_esp;\npub(crate) mod auto_parry;"
+        "#[path = \"bladeball/ability_esp.services.rs\"]\npub(crate) mod ability_esp;\n#[path = \"bladeball/auto_parry.services.rs\"]\npub(crate) mod auto_parry;"
     );
     assert!(shared_esp.contains("pub(crate) fn project_players"));
     assert!(universal_esp.contains("project_players"));
@@ -97,7 +93,7 @@ fn runtime_uses_latest_only_workers_and_display_cadence() {
     let player_cache = include_str!("runtime/session/player_cache/player_cache_store.rs");
 
     assert!(runtime.contains("RuntimeCadence::for_system()"));
-    assert!(runtime.contains("__CADENCE_REFRESH_INTERVAL"));
+    assert!(runtime.contains("__cadence_refresh_interval"));
     assert!(presentation.contains("cadence.render_interval()"));
     assert!(presentation.contains("active.request_player_scan(settings,"));
     assert!(!presentation.contains("active.update_players("));

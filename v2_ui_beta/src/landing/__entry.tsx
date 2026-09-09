@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 const __Root = lazy(() => import("./__root").then((module) => ({ default: module.__Root })));
 const __NotificationPage = lazy(() => import("./__notification_page").then((module) => ({ default: module.__NotificationPage })));
 const __ViolenceDistrictPreviewPage = lazy(() => import("./__violence_district_preview_page").then((module) => ({ default: module.__ViolenceDistrictPreviewPage })));
+const __UniversalRadarPage = lazy(() => import("./__vd_radar_page").then((module) => ({ default: module.__UniversalRadarPage })));
 
 /**begin entry */
 export function __Entry() {
@@ -12,6 +13,9 @@ export function __Entry() {
 
   if (__view === "notifications") {
     return <Suspense fallback={null}><__NotificationPage /></Suspense>;
+  }
+  if (__view === "universal-radar") {
+    return <Suspense fallback={null}><__UniversalRadarPage /></Suspense>;
   }
   if (__path === "/vd-preview") {
     return (

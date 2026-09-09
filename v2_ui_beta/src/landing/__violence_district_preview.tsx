@@ -1,16 +1,20 @@
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { RiCloseLine } from "@remixicon/react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 
 import { __Icon } from "../components/__icon";
-import { has_backend, invoke_backend } from "../lib/__bridge";
+import { __SettingsSelect as __Select } from "../components/__settings_controls";
 import { get_icon } from "../lib/__icon_services";
 import type { violence_district_settings } from "../lib/__settings_state";
 import { add_generator_overlay, get_generator_style } from "./__generator_esp";
+import { __VdPreviewHud, __VdPreviewIdentity, preview_opacity, type preview_health } from "./__vd_preview_hud";
 
-type preview_model_id = "exit_gate" | "generator" | "hook" | "killer" | "pallet" | "pallet_dropped" | "survivor" | "window";
+const __bundled_models = import.meta.glob<string>("../assets/vd_models/*.obj", { eager: true, query: "?url", import: "default" });
+
+export type preview_model_id = "exit_gate" | "generator" | "hook" | "killer" | "pallet" | "pallet_dropped" | "survivor" | "window";
 type preview_kind = "player" | "world";
 
 type preview_model = {
@@ -21,7 +25,6 @@ type preview_model = {
   id: preview_model_id;
   kind: preview_kind;
   label: string;
-  path: string;
   role?: "Killer" | "Survivor";
 
 };
@@ -49,25 +52,6 @@ type model_projection = {
   box: screen_box;
   parts: Record<string, screen_point>;
   viewport_width: number;
-
-};
-
-type preview_identity = {
-
-  avatar_url: string | null;
-  username: string;
-
-};
-
-type preview_scene = {
-
-  avatars?: Array<{
-
-    is_local: boolean;
-    user_id: number | null;
-    username: string;
-
-  }>;
 
 };
 
@@ -103,7 +87,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "survivor",
     kind: "player",
     label: "Survivor",
-    path: "survivor_persistent/survivor.obj",
     role: "Survivor",
 
   },
@@ -115,7 +98,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "killer",
     kind: "player",
     label: "Killer",
-    path: "killer_persistent/killer.obj",
     role: "Killer",
 
   },
@@ -127,7 +109,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "generator",
     kind: "world",
     label: "Generator",
-    path: "generator_persistent/generator.obj",
 
   },
   pallet: {
@@ -138,7 +119,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "pallet",
     kind: "world",
     label: "Pallet",
-    path: "pallet_persistent/pallet.obj",
 
   },
   pallet_dropped: {
@@ -149,7 +129,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "pallet_dropped",
     kind: "world",
     label: "Dropped Pallet",
-    path: "pallet_persistent/pallet.obj",
 
   },
   window: {
@@ -160,7 +139,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "window",
     kind: "world",
     label: "Window",
-    path: "window_persistent/window.obj",
 
   },
   exit_gate: {
@@ -171,7 +149,6 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "exit_gate",
     kind: "world",
     label: "Exit Gate",
-    path: "exit_gate_persistent/exit_gate.obj",
 
   },
   hook: {
@@ -182,13 +159,16 @@ const __models: Record<preview_model_id, preview_model> = {
     id: "hook",
     kind: "world",
     label: "Hook",
-    path: "hook_persistent/hook.obj",
 
   },
 
 };
 
-const __model_order = ["survivor", "killer", "generator", "pallet", "pallet_dropped", "window", "exit_gate", "hook"] as const;
+const __model_order: preview_model_id[] = ["survivor", "killer", "generator", "pallet", "pallet_dropped", "window", "exit_gate", "hook"];
+const __unavailable_models = __model_order
+  .filter((id) => !__bundled_models[`../assets/vd_models/${id === "pallet_dropped" ? "pallet" : id}.obj`])
+  .map((id) => __models[id].label);
+const __unavailable_reasons = Object.fromEntries(__unavailable_models.map((label) => [label, "Preview model not captured yet"]));
 const __part_names  = ["Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"] as const;
 const __r6_bones    = [
 
@@ -204,9 +184,15 @@ const __distance_icon = get_icon("compass-pointer");
 const __person_icon  = get_icon("user");
 const __hook_icon    = get_icon("hook");
 const __reset_icon   = get_icon("arrow-rotate-counter-clockwise");
-const __chevron_icon = get_icon("chevron-bottom");
 const __facing_length = 12;
 const __facing_width  = 5.5;
+
+/**begin preview model options */
+export function get_preview_model_options() {
+
+  return __model_order.map((id) => __models[id].label);
+
+}
 
 function clamp(value: number, minimum: number, maximum: number) {
 
@@ -422,18 +408,22 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
   let __model      = new THREE.Group();
   let __world_lines: THREE.LineSegments[] = [];
   let __world_meshes: THREE.Mesh[] = [];
-  let __world_color   = 0x478af7;
-  let __world_opacity = 1;
-  let __world_visible = false;
+  let __world_color      = 0x478af7;
+  let __world_opacity    = 1;
+  let __world_visible    = false;
   let __model_id: preview_model_id = "survivor";
-  let __focus_y    = 0;
-  let __distance   = 12;
-  let __generation = 0;
-  let __disposed   = false;
+  let __focus_y          = 0;
+  let __distance         = 12;
+  let __generation       = 0;
+  let __disposed         = false;
+  let __intersecting     = true;
+  let __last_height      = 0;
+  let __last_pixel_ratio = 0;
+  let __last_width       = 0;
+  let __looping          = false;
 
   __renderer.outputColorSpace = THREE.SRGBColorSpace;
   __renderer.setClearColor(0x5b5b5b, 1);
-  __renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   __camera.position.set(4.8, 4.6, 10.8);
   __controls.target.set(0, 2.8, 0);
   __controls.enableDamping = false;
@@ -490,14 +480,7 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
 
   function reset_camera() {
 
-    if (__facing.visible) {
-      __camera.position.set(
-        __distance * 0.7,
-        __focus_y + __distance * 1.05,
-        Math.max(__distance * 1.9, __facing_length * 1.45),
-      );
-      __controls.target.set(0, __focus_y * 0.45, __facing_length * 0.36);
-    } else if (__model_id === "pallet_dropped") {
+    if (__model_id === "pallet_dropped") {
       __camera.position.set(__distance * 0.28, __focus_y + __distance * 1.35, __distance * 0.36);
       __controls.target.set(0, __focus_y * 0.2, 0);
     } else if (__model_id === "pallet") {
@@ -520,9 +503,9 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
     const __fit_scale = __model_id === "generator"
       ? 1.6
       : __model_id === "pallet_dropped"
-        ? 3
+        ? 1.6
         : __model_id === "pallet"
-          ? 2.8
+          ? 1.5
           : 1.3;
 
     if (!Number.isFinite(__size.y) || __size.y <= 0.01) return;
@@ -542,27 +525,102 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
 
   function resize() {
 
-    const __width  = Math.max(1, host.clientWidth);
-    const __height = Math.max(1, host.clientHeight);
+    if (__disposed) return;
+    const __width        = Math.max(1, host.clientWidth);
+    const __height       = Math.max(1, host.clientHeight);
+    const __pixel_ratio  = Math.min(window.devicePixelRatio, 2);
+    const __size_changed = __width !== __last_width || __height !== __last_height;
 
-    __renderer.setSize(__width, __height, false);
+    if (!__size_changed && __pixel_ratio === __last_pixel_ratio) {
+
+      return;
+
+    }
+
+    if (__pixel_ratio !== __last_pixel_ratio) __renderer.setPixelRatio(__pixel_ratio);
+    if (__size_changed) __renderer.setSize(__width, __height, false);
+    __last_width       = __width;
+    __last_height      = __height;
+    __last_pixel_ratio = __pixel_ratio;
+
     __viewport.set(__width, __height);
+
+    if (!__size_changed) {
+
+      update_projection();
+      return;
+
+    }
+
     __camera.aspect = __width / __height;
     __camera.updateProjectionMatrix();
     if (__model.children.length > 0) fit_model();
 
   }
 
-  const __resize = new ResizeObserver(resize);
-
-  __resize.observe(host);
-  __controls.addEventListener("change", update_projection);
-  __renderer.setAnimationLoop(() => {
+  function render() {
 
     if (!__disposed) __renderer.render(__scene, __camera);
 
-  });
+  }
+
+  function stop_loop() {
+
+    if (!__looping) return;
+    __renderer.setAnimationLoop(null);
+    __looping = false;
+
+  }
+
+  function start_loop() {
+
+    if (__disposed || __looping || document.hidden || !__intersecting) return;
+    __renderer.setAnimationLoop(render);
+    __looping = true;
+
+  }
+
+  function handle_visibility() {
+
+    if (document.hidden) {
+
+      stop_loop();
+      return;
+
+    }
+
+    resize();
+    start_loop();
+
+  }
+
+  const __resize = new ResizeObserver(resize);
+  const __intersection = new IntersectionObserver((entries) => {
+
+    const __latest = entries.at(-1);
+
+    if (!__latest) return;
+    __intersecting = __latest.isIntersecting;
+
+    if (!__intersecting) {
+
+      stop_loop();
+      return;
+
+    }
+
+    resize();
+    start_loop();
+
+  }, { threshold: 0.01 });
+
+  __resize.observe(host);
+  __intersection.observe(host);
+  __controls.addEventListener("change", update_projection);
+  document.addEventListener("visibilitychange", handle_visibility);
+  window.addEventListener("resize", resize);
   resize();
+  start_loop();
 
   return {
 
@@ -570,10 +628,14 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
 
       __disposed = true;
       __generation += 1;
+      __looping = false;
       __renderer.setAnimationLoop(null);
       __resize.disconnect();
+      __intersection.disconnect();
       __controls.removeEventListener("change", update_projection);
       __controls.dispose();
+      document.removeEventListener("visibilitychange", handle_visibility);
+      window.removeEventListener("resize", resize);
       dispose_model(__model);
       __facing.geometry.dispose();
       __facing.material.dispose();
@@ -583,11 +645,8 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
     reset_camera,
     set_facing_direction: (visible, opacity) => {
 
-      const __changed = __facing.visible !== visible;
-
       __facing.visible = visible;
       __facing.material.opacity = clamp(opacity, 0, 1);
-      if (__changed) reset_camera();
 
     },
     set_world_style: (visible, color, opacity) => {
@@ -607,13 +666,16 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
       update_world_style();
 
       try {
-        const __next = await __loader.loadAsync(`/__vd-models/${model.path}`);
+        const __asset = __bundled_models[`../assets/vd_models/${model.id === "pallet_dropped" ? "pallet" : model.id}.obj`];
+        if (!__asset) return false;
+        const __next = await __loader.loadAsync(__asset);
 
         if (__disposed || __request !== __generation) {
           dispose_model(__next);
           return false;
         }
-        const __outlined = ["generator", "pallet", "pallet_dropped", "hook"].includes(model.id);
+        const __outlined = true;
+        const __silhouette = model.kind === "player" || model.id === "generator" || model.id === "exit_gate";
         const __next_world_lines: THREE.LineSegments[] = [];
         const __next_world_meshes: THREE.Mesh[] = [];
 
@@ -622,9 +684,7 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
         __next.traverse((object) => {
 
           if (!(object instanceof THREE.Mesh)) return;
-          const __material = __outlined && model.id !== "generator"
-            ? new THREE.MeshBasicMaterial({ color: 0xd6d9dd })
-            : new THREE.MeshStandardMaterial({ color: model.id === "generator" ? 0x222a31 : 0xd6d9dd, metalness: 0.02, roughness: 0.72 });
+          const __material = new THREE.MeshStandardMaterial({ color: model.id === "generator" ? 0x222a31 : 0xd6d9dd, metalness: 0.02, roughness: 0.72 });
 
           if (Array.isArray(object.material)) {
             for (const __old of object.material) __old.dispose();
@@ -633,11 +693,11 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
           if (__outlined) __next_world_meshes.push(object);
 
         });
-        const __next_generator = model.id === "generator"
+        const __next_generator = __silhouette
           ? add_generator_overlay(__next_world_meshes, __viewport)
           : null;
 
-        if (__outlined && model.id !== "generator") {
+        if (__outlined && !__silhouette) {
           for (const __mesh of __next_world_meshes) {
             const __edges    = new THREE.EdgesGeometry(__mesh.geometry, 45);
             const __material = new THREE.LineBasicMaterial({
@@ -682,102 +742,12 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
 
 }
 
-async function load_identity(): Promise<preview_identity> {
+function __PlayerHud({ health = "Healthy", model, projection, settings }: { health?: preview_health; model: preview_model; projection: model_projection; settings: violence_district_settings["visuals"] }) {
 
-  let __scene: preview_scene | null = null;
-
-  try {
-    const __response = await fetch("/__esp-preview/scene.json", { cache: "no-store" });
-
-    if (__response.ok) __scene = await __response.json() as preview_scene;
-  } catch {
-    __scene = null;
-  }
-  if (!__scene && has_backend()) {
-    try {
-      __scene = await invoke_backend<preview_scene | null>("get_esp_preview_scene");
-    } catch {
-      __scene = null;
-    }
-  }
-  const __avatar = __scene?.avatars?.find((avatar) => avatar.is_local) ?? __scene?.avatars?.[0];
-
-  return {
-
-    avatar_url: __avatar?.user_id ? `/__esp-preview/avatar/${__avatar.user_id}.image` : null,
-    username: __avatar?.username?.trim() || "Player",
-
-  };
-
-}
-
-function __EspPill({ avatar_url, icon, icon_color, style, text }: { avatar_url?: string | null; icon: string; icon_color: string; style: player_hud_style; text: string }) {
-
-  const __width      = get_player_pill_width(text, style);
-  const __icon_style = {
-
-    height: style.icon_size,
-    left: style.padding,
-    top: (style.height - style.icon_size) * 0.5,
-    width: style.icon_size,
-
-  } satisfies CSSProperties;
-
-  return (
-
-    <div className="relative shrink-0 rounded-full" style={{ backgroundColor: "rgba(8, 9, 10, 0.91)", height: style.height, width: __width }}>
-      <span className="absolute grid place-items-center overflow-hidden rounded-full" style={{ ...__icon_style, color: icon_color }}>
-        <__Icon class_name="size-full" src={icon} />
-        {avatar_url ? <img alt="" className="absolute inset-0 size-full rounded-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} src={avatar_url} /> : null}
-      </span>
-      <span
-        className="absolute whitespace-nowrap font-medium text-center"
-        style={{
-
-          color: "inherit",
-          fontFamily: "Inter Variable, Inter, sans-serif",
-          fontSize: style.font_size,
-          fontWeight: 500,
-          left: style.padding + style.icon_size + style.icon_gap,
-          lineHeight: `${style.height}px`,
-          right: style.padding,
-          top: 0,
-
-        }}
-      >{text}</span>
-    </div>
-
-  );
-
-}
-
-function __PlayerHud({ identity, model, projection, settings }: { identity: preview_identity; model: preview_model; projection: model_projection; settings: violence_district_settings["visuals"] }) {
-
-  const __box          = projection.box;
-  const __opacity      = clamp(settings.esp_opacity / 100, 0, 1);
-  const __model_color  = rgba_from_hex(String(settings[model.color_key]), __opacity);
-  const __text_color   = rgba_from_hex("#F5F5F5", __opacity);
-  const __health_color = rgba_from_hex("#38D477", __opacity);
-  const __style        = get_player_hud_style(__box.height);
-  const __health       = "100";
-  const __distance     = `${Math.round(model.distance * 0.28)}m`;
-  const __pills        = [
-
-    settings.health_bar ? { avatar_url: null, icon: __heart_icon, icon_color: __health_color, text: __health } : null,
-    settings.name ? { avatar_url: identity.avatar_url, icon: __person_icon, icon_color: __text_color, text: identity.username } : null,
-    settings.player_distance ? { avatar_url: null, icon: __distance_icon, icon_color: __text_color, text: __distance } : null,
-
-  ].filter((pill): pill is NonNullable<typeof pill> => pill !== null);
-  const __row_width = __pills.reduce((width, pill) => width + get_player_pill_width(pill.text, __style), 0)
-    + __style.gap * Math.max(0, __pills.length - 1);
-  const __row_left = clamp(
-    (__box.left + __box.right - __row_width) * 0.5,
-    4,
-    Math.max(4, projection.viewport_width - __row_width - 4),
-  );
-  const __row_top = Math.max(4, __box.top - __style.avatar_gap - __style.height);
-  const __health_width = clamp(__box.height * 0.035, 4, 7);
-  const __health_gap   = clamp(__box.height * 0.015, 3, 5);
+  const __box = projection.box;
+  const __opacity = clamp(settings.esp_opacity / 100, 0, 1);
+  const __model_color = rgba_from_hex(health === "Downed" && model.id === "survivor" && settings.downed_indicator ? settings.downed_survivor_color : String(settings[model.color_key]), __opacity);
+  const __text_color = rgba_from_hex("#F5F5F5", __opacity);
   const __corner_x     = __box.width * 0.3;
   const __corner_y     = __box.height * 0.2;
   const __complete_r6  = __r6_bones.every(([from, to]) => projection.parts[from] && projection.parts[to]);
@@ -801,16 +771,7 @@ function __PlayerHud({ identity, model, projection, settings }: { identity: prev
       {settings.skeleton && __complete_r6 ? <svg className="absolute inset-0 size-full overflow-visible">
         {__r6_bones.map(([from, to]) => <line key={`${from}-${to}`} stroke={__model_color} strokeWidth={settings.skeleton_thickness} x1={projection.parts[from]!.x} x2={projection.parts[to]!.x} y1={projection.parts[from]!.y} y2={projection.parts[to]!.y} />)}
       </svg> : null}
-      {settings.health_bar ? <div className="absolute rounded-full bg-[rgba(0,0,0,0.863)]" style={{ height: __box.height + 2, left: __box.left - __health_gap - __health_width, top: __box.top - 1, width: __health_width }}>
-        <div className="absolute rounded-full bg-[rgba(18,20,22,0.902)]" style={{ inset: `1px 1px 1px 1px` }} />
-        <div className="absolute rounded-full" style={{ backgroundColor: __health_color, bottom: 1, height: __box.height, left: 1, right: 1 }} />
-      </div> : null}
-      {__pills.length > 0 ? <div className="absolute flex items-center" style={{ gap: __style.gap, left: __row_left, top: __row_top }}>
-        {__pills.map((pill) => <__EspPill avatar_url={pill.avatar_url} icon={pill.icon} icon_color={pill.icon_color} key={pill.text} style={__style} text={pill.text} />)}
-      </div> : null}
-      {settings.role && model.role ? <div className="absolute" style={{ left: clamp((__box.left + __box.right - get_player_pill_width(model.role, __style)) * 0.5, 4, Math.max(4, projection.viewport_width - get_player_pill_width(model.role, __style) - 4)), top: Math.max(4, __box.bottom + __style.avatar_gap) }}>
-        <__EspPill icon={__person_icon} icon_color={__text_color} style={__style} text={model.role} />
-      </div> : null}
+      {settings.esp_preset === "detailed" ? <__VdPreviewIdentity box={__box} health={health} id={model.id === "killer" ? "killer" : "survivor"} meters={Math.round(model.distance * 0.28)} settings={settings} /> : null}
     </div>
 
   );
@@ -1053,17 +1014,22 @@ function __WorldHud({ model, projection, settings }: { model: preview_model; pro
 }
 
 /**begin violence district preview */
-export function __ViolenceDistrictPreview({ settings }: { settings: violence_district_settings["visuals"] }) {
+export function __ViolenceDistrictPreview({ controls, model_id: selected_model_id, on_close, settings }: { controls?: ReactNode; model_id?: preview_model_id; on_close?: (() => void) | undefined; settings: violence_district_settings["visuals"] }) {
 
   const __reduced_motion               = useReducedMotion();
   const __canvas_ref                   = useRef<HTMLCanvasElement>(null);
   const __host_ref                     = useRef<HTMLDivElement>(null);
   const __scene_ref                    = useRef<scene_api | null>(null);
-  const [identity, set_identity]       = useState<preview_identity>({ avatar_url: null, username: "Player" });
-  const [model_id, set_model_id]       = useState<preview_model_id>("survivor");
+  const [local_model_id, set_model_id] = useState<preview_model_id>("survivor");
   const [projection, set_projection]   = useState<model_projection | null>(null);
   const [status, set_status]           = useState<"loading" | "ready" | "unavailable">("loading");
+  const [far, set_far]                 = useState(false);
+  const [focused, set_focused]         = useState(true);
+  const [health, set_health]           = useState<preview_health>("Healthy");
+  const model_id                       = selected_model_id ?? local_model_id;
   const __model                        = __models[model_id];
+  const __meters                       = far ? 60 : 18;
+  const __detailed                     = settings.esp_preset === "detailed";
 
   useEffect(() => {
 
@@ -1122,75 +1088,62 @@ export function __ViolenceDistrictPreview({ settings }: { settings: violence_dis
 
   useEffect(() => {
 
-    const __outlined = ["generator", "pallet", "pallet_dropped", "hook"].includes(model_id);
+    const __outlined = true;
 
     __scene_ref.current?.set_world_style(
       status === "ready"
         && __outlined
-        && settings.esp
+        && (__model.kind === "world" || settings.esp)
         && Boolean(settings[__model.enabled_key]),
-      get_world_color(__model, settings),
-      settings.esp_opacity / 100,
+      model_id === "survivor" && health === "Downed" && settings.downed_indicator ? settings.downed_survivor_color : get_world_color(__model, settings),
+      settings.esp_opacity / 100 * preview_opacity(settings.esp_preset, __meters, focused, model_id === "killer" || (model_id === "survivor" && health === "Downed" && settings.downed_indicator)),
     );
 
-  }, [__model, model_id, settings, status]);
+  }, [__meters, __model, focused, health, model_id, settings, status]);
 
-  useEffect(() => {
+  function select_model(label: string) {
 
-    let __active = true;
+    const __next = __model_order.find((id) => __models[id].label === label);
 
-    void load_identity().then((next) => {
+    if (__next) set_model_id(__next);
 
-      if (__active) set_identity(next);
-
-    });
-    return () => {
-
-      __active = false;
-
-    };
-
-  }, []);
+  }
 
   return (
 
     <section className="flex size-full flex-col overflow-hidden bg-settings-full text-settings-text-primary" data-vd-preview>
-      <header className="flex h-[70px] shrink-0 items-center justify-between gap-3 px-5">
-        <div className="min-w-0">
+      <header className="flex h-[70px] shrink-0 items-center justify-between px-6">
+        <div>
           <h2 className="m-0 text-[18px] leading-[26px] font-medium tracking-[-0.01em] text-settings-text-primary">Preview</h2>
-          <p className="m-0 text-[11px] leading-4 font-medium text-settings-text-secondary">Violence District</p>
+          <p className="m-0 text-[11px] leading-4 font-medium text-settings-text-secondary">{__model.label} ESP</p>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="relative block">
-            <span className="sr-only">Preview model</span>
-            <select
-              aria-label="Preview model"
-              className="h-8 appearance-none rounded-full border border-white/10 bg-black/28 pr-8 pl-3 text-[11px] font-medium text-white/72 outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-              onChange={(event) => set_model_id(event.target.value as preview_model_id)}
-              value={model_id}
-            >
-              {__model_order.map((id) => <option key={id} value={id}>{__models[id].label}</option>)}
-            </select>
-            <__Icon class_name="pointer-events-none absolute top-1/2 right-2.5 size-3 -translate-y-1/2 text-white/46" src={__chevron_icon} />
-          </label>
-          <motion.button
-            aria-label="Reset preview camera"
-            className="grid size-8 place-items-center rounded-full border border-white/10 bg-black/28 text-white/58 outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-            onClick={() => __scene_ref.current?.reset_camera()}
-            type="button"
-            whileHover={{ backgroundColor: "rgba(0,0,0,0.5)", color: "rgba(255,255,255,0.9)" }}
-            {...(!__reduced_motion ? { whileTap: { scale: 0.94 } } : {})}
-          >
-            <__Icon class_name="size-3.5" src={__reset_icon} />
-          </motion.button>
-        </div>
+        {on_close ? <motion.button aria-label="Close 3D preview" className="grid size-7 place-items-center rounded-full text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-white/50" onClick={on_close} type="button" whileHover={{ color: "#FFFFFF" }}><RiCloseLine className="size-4" /></motion.button> : null}
       </header>
       <div className="relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#5B5B5B]" ref={__host_ref}>
         <canvas aria-label="Violence District 3D ESP preview" className="block size-full cursor-grab active:cursor-grabbing" ref={__canvas_ref} />
-        {status === "ready" && projection && __model.kind === "player" ? <__PlayerHud identity={identity} model={__model} projection={projection} settings={settings} /> : null}
-        {status === "ready" && projection && __model.kind === "world" ? <__WorldHud model={__model} projection={projection} settings={settings} /> : null}
+        <div className="absolute top-3 right-12 z-40">
+          {controls ?? <__Select disabled_options={__unavailable_models} label="Violence District preview model" on_change={select_model} option_reasons={__unavailable_reasons} options={get_preview_model_options()} value={__model.label} />}
+        </div>
+        <motion.button
+          aria-label="Reset preview camera"
+          className="absolute top-3 right-3 z-40 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          onClick={() => __scene_ref.current?.reset_camera()}
+          type="button"
+          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
+          {...(!__reduced_motion ? { whileTap: { scale: 0.94 } } : {})}
+        >
+          <__Icon class_name="size-3.5" src={__reset_icon} />
+        </motion.button>
+        {!controls ? <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1">
+          {model_id === "survivor" ? <motion.button aria-label="Preview health" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_health(health === "Healthy" ? "Injured" : health === "Injured" ? "Downed" : "Healthy")} type="button" whileHover={{ color: "#FFFFFF" }}>{health}</motion.button> : null}
+          <motion.button aria-label="Preview distance" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_far(!far)} type="button" whileHover={{ color: "#FFFFFF" }}>{far ? "Far" : "Near"}</motion.button>
+          {settings.esp_preset === "focus" ? <motion.button aria-label="Preview focus" aria-pressed={focused} className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_focused(!focused)} type="button" whileHover={{ color: "#FFFFFF" }}>{focused ? "Focused" : "Unfocused"}</motion.button> : null}
+        </div> : null}
+        {status === "ready" && projection && __model.kind === "player" ? <__PlayerHud health={health} model={{ ...__model, distance: __meters / 0.28 }} projection={projection} settings={settings} /> : null}
+        {status === "ready" && projection && __detailed && __model.kind === "world" ? <__WorldHud model={{ ...__model, distance: __meters / 0.28 }} projection={projection} settings={settings} /> : null}
+        {status === "ready" && projection && !__detailed ? <__VdPreviewHud box={projection.box} focused={focused} health={health} id={model_id} label={__model.label} meters={__meters} settings={settings} /> : null}
         {status !== "ready" ? <div className="pointer-events-none absolute inset-0 grid place-items-center px-8 text-center">
-          <p className="m-0 max-w-[210px] text-[11px] font-medium leading-5 text-white/54">{status === "loading" ? `Loading exact ${__model.label.toLowerCase()} model` : "VD model pack unavailable"}</p>
+          <p className="m-0 max-w-[210px] text-[11px] font-medium leading-5 text-white/54">{status === "loading" ? "Loading model" : "Model unavailable"}</p>
         </div> : null}
       </div>
     </section>

@@ -10,11 +10,11 @@ mod properties;
 
 use properties::read_properties;
 
-const __MAX_EXPANDED: usize = 512;
-const __MAX_NODES: usize = 20_000;
-pub(super) const __MAX_DEPTH: u16 = 48;
-const __MAX_ERRORS: usize = 64;
-const __MAX_QUERY: usize = 128;
+const __max_expanded: usize = 512;
+const __max_nodes: usize = 20_000;
+pub(super) const __max_depth: u16 = 48;
+const __max_errors: usize = 64;
+const __max_query: usize = 128;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct ExplorerRequestDto {
@@ -60,14 +60,14 @@ pub(crate) fn scan_explorer(
     if data_model == 0 {
         return Err("data model is unavailable".to_string());
     }
-    if request.expanded_ids.len() > __MAX_EXPANDED {
+    if request.expanded_ids.len() > __max_expanded {
         return Err(format!(
-            "explorer expansion limit exceeded ({__MAX_EXPANDED})"
+            "explorer expansion limit exceeded ({__max_expanded})"
         ));
     }
     let query = request.query.trim();
-    if query.len() > __MAX_QUERY {
-        return Err(format!("explorer query exceeds {__MAX_QUERY} bytes"));
+    if query.len() > __max_query {
+        return Err(format!("explorer query exceeds {__max_query} bytes"));
     }
 
     let mut scanner = ExplorerScanner {
@@ -85,7 +85,7 @@ pub(crate) fn scan_explorer(
     let roots = data.children().map_err(|error| error.to_string())?;
     let mut nodes = Vec::new();
     for root in roots {
-        if scanner.scanned >= __MAX_NODES {
+        if scanner.scanned >= __max_nodes {
             scanner.truncated = true;
             break;
         }
@@ -144,7 +144,7 @@ fn resolve_selected(
     let mut current = selected;
     let mut seen = HashSet::new();
     let mut reachable = false;
-    for _ in 0..=__MAX_DEPTH {
+    for _ in 0..=__max_depth {
         if !seen.insert(current.address) {
             return None;
         }
@@ -196,7 +196,7 @@ impl ExplorerScanner<'_> {
         parent_path: &str,
         depth: u16,
     ) -> Option<ExplorerNodeDto> {
-        if self.scanned >= __MAX_NODES || depth > __MAX_DEPTH {
+        if self.scanned >= __max_nodes || depth > __max_depth {
             self.truncated = true;
             return None;
         }
@@ -235,9 +235,9 @@ impl ExplorerScanner<'_> {
 
         let scan_children = self.query.is_some() || self.expanded.contains(id.as_str());
         let mut children = Vec::new();
-        if scan_children && depth < __MAX_DEPTH {
+        if scan_children && depth < __max_depth {
             for child in raw_children.iter().copied() {
-                if self.scanned >= __MAX_NODES {
+                if self.scanned >= __max_nodes {
                     self.truncated = true;
                     break;
                 }
@@ -266,7 +266,7 @@ impl ExplorerScanner<'_> {
     }
 
     fn push_error(&mut self, error: String) {
-        if self.errors.len() < __MAX_ERRORS {
+        if self.errors.len() < __max_errors {
             self.errors.push(error);
         }
     }

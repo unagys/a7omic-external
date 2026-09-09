@@ -5,14 +5,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ClipCursor, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow,
-    GetWindowLongW, GetWindowThreadProcessId, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
-    WS_EX_TRANSPARENT,
+    GetWindowLongW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowLongW, SetWindowPos, WS_EX_TRANSPARENT,
 };
 
 use super::v2_window_state::V2DockState;
 
-const __V2_CURSOR_STYLE: i32 = WS_EX_TRANSPARENT.0 as i32;
+const __v2_cursor_style: i32 = WS_EX_TRANSPARENT.0 as i32;
 
 pub(super) fn is_app_focused(window: &WebviewWindow) -> bool {
     let foreground = unsafe { GetForegroundWindow() };
@@ -58,6 +58,14 @@ pub(super) fn release_cursor() {
     }
 }
 
+pub(super) fn focus_menu(window: &WebviewWindow) -> tauri::Result<()> {
+    set_v2_cursor_ignore(window, false)?;
+    window.set_focus()?;
+    // roblox must lose focus before its cursor confinement is released.
+    unsafe { ClipCursor(None) }.map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
+
 pub(super) fn set_v2_cursor_ignore(window: &WebviewWindow, ignore: bool) -> tauri::Result<()> {
     let hwnd = window.hwnd()?;
 
@@ -94,16 +102,21 @@ pub(super) fn set_v2_cursor_ignore(window: &WebviewWindow, ignore: bool) -> taur
     Ok(())
 }
 
-pub(super) fn keep_v2_above_overlay(window: &WebviewWindow) -> tauri::Result<()> {
+pub(super) fn set_v2_topmost(window: &WebviewWindow, topmost: bool) -> tauri::Result<()> {
+    // tao's visibility cache does not track the non-activating show path.
     unsafe {
         SetWindowPos(
             window.hwnd()?,
-            Some(HWND_TOPMOST),
+            Some(if topmost {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            }),
             0,
             0,
             0,
             0,
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
+            SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
         )
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     }
@@ -112,9 +125,9 @@ pub(super) fn keep_v2_above_overlay(window: &WebviewWindow) -> tauri::Result<()>
 
 fn v2_cursor_ex_style(style: i32, ignore: bool) -> i32 {
     if ignore {
-        style | __V2_CURSOR_STYLE
+        style | __v2_cursor_style
     } else {
-        style & !__V2_CURSOR_STYLE
+        style & !__v2_cursor_style
     }
 }
 
@@ -130,7 +143,7 @@ mod tests {
         let ignored = v2_cursor_ex_style(base, true);
         let interactive = v2_cursor_ex_style(ignored, false);
 
-        assert_eq!(ignored & __V2_CURSOR_STYLE, __V2_CURSOR_STYLE);
+        assert_eq!(ignored & __v2_cursor_style, __v2_cursor_style);
         assert_eq!(ignored & base, base);
         assert_ne!(interactive & WS_EX_LAYERED.0 as i32, 0);
         assert_eq!(interactive & WS_EX_TRANSPARENT.0 as i32, 0);

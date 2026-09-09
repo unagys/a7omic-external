@@ -5,7 +5,10 @@ pub enum HierarchyError {
     #[error(transparent)]
     Read(#[from] ProcessError),
     #[error("instance hierarchy at 0x{address:x} is incomplete: {reason}")]
-    Invalid { address: usize, reason: &'static str },
+    Invalid {
+        address: usize,
+        reason: &'static str,
+    },
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -17,11 +20,17 @@ struct Header {
 
 impl<'a> Instance<'a> {
     pub fn children_complete(&self, limit: usize) -> Result<Vec<Self>, HierarchyError> {
-
-        let invalid = |reason| HierarchyError::Invalid { address: self.address, reason };
+        let invalid = |reason| HierarchyError::Invalid {
+            address: self.address,
+            reason,
+        };
         let header = self.children_header()?;
-        let span = header.end.checked_sub(header.start).ok_or_else(|| invalid("reversed child range"))?;
-        if span % 0x10 != 0 || (header.start == 0 && header.end != 0)
+        let span = header
+            .end
+            .checked_sub(header.start)
+            .ok_or_else(|| invalid("reversed child range"))?;
+        if span % 0x10 != 0
+            || (header.start == 0 && header.end != 0)
             || (header.start != 0 && !pointer(header.start))
         {
             return Err(invalid("invalid child range"));
@@ -32,7 +41,7 @@ impl<'a> Instance<'a> {
         }
         let mut children = Vec::with_capacity(count);
         if count > 0 {
-            if !pointer(header.start) || header.end > __MAX_USER_ADDRESS {
+            if !pointer(header.start) || header.end > __max_user_address {
                 return Err(invalid("invalid child storage"));
             }
             let mut bytes = vec![0; span];
@@ -50,12 +59,17 @@ impl<'a> Instance<'a> {
             return Err(invalid("child header changed during the read"));
         }
         Ok(children)
-
     }
 
-    pub fn descendants_complete(&self, max_nodes: usize, max_depth: u16) -> Result<Vec<(Self, u16)>, HierarchyError> {
-
-        let invalid = |reason| HierarchyError::Invalid { address: self.address, reason };
+    pub fn descendants_complete(
+        &self,
+        max_nodes: usize,
+        max_depth: u16,
+    ) -> Result<Vec<(Self, u16)>, HierarchyError> {
+        let invalid = |reason| HierarchyError::Invalid {
+            address: self.address,
+            reason,
+        };
         if max_nodes == 0 {
             return Err(invalid("node limit exceeded"));
         }
@@ -77,16 +91,20 @@ impl<'a> Instance<'a> {
             }
         }
         Ok(found)
-
     }
 
     fn children_header(&self) -> Result<Header, HierarchyError> {
-
-        let invalid = |reason| HierarchyError::Invalid { address: self.address, reason };
+        let invalid = |reason| HierarchyError::Invalid {
+            address: self.address,
+            reason,
+        };
         if !pointer(self.address) {
             return Err(invalid("invalid instance pointer"));
         }
-        let list: usize = read_value(self.process, add(self.address, offsets::instance::CHILDREN_START)?)?;
+        let list: usize = read_value(
+            self.process,
+            add(self.address, offsets::instance::__children_start)?,
+        )?;
         if list == 0 {
             return Ok(Header::default());
         }
@@ -94,16 +112,13 @@ impl<'a> Instance<'a> {
             return Err(invalid("invalid child header"));
         }
         let start = read_value(self.process, list)?;
-        let end = read_value(self.process, add(list, offsets::instance::CHILDREN_END)?)?;
+        let end = read_value(self.process, add(list, offsets::instance::__children_end)?)?;
         Ok(Header { list, start, end })
-
     }
 }
 
 fn pointer(address: usize) -> bool {
-
-    (__MIN_USER_ADDRESS..__MAX_USER_ADDRESS).contains(&address) && address % 8 == 0
-
+    (__min_user_address..__max_user_address).contains(&address) && address % 8 == 0
 }
 
 #[cfg(test)]

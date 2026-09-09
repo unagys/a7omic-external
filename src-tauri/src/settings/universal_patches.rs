@@ -390,6 +390,7 @@ pub struct UniversalPatch {
     pub silent_aim: Option<UniversalSilentAimPatch>,
     pub triggerbot: Option<UniversalTriggerbotPatch>,
     pub esp: Option<UniversalEspPatch>,
+    pub radar: Option<ViolenceDistrictRadarPatch>,
     pub player_mods: Option<UniversalPlayerModsPatch>,
     pub world: Option<UniversalWorldPatch>,
     pub utilities: Option<UniversalUtilitiesPatch>,

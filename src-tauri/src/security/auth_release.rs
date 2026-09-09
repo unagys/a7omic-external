@@ -5,7 +5,7 @@ pub(super) fn load_release(app: &AppHandle) -> Result<ClientRelease, String> {
         .ok_or_else(|| "A7MC script id is not compiled into this client".to_string())?;
     let script_id =
         Uuid::parse_str(script_id).map_err(|_| "compiled A7MC script id is invalid".to_string())?;
-    if script_id.to_string() == __FIXTURE_SCRIPT {
+    if script_id.to_string() == __fixture_script {
         return Err("public A7MC fixture identity is forbidden in a client release".to_string());
     }
     let auth_release_id = option_env!("A7MC_AUTH_RELEASE_ID")
@@ -85,7 +85,7 @@ pub(super) fn load_pins() -> Result<ServerPins, String> {
     ];
     if spkis
         .iter()
-        .any(|spki| URL_SAFE_NO_PAD.encode(Sha256::digest(spki)) == __FIXTURE_KID)
+        .any(|spki| URL_SAFE_NO_PAD.encode(Sha256::digest(spki)) == __fixture_kid)
     {
         return Err("public A7MC fixture signing key is forbidden in a client release".to_string());
     }

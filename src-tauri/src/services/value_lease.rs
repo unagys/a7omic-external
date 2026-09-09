@@ -81,6 +81,23 @@ impl<T: Pod + Copy + PartialEq> ValueLease<T> {
     pub(crate) fn commit(&mut self) -> bool {
         self.value.take().is_some()
     }
+
+    pub(crate) fn restore_if_value(
+        &mut self,
+        process: &dyn ProcessMemory,
+        expected: T,
+    ) -> Result<bool, String> {
+        let Some(value) = self.value else {
+            return Ok(false);
+        };
+        let current: T = read_value(process, value.address).map_err(|error| error.to_string())?;
+        if current != expected {
+            // the game replaced our value; its newer state wins.
+            self.commit();
+            return Ok(false);
+        }
+        self.restore(process)
+    }
 }
 
 #[cfg(test)]

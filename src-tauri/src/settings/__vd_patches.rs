@@ -12,10 +12,14 @@ pub struct ViolenceDistrictAlertPatch {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 pub struct ViolenceDistrictCombatPatch {
+    pub flashlight_assist: Option<bool>,
+    pub flashlight_key: Option<u16>,
     pub lunge_assist: Option<bool>,
     pub lunge_distance: Option<f32>,
     pub auto_carry: Option<bool>,
     pub auto_hook: Option<bool>,
+    pub auto_kick: Option<bool>,
+    pub auto_break: Option<bool>,
     pub auto_attack: Option<bool>,
     pub attack_range: Option<f32>,
     pub attack_range_indicator: Option<bool>,
@@ -39,10 +43,13 @@ pub struct ViolenceDistrictCombatPatch {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ViolenceDistrictVisualPatch {
     pub esp: Option<bool>,
+    pub esp_preset: Option<ViolenceDistrictEspPreset>,
     pub survivor_esp: Option<bool>,
     pub survivor_avatar: Option<bool>,
     pub survivor_display_name: Option<bool>,
     pub killer_esp: Option<bool>,
+    pub silent_target_esp: Option<bool>,
+    pub silent_target_color: Option<String>,
     pub killer_avatar: Option<bool>,
     pub killer_display_name: Option<bool>,
     pub facing_direction: Option<bool>,
@@ -56,9 +63,13 @@ pub struct ViolenceDistrictVisualPatch {
     pub tracer: Option<bool>,
     pub role: Option<bool>,
     pub downed_indicator: Option<bool>,
+    pub equipped_item: Option<bool>,
+    pub item_readiness: Option<bool>,
     pub player_max_distance: Option<f32>,
     pub distance_culling: Option<f32>,
     pub fade_by_distance: Option<bool>,
+    pub character_wallcheck: Option<bool>,
+    pub fade_during_interactions: Option<bool>,
     pub survivor_color: Option<String>,
     pub downed_survivor_color: Option<String>,
     pub killer_color: Option<String>,
@@ -88,7 +99,11 @@ pub struct ViolenceDistrictVisualPatch {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 pub struct ViolenceDistrictPlayerPatch {
+    pub auto_crouch: Option<bool>,
+    pub crouch_distance: Option<f32>,
+    pub crouch_key: Option<u16>,
     pub auto_sprint: Option<bool>,
+    pub sprint_key: Option<u16>,
     pub walk_speed: Option<bool>,
     pub speed: Option<f32>,
     pub jump_mode: Option<ViolenceDistrictJumpMode>,
@@ -110,6 +125,7 @@ pub struct ViolenceDistrictWorldPatch {
     pub auto_skill_check: Option<bool>,
     pub skill_check_delay_ms: Option<u16>,
     pub perfect_skill_check: Option<bool>,
+    pub skill_check_mode: Option<SkillCheckMode>,
     pub generator_range: Option<f32>,
     pub auto_self_heal: Option<bool>,
     pub auto_heal_teammates: Option<bool>,
@@ -126,11 +142,37 @@ pub struct ViolenceDistrictWorldPatch {
     pub exit_gate_range: Option<f32>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct ViolenceDistrictAimPatch {
+    pub mode: Option<ViolenceDistrictAimMode>,
+    pub style: Option<ViolenceDistrictAimStyle>,
+    pub activation: Option<ViolenceDistrictAimActivation>,
+    pub keybind: Option<u16>,
+    pub show_prediction: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct ViolenceDistrictExternalPatch {
+    pub round_status: Option<bool>,
+    pub scp_esp: Option<bool>,
+    pub ability_hazard_esp: Option<bool>,
+    pub chase_assist: Option<bool>,
+    pub cure_predictor: Option<bool>,
+    pub hidden_assist: Option<bool>,
+    pub hidden_key: Option<u16>,
+    pub stalker_assist: Option<bool>,
+    pub stalker_key: Option<u16>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ViolenceDistrictPatch {
+    pub mouse_free: Option<BoundFeaturePatch>,
+    pub aim: Option<ViolenceDistrictAimPatch>,
+    pub silent_aim: Option<UniversalSilentV2Patch>,
     pub bindings: Option<ViolenceDistrictBindingsPatch>,
     pub alerts: Option<ViolenceDistrictAlertPatch>,
     pub combat: Option<ViolenceDistrictCombatPatch>,
+    pub external: Option<ViolenceDistrictExternalPatch>,
     pub player: Option<ViolenceDistrictPlayerPatch>,
     pub visuals: Option<ViolenceDistrictVisualPatch>,
     pub world: Option<ViolenceDistrictWorldPatch>,

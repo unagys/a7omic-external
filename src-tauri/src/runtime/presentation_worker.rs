@@ -18,7 +18,7 @@ use super::{
     HighResolutionTimer, RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit, sample_fps,
 };
 
-const __PRESENT_FINAL_SPIN: Duration = Duration::from_micros(600);
+const __present_final_spin: Duration = Duration::from_micros(600);
 
 #[derive(Debug)]
 struct QueuedFrame {
@@ -258,6 +258,11 @@ impl PresentationWorker {
                                 worker_processed_generation
                                     .store(queued.generation, Ordering::Release);
                                 if queued.clear && receipt.presented {
+                                    worker_presented.store(false, Ordering::Release);
+                                    metrics.pause_present();
+                                    deadline = None;
+                                    last_presented_at = None;
+                                    smoothed_fps = None;
                                     latest = None;
                                 }
                                 if !receipt.presented {
@@ -278,6 +283,9 @@ impl PresentationWorker {
                                 );
                                 worker_accounting.record_failed();
                                 worker_running.store(false, Ordering::Release);
+                                worker_presented.store(false, Ordering::Release);
+                                metrics.pause_present();
+                                metrics.record_world_renderer(false, false, Some(&error));
                                 worker_events.publish(PresentationEvent::Failed(error));
                                 break;
                             }
@@ -395,11 +403,11 @@ fn wait_for_present_slot(
             if remaining.is_zero() {
                 break;
             }
-            if remaining <= __PRESENT_FINAL_SPIN {
+            if remaining <= __present_final_spin {
                 std::hint::spin_loop();
                 continue;
             }
-            let sleep = remaining - __PRESENT_FINAL_SPIN;
+            let sleep = remaining - __present_final_spin;
             if let Some(timer) = timer {
                 timer.wait(sleep);
             } else {

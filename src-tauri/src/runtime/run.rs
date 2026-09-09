@@ -61,11 +61,7 @@ pub(crate) fn run(
     let mut last_game_maintenance = Instant::now() - Duration::from_secs(1);
     let mut tick_deadline = Instant::now();
 
-    while !state.is_cancelled()
-        || pending.is_some()
-        || session.is_some()
-        || active_game.is_some()
-    {
+    while !state.is_cancelled() || pending.is_some() || session.is_some() || active_game.is_some() {
         let now = Instant::now();
         if state.is_cancelled() && !stopping {
             stopping = true;
@@ -80,7 +76,7 @@ pub(crate) fn run(
                 None,
             );
         }
-        if now.duration_since(last_cadence_refresh) >= __CADENCE_REFRESH_INTERVAL {
+        if now.duration_since(last_cadence_refresh) >= __cadence_refresh_interval {
             last_cadence_refresh = now;
             cadence = RuntimeCadence::for_system();
             if let Some(renderer) = renderer.as_ref() {
@@ -130,8 +126,12 @@ pub(crate) fn run(
             cadence,
             announced_staff: &mut announced_staff,
         }) {
-            PrepareResult::Stop => break,
-            PrepareResult::Idle => continue,
+            PrepareResult::Stop => {
+                break;
+            }
+            PrepareResult::Idle => {
+                continue;
+            }
             PrepareResult::Active {
                 settings,
                 hotkey_sample,
@@ -143,6 +143,7 @@ pub(crate) fn run(
         if now.duration_since(last_refresh) >= Duration::from_millis(500) {
             last_refresh = now;
             if let Err(error) = active.refresh() {
+                let reconnect = prepare::auto_reconnect(settings.as_ref());
                 state.update(|current| {
                     current.connection = ConnectionStatus::Error;
                     current.error = Some(error.clone());
@@ -153,7 +154,7 @@ pub(crate) fn run(
                     &app,
                     &state,
                     &mut pending,
-                    TransitionAction::Detach(false, None),
+                    TransitionAction::Detach(reconnect, None),
                     None,
                     Some(error),
                 );
@@ -164,40 +165,47 @@ pub(crate) fn run(
         let target_focused = active.process.should_show_overlay();
         let menu_focused = is_app_focused();
         if target_focused {
-            active.update_text_input();
+            active.update_input_capture();
         } else {
-            active.text_input = false;
-            active.text_input_error = None;
+            active.pause_input_capture();
         }
-        let input_available = next_bounds.is_some()
+        let control_available = next_bounds.is_some()
             && auth.is_active()
             && target_focused
             && !menu_focused
             && !state.input_captured()
             && !state.read(|current| current.menu_open)
-            && !active.text_input;
-        crate::platform::platform_input::set_input_blocked(!input_available);
-        let mut input_ready = input_pause.update(
-            input_available,
-            || {
-                active.clear_universal_input(false)?;
-                crate::games::game_runtime::pause_game_input(
-                    &mut active_game, active, settings.as_ref(), now,
-                )
-            },
-        );
+            && !active.input_captured;
+        crate::platform::platform_input::set_input_blocked(!target_focused);
+        let mut input_ready = input_pause.update(control_available, || {
+            active.clear_universal_input(false)?;
+            crate::games::game_runtime::pause_game_input(
+                &mut active_game,
+                active,
+                settings.as_ref(),
+                now,
+            )
+        });
         let Some(next_bounds) = next_bounds else {
             state.set_game_input_captured(true);
-            if input_pause.publish(&state) { emit(&app, &state); }
+            if input_pause.publish(&state) {
+                emit(&app, &state);
+            }
             game_focus_armed = false;
             focus_lost_at = None;
-            if profile_report.record(&state, active_game.as_ref().and_then(|game| game.action_note()), None) {
+            if profile_report.record(
+                &state,
+                active_game.as_ref().and_then(|game| game.action_note()),
+                None,
+            ) {
                 emit(&app, &state);
             }
             sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
             sync_overlay_visibility(overlay.as_ref(), &state, false, false, &mut overlay_visible);
             wait_for_next_tick(
-                high_resolution_timer.as_ref(), &mut tick_deadline, cadence.render_interval(),
+                high_resolution_timer.as_ref(),
+                &mut tick_deadline,
+                cadence.render_interval(),
             );
             continue;
         };
@@ -234,18 +242,24 @@ pub(crate) fn run(
             input_ready = input_pause.update(false, || {
                 active.clear_universal_input(false)?;
                 crate::games::game_runtime::pause_game_input(
-                    &mut active_game, active, settings.as_ref(), now,
+                    &mut active_game,
+                    active,
+                    settings.as_ref(),
+                    now,
                 )
             });
         }
-        state.set_game_input_captured(!input_ready);
-        crate::platform::platform_input::set_input_blocked(!input_ready);
-        if input_pause.publish(&state) { emit(&app, &state); }
+        let game_input_ready = input_ready && target_focused;
+        state.set_game_input_captured(!game_input_ready);
+        crate::platform::platform_input::set_input_blocked(!game_input_ready);
+        if input_pause.publish(&state) {
+            emit(&app, &state);
+        }
         let game_demand = match tick_active_game(
             &mut active_game,
             &state,
             settings.as_ref(),
-            input_ready,
+            game_input_ready,
             now,
             &mut last_game_maintenance,
         ) {
@@ -287,6 +301,11 @@ pub(crate) fn run(
             game_demand,
         });
         runtime_metrics.record_lane(RuntimeLane::Control, control_started.elapsed(), next_tick);
+        let target_still_focused = active.process.should_show_overlay();
+        let presentation_focused = target_focused || target_still_focused;
+        let game_input_ready = input_ready && target_still_focused;
+        state.set_game_input_captured(!game_input_ready);
+        crate::platform::platform_input::set_input_blocked(!game_input_ready);
         *options.universal_state.write() = last_universal.clone();
 
         let maintenance_started = Instant::now();
@@ -296,7 +315,7 @@ pub(crate) fn run(
             active,
             active_game: &mut active_game,
             settings: settings.as_ref(),
-            target_focused,
+            surface_focused: presentation_focused,
             now,
             last_players: &mut last_players,
             last_render: &mut last_render,
@@ -311,7 +330,7 @@ pub(crate) fn run(
         sync_overlay_visibility(
             overlay.as_ref(),
             &state,
-            target_focused && game_active,
+            presentation_focused && game_active,
             renderer.as_ref().is_some_and(PresentationWorker::is_ready),
             &mut overlay_visible,
         );
@@ -326,9 +345,9 @@ pub(crate) fn run(
             cadence,
             game_active,
             urgent: false,
-            target_focused,
+            target_focused: target_still_focused,
             menu_focused,
-            input_ready,
+            input_ready: game_input_ready,
             now,
             last_player_mods: &mut last_player_mods,
             last_player_mods_update: &mut last_player_mods_update,
@@ -361,7 +380,7 @@ pub(crate) fn run(
             continue;
         }
         record_maintenance(&runtime_metrics, maintenance_started);
-        if now.duration_since(last_performance_emit) >= __LIVE_METRIC_INTERVAL {
+        if now.duration_since(last_performance_emit) >= __live_metric_interval {
             last_performance_emit = now;
             publish_runtime_performance(
                 &app,

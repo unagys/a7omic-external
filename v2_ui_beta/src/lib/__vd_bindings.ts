@@ -18,6 +18,8 @@ export const __vd_action_labels = {
   gate: "Open Exit Gate",
   carry: "Carry Survivor",
   hook: "Hook Survivor",
+  kick: "Kick Generator",
+  break_pallet: "Break Pallet",
   wiggle: "Wiggle",
   lunge: "Lunge",
 
@@ -38,6 +40,8 @@ export const __vd_binding_defaults: vd_bindings = {
   gate: { key: 0, mode: "prompt", hold_ms: 500 },
   carry: { key: 0, mode: "prompt", hold_ms: 500 },
   hook: { key: 0, mode: "prompt", hold_ms: 500 },
+  kick: { key: 0, mode: "prompt", hold_ms: 500 },
+  break_pallet: { key: 0, mode: "prompt", hold_ms: 500 },
   wiggle: { key: 0, mode: "prompt", hold_ms: 500 },
   lunge: { key: 0, mode: "prompt", hold_ms: 500 },
 

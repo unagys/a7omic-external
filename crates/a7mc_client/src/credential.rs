@@ -13,10 +13,10 @@ use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKno
 use windows::core::PCWSTR;
 use zeroize::Zeroizing;
 
-const __ENTROPY: &[u8] = b"A7MC.RememberedLicense.v1";
-const __MAGIC: &[u8] = b"A7MC_LOGIN_V1\0";
-const __MAX_LICENSE_BYTES: usize = 4 * 1024;
-const __MAX_FILE_BYTES: usize = 64 * 1024;
+const __entropy: &[u8] = b"A7MC.RememberedLicense.v1";
+const __magic: &[u8] = b"A7MC_LOGIN_V1\0";
+const __max_license_bytes: usize = 4 * 1024;
+const __max_file_bytes: usize = 64 * 1024;
 
 pub trait CredentialStore {
     fn load(&self) -> Result<Option<Zeroizing<String>>, CredentialError>;
@@ -64,21 +64,21 @@ impl CredentialStore for DpapiCredentialStore {
         };
         reject_open_file_links(&file)?;
         let metadata = file.metadata().map_err(|_| CredentialError::Read)?;
-        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > __MAX_FILE_BYTES as u64 {
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > __max_file_bytes as u64 {
             return Err(CredentialError::Invalid);
         }
         let mut encrypted = Zeroizing::new(Vec::with_capacity(metadata.len() as usize));
-        file.take((__MAX_FILE_BYTES + 1) as u64)
+        file.take((__max_file_bytes + 1) as u64)
             .read_to_end(&mut encrypted)
             .map_err(|_| CredentialError::Read)?;
-        if encrypted.len() <= __MAGIC.len()
-            || encrypted.len() > __MAX_FILE_BYTES
-            || !encrypted.starts_with(__MAGIC)
+        if encrypted.len() <= __magic.len()
+            || encrypted.len() > __max_file_bytes
+            || !encrypted.starts_with(__magic)
         {
             return Err(CredentialError::Invalid);
         }
-        let plain = unprotect(&encrypted[__MAGIC.len()..])?;
-        if plain.is_empty() || plain.len() > __MAX_LICENSE_BYTES {
+        let plain = unprotect(&encrypted[__magic.len()..])?;
+        if plain.is_empty() || plain.len() > __max_license_bytes {
             return Err(CredentialError::Invalid);
         }
         let license = std::str::from_utf8(&plain)
@@ -91,8 +91,8 @@ impl CredentialStore for DpapiCredentialStore {
     fn save(&self, license: &str) -> Result<(), CredentialError> {
         validate_license(license)?;
         let encrypted = protect(license.as_bytes())?;
-        let mut document = Zeroizing::new(Vec::with_capacity(__MAGIC.len() + encrypted.len()));
-        document.extend_from_slice(__MAGIC);
+        let mut document = Zeroizing::new(Vec::with_capacity(__magic.len() + encrypted.len()));
+        document.extend_from_slice(__magic);
         document.extend_from_slice(&encrypted);
         let parent = self.path.parent().ok_or(CredentialError::Path)?;
         create_directories_checked(parent)?;
@@ -203,7 +203,7 @@ impl Drop for LocalBlob {
 
 fn protect(plain: &[u8]) -> Result<Zeroizing<Vec<u8>>, CredentialError> {
     let input = input_blob(plain)?;
-    let entropy = input_blob(__ENTROPY)?;
+    let entropy = input_blob(__entropy)?;
     let mut output = CRYPT_INTEGER_BLOB::default();
     unsafe {
         CryptProtectData(
@@ -222,7 +222,7 @@ fn protect(plain: &[u8]) -> Result<Zeroizing<Vec<u8>>, CredentialError> {
 
 fn unprotect(encrypted: &[u8]) -> Result<Zeroizing<Vec<u8>>, CredentialError> {
     let input = input_blob(encrypted)?;
-    let entropy = input_blob(__ENTROPY)?;
+    let entropy = input_blob(__entropy)?;
     let mut output = CRYPT_INTEGER_BLOB::default();
     unsafe {
         CryptUnprotectData(
@@ -534,7 +534,7 @@ mod tests {
         store.save(license).unwrap();
 
         let encrypted = fs::read(store.path()).unwrap();
-        assert!(encrypted.starts_with(__MAGIC));
+        assert!(encrypted.starts_with(__magic));
         assert!(
             !encrypted
                 .windows(license.len())

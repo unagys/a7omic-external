@@ -36,6 +36,7 @@ pub enum ExactMeshStyle {
     #[default]
     OccludedFill,
     Silhouette,
+    Outline,
     SilhouetteGlow,
 }
 
@@ -44,6 +45,12 @@ pub struct DepthMesh {
     pub vertices: Arc<[Vec3]>,
     pub indices: Arc<[u32]>,
     pub model: Mat4,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct WorldGeometry {
+    pub meshes: Arc<[DepthMesh]>,
+    pub observed_at: std::time::Instant,
 }
 
 #[derive(Clone, Debug)]

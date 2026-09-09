@@ -74,7 +74,7 @@ pub(crate) fn update_focus_gate(
         *focus_lost_at = None;
     } else if *armed {
         let lost_at = focus_lost_at.get_or_insert(now);
-        if now.duration_since(*lost_at) >= __FOCUS_GRACE {
+        if now.duration_since(*lost_at) >= __focus_grace {
             *armed = false;
             *focus_lost_at = None;
         }
@@ -133,7 +133,9 @@ pub(crate) fn sync_menu_visibility(
 
 pub(crate) fn restore_game_focus(target: HWND) {
     unsafe {
-        let _ = ShowWindow(target, SW_RESTORE);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
         let _ = SetForegroundWindow(target);
     }
 }
@@ -320,27 +322,47 @@ mod tests {
         let mut settings = AppSettings::default();
         let keybinds = &mut settings.application.preferences.keybinds;
         keybinds.menu_keybind = 45;
-        keybinds.panic_keybind = 45;
+        keybinds.panic_keybind = 46;
         let mut hotkeys = HotkeyState::default();
+        let mut keys = Vec::new();
 
-        let first = hotkeys.sample_with(&settings, |_| {
-            polls += 1;
-            true
+        let first = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            false
         });
-        assert_eq!(polls, 1);
+        assert_eq!(keys, vec![46]);
         assert!(!first.menu_pressed);
         assert!(!first.panic_pressed);
 
-        hotkeys.sample_with(&settings, |_| {
+        let pressed = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            key == 46
+        });
+
+        assert_eq!(keys, vec![46, 46]);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn v2_owned_menu_still_samples_a_matching_panic_key() {
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 45;
+        let mut hotkeys = HotkeyState::default();
+        let mut polls = 0;
+
+        hotkeys.sample_with(&settings, false, |_| {
             polls += 1;
             false
         });
-        let pressed = hotkeys.sample_with(&settings, |_| {
+        let pressed = hotkeys.sample_with(&settings, false, |_| {
             polls += 1;
             true
         });
 
-        assert_eq!(polls, 3);
+        assert_eq!(polls, 2);
         assert!(!pressed.menu_pressed);
         assert!(pressed.panic_pressed);
     }

@@ -21,10 +21,10 @@ use transaction::{
     reserve_notice,
 };
 
-const __NOTIFICATION_TEST_ADDRESS: &str = "127.0.0.1:47631";
-const __NOTIFICATION_WIDTH: f64 = 275.0;
-const __NOTIFICATION_HEIGHT: f64 = 62.0;
-const __NOTIFICATION_MAX_HEIGHT: f64 = 240.0;
+const __notification_test_address: &str = "127.0.0.1:47631";
+const __notification_width: f64 = 275.0;
+const __notification_height: f64 = 62.0;
+const __notification_max_height: f64 = 240.0;
 
 pub(crate) use crate::services::notification::GameNotificationKind as NotificationKind;
 
@@ -72,52 +72,9 @@ pub(crate) fn show_notice(
     Ok(submit_notice(app, notice, None))
 }
 
-pub(crate) fn submit_game_notice(
-    app: &tauri::AppHandle,
-    request: GameNotificationRequest,
-) -> NotificationReceiptDto {
-    let source = NotificationSource {
-        key: request.source_key,
-        sequence: request.source_sequence,
-        observed_at_ms: request.observed_at_ms,
-    };
-    let enabled = app
-        .state::<SharedState>()
-        .read(|current| current.settings.application.notifications.enabled);
-    if !enabled {
-        let receipt = receipt(
-            None,
-            NotificationReceiptStatus::Unavailable,
-            Some(NotificationReceiptReason::Disabled),
-            Some(source),
-            false,
-            false,
-        );
-        publish_if_idle(app, receipt.clone());
-        return receipt;
-    }
-    let notice = TestNotificationDto {
-        title: request.title.to_string(),
-        description: request.description.to_string(),
-        kind: request.kind,
-    };
-    let Some(notice) = serde_json::to_vec(&notice)
-        .ok()
-        .and_then(|payload| parse_test_notification(&payload))
-    else {
-        let receipt = receipt(
-            None,
-            NotificationReceiptStatus::Error,
-            Some(NotificationReceiptReason::InvalidPayload),
-            Some(source),
-            false,
-            false,
-        );
-        publish_if_idle(app, receipt.clone());
-        return receipt;
-    };
-    submit_notice(app, notice, Some(source))
-}
+#[path = "__notification_game.rs"]
+mod game;
+pub(crate) use game::submit_game_notice;
 
 fn submit_notice(
     app: &tauri::AppHandle,
@@ -150,6 +107,16 @@ fn submit_notice(
         description: &notice.description,
         kind: notice.kind,
     };
+    render_notice(app, &window, payload, receipt)
+}
+
+fn render_notice(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    payload: RenderedNotificationDto<'_>,
+    receipt: NotificationReceiptDto,
+) -> NotificationReceiptDto {
+    let notification_id = payload.notification_id;
     let Ok(payload) = serde_json::to_string(&payload) else {
         return fail_render(app, notification_id);
     };
@@ -169,7 +136,7 @@ pub(crate) fn start_notification_test_server(app: tauri::AppHandle, queue: Notif
     let _ = thread::Builder::new()
         .name("a7mc-notifications".to_string())
         .spawn(move || {
-            let Ok(listener) = TcpListener::bind(__NOTIFICATION_TEST_ADDRESS) else {
+            let Ok(listener) = TcpListener::bind(__notification_test_address) else {
                 return;
             };
             for stream in listener.incoming() {
@@ -197,7 +164,7 @@ pub(crate) fn start_notification_test_server(app: tauri::AppHandle, queue: Notif
 }
 
 fn show_window(window: &tauri::WebviewWindow) -> Result<(bool, bool), String> {
-    resize_window(window, __NOTIFICATION_HEIGHT)?;
+    resize_window(window, __notification_height)?;
     window
         .set_always_on_top(true)
         .map_err(|error| format!("notification topmost setup failed: {error}"))?;
@@ -239,9 +206,9 @@ fn resize_window(window: &tauri::WebviewWindow, height: f64) -> Result<(), Strin
     if !height.is_finite() {
         return Err("notification height must be finite".to_string());
     }
-    let height = height.clamp(__NOTIFICATION_HEIGHT, __NOTIFICATION_MAX_HEIGHT);
+    let height = height.clamp(__notification_height, __notification_max_height);
     window
-        .set_size(tauri::LogicalSize::new(__NOTIFICATION_WIDTH, height))
+        .set_size(tauri::LogicalSize::new(__notification_width, height))
         .map_err(|error| format!("notification resize failed: {error}"))
 }
 

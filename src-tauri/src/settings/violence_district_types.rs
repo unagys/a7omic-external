@@ -8,14 +8,27 @@ pub enum ViolenceDistrictBoxMode {
     Corner,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictEspPreset {
+    Minimal,
+    Contextual,
+    Focus,
+    #[default]
+    Detailed,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictVisualSettings {
     pub esp: bool,
+    pub esp_preset: ViolenceDistrictEspPreset,
     pub survivor_esp: bool,
     pub survivor_avatar: bool,
     pub survivor_display_name: bool,
     pub killer_esp: bool,
+    pub silent_target_esp: bool,
+    pub silent_target_color: String,
     pub killer_avatar: bool,
     pub killer_display_name: bool,
     pub facing_direction: bool,
@@ -29,9 +42,13 @@ pub struct ViolenceDistrictVisualSettings {
     pub tracer: bool,
     pub role: bool,
     pub downed_indicator: bool,
+    pub equipped_item: bool,
+    pub item_readiness: bool,
     pub player_max_distance: f32,
     pub distance_culling: f32,
     pub fade_by_distance: bool,
+    pub character_wallcheck: bool,
+    pub fade_during_interactions: bool,
     pub survivor_color: String,
     pub downed_survivor_color: String,
     pub killer_color: String,
@@ -63,10 +80,13 @@ impl Default for ViolenceDistrictVisualSettings {
     fn default() -> Self {
         Self {
             esp: false,
+            esp_preset: ViolenceDistrictEspPreset::Detailed,
             survivor_esp: true,
             survivor_avatar: true,
             survivor_display_name: true,
             killer_esp: true,
+            silent_target_esp: true,
+            silent_target_color: "#89CFFF".to_string(),
             killer_avatar: true,
             killer_display_name: true,
             facing_direction: true,
@@ -80,9 +100,13 @@ impl Default for ViolenceDistrictVisualSettings {
             tracer: false,
             role: false,
             downed_indicator: false,
+            equipped_item: false,
+            item_readiness: false,
             player_max_distance: 1_000.0,
             distance_culling: 1_500.0,
             fade_by_distance: false,
+            character_wallcheck: false,
+            fade_during_interactions: true,
             survivor_color: "#55E6EA".to_string(),
             downed_survivor_color: "#E5AC55".to_string(),
             killer_color: "#E66B61".to_string(),
@@ -125,7 +149,6 @@ pub struct ViolenceDistrictAlertSettings {
 
 impl Default for ViolenceDistrictAlertSettings {
     fn default() -> Self {
-
         Self {
             exit_gates_powered: false,
             killer_nearby: false,
@@ -134,7 +157,6 @@ impl Default for ViolenceDistrictAlertSettings {
             generator_completed: false,
             survivor_downed: false,
         }
-
     }
 }
 
@@ -167,7 +189,11 @@ where
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictPlayerSettings {
+    pub auto_crouch: bool,
+    pub crouch_distance: f32,
+    pub crouch_key: u16,
     pub auto_sprint: bool,
+    pub sprint_key: u16,
     pub walk_speed: bool,
     pub speed: f32,
     pub jump_mode: ViolenceDistrictJumpMode,
@@ -187,7 +213,11 @@ pub struct ViolenceDistrictPlayerSettings {
 impl Default for ViolenceDistrictPlayerSettings {
     fn default() -> Self {
         Self {
+            auto_crouch: false,
+            crouch_distance: 12.0,
+            crouch_key: 0x43,
             auto_sprint: false,
+            sprint_key: 0xA0,
             walk_speed: false,
             speed: 32.0,
             jump_mode: ViolenceDistrictJumpMode::Disabled,
@@ -225,10 +255,14 @@ pub enum ViolenceDistrictTargetMode {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictCombatSettings {
+    pub flashlight_assist: bool,
+    pub flashlight_key: u16,
     pub lunge_assist: bool,
     pub lunge_distance: f32,
     pub auto_carry: bool,
     pub auto_hook: bool,
+    pub auto_kick: bool,
+    pub auto_break: bool,
     pub auto_attack: bool,
     pub attack_range: f32,
     pub attack_range_indicator: bool,
@@ -252,10 +286,14 @@ pub struct ViolenceDistrictCombatSettings {
 impl Default for ViolenceDistrictCombatSettings {
     fn default() -> Self {
         Self {
+            flashlight_assist: false,
+            flashlight_key: 0x02,
             lunge_assist: false,
             lunge_distance: 18.0,
             auto_carry: false,
             auto_hook: false,
+            auto_kick: false,
+            auto_break: false,
             auto_attack: false,
             attack_range: 12.0,
             attack_range_indicator: false,
@@ -268,7 +306,7 @@ impl Default for ViolenceDistrictCombatSettings {
             prediction: true,
             prediction_strength: 65.0,
             parry_cooldown_ms: 650,
-            parry_key: 0x02,
+            parry_key: 0,
             target_mode: ViolenceDistrictTargetMode::Nearest,
             target_max_distance: 150.0,
             target_fov: 120.0,
@@ -278,6 +316,14 @@ impl Default for ViolenceDistrictCombatSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillCheckMode {
+    Perfect,
+    Legit,
+    Randomize,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictWorldSettings {
@@ -285,6 +331,7 @@ pub struct ViolenceDistrictWorldSettings {
     pub auto_skill_check: bool,
     pub skill_check_delay_ms: u16,
     pub perfect_skill_check: bool,
+    pub skill_check_mode: Option<SkillCheckMode>,
     pub generator_range: f32,
     pub auto_self_heal: bool,
     pub auto_heal_teammates: bool,
@@ -308,6 +355,7 @@ impl Default for ViolenceDistrictWorldSettings {
             auto_skill_check: false,
             skill_check_delay_ms: 40,
             perfect_skill_check: false,
+            skill_check_mode: None,
             generator_range: 12.0,
             auto_self_heal: false,
             auto_heal_teammates: false,
@@ -326,17 +374,161 @@ impl Default for ViolenceDistrictWorldSettings {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictAimMode {
+    #[default]
+    Off,
+    Assist,
+    Aimbot,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictAimStyle {
+    #[default]
+    Legit,
+    Blatant,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolenceDistrictAimActivation {
+    #[default]
+    WeaponAim,
+    WeaponAimKeybind,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ViolenceDistrictAimSettings {
+    pub mode: ViolenceDistrictAimMode,
+    pub style: ViolenceDistrictAimStyle,
+    pub activation: ViolenceDistrictAimActivation,
+    pub keybind: u16,
+    pub show_prediction: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ViolenceDistrictExternalSettings {
+    pub round_status: bool,
+    pub scp_esp: bool,
+    pub ability_hazard_esp: bool,
+    pub chase_assist: bool,
+    pub cure_predictor: bool,
+    pub hidden_assist: bool,
+    pub hidden_key: u16,
+    pub stalker_assist: bool,
+    pub stalker_key: u16,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ViolenceDistrictSettings {
+    pub mouse_free: BoundFeatureSettings,
+    pub aim: ViolenceDistrictAimSettings,
+    #[serde(default = "default_silent")]
+    pub silent_aim: UniversalSilentSettings,
     pub bindings: ViolenceDistrictBindings,
     pub alerts: ViolenceDistrictAlertSettings,
     pub combat: ViolenceDistrictCombatSettings,
+    pub external: ViolenceDistrictExternalSettings,
     pub player: ViolenceDistrictPlayerSettings,
     pub visuals: ViolenceDistrictVisualSettings,
     pub world: ViolenceDistrictWorldSettings,
 }
 
+impl Default for ViolenceDistrictSettings {
+    fn default() -> Self {
+        Self {
+            mouse_free: Default::default(),
+            aim: Default::default(),
+            silent_aim: default_silent(),
+            bindings: Default::default(),
+            alerts: Default::default(),
+            combat: Default::default(),
+            external: Default::default(),
+            player: Default::default(),
+            visuals: Default::default(),
+            world: Default::default(),
+        }
+    }
+}
+
+pub(crate) fn default_silent() -> UniversalSilentSettings {
+    let mut settings = UniversalSilentSettings::default();
+    settings.binding.keybind = 0;
+    settings.binding.mode = FeatureMode::Toggle;
+    settings.targeting.air_part_enabled = false;
+    settings.targeting.render_bots = false;
+    settings.targeting.fov.circle_visible = false;
+    settings
+}
+
 #[path = "__vd_patches.rs"]
 mod patches;
 pub use patches::*;
+
+#[cfg(test)]
+mod external_settings_tests {
+    use super::*;
+
+    #[test]
+    fn verified_external_features_are_default_off() {
+        let value = ViolenceDistrictSettings::default().external;
+
+        assert!(!value.chase_assist);
+        assert!(!value.stalker_assist);
+        assert!(!value.cure_predictor);
+        assert!(!value.hidden_assist);
+        assert!(!value.ability_hazard_esp);
+        assert_eq!(value.stalker_key, 0);
+        assert_eq!(value.hidden_key, 0);
+    }
+
+    #[test]
+    fn old_configs_receive_safe_external_defaults() {
+        let value: ViolenceDistrictSettings = serde_json::from_str("{}").expect("settings");
+
+        assert_eq!(value.external, ViolenceDistrictExternalSettings::default());
+    }
+
+    #[test]
+    fn external_patch_updates_only_the_requested_profile_fields() {
+        let mut value = ViolenceDistrictSettings::default();
+        let patch: ViolenceDistrictPatch = serde_json::from_value(serde_json::json!({
+            "external": {
+                "chase_assist": true,
+                "hidden_assist": true,
+                "hidden_key": 72
+            }
+        }))
+        .expect("patch");
+
+        value.apply(patch).expect("apply patch");
+
+        assert!(value.external.chase_assist);
+        assert!(value.external.hidden_assist);
+        assert_eq!(value.external.hidden_key, 72);
+        assert!(!value.external.stalker_assist);
+        assert_eq!(value.external.stalker_key, 0);
+    }
+
+    #[test]
+    fn external_request_keys_fail_closed_on_invalid_virtual_keys() {
+        let mut value = ViolenceDistrictSettings::default();
+        let patch: ViolenceDistrictPatch = serde_json::from_value(serde_json::json!({
+            "external": {
+                "stalker_key": 7
+            }
+        }))
+        .expect("patch");
+
+        assert_eq!(
+            value.apply(patch),
+            Err("Violence District Stalker request key must be a valid virtual key".to_string())
+        );
+        assert_eq!(value.external, ViolenceDistrictExternalSettings::default());
+    }
+}

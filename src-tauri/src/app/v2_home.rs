@@ -93,7 +93,7 @@ pub(crate) fn get_v2_boot_state(state: tauri::State<'_, SharedState>) -> V2BootS
 
     V2BootStateDto {
         roblox_running: detected.is_some(),
-        roblox_version: detected.unwrap_or_else(|| crate::offsets::CLIENT_VERSION.to_string()),
+        roblox_version: detected.unwrap_or_else(|| crate::offsets::__client_version.to_string()),
     }
 }
 

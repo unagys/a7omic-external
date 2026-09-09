@@ -1,3 +1,5 @@
+import { __radar_defaults, type vd_radar_settings } from "./__vd_radar";
+
 export type feature_mode = "hold" | "toggle";
 export type aim_part = "closest_part" | "head" | "humanoid_root_part" | "left_foot" | "left_hand" | "left_lower_arm" | "left_lower_leg" | "left_upper_arm" | "left_upper_leg" | "lower_torso" | "random" | "right_foot" | "right_hand" | "right_lower_arm" | "right_lower_leg" | "right_upper_arm" | "right_upper_leg" | "upper_torso";
 
@@ -522,6 +524,7 @@ export type universal_settings = {
   aimbot: universal_aimbot_settings;
   combat_v2: universal_combat_v2_settings;
   esp: universal_esp_settings;
+  radar: vd_radar_settings;
   fastflags: universal_fastflag_settings;
   player_mods: universal_player_mods_settings;
   silent_aim: universal_silent_settings;
@@ -557,6 +560,7 @@ export type freecam_teleport = {
 };
 
 export type universal_state = {
+  mouse_free?: { released: boolean; visible: boolean; camera_blocked: boolean; error: string | null };
 
   active: boolean;
   combat_v2_capabilities: combat_capabilities;
@@ -572,6 +576,17 @@ export type universal_state = {
   updated_at_ms?: number;
   silent_aim_restore_error: string | null;
   silent_aim_status: string;
+  spear_passive?: boolean | null;
+  district_aim?: {
+
+    weapon: string | null;
+    status: string;
+    reason: string | null;
+    target_player_address: number | null;
+    target_generation: number | null;
+    prediction_at_ms: number | null;
+
+  } | null;
   triggerbot_status: string;
   visibility_capability: "overflow" | "ready" | "scanning" | "stale" | "unsupported";
   wallcheck_supported: boolean;
@@ -866,6 +881,7 @@ export const __universal_defaults: universal_settings = {
     weapons: false,
 
   },
+  radar: __radar_defaults,
   fastflags: {
 
     continuously_set_fastflags: true,

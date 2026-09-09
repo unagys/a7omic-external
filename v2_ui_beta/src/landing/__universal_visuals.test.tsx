@@ -40,7 +40,7 @@ vi.mock("./__esp_preview", async () => {
 
   return {
 
-    __UniversalPreview: () => {
+    __EspPreview: () => {
 
       useEffect(() => {
 
@@ -125,7 +125,7 @@ describe("Universal Visuals state wiring", () => {
     render_visuals();
     await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" }).getAttribute("aria-checked")).toBe("true"));
 
-    expect(screen.getByRole("switch", { name: "ESP wall check" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "ESP occluded fill" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("switch", { name: "Player box" }));
 
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
@@ -234,12 +234,14 @@ describe("Universal Visuals state wiring", () => {
     expect(__labels).toEqual([
 
       "General",
+      "Map Radar",
       "Elements",
       "Appearance",
 
     ]);
     expect(screen.queryByRole("button", { name: "ESP style" })).toBeNull();
-    expect(screen.getByRole("switch", { name: "ESP wall check" })).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "Universal Map Radar" })).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "ESP occluded fill" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Player name" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Player health" })).not.toBeNull();
     expect(screen.getByLabelText("Local 3D avatar preview")).not.toBeNull();

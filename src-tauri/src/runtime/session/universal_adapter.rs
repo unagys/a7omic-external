@@ -26,10 +26,21 @@ impl EngineSession {
         self.universal.session_tools.macro_busy()
     }
 
-    pub(crate) fn stop_session_tools(&mut self) -> Result<(), String> {
+    pub(crate) fn stop_macros(&mut self) -> Result<(), String> {
         self.universal
             .session_tools
             .stop_all(&mut self.universal.input)
+    }
+
+    pub(crate) fn stop_session_tools(&mut self) -> Result<(), String> {
+        let tools = self.stop_macros();
+        let cursor = self.mouse_free.stop();
+        let errors: Vec<_> = tools.err().into_iter().chain(cursor.err()).collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -50,10 +61,41 @@ impl EngineSession {
         now: Instant,
     ) -> Result<UniversalStateDto, String> {
         let players = self.services.players.snapshot();
+        let district_local = activity
+            .district_silent
+            .then(|| self.services.players.local_snapshot())
+            .flatten();
+        let sampled_at_ms = crate::shared::time::unix_ms();
+        if self.universal.district_aim.configure(
+            activity.district_aim.unwrap_or_default(),
+            district_local.clone(),
+        ) {
+            self.universal.dispatcher_v2.clear_pointer();
+        }
+        let district_input_error = activity
+            .district_silent
+            .then(|| {
+                crate::games::violence_district::__silent::input_error(
+                    district_local.as_deref(),
+                    sampled_at_ms,
+                )
+            })
+            .flatten();
         let world_generation = match players.status {
             PlayerRosterStatus::Ready | PlayerRosterStatus::Empty => players.sequence,
             _ => 0,
         };
+        self.universal.district_silent.set_source(
+            self.process_session.addresses.data_model,
+            self.process_session.addresses.network_client,
+            self.process_session.addresses.players,
+            self.process_session.addresses.workspace,
+        );
+        self.universal.district_aim.set_source(
+            self.process_session.addresses.data_model,
+            self.process_session.addresses.players,
+            self.process_session.addresses.workspace,
+        );
         let result = update_runtime(
             &mut self.universal,
             &self.process_session.process,
@@ -68,7 +110,7 @@ impl EngineSession {
             settings,
             settings_revision,
             activity,
-            input_allowed,
+            input_allowed && district_input_error.is_none(),
             authenticated,
             focused,
             menu_open,
@@ -82,7 +124,14 @@ impl EngineSession {
             now,
         );
         match result {
-            Ok(state) => Ok(state),
+            Ok(mut state) => {
+                state.input_block_reason = district_input_error.map(str::to_owned);
+                state.spear_passive = crate::games::violence_district::__silent::passive(
+                    district_local.as_deref(),
+                    sampled_at_ms,
+                );
+                Ok(state)
+            }
             Err(error) => match self.clear_universal_input(true) {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(format!("{error}; input cleanup: {cleanup}")),
@@ -91,6 +140,7 @@ impl EngineSession {
     }
 
     pub fn clear_universal_input(&mut self, cancel_macro: bool) -> Result<(), String> {
+        let cursor = self.mouse_free.stop();
         let players = self.services.players.snapshot();
         let v2 = self
             .universal
@@ -107,6 +157,7 @@ impl EngineSession {
         }
         errors.extend(legacy.err());
         errors.extend(release.err());
+        errors.extend(cursor.err());
         if !errors.is_empty() {
             return Err(errors.join("; "));
         }
@@ -115,6 +166,7 @@ impl EngineSession {
     }
 
     pub(crate) fn quiesce_universal_input(&mut self) -> Result<(), String> {
+        let cursor = self.mouse_free.stop();
         let players = self.services.players.snapshot();
         let v2 = self
             .universal
@@ -133,6 +185,7 @@ impl EngineSession {
         errors.extend(legacy.err());
         errors.extend(input.err());
         errors.extend(camera.err());
+        errors.extend(cursor.err());
         if errors.is_empty() {
             Ok(())
         } else {
@@ -145,9 +198,7 @@ impl EngineSession {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-
         self.build_universal_frame_scoped(settings, bounds, true)
-
     }
 
     pub fn build_universal_frame_scoped(

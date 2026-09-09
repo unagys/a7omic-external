@@ -1,8 +1,276 @@
 use std::sync::Arc;
 
-use super::{depth_cull_mode, WorldRenderer};
+use super::{WorldRenderer, depth_cull_mode};
 use crate::shared::frame::{DepthMesh, MeshVertex, WorldMeshBatch, WorldMeshInstance, WorldScene};
 use crate::shared::shared_math::{Mat4, Vec3};
+
+#[test]
+#[ignore = "manual world command timing; not a live cadence gate"]
+fn moving_world_timing() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut renderer = WorldRenderer::new(&device, format);
+        let color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("world command timing"),
+            size: wgpu::Extent3d {
+                width: 128,
+                height: 128,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = color.create_view(&Default::default());
+        let mut scene = WorldScene {
+            generation: 1,
+            view_projection: identity(),
+            depth_meshes: (0..80)
+                .map(|index| DepthMesh {
+                    vertices: Arc::from([
+                        point(-1.0, -1.0, 0.8),
+                        point(1.0, -1.0, 0.8),
+                        point(0.0, 1.0, 0.8),
+                    ]),
+                    indices: Arc::from([0, 1, 2]),
+                    model: translation(index as f32 * 0.01, 0.0, 0.0),
+                })
+                .collect::<Vec<_>>()
+                .into(),
+            batches: (0..32)
+                .map(|key| WorldMeshBatch {
+                    key,
+                    vertices: Arc::from([
+                        vertex(-0.5, -0.5, 0.5),
+                        vertex(0.5, -0.5, 0.5),
+                        vertex(0.0, 0.5, 0.5),
+                    ]),
+                    indices: Arc::from([0, 1, 2]),
+                    instances: Arc::from(
+                        [WorldMeshInstance {
+                            model: identity(),
+                            fill_color: [80, 220, 240, 40],
+                            outline_color: [80, 220, 240, 255],
+                        }; 8],
+                    ),
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        };
+        let mut samples = Vec::new();
+        for frame in 0..160 {
+            scene.generation += 1;
+            scene.view_projection = translation(frame as f32 * 0.001, 0.0, 0.0);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let started = std::time::Instant::now();
+            assert!(renderer.render(
+                &device,
+                &queue,
+                &mut encoder,
+                &view,
+                &scene,
+                128,
+                128,
+                false
+            ));
+            let commands = encoder.finish();
+            if frame >= 32 {
+                samples.push(started.elapsed().as_micros());
+            }
+            queue.submit([commands]);
+            device.poll(wgpu::PollType::wait()).unwrap();
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "world CPU: p50={}us p95={}us, 80 depth chunks, 32 batches",
+            samples[64], samples[121]
+        );
+    });
+}
+
+#[test]
+fn world_batch_reuses_instances_and_tracks_replaced_indices() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .unwrap();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .unwrap();
+        let mut renderer = WorldRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut batch = WorldMeshBatch {
+            key: 1,
+            vertices: Arc::from([
+                vertex(0.0, 0.0, 0.5),
+                vertex(1.0, 0.0, 0.5),
+                vertex(0.0, 1.0, 0.5),
+            ]),
+            indices: Arc::from([0, 1, 2]),
+            instances: Arc::from([WorldMeshInstance {
+                model: identity(),
+                fill_color: [255; 4],
+                outline_color: [255; 4],
+            }]),
+        };
+        let mut scene = WorldScene {
+            generation: 1,
+            view_projection: identity(),
+            depth_meshes: Arc::from([]),
+            batches: Arc::from([batch.clone()]),
+        };
+        assert!(renderer.prepare(&device, &queue, &scene));
+        let storage = renderer.geometry[&1].instance_data.as_ptr();
+        renderer.prepare_bundles(&device);
+        batch.instances = Arc::from([WorldMeshInstance {
+            model: translation(0.2, 0.1, 0.0),
+            fill_color: [120, 30, 240, 100],
+            outline_color: [255; 4],
+        }]);
+        scene.batches = Arc::from([batch.clone()]);
+        scene.generation += 1;
+        assert!(renderer.prepare(&device, &queue, &scene));
+        assert_eq!(renderer.geometry[&1].instance_data.as_ptr(), storage);
+        assert!(
+            renderer.object_bundle.is_some(),
+            "pose and tint reuse recorded draws"
+        );
+        assert!(
+            renderer.geometry[&1].instance_data[0] == super::instance_data(&batch.instances[0])
+        );
+
+        batch.instances = Arc::from([batch.instances[0]; 4]);
+        scene.batches = Arc::from([batch.clone()]);
+        scene.generation += 1;
+        assert!(renderer.prepare(&device, &queue, &scene));
+        assert!(
+            renderer.object_bundle.is_none(),
+            "buffer growth invalidates bindings and counts"
+        );
+        renderer.prepare_bundles(&device);
+        batch.instances = Arc::from([batch.instances[0]; 2]);
+        scene.batches = Arc::from([batch.clone()]);
+        scene.generation += 1;
+        assert!(renderer.prepare(&device, &queue, &scene));
+        assert!(
+            renderer.object_bundle.is_none(),
+            "shrinking within capacity invalidates draw counts"
+        );
+        assert_eq!(renderer.draws, [(1, 2)]);
+        let mut second = batch.clone();
+        second.key = 2;
+        scene.batches = Arc::from([batch.clone(), second.clone()]);
+        scene.generation += 1;
+        assert!(renderer.prepare(&device, &queue, &scene));
+        renderer.prepare_bundles(&device);
+        scene.batches = Arc::from([second, batch.clone()]);
+        scene.generation += 1;
+        assert!(renderer.prepare(&device, &queue, &scene));
+        assert!(
+            renderer.object_bundle.is_none(),
+            "changed order must reach the next frame"
+        );
+        assert_eq!(renderer.draws, [(2, 2), (1, 2)]);
+        renderer.prepare_bundles(&device);
+        batch.indices = Arc::from([2, 1, 0]);
+        scene.generation += 1;
+        scene.batches = Arc::from([batch.clone()]);
+        assert!(renderer.prepare(&device, &queue, &scene));
+        assert!(Arc::ptr_eq(
+            &renderer.geometry[&1].source_indices,
+            &batch.indices
+        ));
+        assert!(renderer.object_bundle.is_none());
+        batch.indices = Arc::from([0, 1, 3]);
+        scene.generation += 1;
+        scene.batches = Arc::from([batch]);
+        assert!(!renderer.prepare(&device, &queue, &scene));
+        assert!(renderer.geometry.is_empty());
+    });
+}
+
+#[test]
+fn inactive_world_scene_releases_dynamic_cache_capacity_once() {
+    pollster::block_on(async {
+        let wgpu_instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = wgpu_instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .unwrap();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .unwrap();
+        let mut renderer = WorldRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let static_report = wgpu_instance.generate_report().unwrap().hub;
+        let instance = WorldMeshInstance {
+            model: identity(),
+            fill_color: [255; 4],
+            outline_color: [255; 4],
+        };
+        let scene = WorldScene {
+            generation: 1,
+            view_projection: identity(),
+            depth_meshes: Arc::from([DepthMesh {
+                vertices: Arc::from([
+                    point(0.0, 0.0, 0.5),
+                    point(0.5, 0.0, 0.5),
+                    point(0.0, 0.5, 0.5),
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                model: identity(),
+            }]),
+            batches: Arc::from([WorldMeshBatch {
+                key: 1,
+                vertices: Arc::from([
+                    vertex(0.0, 0.0, 0.5),
+                    vertex(1.0, 0.0, 0.5),
+                    vertex(0.0, 1.0, 0.5),
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                instances: Arc::from([instance; 32]),
+            }]),
+        };
+
+        assert!(renderer.prepare(&device, &queue, &scene));
+        renderer.prepare_depth(&device, &scene);
+        renderer.prepare_bundles(&device);
+        device.poll(wgpu::PollType::wait()).unwrap();
+        let active_report = wgpu_instance.generate_report().unwrap().hub;
+        assert!(
+            active_report.buffers.num_kept_from_user > static_report.buffers.num_kept_from_user
+        );
+        assert!(
+            active_report.render_bundles.num_kept_from_user
+                > static_report.render_bundles.num_kept_from_user
+        );
+        renderer.deactivate();
+        renderer.deactivate();
+        device.poll(wgpu::PollType::wait()).unwrap();
+        let released = wgpu_instance.generate_report().unwrap().hub;
+        assert_eq!(
+            released.buffers.num_kept_from_user,
+            static_report.buffers.num_kept_from_user
+        );
+        assert_eq!(
+            released.render_bundles.num_kept_from_user,
+            static_report.render_bundles.num_kept_from_user
+        );
+        assert!(renderer.geometry.is_empty() && renderer.geometry.capacity() == 0);
+        assert!(renderer.depth_uploads.is_empty() && renderer.depth_signatures.capacity() == 0);
+        assert!(renderer.depth_source.is_empty());
+        assert_eq!(renderer.draws.capacity(), 0);
+        assert_eq!(renderer.next_draws.capacity(), 0);
+    });
+}
 
 #[test]
 fn unchanged_world_depth_does_not_rescan_geometry_per_frame() {
@@ -29,14 +297,19 @@ fn unchanged_world_depth_does_not_rescan_geometry_per_frame() {
             batches: Arc::from([]),
         };
         renderer.prepare_depth(&device, &scene);
-        super::__DEPTH_VALIDATIONS.with(|count| count.set(0));
+        renderer.prepare_bundles(&device);
+        super::__depth_validations.with(|count| count.set(0));
         let started = std::time::Instant::now();
         for frame in 0..16 {
             scene.generation += 1;
             scene.view_projection = translation(frame as f32 * 0.01, 0.0, 0.0);
             renderer.prepare_depth(&device, &scene);
         }
-        let validations = super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get);
+        let validations = super::__depth_validations.with(std::cell::Cell::get);
+        assert!(
+            renderer.depth_bundle.is_some(),
+            "camera motion reuses depth commands"
+        );
 
         println!(
             "warm depth preparation: {:?}, full rescans: {validations}",
@@ -54,16 +327,18 @@ fn replacement_depth_indices_and_transforms_invalidate_the_cache() {
     pollster::block_on(async {
         let (device, mut renderer, mut scene) = depth_fixture().await;
         renderer.prepare_depth(&device, &scene);
+        renderer.prepare_bundles(&device);
         let original_indices = renderer.depth_signatures[0].index_source;
         let mut mesh = scene.depth_meshes[0].clone();
         mesh.indices = Arc::from([0, 2, 1]);
         mesh.model = translation(0.25, 0.5, 0.0);
         scene.depth_meshes = Arc::from([mesh]);
-        super::__DEPTH_VALIDATIONS.with(|count| count.set(0));
+        super::__depth_validations.with(|count| count.set(0));
 
         renderer.prepare_depth(&device, &scene);
 
-        assert_eq!(super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get), 1);
+        assert!(renderer.depth_bundle.is_none());
+        assert_eq!(super::__depth_validations.with(std::cell::Cell::get), 1);
         assert_ne!(renderer.depth_signatures[0].index_source, original_indices);
         assert_eq!(
             renderer.depth_signatures[0].model_bits,
@@ -73,7 +348,7 @@ fn replacement_depth_indices_and_transforms_invalidate_the_cache() {
 }
 
 #[test]
-fn world_depth_meshes_share_one_draw_upload() {
+fn world_depth_preserves_independent_chunk_uploads() {
     pollster::block_on(async {
         let (device, mut renderer, mut scene) = depth_fixture().await;
         let mut second = scene.depth_meshes[0].clone();
@@ -83,8 +358,15 @@ fn world_depth_meshes_share_one_draw_upload() {
         renderer.prepare_depth(&device, &scene);
 
         assert_eq!(renderer.depth_signatures.len(), 2);
-        assert_eq!(renderer.depth_uploads.len(), 1);
-        assert_eq!(renderer.depth_uploads[0].index_count, 6);
+        assert_eq!(renderer.depth_uploads.len(), 2);
+        assert_eq!(
+            renderer
+                .depth_uploads
+                .iter()
+                .map(|upload| upload.index_count)
+                .sum::<u32>(),
+            6
+        );
 
         let signatures = renderer.depth_signatures.clone();
         scene.depth_meshes =
@@ -92,6 +374,13 @@ fn world_depth_meshes_share_one_draw_upload() {
         renderer.prepare_depth(&device, &scene);
 
         assert_eq!(renderer.depth_signatures, signatures);
+        let mut changed = scene.depth_meshes[1].clone();
+        changed.model = translation(2.0, 0.0, 0.0);
+        scene.depth_meshes = Arc::from([scene.depth_meshes[0].clone(), changed]);
+        super::__depth_validations.with(|count| count.set(0));
+        renderer.prepare_depth(&device, &scene);
+        assert_eq!(super::__depth_validations.with(std::cell::Cell::get), 1);
+        assert_eq!(renderer.depth_uploads.len(), 2);
     });
 }
 
@@ -104,13 +393,13 @@ fn invalid_replacement_depth_removes_the_previous_upload() {
         let mut mesh = scene.depth_meshes[0].clone();
         mesh.indices = Arc::from([0, 1, 3]);
         scene.depth_meshes = Arc::from([mesh]);
-        super::__DEPTH_VALIDATIONS.with(|count| count.set(0));
+        super::__depth_validations.with(|count| count.set(0));
 
         renderer.prepare_depth(&device, &scene);
         renderer.prepare_depth(&device, &scene);
 
         assert!(renderer.depth_uploads.is_empty());
-        assert_eq!(super::__DEPTH_VALIDATIONS.with(std::cell::Cell::get), 1);
+        assert_eq!(super::__depth_validations.with(std::cell::Cell::get), 1);
     });
 }
 
@@ -566,6 +855,122 @@ fn overlapping_parts_have_one_outline_without_internal_seams() {
     });
 }
 
+#[test]
+fn visible_front_surface_blocks_fill_from_parts_behind_the_wall() {
+    pollster::block_on(async {
+        for separate_batches in [false, true] {
+            let surfaces = [0.6, 0.4].map(|depth| WorldMeshBatch {
+                key: u64::from(depth > 0.5) + 1,
+                vertices: Arc::from([
+                    vertex(-0.8, -0.8, depth),
+                    vertex(0.8, -0.8, depth),
+                    vertex(0.8, 0.8, depth),
+                    vertex(-0.8, 0.8, depth),
+                ]),
+                indices: Arc::from([0, 1, 2, 0, 2, 3]),
+                instances: Arc::from([WorldMeshInstance {
+                    model: identity(),
+                    fill_color: [32, 128, 255, 96],
+                    outline_color: [255; 4],
+                }]),
+            });
+            let batches = if separate_batches {
+                Vec::from(surfaces)
+            } else {
+                vec![WorldMeshBatch {
+                    key: 1,
+                    vertices: surfaces
+                        .iter()
+                        .flat_map(|mesh| mesh.vertices.iter().copied())
+                        .collect::<Vec<_>>()
+                        .into(),
+                    indices: Arc::from([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+                    instances: Arc::clone(&surfaces[0].instances),
+                }]
+            };
+            let scene = WorldScene {
+                generation: 1,
+                view_projection: identity(),
+                depth_meshes: Arc::from([DepthMesh {
+                    vertices: Arc::from([
+                        point(-1.0, -1.0, 0.5),
+                        point(1.0, -1.0, 0.5),
+                        point(1.0, 1.0, 0.5),
+                        point(-1.0, 1.0, 0.5),
+                    ]),
+                    indices: Arc::from([0, 1, 2, 0, 2, 3]),
+                    model: identity(),
+                }]),
+                batches: batches.into(),
+            };
+            let bytes = render_scene(&scene).await;
+            assert_eq!(
+                pixel(&bytes, 16, 16)[3],
+                0,
+                "the front surface is visible even when its back intersects a wall, separate_batches={separate_batches}"
+            );
+        }
+    });
+}
+
+#[test]
+fn walls_do_not_hide_world_outlines_with_or_without_fill() {
+    pollster::block_on(async {
+        for fill in [false, true] {
+            for wall in [false, true] {
+                let scene = WorldScene {
+                    generation: 1,
+                    view_projection: identity(),
+                    depth_meshes: if wall {
+                        Arc::from([DepthMesh {
+                            vertices: Arc::from([
+                                point(-1.0, -1.0, 0.5),
+                                point(1.0, -1.0, 0.5),
+                                point(1.0, 1.0, 0.5),
+                                point(-1.0, 1.0, 0.5),
+                            ]),
+                            indices: Arc::from([0, 1, 2, 0, 2, 3]),
+                            model: identity(),
+                        }])
+                    } else {
+                        Arc::from([])
+                    },
+                    batches: Arc::from([WorldMeshBatch {
+                        key: 1,
+                        vertices: Arc::from([
+                            vertex(-0.6, -0.6, 0.25),
+                            vertex(0.6, -0.6, 0.25),
+                            vertex(0.6, 0.6, 0.25),
+                            vertex(-0.6, 0.6, 0.25),
+                            vertex_with_normal(-0.6, -0.6, 0.2, [1.0, 0.0, 0.0]),
+                            vertex_with_normal(0.6, -0.6, 0.2, [1.0, 0.0, 0.0]),
+                            vertex_with_normal(0.6, 0.6, 0.2, [1.0, 0.0, 0.0]),
+                            vertex_with_normal(-0.6, 0.6, 0.2, [1.0, 0.0, 0.0]),
+                        ]),
+                        indices: Arc::from([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]),
+                        instances: Arc::from([WorldMeshInstance {
+                            model: identity(),
+                            fill_color: [32, 128, 255, if fill { 96 } else { 0 }],
+                            outline_color: [255; 4],
+                        }]),
+                    }]),
+                };
+                let bytes = render_scene(&scene).await;
+                assert_eq!(
+                    pixel(&bytes, 16, 16)[3],
+                    if wall && fill { 96 } else { 0 },
+                    "only hidden interiors may receive fill, wall={wall}, fill={fill}"
+                );
+                assert_eq!(
+                    pixel(&bytes, 26, 16),
+                    [255; 4],
+                    "the wall hid the exterior outline, wall={wall}, fill={fill}"
+                );
+            }
+        }
+    });
+}
+
 async fn render_scene(scene: &WorldScene) -> Vec<u8> {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = instance
@@ -603,37 +1008,52 @@ async fn render_scene(scene: &WorldScene) -> Vec<u8> {
         mapped_at_creation: false,
     });
     let view = color.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder = device.create_command_encoder(&Default::default());
-    assert!(renderer.render(&device, &queue, &mut encoder, &view, scene, 32, 32, false));
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: &color,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(256),
-                rows_per_image: Some(32),
+    let mut first_frame = None;
+    for frame in 0..4 {
+        if frame == 2 {
+            renderer.deactivate();
+            renderer.deactivate();
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, scene, 32, 32, false));
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &color,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
             },
-        },
-        size,
-    );
-    queue.submit([encoder.finish()]);
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    readback
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            sender.send(result).unwrap()
-        });
-    device.poll(wgpu::PollType::wait()).unwrap();
-    receiver.recv().unwrap().unwrap();
-    let bytes = readback.slice(..).get_mapped_range().to_vec();
-    readback.unmap();
-    bytes
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(32),
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                sender.send(result).unwrap()
+            });
+        device.poll(wgpu::PollType::wait()).unwrap();
+        receiver.recv().unwrap().unwrap();
+        let bytes = readback.slice(..).get_mapped_range().to_vec();
+        readback.unmap();
+        if let Some(first) = &first_frame {
+            assert_eq!(
+                &bytes, first,
+                "world outlines and visible cutouts must survive an unchanged camera on frame {frame}"
+            );
+        } else {
+            first_frame = Some(bytes);
+        }
+    }
+    first_frame.unwrap()
 }
 
 fn pixel(bytes: &[u8], x: usize, y: usize) -> [u8; 4] {

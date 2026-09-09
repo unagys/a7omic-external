@@ -1,16 +1,16 @@
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use zeroize::{Zeroize, Zeroizing};
 
-const __MAGIC: [u8; 2] = [0xae, 0x61];
-const __VERSION: u8 = 1;
-const __SBOX_SEED: [u8; 13] = [
+const __magic: [u8; 2] = [0xae, 0x61];
+const __version: u8 = 1;
+const __sbox_seed: [u8; 13] = [
     0x4c, 0x55, 0x41, 0x2d, 0x41, 0x45, 0x47, 0x31, 0x3a, 0x53, 0x42, 0x58, 0x2a,
 ];
-const __ALPHA: &[u8; 16] = b"01379EGIJOQTabkl";
-const __HEADER_BYTES: usize = 15;
-const __OVERHEAD_BYTES: usize = 17;
-const __MAX_PLAINTEXT: usize = 16 * 1024;
-const __MAX_WIRE: usize = 48 * 1024;
+const __alpha: &[u8; 16] = b"01379EGIJOQTabkl";
+const __header_bytes: usize = 15;
+const __overhead_bytes: usize = 17;
+const __max_plaintext: usize = 16 * 1024;
+const __max_wire: usize = 48 * 1024;
 
 pub fn encrypt(plaintext: &[u8], key: &str) -> Result<Vec<u8>, String> {
     let mut salt = [0u8; 8];
@@ -26,11 +26,11 @@ pub fn encrypt(plaintext: &[u8], key: &str) -> Result<Vec<u8>, String> {
 
 pub fn decrypt(wire: &[u8], key: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     validate_key(key.as_bytes())?;
-    if wire.len() > __MAX_WIRE || !wire.len().is_multiple_of(2) {
+    if wire.len() > __max_wire || !wire.len().is_multiple_of(2) {
         return Err("AK1 wire length is invalid".to_string());
     }
     let frame = wire_decode(wire)?;
-    if frame.len() < __OVERHEAD_BYTES || frame[..2] != __MAGIC || frame[2] != __VERSION {
+    if frame.len() < __overhead_bytes || frame[..2] != __magic || frame[2] != __version {
         return Err("AK1 frame header is invalid".to_string());
     }
     let length = u32::from_be_bytes(
@@ -38,15 +38,15 @@ pub fn decrypt(wire: &[u8], key: &str) -> Result<Zeroizing<Vec<u8>>, String> {
             .try_into()
             .map_err(|_| "AK1 frame length is invalid".to_string())?,
     ) as usize;
-    if length > __MAX_PLAINTEXT || frame.len() != length + __OVERHEAD_BYTES {
+    if length > __max_plaintext || frame.len() != length + __overhead_bytes {
         return Err("AK1 plaintext length is invalid".to_string());
     }
     let expected_checksum = u16::from_be_bytes(
-        frame[__HEADER_BYTES + length..]
+        frame[__header_bytes + length..]
             .try_into()
             .map_err(|_| "AK1 checksum length is invalid".to_string())?,
     );
-    if checksum(&frame[..__HEADER_BYTES + length]) != expected_checksum {
+    if checksum(&frame[..__header_bytes + length]) != expected_checksum {
         return Err("AK1 checksum verification failed".to_string());
     }
     let salt: [u8; 8] = frame[3..11]
@@ -54,7 +54,7 @@ pub fn decrypt(wire: &[u8], key: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         .map_err(|_| "AK1 salt length is invalid".to_string())?;
     let composite = composite_key(key.as_bytes(), salt)?;
     let mut state = key_schedule(&composite);
-    let mut plaintext = Zeroizing::new(frame[__HEADER_BYTES..__HEADER_BYTES + length].to_vec());
+    let mut plaintext = Zeroizing::new(frame[__header_bytes..__header_bytes + length].to_vec());
     xor_stream(&mut state, &mut plaintext);
     state.zeroize();
     Ok(plaintext)
@@ -62,20 +62,20 @@ pub fn decrypt(wire: &[u8], key: &str) -> Result<Zeroizing<Vec<u8>>, String> {
 
 fn encrypt_with_salt(plaintext: &[u8], key: &[u8], salt: [u8; 8]) -> Result<Vec<u8>, String> {
     validate_key(key)?;
-    if plaintext.len() > __MAX_PLAINTEXT {
+    if plaintext.len() > __max_plaintext {
         return Err("AK1 plaintext is too large".to_string());
     }
     let length = u32::try_from(plaintext.len())
         .map_err(|_| "AK1 plaintext length is invalid".to_string())?;
     let composite = composite_key(key, salt)?;
     let mut state = key_schedule(&composite);
-    let mut frame = Vec::with_capacity(plaintext.len() + __OVERHEAD_BYTES);
-    frame.extend_from_slice(&__MAGIC);
-    frame.push(__VERSION);
+    let mut frame = Vec::with_capacity(plaintext.len() + __overhead_bytes);
+    frame.extend_from_slice(&__magic);
+    frame.push(__version);
     frame.extend_from_slice(&salt);
     frame.extend_from_slice(&length.to_be_bytes());
     frame.extend_from_slice(plaintext);
-    xor_stream(&mut state, &mut frame[__HEADER_BYTES..]);
+    xor_stream(&mut state, &mut frame[__header_bytes..]);
     state.zeroize();
     frame.extend_from_slice(&checksum(&frame).to_be_bytes());
     wire_encode(&frame)
@@ -97,7 +97,7 @@ fn derive_sbox() -> [u8; 256] {
     for index in 0..256 {
         swap_index = swap_index
             .wrapping_add(sbox[index])
-            .wrapping_add(__SBOX_SEED[index % __SBOX_SEED.len()])
+            .wrapping_add(__sbox_seed[index % __sbox_seed.len()])
             .wrapping_add((index as u8).wrapping_mul(7));
         sbox.swap(index, swap_index as usize);
     }
@@ -170,20 +170,20 @@ fn wire_encode(frame: &[u8]) -> Result<Vec<u8>, String> {
         .len()
         .checked_mul(2)
         .ok_or_else(|| "AK1 wire length overflowed".to_string())?;
-    if wire_length > __MAX_WIRE {
+    if wire_length > __max_wire {
         return Err("AK1 wire is too large".to_string());
     }
     let mut output = Vec::with_capacity(wire_length);
     for byte in frame {
-        output.push(__ALPHA[(byte >> 4) as usize]);
-        output.push(__ALPHA[(byte & 0x0f) as usize]);
+        output.push(__alpha[(byte >> 4) as usize]);
+        output.push(__alpha[(byte & 0x0f) as usize]);
     }
     Ok(output)
 }
 
 fn wire_decode(wire: &[u8]) -> Result<Vec<u8>, String> {
     let mut reverse = [u8::MAX; 256];
-    for (index, byte) in __ALPHA.iter().enumerate() {
+    for (index, byte) in __alpha.iter().enumerate() {
         reverse[*byte as usize] = index as u8;
     }
     let mut output = Vec::with_capacity(wire.len() / 2);
@@ -202,21 +202,21 @@ fn wire_decode(wire: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    const __KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
-    const __FIXTURE: &[u8] = b"QkG101Q0Q1Q3Q7Q9QEQGQI000000107JJa0OI7OOl3E7OQb1OkEkETQTaIa7EJT30E";
+    const __key: &str = "0123456789ABCDEF0123456789ABCDEF";
+    const __fixture: &[u8] = b"QkG101Q0Q1Q3Q7Q9QEQGQI000000107JJa0OI7OOl3E7OQb1OkEkETQTaIa7EJT30E";
 
     #[test]
     fn matches_the_loader_fixed_salt_vector() {
         let wire = encrypt_with_salt(
             b"[1,\"init\",\"c2s\"]",
-            __KEY.as_bytes(),
+            __key.as_bytes(),
             [0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7],
         )
         .unwrap();
 
-        assert_eq!(wire, __FIXTURE);
+        assert_eq!(wire, __fixture);
         assert_eq!(
-            decrypt(&wire, __KEY).unwrap().as_slice(),
+            decrypt(&wire, __key).unwrap().as_slice(),
             b"[1,\"init\",\"c2s\"]"
         );
     }
@@ -224,20 +224,20 @@ mod tests {
     #[test]
     fn randomized_round_trip_preserves_exact_bytes() {
         let plaintext = [0, 1, 2, 0x7f, 0x80, 0xfe, 0xff];
-        let wire = encrypt(&plaintext, __KEY).unwrap();
+        let wire = encrypt(&plaintext, __key).unwrap();
 
-        assert_eq!(decrypt(&wire, __KEY).unwrap().as_slice(), plaintext);
+        assert_eq!(decrypt(&wire, __key).unwrap().as_slice(), plaintext);
     }
 
     #[test]
     fn rejects_tampering_noncanonical_frames_and_bad_keys() {
-        let mut wire = __FIXTURE.to_vec();
+        let mut wire = __fixture.to_vec();
         wire[30] = if wire[30] == b'0' { b'1' } else { b'0' };
 
-        assert!(decrypt(&wire, __KEY).is_err());
-        assert!(decrypt(&__FIXTURE[..__FIXTURE.len() - 1], __KEY).is_err());
-        assert!(decrypt(&[__FIXTURE, b"00"].concat(), __KEY).is_err());
-        assert!(decrypt(__FIXTURE, "").is_err());
-        assert!(encrypt(&vec![0; __MAX_PLAINTEXT + 1], __KEY).is_err());
+        assert!(decrypt(&wire, __key).is_err());
+        assert!(decrypt(&__fixture[..__fixture.len() - 1], __key).is_err());
+        assert!(decrypt(&[__fixture, b"00"].concat(), __key).is_err());
+        assert!(decrypt(__fixture, "").is_err());
+        assert!(encrypt(&vec![0; __max_plaintext + 1], __key).is_err());
     }
 }

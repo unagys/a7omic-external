@@ -35,7 +35,6 @@ impl WindowsInput {
         &mut self,
         target_hwnd: usize,
     ) -> Result<MousePulseReceipt, String> {
-
         self.sequence = self.sequence.wrapping_add(1).max(1);
         let pending = MousePulseReceipt {
             sequence: self.sequence,
@@ -46,7 +45,9 @@ impl WindowsInput {
             return Ok(pending);
         }
         if !super::mouse::check_mouse(MouseButton::Left, target_hwnd) {
-            return Err("mouse input target is not foreground or button is already pressed".to_string());
+            return Err(
+                "mouse input target is not foreground or button is already pressed".to_string(),
+            );
         }
         if self.mouse_pressed.swap(true, Ordering::AcqRel) {
             return Ok(pending);
@@ -93,7 +94,6 @@ impl WindowsInput {
         }
         self.mouse_pressed.store(false, Ordering::Release);
         Err(format!("SendInput transferred {sent}/2 mouse pulse events"))
-
     }
 
     pub(super) fn dispatch_timed_key(
@@ -106,7 +106,13 @@ impl WindowsInput {
             return Err("keyboard input target is unavailable".to_string());
         }
         if self.held_input.owns_key(key) {
-            return Ok(TimedKeyReceipt { sequence: self.sequence, down_sent: false, release_ms, key, target_hwnd });
+            return Ok(TimedKeyReceipt {
+                sequence: self.sequence,
+                down_sent: false,
+                release_ms,
+                key,
+                target_hwnd,
+            });
         }
         check_key_pulse(key, target_hwnd)?;
         self.require_keyboard_release_worker()?;
@@ -168,7 +174,12 @@ impl WindowsInput {
         target_hwnd: usize,
     ) -> Result<KeyPulseReceipt, String> {
         if self.held_input.owns_key(key) {
-            return Ok(KeyPulseReceipt { sequence: self.sequence, complete: false, key, target_hwnd });
+            return Ok(KeyPulseReceipt {
+                sequence: self.sequence,
+                complete: false,
+                key,
+                target_hwnd,
+            });
         }
         check_key_pulse(key, target_hwnd)?;
         self.require_keyboard_release_worker()?;

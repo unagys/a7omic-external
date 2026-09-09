@@ -69,6 +69,10 @@ pub(crate) struct FeatureKeys {
     pub(crate) universal_aimbot_prediction: KeyState,
     pub(crate) universal_aimbot_shake: KeyState,
     pub(crate) universal_silent_aim: KeyState,
+    pub(crate) district_silent_aim: KeyState,
+    pub(crate) district_mouse_free: KeyState,
+    pub(crate) district_auto_parry: KeyState,
+    pub(crate) district_combat: Option<(u64, crate::settings::UniversalSettings)>,
     pub(crate) universal_triggerbot: KeyState,
     pub(crate) universal_triggerbot_prediction: KeyState,
     pub(crate) universal_walkspeed: KeyState,
@@ -187,7 +191,6 @@ impl RuntimeControl {
             let _ = thread.join();
         }
     }
-
 }
 
 impl Drop for RuntimeControl {

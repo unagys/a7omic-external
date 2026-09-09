@@ -3,7 +3,7 @@ use crate::shared::frame::DrawCommand;
 use crate::shared::render::push_text_with_outline;
 use crate::shared::shared_math::{Vec2, world_to_screen};
 
-const __TARGET_COLOR: [u8; 4] = [91, 156, 255, 255];
+const __target_color: [u8; 4] = [91, 156, 255, 255];
 
 impl EngineSession {
     pub(super) fn draw_home_target(
@@ -72,7 +72,7 @@ impl EngineSession {
             frame.commands.push(DrawCommand::Circle {
                 center: point,
                 radius: 9.0,
-                color: __TARGET_COLOR,
+                color: __target_color,
                 thickness: 2.0,
             });
             push_text_with_outline(
@@ -82,7 +82,7 @@ impl EngineSession {
                     y: point.y + 15.0,
                 },
                 "TRACKED".to_string(),
-                __TARGET_COLOR,
+                __target_color,
                 true,
                 11.0,
                 false,
@@ -189,7 +189,7 @@ fn draw_hud(frame: &mut RenderFrame, player: &PlayerData) {
                 y: bar.y + 4.0,
             },
             radius: 2.0,
-            color: __TARGET_COLOR,
+            color: __target_color,
         });
     }
 }

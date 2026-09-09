@@ -21,8 +21,9 @@ import {
   __universal_defaults,
   type universal_esp_settings,
 } from "../lib/__universal";
+import { __UniversalRadar } from "./__vd_radar";
 
-const __UniversalPreview = lazy(() => import("./__esp_preview").then((module) => ({ default: module.__UniversalPreview })));
+const __EspPreview = lazy(() => import("./__esp_preview").then((module) => ({ default: module.__EspPreview })));
 
 type name_mode = "both" | "display_name" | "hidden" | "username";
 type health_mode = "bar" | "both" | "hidden" | "value";
@@ -146,10 +147,12 @@ export function __UniversalVisuals({ preview_active = true, preview_host_id, sto
             <__SettingRow description="Show the player overlay in Roblox." label="Enabled"><__Toggle checked={settings.enabled} label="ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
             <__SettingRow label="Team Check"><__Toggle checked={settings.team_check} label="ESP team check" on_change={(team_check) => save({ team_check })} /></__SettingRow>
             <__SettingRow description="Include detected bot players in targeting and ESP." label="Render Bots"><__Toggle checked={settings.render_bots} label="ESP render bots" on_change={(render_bots) => save({ render_bots })} /></__SettingRow>
-            <__SettingRow description="Keep the avatar visible behind walls." label="Wall Check"><__Toggle checked={settings.wallcheck} label="ESP wall check" on_change={(wallcheck) => save({ wallcheck })} /></__SettingRow>
+            <__SettingRow description="Fill objects when hidden behind walls." label="Occluded Fill" tooltip="Fill objects when hidden behind walls."><__Toggle checked={settings.wallcheck} label="ESP occluded fill" on_change={(wallcheck) => save({ wallcheck })} /></__SettingRow>
             <__SettingRow label="Max Distance"><__Slider label="ESP maximum distance" max={10000} min={1} on_change={(max_distance) => save({ max_distance }, true)} step={25} suffix=" studs" value={settings.max_distance} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
+
+        <__UniversalRadar value={__snapshot.state?.settings.universal.radar ?? __universal_defaults.radar} on_change={(radar) => { if (store) void store.update({ universal: { radar } }); }} />
 
         <__SettingsGroup label="Elements">
           <__Card>
@@ -190,7 +193,7 @@ export function __UniversalVisuals({ preview_active = true, preview_host_id, sto
           <__Card>
             <__SettingRow label="ESP Color"><__ColorPicker label="ESP color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
             <__SettingRow label="Text Color"><__ColorPicker label="ESP text color" on_change={(text_color) => save({ text_color })} value={settings.text_color} /></__SettingRow>
-            <__SettingRow description="Used when Wall Check is enabled." label="Wall Glow"><__ColorPicker disabled={!settings.wallcheck} label="ESP wall glow color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
+            <__SettingRow description="Used when Occluded Fill is enabled." label="Wall Glow"><__ColorPicker disabled={!settings.wallcheck} label="ESP wall glow color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
             <__SettingRow label="Health Color"><__ColorPicker disabled={!settings.health_bar} label="Player health color" on_change={(health_bar_color) => save({ health_bar_color })} value={settings.health_bar_color} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
@@ -198,7 +201,7 @@ export function __UniversalVisuals({ preview_active = true, preview_host_id, sto
       {preview_host && preview_active ? createPortal(
 
         <Suspense fallback={<div className="size-full bg-settings-full" />}>
-          <__UniversalPreview settings={settings} view={__preview_view} />
+          <__EspPreview settings={settings} view={__preview_view} />
         </Suspense>,
         preview_host,
 

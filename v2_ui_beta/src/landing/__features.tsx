@@ -20,6 +20,7 @@ import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { settings_store } from "../lib/__settings_state";
 import type { bladeball_combat_page } from "./__bladeball_combat";
 import type { bladeball_profile_page } from "./__bladeball_profile";
+import { __GamePreviewSwitcher, type preview_game_id } from "./__game_preview_switcher";
 import type { universal_combat_page } from "./__universal_combat";
 import type { violence_district_page } from "./__violence_district";
 
@@ -43,7 +44,7 @@ type features_props = {
 
 };
 
-type game_id = "blade_ball" | "universal" | "violence_district";
+type game_id = preview_game_id;
 type supported_game_id = game_id;
 type feature_section =
   | "blade_application"
@@ -259,6 +260,7 @@ const __game_labels: Record<game_id, string> = {
 };
 
 const __universal_preview_frame = "universal-visuals-preview";
+const __vd_preview_frame        = "vd-visuals-preview";
 
 const __game_thumbnails: Record<supported_game_id, string> = {
 
@@ -348,18 +350,44 @@ function error_text(error: unknown) {
 
 }
 
+function resolve_preview_game(value: string | null): preview_game_id {
+
+  if (value === "vd" || value === "violence_district") return "violence_district";
+  if (value === "universal") return "universal";
+
+  return "blade_ball";
+
+}
+
+function set_preview_game_url(game: preview_game_id) {
+
+  const __url = new URL(window.location.href);
+  const __game_param: Record<preview_game_id, string> = {
+
+    blade_ball: "bb",
+    universal: "universal",
+    violence_district: "vd",
+
+  };
+
+  __url.searchParams.set("game", __game_param[game]);
+  window.history.replaceState(window.history.state, "", `${__url.pathname}${__url.search}${__url.hash}`);
+
+}
+
 /**begin features */
 export function __Features({ on_close, on_hotkey_change, preview_active = true, store }: features_props) {
 
   const __mode                         = get_runtime_mode();
   const __backend                      = __mode !== "template";
   const __template_param               = new URLSearchParams(window.location.search).get("game");
-  const __template_game                = __template_param === "universal" || __template_param === "violence_district" ? __template_param : "blade_ball";
+  const __template_game                = resolve_preview_game(__template_param);
   const [profile, set_profile]         = useState<game_id | null>(null);
   const [section, set_section]         = useState<feature_section | null>(null);
   const [show_prompt, set_show_prompt] = useState(true);
   const [run_error, set_run_error]     = useState<string | null>(null);
   const [running, set_running]         = useState(false);
+  const [vd_preview_open, set_vd_preview_open] = useState(false);
   const [detected, set_detected]       = useState<detected_game>({
 
     game: __backend ? null : __template_game,
@@ -436,9 +464,49 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
 
   }
 
+  async function unselect_game() {
+
+    set_run_error(null);
+    set_running(true);
+    if (__backend) {
+
+      try {
+
+        const __state = await invoke_backend<profile_selection_state>("select_game_profile", { profile: null });
+        if (__state.selected_game !== null) throw new Error("The backend did not confirm that the game profile was unselected.");
+
+      } catch (error) {
+
+        set_run_error(error_text(error));
+        set_running(false);
+        return;
+
+      }
+
+    }
+    set_vd_preview_open(false);
+    set_profile(null);
+    set_section(null);
+    set_show_prompt(true);
+    set_running(false);
+
+  }
+
+  function select_preview_game(game: preview_game_id) {
+
+    set_preview_game_url(game);
+    set_detected({ game, thumbnail_url: __game_thumbnails[game] });
+    void run_game(game);
+
+  }
+
   return (
 
     <>
+      {!__backend ? <__GamePreviewSwitcher
+        active_game={profile ?? detected.game ?? __template_game}
+        on_select={select_preview_game}
+      /> : null}
       {profile !== null && section !== null ? (
 
         <__SettingsFrame
@@ -449,16 +517,21 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
           layout_id="feature-sections"
           nav_label={`${__game_labels[profile]} feature sections`}
           on_close={on_close}
-          on_navigate={set_section}
+          on_navigate={(next) => { set_vd_preview_open(false); set_section(next); }}
           overlay_label="Features overlay"
           title={__section_labels[section]}
-          {...(section === "universal_visuals" ? { side_frame: { id: __universal_preview_frame, label: "Universal visuals preview" } } : {})}
+          {...(section === "universal_visuals" ? { side_frame: { id: __universal_preview_frame, label: "Universal visuals preview" } } : section === "vd_visuals" && vd_preview_open && preview_active ? { side_frame: { id: __vd_preview_frame, label: "Violence District visuals preview" } } : {})}
         >
           <Suspense fallback={null}>
             <__FeaturePage
               key={`feature-page-${section}`}
               on_hotkey_change={on_hotkey_change}
+              on_unselect_game={() => void unselect_game()}
               preview_active={preview_active}
+              on_vd_preview_change={set_vd_preview_open}
+              unselect_error={run_error}
+              unselecting={running}
+              vd_preview_open={vd_preview_open}
               section={section}
               store={store}
             />
@@ -562,12 +635,17 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
 
 }
 
-function __FeaturePage({ on_hotkey_change, preview_active, section, store }: {
+function __FeaturePage({ on_hotkey_change, on_unselect_game, on_vd_preview_change, preview_active, section, store, unselect_error, unselecting, vd_preview_open }: {
 
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
+  on_unselect_game: () => void;
   preview_active: boolean;
+  on_vd_preview_change: (open: boolean) => void;
+  vd_preview_open: boolean;
   section: feature_section;
   store?: settings_store | undefined;
+  unselect_error: string | null;
+  unselecting: boolean;
 
 }) {
 
@@ -578,7 +656,7 @@ function __FeaturePage({ on_hotkey_change, preview_active, section, store }: {
     return <__BladeBallProfile page={section as bladeball_profile_page} store={store} />;
   }
   if (section === "blade_ability_esp") return <__BladeBallVisuals store={store} />;
-  if (section.startsWith("vd_")) return <__ViolenceDistrict page={section as violence_district_page} store={store} />;
+  if (section.startsWith("vd_")) return <__ViolenceDistrict on_preview_change={on_vd_preview_change} on_unselect_game={on_unselect_game} page={section as violence_district_page} preview_active={preview_active} preview_host_id={__vd_preview_frame} preview_open={vd_preview_open} store={store} unselect_error={unselect_error} unselecting={unselecting} />;
   if (["universal_aimbot", "universal_silent_aim", "universal_trigger_bot"].includes(section)) {
     return <__UniversalCombat on_hotkey_change={on_hotkey_change} page={section as universal_combat_page} store={store} />;
   }

@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("./__esp_preview", () => ({
 
-  __UniversalPreview: () => <div aria-label="Local 3D avatar preview" />,
+  __EspPreview: () => <div aria-label="Local 3D avatar preview" />,
 
 }));
 
@@ -50,6 +50,66 @@ describe("Universal v2 Combat", () => {
     expect(screen.getByRole("button", { name: "Run" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+
+  });
+
+  it("switches between every game from the persistent web preview picker", async () => {
+
+    const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+    window.history.replaceState({}, "", "/?game=bb");
+    try {
+
+      render(<__Features on_close={vi.fn()} />);
+
+      expect(screen.getByRole("toolbar", { name: "UI preview game" })).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Preview Blade Ball" })).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Violence District" }));
+      await screen.findByRole("dialog", { name: "Violence District features" });
+      expect(screen.getByRole("button", { name: "Preview Violence District" })).toHaveAttribute("aria-pressed", "true");
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("vd");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Blade Ball" }));
+      await screen.findByRole("dialog", { name: "Blade Ball features" });
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("bb");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Universal" }));
+      await screen.findByRole("dialog", { name: "Universal features" });
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("universal");
+
+    } finally {
+
+      window.history.replaceState({}, "", __previous_url);
+
+    }
+
+  });
+
+  it("unselects Violence District and returns to its game prompt", async () => {
+
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+    __bridge.mode = "native";
+    __bridge.invoke.mockImplementation((command, args) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({
+        game_name: "Violence District",
+        thumbnail_url: null,
+      });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: args?.profile ?? null });
+
+      return Promise.resolve(null);
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+    await screen.findByRole("complementary", { name: "Violence District supported game" });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Violence District Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unselect Game" }));
+
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Violence District supported game" })).toBeVisible());
+    expect(__bridge.invoke).toHaveBeenCalledWith("select_game_profile", { profile: null });
+    expect(screen.queryByRole("dialog", { name: "Violence District features" })).toBeNull();
 
   });
 
@@ -173,7 +233,7 @@ describe("Universal v2 Combat", () => {
       expect(queue_slider).toHaveBeenCalledWith({ universal: { utilities: { crosshair: { size: 10 } } } });
       fireEvent.click(screen.getByRole("switch", { name: "Auto Clicker enabled" }));
       fireEvent.click(screen.getByRole("switch", { name: "Anti-AFK enabled" }));
-      fireEvent.click(screen.getByRole("switch", { name: "Auto Clicker notifications" }));
+      fireEvent.click(screen.getByRole("button", { name: "Auto Clicker notifications" }));
       fireEvent.click(screen.getByRole("button", { name: "Auto Clicker activation" }));
       fireEvent.click(screen.getByRole("option", { name: "Hold" }));
       fireEvent.change(screen.getByRole("slider", { name: "Auto Clicker rate" }), { target: { value: "15" } });

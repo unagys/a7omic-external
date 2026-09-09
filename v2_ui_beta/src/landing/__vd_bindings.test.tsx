@@ -24,17 +24,12 @@ const __actions = [
   ["vd_combat", "lunge", "Lunge"],
   ["vd_combat", "carry", "Carry Survivor"],
   ["vd_combat", "hook", "Hook Survivor"],
+  ["vd_combat", "kick", "Kick Generator"],
+  ["vd_combat", "break_pallet", "Break Pallet"],
   ["vd_player", "wiggle", "Wiggle"],
 
 ] as const;
 const __stores: settings_store[] = [];
-
-function select_action(label: string) {
-
-  fireEvent.click(screen.getByRole("button", { name: "Violence District Action Binding" }));
-  fireEvent.click(screen.getByRole("option", { name: label }));
-
-}
 
 describe("Violence District action binding persistence", () => {
 
@@ -55,12 +50,11 @@ describe("Violence District action binding persistence", () => {
     __stores.push(store);
     await store.start();
     const view = render(<__ViolenceDistrict page={page} store={store} />);
-    select_action(label);
     fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(`Violence District ${label} Key:`) }));
     await act(async () => fireEvent.keyDown(window, { key: "e", keyCode: 69 }));
-    fireEvent.click(screen.getByRole("button", { name: "Violence District Action Input Mode" }));
+    fireEvent.click(screen.getByRole("button", { name: `Violence District ${label} input mode` }));
     await act(async () => fireEvent.click(screen.getByRole("option", { name: "Timed Hold" })));
-    await act(async () => fireEvent.change(screen.getByRole("slider", { name: "Violence District Action Hold Duration" }), { target: { value: "750" } }));
+    await act(async () => fireEvent.change(screen.getByRole("slider", { name: `Violence District ${label} hold duration` }), { target: { value: "750" } }));
 
     expect(update.mock.calls).toEqual([
 
@@ -79,26 +73,25 @@ describe("Violence District action binding persistence", () => {
     __stores.push(reloaded);
     await reloaded.start();
     render(<__ViolenceDistrict page={page} store={reloaded} />);
-    select_action(label);
     expect(screen.getByRole("button", { name: `Violence District ${label} Key: E` })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Violence District Action Input Mode" })).toHaveTextContent("Timed Hold");
-    expect(screen.getByRole("slider", { name: "Violence District Action Hold Duration" })).toHaveValue("750");
+    expect(screen.getByRole("button", { name: `Violence District ${label} input mode` })).toHaveTextContent("Timed Hold");
+    expect(screen.getByRole("slider", { name: `Violence District ${label} hold duration` })).toHaveValue("750");
     expect(update).toHaveBeenCalledTimes(3);
 
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Automatic" })));
+    fireEvent.click(screen.getByRole("button", { name: `Violence District ${label} input mode` }));
+    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Automatic" })));
     expect(update).toHaveBeenLastCalledWith({ violence_district: { bindings: { [action]: { key: 0, mode: "prompt" } } } });
     expected.violence_district.bindings[action] = { key: 0, mode: "prompt", hold_ms: 750 };
     expect((await port.get_state()).settings).toEqual(expected);
-    expect(screen.getByRole("button", { name: "Violence District Action Input Mode" })).toHaveTextContent("Automatic");
-    if (action === "lunge") expect(screen.getByRole("slider", { name: "Violence District Action Hold Duration" })).toHaveValue("750");
-    else expect(screen.queryByRole("slider", { name: "Violence District Action Hold Duration" })).toBeNull();
+    expect(screen.getByRole("button", { name: `Violence District ${label} input mode` })).toHaveTextContent("Automatic");
+    expect(screen.queryByRole("slider", { name: `Violence District ${label} hold duration` })).toBeNull();
 
   });
 
   it.each([
 
-    ["Press Once", "press"],
-    ["Hold Through Action", "hold"],
+    ["Press", "press"],
+    ["Hold", "hold"],
 
   ] as const)("persists a mouse self-heal binding with %s", async (label, mode) => {
 
@@ -108,15 +101,14 @@ describe("Violence District action binding persistence", () => {
     __stores.push(store);
     await store.start();
     render(<__ViolenceDistrict page="vd_world" store={store} />);
-    select_action("Self Heal / Recover");
     fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith("Violence District Self Heal / Recover Key:") }));
     await act(async () => fireEvent.mouseDown(window, { button: 2 }));
-    fireEvent.click(screen.getByRole("button", { name: "Violence District Action Input Mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Violence District Self Heal / Recover input mode" }));
     await act(async () => fireEvent.click(screen.getByRole("option", { name: label })));
     const expected = structuredClone(unchanged);
     expected.violence_district.bindings.self_heal = { key: 2, mode, hold_ms: 500 };
     expect((await port.get_state()).settings).toEqual(expected);
-    expect(screen.queryByRole("slider", { name: "Violence District Action Hold Duration" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Violence District Self Heal / Recover hold duration" })).toBeNull();
 
   });
 

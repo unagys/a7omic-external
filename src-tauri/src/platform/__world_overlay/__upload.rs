@@ -1,18 +1,68 @@
-use std::collections::HashMap;
 use std::mem::size_of;
 
 use wgpu::util::DeviceExt;
 
-use crate::shared::frame::{DepthMesh, MeshVertex, WorldMeshInstance, WorldScene};
+use crate::shared::frame::{DepthMesh, WorldMeshInstance, WorldScene};
 use crate::shared::shared_math::{Mat4, Vec3};
 
-use super::{DepthSignature, DepthUpload, GeometryUpload, InstanceData, SceneUniform};
+use super::{
+    DepthSignature, DepthUpload, GeometryUpload, InstanceData, SceneUniform, WorldRenderer,
+    create_depth_texture,
+};
+
+impl WorldRenderer {
+    pub(super) fn resize_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        if self.depth_width == width && self.depth_height == height {
+            return;
+        }
+        self.depth_camera = None;
+        self.depth_texture = create_depth_texture(device, width, height);
+        self.depth_view = self
+            .depth_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.depth_width = width;
+        self.depth_height = height;
+    }
+
+    pub(super) fn prepare_depth(&mut self, device: &wgpu::Device, scene: &WorldScene) {
+        if std::sync::Arc::ptr_eq(&self.depth_source, &scene.depth_meshes) {
+            return;
+        }
+        self.depth_bundle = None;
+        self.depth_camera = None;
+        self.depth_visibility.invalidate();
+        let mut current = scene.depth_meshes.iter().collect::<Vec<_>>();
+        current.sort_unstable_by_key(|mesh| depth_signature(mesh));
+        let mut previous = std::mem::take(&mut self.depth_signatures)
+            .into_iter()
+            .zip(std::mem::take(&mut self.depth_uploads))
+            .collect::<Vec<_>>();
+        for mesh in current {
+            let signature = depth_signature(mesh);
+            let upload = if let Some(index) = previous.iter().position(|(key, _)| *key == signature)
+            {
+                previous.swap_remove(index).1
+            } else {
+                if !valid_depth(&mesh) {
+                    continue;
+                }
+                let Some(upload) = upload_depth_batches(device, &[mesh]).pop() else {
+                    continue;
+                };
+                upload
+            };
+            self.depth_signatures.push(signature);
+            self.depth_uploads.push(upload);
+        }
+        // retaining the immutable snapshot also prevents pointer reuse.
+        self.depth_source = std::sync::Arc::clone(&scene.depth_meshes);
+    }
+}
 
 pub(super) fn upload_geometry(
     device: &wgpu::Device,
     batch: &crate::shared::frame::WorldMeshBatch,
     instance_capacity: u64,
-    source: usize,
 ) -> GeometryUpload {
     GeometryUpload {
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -26,12 +76,14 @@ pub(super) fn upload_geometry(
             usage: wgpu::BufferUsages::INDEX,
         }),
         instances: create_instance_buffer(device, instance_capacity),
-        vertex_count: batch.vertices.len(),
         index_count: batch.indices.len() as u32,
         instance_capacity,
         instance_count: 0,
-        source,
+        source_vertices: std::sync::Arc::clone(&batch.vertices),
+        source_indices: std::sync::Arc::clone(&batch.indices),
+        instance_data: Vec::new(),
         generation: u64::MAX,
+        bounds: super::__clip::bounds(&batch.vertices),
     }
 }
 
@@ -39,6 +91,15 @@ pub(super) fn upload_depth_batches(
     device: &wgpu::Device,
     meshes: &[&DepthMesh],
 ) -> Vec<DepthUpload> {
+    if let [mesh] = meshes {
+        if mesh.model.data
+            == [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ]
+        {
+            return vec![upload_depth_batch(device, &mesh.vertices, &mesh.indices)];
+        }
+    }
     let mut uploads = Vec::new();
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -79,16 +140,13 @@ fn upload_depth_batch(device: &wgpu::Device, vertices: &[Vec3], indices: &[u32])
             usage: wgpu::BufferUsages::INDEX,
         }),
         index_count: indices.len() as u32,
+        bounds: crate::shared::__view::vertex_bounds(vertices),
     }
 }
 
 pub(super) struct ArcPointer;
 
 impl ArcPointer {
-    pub(super) fn from_vertices(vertices: &std::sync::Arc<[MeshVertex]>) -> usize {
-        std::sync::Arc::as_ptr(vertices) as *const () as usize
-    }
-
     fn from_depth_vertices(vertices: &std::sync::Arc<[crate::shared::shared_math::Vec3]>) -> usize {
         std::sync::Arc::as_ptr(vertices) as *const () as usize
     }
@@ -107,23 +165,6 @@ pub(super) fn create_instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::
     })
 }
 
-pub(super) fn draw_batches<'a>(
-    pass: &mut wgpu::RenderPass<'a>,
-    geometry: &'a HashMap<u64, GeometryUpload>,
-    scene: &WorldScene,
-) {
-    for batch in scene.batches.iter() {
-        let Some(upload) = geometry.get(&batch.key) else {
-            continue;
-        };
-
-        pass.set_vertex_buffer(0, upload.vertices.slice(..));
-        pass.set_vertex_buffer(1, upload.instances.slice(..));
-        pass.set_index_buffer(upload.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..upload.index_count, 0, 0..upload.instance_count);
-    }
-}
-
 pub(super) fn valid_batch(vertex_count: usize, indices: &[u32], instance_count: usize) -> bool {
     vertex_count >= 3
         && vertex_count <= u32::MAX as usize
@@ -137,7 +178,7 @@ pub(super) fn valid_batch(vertex_count: usize, indices: &[u32], instance_count: 
 
 pub(super) fn valid_depth(mesh: &&DepthMesh) -> bool {
     #[cfg(test)]
-    __DEPTH_VALIDATIONS.with(|count| count.set(count.get() + 1));
+    __depth_validations.with(|count| count.set(count.get() + 1));
 
     mesh.vertices.len() >= 3
         && mesh.vertices.len() <= u32::MAX as usize
@@ -157,7 +198,7 @@ pub(super) fn valid_depth(mesh: &&DepthMesh) -> bool {
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static __DEPTH_VALIDATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static __depth_validations: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub(super) fn depth_signature(mesh: &DepthMesh) -> DepthSignature {

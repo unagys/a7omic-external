@@ -6,8 +6,14 @@ impl ApplicationSettings {
 
         if let Some(value) = patch.preferences {
             if let Some(value) = value.interface {
-                set(&mut next.preferences.interface.always_on_top, value.always_on_top);
-                set(&mut next.preferences.interface.menu_opacity, value.menu_opacity);
+                set(
+                    &mut next.preferences.interface.always_on_top,
+                    value.always_on_top,
+                );
+                set(
+                    &mut next.preferences.interface.menu_opacity,
+                    value.menu_opacity,
+                );
                 set(&mut next.preferences.interface.scale, value.scale);
                 set(&mut next.preferences.interface.motion, value.motion);
                 set(
@@ -31,7 +37,10 @@ impl ApplicationSettings {
                 }
             }
             if let Some(value) = value.behavior {
-                set(&mut next.preferences.behavior.start_minimized, value.start_minimized);
+                set(
+                    &mut next.preferences.behavior.start_minimized,
+                    value.start_minimized,
+                );
                 set(
                     &mut next.preferences.behavior.fast_loading,
                     value.fast_loading,
@@ -203,7 +212,10 @@ impl ApplicationSettings {
 
     pub(crate) fn validate(&self) -> Result<(), String> {
         if !(20..=100).contains(&self.preferences.interface.menu_opacity) {
-            return Err("application.preferences.interface.menu_opacity must be between 20 and 100".to_string());
+            return Err(
+                "application.preferences.interface.menu_opacity must be between 20 and 100"
+                    .to_string(),
+            );
         }
         if !(0.75..=1.5).contains(&self.preferences.interface.scale) {
             return Err(

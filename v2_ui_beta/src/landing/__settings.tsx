@@ -3,16 +3,15 @@ import {
   RiFlag2Line,
   RiGamepadLine,
   RiInformationLine,
-  RiNotification3Line,
   RiPulseLine,
   RiRefreshLine,
   RiShieldKeyholeLine,
-  RiTerminalBoxLine,
   RiUser3Line,
 } from "@remixicon/react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { __SettingsFrame, type settings_frame_group } from "../components/__settings_frame";
+import type { a7omic_notification } from "../components/__notifications";
 import {
   create_settings_port,
   create_settings_store,
@@ -26,7 +25,7 @@ type settings_props = {
   on_close: () => void;
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_hotkey_list_change: (visible: boolean) => void;
-  on_notify: () => void;
+  on_notify: (notification?: a7omic_notification) => void;
   manage_store?: boolean;
   store?: settings_store;
 
@@ -84,8 +83,6 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     label: "Application",
     items: [
 
-      { icon: RiNotification3Line, id: "notifications", label: "Notifications" },
-      { icon: RiTerminalBoxLine, id: "diagnostics", label: "Diagnostics" },
       { icon: RiRefreshLine, id: "updates", label: "Updates" },
       { icon: RiInformationLine, id: "about", label: "About" },
 
@@ -101,7 +98,6 @@ const __page_labels: Record<settings_page_id, string> = {
   client: "Roblox Client",
   configuration: "Configuration",
   designsystem: "Design System",
-  diagnostics: "Diagnostics",
   fflags: "FFlags",
   launch: "Launch",
   notifications: "Notifications",

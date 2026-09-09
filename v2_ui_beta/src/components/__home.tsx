@@ -385,7 +385,7 @@ const __web_state: home_state = {
 };
 
 /**begin home */
-export function __Home({ store }: { store?: settings_store | undefined }) {
+export function __Home({ active = true, store }: { active?: boolean; store?: settings_store | undefined }) {
 
   const [clock, set_clock]                 = useState(() => new Date());
   const [ping, set_ping]                   = useState<number | null>(null);
@@ -410,11 +410,13 @@ export function __Home({ store }: { store?: settings_store | undefined }) {
 
   useEffect(() => {
 
+    if (!active) return;
+    set_clock(new Date());
     const __timer = window.setInterval(() => set_clock(new Date()), 1000);
 
     return () => window.clearInterval(__timer);
 
-  }, []);
+  }, [active]);
 
   useEffect(() => {
 
@@ -438,7 +440,8 @@ export function __Home({ store }: { store?: settings_store | undefined }) {
 
   useEffect(() => {
 
-    if (!has_backend()) return;
+    if (!active || !has_backend()) return;
+    __target_generation.current = undefined;
     let __active  = true;
     let __syncing = false;
     let __resync = false;
@@ -533,7 +536,7 @@ export function __Home({ store }: { store?: settings_store | undefined }) {
 
     };
 
-  }, []);
+  }, [active]);
 
   async function run_game() {
 
@@ -1197,30 +1200,36 @@ function __PlayerPanel({ control_error, elapsed, on_commit, on_player_action, on
         data-v2-frame="player"
         variants={__player_frame}
       >
-        <motion.div className="relative size-[180px] shrink-0 rounded-full bg-[#4e8cff] p-[4px]" variants={__item_variants}>
-          <div className="size-full overflow-hidden rounded-full bg-[#202225] p-[8px]">
-            <div className="size-full overflow-hidden rounded-full bg-[#191b1d]">
-              {__player?.avatar_url ? (
+        {__player ? (
 
-                <img alt={`${__player.display_name} avatar`} className="size-full object-cover" src={__player.avatar_url} />
+          <>
+            <motion.div className="relative size-[180px] shrink-0 rounded-full bg-[#4e8cff] p-[4px]" variants={__item_variants}>
+              <div className="size-full overflow-hidden rounded-full bg-[#202225] p-[8px]">
+                <div className="size-full overflow-hidden rounded-full bg-[#191b1d]">
+                  {__player.avatar_url ? (
 
-              ) : (
+                    <img alt={`${__player.display_name} avatar`} className="size-full object-cover" src={__player.avatar_url} />
 
-                <div className="grid size-full place-items-center opacity-20"><img alt="" className="w-16" src={__logo} /></div>
+                  ) : (
 
-              )}
+                    <div className="grid size-full place-items-center opacity-20"><img alt="" className="w-16" src={__logo} /></div>
+
+                  )}
+                </div>
+              </div>
+            </motion.div>
+
+            <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-white" variants={__item_variants}>{__player.display_name}</motion.p>
+            <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-white/28" variants={__item_variants}>{__player.name}</motion.p>
+
+            <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
+              <__ProfileFact label="Joined" value={format_joined_long(__player.created_at)} />
+              <__ProfileFact label={`${format_count(__player.friends_joined)} friends`} value="joined" />
+              <__ProfileFact label={`${format_count(__player.friends_online)} friends`} value="online" />
             </div>
-          </div>
-        </motion.div>
+          </>
 
-        <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-white" variants={__item_variants}>{__player?.display_name ?? "Reading Roblox..."}</motion.p>
-        <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-white/28" variants={__item_variants}>{__player?.name ?? "Waiting for player data"}</motion.p>
-
-        <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
-          <__ProfileFact label="Joined" value={format_joined_long(__player?.created_at)} />
-          <__ProfileFact label={`${format_count(__player?.friends_joined)} friends`} value="joined" />
-          <__ProfileFact label={`${format_count(__player?.friends_online)} friends`} value="online" />
-        </div>
+        ) : <__PlayerIdentitySkeleton reduced_motion={__reduced_motion} />}
 
         <div className={`mt-[28px] flex w-full flex-col gap-[12px] ${control_error ? "mb-[18px]" : ""}`}>
           <div className="grid w-full gap-[10px]">
@@ -1472,6 +1481,39 @@ type profile_fact_props = {
   value: string;
 
 };
+
+/**begin player identity skeleton */
+function __PlayerIdentitySkeleton({ reduced_motion }: { reduced_motion: boolean }) {
+
+  const __pulse = reduced_motion ? { opacity: 0.62 } : { opacity: [0.42, 0.78, 0.42] };
+  const __glow  = reduced_motion
+    ? { boxShadow: "0 0 24px rgba(78,140,255,0.16)" }
+    : { boxShadow: ["0 0 16px rgba(78,140,255,0.10)", "0 0 38px rgba(78,140,255,0.28)", "0 0 16px rgba(78,140,255,0.10)"] };
+  const __loop  = reduced_motion ? { duration: 0 } : { duration: 1.45, ease: "easeInOut" as const, repeat: Infinity };
+
+  return (
+
+    <motion.div aria-label="Loading Roblox player" className="flex w-full flex-col items-center" role="status" variants={__item_variants}>
+      <motion.div animate={__glow} className="size-[180px] shrink-0 rounded-full bg-[#24334b] p-[4px]" transition={__loop}>
+        <motion.div animate={__pulse} className="size-full rounded-full bg-[radial-gradient(circle_at_34%_28%,rgba(78,140,255,0.28),rgba(255,255,255,0.055)_54%,rgba(255,255,255,0.025))]" transition={__loop} />
+      </motion.div>
+      <motion.div animate={__pulse} className="mt-[22px] h-[22px] w-[148px] rounded-full bg-white/[0.10]" transition={__loop} />
+      <motion.div animate={__pulse} className="mt-2 h-[14px] w-[96px] rounded-full bg-white/[0.065]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.08 }} />
+      <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
+        {[0, 1, 2].map((item) => (
+
+          <div className="grid min-w-0 content-center justify-items-center gap-1.5 border-r border-white/10 px-2 last:border-r-0" key={item}>
+            <motion.div animate={__pulse} className="h-[10px] w-[54px] rounded-full bg-white/[0.09]" transition={{ ...__loop, delay: reduced_motion ? 0 : item * 0.06 }} />
+            <motion.div animate={__pulse} className="h-[10px] w-[38px] rounded-full bg-white/[0.055]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.08 + item * 0.06 }} />
+          </div>
+
+        ))}
+      </div>
+    </motion.div>
+
+  );
+
+}
 
 /**begin profile fact */
 function __ProfileFact({ label, value }: profile_fact_props) {

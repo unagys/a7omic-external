@@ -104,7 +104,11 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         }
         Ok(false) => {}
         Err(error) => {
-            if profile_report.record(state, active_game.as_ref().and_then(|game| game.action_note()), Some(error)) {
+            if profile_report.record(
+                state,
+                active_game.as_ref().and_then(|game| game.action_note()),
+                Some(error),
+            ) {
                 emit(app, state);
             }
             return false;
@@ -119,13 +123,14 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         && !menu_focused
         && !menu_open
         && !state.input_captured()
-        && !active.text_input;
+        && !active.input_captured;
     let game_demand = active_game
         .as_ref()
         .map(|game| game.demand(settings))
         .unwrap_or_default();
     let mut modifier_errors = Vec::new();
-    if game_demand.input_busy && let Err(error) = active.stop_session_tools()
+    if game_demand.input_busy
+        && let Err(error) = active.stop_macros()
     {
         modifier_errors.push(format!("Session tools: {error}"));
     }
@@ -146,22 +151,30 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     let modifier_failed = modifier_result.is_err();
     let profile_result = after_modifiers(modifier_result, || {
         active.update_world(active_game, settings, now)?;
-        if let Some(request) = active_game.as_mut().and_then(|game| game.take_notice()) {
-            let _ = crate::app::notifications::submit_game_notice(app, request);
+        if let Some(game) = active_game.as_mut().filter(|game| game.has_notice()) {
+            let _ = crate::app::notifications::submit_game_notice(app, || game.take_notice());
         }
         Ok(())
     });
     let action_note = active_game.as_ref().and_then(|game| game.action_note());
-    if profile_report.record(state, action_note, profile_result.err()) { emit(app, state); }
-    if modifier_failed { return false; }
+    if profile_report.record(state, action_note, profile_result.err()) {
+        emit(app, state);
+    }
+    if modifier_failed {
+        return false;
+    }
 
     let game_player_mods = active_game
         .as_ref()
         .and_then(|game| game.player_mods(settings));
-    let mut player_mods = game_player_mods
+    let game_owns_camera_fov = active_game
         .as_ref()
-        .unwrap_or(universal_player_mods)
-        .clone();
+        .is_some_and(|game| game.profile() == GameProfile::ViolenceDistrict);
+    let mut player_mods = resolve_player_mods(
+        universal_player_mods,
+        game_player_mods,
+        game_owns_camera_fov,
+    );
     if !input_allowed {
         player_mods.walkspeed_enabled = false;
         player_mods.jump = PlayerJump::Disabled;
@@ -208,7 +221,11 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
             let error = error.clone();
             let cleanup = active.stop_freecam().err();
             let error = cleanup.map_or(error.clone(), |cleanup| format!("{error}; {cleanup}"));
-            if profile_report.record(state, active_game.as_ref().and_then(|game| game.action_note()), Some(format!("Freecam movement release failed: {error}"))) {
+            if profile_report.record(
+                state,
+                active_game.as_ref().and_then(|game| game.action_note()),
+                Some(format!("Freecam movement release failed: {error}")),
+            ) {
                 emit(app, state);
             }
             return false;
@@ -268,24 +285,60 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     true
 }
 
-fn after_modifiers(
-    modifiers: Result<(), String>, observe: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
+fn resolve_player_mods(
+    universal: &PlayerModsSettings,
+    game: Option<PlayerModsSettings>,
+    game_owns_camera_fov: bool,
+) -> PlayerModsSettings {
+    let Some(mut resolved) = game else {
+        return universal.clone();
+    };
 
+    if universal.walkspeed_enabled {
+        resolved.walkspeed_enabled = true;
+        resolved.walkspeed = universal.walkspeed;
+        resolved.walkspeed_floor = false;
+    }
+    if universal.jump != PlayerJump::Disabled {
+        resolved.jump = universal.jump;
+    }
+    resolved.clear_stun |= universal.clear_stun;
+    resolved.fall_guard_enabled |= universal.fall_guard_enabled;
+    if universal.camera_fov_enabled && !game_owns_camera_fov {
+        resolved.camera_fov_enabled = true;
+        resolved.camera_fov_degrees = universal.camera_fov_degrees;
+    }
+    resolved.noclip_enabled |= universal.noclip_enabled;
+    if universal.fly_enabled {
+        resolved.fly_enabled = true;
+        resolved.fly_speed = universal.fly_speed;
+    }
+    if universal.spinbot_enabled {
+        resolved.spinbot_enabled = true;
+        resolved.spinbot_speed = universal.spinbot_speed;
+    }
+    resolved
+}
+
+fn after_modifiers(
+    modifiers: Result<(), String>,
+    observe: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     match (modifiers, observe()) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) => Err(format!("Modifiers: {error}")),
         (Ok(()), Err(error)) => Err(format!("World: {error}")),
         (Err(modifier), Err(world)) => Err(format!("Modifiers: {modifier} | World: {world}")),
     }
-
 }
 
 impl ProfileReport {
     pub(super) fn record(
-        &mut self, state: &SharedState, note: Option<&str>, error: Option<String>,
+        &mut self,
+        state: &SharedState,
+        note: Option<&str>,
+        error: Option<String>,
     ) -> bool {
-
         state.update(|current| {
             let mut changed = false;
             if current.profile_note.as_deref() != note {
@@ -293,14 +346,18 @@ impl ProfileReport {
                 changed = true;
             }
             let Some(error) = error else {
-                let Some(published) = self.published_error.take() else { return changed; };
+                let Some(published) = self.published_error.take() else {
+                    return changed;
+                };
                 if current.profile_status != ProfileStatus::Error
                     || current.profile_error.as_ref() != Some(&published)
                 {
                     self.previous_error = None;
                     return changed;
                 }
-                let Some((status, error)) = self.previous_error.take() else { return changed; };
+                let Some((status, error)) = self.previous_error.take() else {
+                    return changed;
+                };
                 current.profile_status = status;
                 current.profile_error = error;
                 return true;
@@ -325,7 +382,6 @@ impl ProfileReport {
             self.published_error = Some(error);
             true
         })
-
     }
 }
 
@@ -334,47 +390,145 @@ mod tests {
     use super::*;
 
     #[test]
-    fn world_observation_runs_once_even_when_modifiers_or_input_recovery_fail() {
+    fn home_modifiers_survive_a_game_profile_override() {
+        let universal = PlayerModsSettings {
+            walkspeed_enabled: true,
+            walkspeed: 96.0,
+            jump: PlayerJump::Power(72.0),
+            camera_fov_enabled: true,
+            camera_fov_degrees: 108.0,
+            noclip_enabled: true,
+            fly_enabled: true,
+            fly_speed: 84.0,
+            spinbot_enabled: true,
+            spinbot_speed: 3.0,
+            ..Default::default()
+        };
+        let game = PlayerModsSettings {
+            walkspeed_enabled: true,
+            walkspeed: 18.0,
+            walkspeed_floor: true,
+            jump: PlayerJump::Height(12.0),
+            clear_stun: true,
+            fall_guard_enabled: true,
+            camera_fov_enabled: true,
+            camera_fov_degrees: 80.0,
+            ..Default::default()
+        };
 
+        let resolved = resolve_player_mods(&universal, Some(game), false);
+
+        assert!(resolved.walkspeed_enabled);
+        assert_eq!(resolved.walkspeed, 96.0);
+        assert!(!resolved.walkspeed_floor);
+        assert_eq!(resolved.jump, PlayerJump::Power(72.0));
+        assert!(resolved.clear_stun);
+        assert!(resolved.fall_guard_enabled);
+        assert!(resolved.camera_fov_enabled);
+        assert_eq!(resolved.camera_fov_degrees, 108.0);
+        assert!(resolved.noclip_enabled);
+        assert!(resolved.fly_enabled);
+        assert_eq!(resolved.fly_speed, 84.0);
+        assert!(resolved.spinbot_enabled);
+        assert_eq!(resolved.spinbot_speed, 3.0);
+    }
+
+    #[test]
+    fn game_profile_owns_camera_fov_when_home_fov_is_active() {
+
+        let universal = PlayerModsSettings {
+            camera_fov_enabled: true,
+            camera_fov_degrees: 120.0,
+            ..Default::default()
+        };
+        let game = PlayerModsSettings {
+            camera_fov_enabled: false,
+            camera_fov_degrees: 70.0,
+            ..Default::default()
+        };
+
+        let resolved = resolve_player_mods(&universal, Some(game), true);
+
+        assert!(!resolved.camera_fov_enabled);
+        assert_eq!(resolved.camera_fov_degrees, 70.0);
+
+    }
+
+    #[test]
+    fn disabled_home_modifiers_leave_game_profile_logic_intact() {
+        let universal = PlayerModsSettings::default();
+        let game = PlayerModsSettings {
+            walkspeed_enabled: true,
+            walkspeed: 18.0,
+            walkspeed_floor: true,
+            jump: PlayerJump::Height(12.0),
+            clear_stun: true,
+            fall_guard_enabled: true,
+            camera_fov_enabled: true,
+            camera_fov_degrees: 80.0,
+            ..Default::default()
+        };
+
+        let resolved = resolve_player_mods(&universal, Some(game.clone()), false);
+
+        assert_eq!(resolved, game);
+    }
+
+    #[test]
+    fn world_observation_runs_once_even_when_modifiers_or_input_recovery_fail() {
         for modifier_failed in [false, true] {
             for world_failed in [false, true] {
-                let modifier = if modifier_failed { Err("release pending".into()) } else { Ok(()) };
+                let modifier = if modifier_failed {
+                    Err("release pending".into())
+                } else {
+                    Ok(())
+                };
                 let mut observations = 0;
                 let result = after_modifiers(modifier, || {
                     observations += 1;
-                    if world_failed { Err("world read failed".into()) } else { Ok(()) }
+                    if world_failed {
+                        Err("world read failed".into())
+                    } else {
+                        Ok(())
+                    }
                 });
                 assert_eq!(observations, 1);
                 let expected = match (modifier_failed, world_failed) {
                     (false, false) => Ok(()),
                     (true, false) => Err("Modifiers: release pending".into()),
                     (false, true) => Err("World: world read failed".into()),
-                    (true, true) => Err("Modifiers: release pending | World: world read failed".into()),
+                    (true, true) => {
+                        Err("Modifiers: release pending | World: world read failed".into())
+                    }
                 };
                 assert_eq!(result, expected);
             }
         }
-
     }
 
     #[test]
     fn identical_modifier_status_does_not_request_repeated_state_events() {
-
         let state = SharedState::default();
         let mut report = ProfileReport::default();
         assert!(!report.record(&state, None, None));
-        assert!(report.record(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
+        assert!(report.record(
+            &state,
+            Some("Actions: Input failed: release pending"),
+            Some("release pending".into())
+        ));
         let revision = state.read(|current| current.state_revision);
         for _ in 0..16 {
-            assert!(!report.record(&state, Some("Actions: Input failed: release pending"), Some("release pending".into())));
+            assert!(!report.record(
+                &state,
+                Some("Actions: Input failed: release pending"),
+                Some("release pending".into())
+            ));
         }
         assert_eq!(state.read(|current| current.state_revision), revision);
-
     }
 
     #[test]
     fn a_new_note_does_not_clear_an_error_from_another_producer() {
-
         let state = SharedState::default();
         state.update(|current| {
             current.profile_status = ProfileStatus::Error;
@@ -384,34 +538,37 @@ mod tests {
         assert!(report.record(&state, Some("Actions: Paused"), None));
         state.read(|current| {
             assert_eq!(current.profile_status, ProfileStatus::Error);
-            assert_eq!(current.profile_error.as_deref(), Some("world reader failed"));
+            assert_eq!(
+                current.profile_error.as_deref(),
+                Some("world reader failed")
+            );
             assert_eq!(current.profile_note.as_deref(), Some("Actions: Paused"));
         });
         assert!(!report.record(&state, Some("Actions: Paused"), None));
-
     }
 
     #[test]
     fn successful_profile_pass_clears_the_transient_error_it_published() {
-
         let state = SharedState::default();
         state.update(|current| {
             current.profile_status = ProfileStatus::Active;
         });
         let mut report = ProfileReport::default();
-        assert!(report.record(&state, Some("World: pending"), Some("World: hierarchy changed".into())));
+        assert!(report.record(
+            &state,
+            Some("World: pending"),
+            Some("World: hierarchy changed".into())
+        ));
         assert!(report.record(&state, Some("World: ready"), None));
         state.read(|current| {
             assert_eq!(current.profile_status, ProfileStatus::Active);
             assert!(current.profile_error.is_none());
             assert_eq!(current.profile_note.as_deref(), Some("World: ready"));
         });
-
     }
 
     #[test]
     fn successful_profile_pass_preserves_a_newer_error_from_another_producer() {
-
         let state = SharedState::default();
         state.update(|current| current.profile_status = ProfileStatus::Active);
         let mut report = ProfileReport::default();
@@ -420,14 +577,15 @@ mod tests {
         assert!(!report.record(&state, None, None));
         state.read(|current| {
             assert_eq!(current.profile_status, ProfileStatus::Error);
-            assert_eq!(current.profile_error.as_deref(), Some("Input pause: release pending"));
+            assert_eq!(
+                current.profile_error.as_deref(),
+                Some("Input pause: release pending")
+            );
         });
-
     }
 
     #[test]
     fn successful_profile_pass_restores_the_error_it_temporarily_displaced() {
-
         let state = SharedState::default();
         state.update(|current| {
             current.profile_status = ProfileStatus::Error;
@@ -438,24 +596,28 @@ mod tests {
         assert!(report.record(&state, None, None));
         state.read(|current| {
             assert_eq!(current.profile_status, ProfileStatus::Error);
-            assert_eq!(current.profile_error.as_deref(), Some("Input pause: release pending"));
+            assert_eq!(
+                current.profile_error.as_deref(),
+                Some("Input pause: release pending")
+            );
         });
-
     }
 
     #[test]
     fn combined_note_and_error_changes_publish_one_revision() {
-
         let state = SharedState::default();
         let mut report = ProfileReport::default();
         let revision = state.read(|current| current.state_revision);
-        assert!(report.record(&state, Some("Parry: Input failed"), Some("parry release failed".into())));
+        assert!(report.record(
+            &state,
+            Some("Parry: Input failed"),
+            Some("parry release failed".into())
+        ));
         assert_eq!(state.read(|current| current.state_revision), revision + 1);
         assert!(report.record(&state, None, None));
         state.read(|current| {
             assert!(current.profile_note.is_none());
             assert!(current.profile_error.is_none());
         });
-
     }
 }

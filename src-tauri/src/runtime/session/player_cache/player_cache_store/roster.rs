@@ -8,6 +8,7 @@ pub(super) fn scan_players(
     settings: &AppSettings,
     enrichment: Option<PlayerEnrichment>,
 ) -> Result<RosterScan, String> {
+    let sampled_at_ms = unix_ms();
     let player_service = Instance::new(process, addresses.players);
     let local = Instance::new(process, addresses.local_player);
     let Some(local_character) = local.model().map_err(string_error)? else {
@@ -26,7 +27,7 @@ pub(super) fn scan_players(
         return Ok(empty_roster_scan());
     }
     let local_team = process
-        .read(addresses.local_player + offsets::player::TEAM)
+        .read(addresses.local_player + offsets::player::__team)
         .map_err(string_error)?;
     let mut local_preview = if crate::shared::esp_preview_scene::requested()
         || enrichment.is_some()
@@ -53,12 +54,12 @@ pub(super) fn scan_players(
                 generation: 0,
             },
             user_id: process
-                .read::<u64>(local.address + offsets::player::USER_ID)
+                .read::<u64>(local.address + offsets::player::__user_id)
                 .ok()
                 .filter(|value| *value != 0),
             address: local_character.address,
             character_address: local_character.address,
-            display_name: read_string(process, local.address + offsets::player::DISPLAY_NAME)
+            display_name: read_string(process, local.address + offsets::player::__display_name)
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| local_name.clone()),
@@ -69,6 +70,7 @@ pub(super) fn scan_players(
             health: local_health.current.unwrap_or(f32::NAN),
             max_health: local_health.maximum.unwrap_or(f32::NAN),
             life_state: PlayerLifeState::Unknown,
+            control: Default::default(),
             forcefield: local_character
                 .find_class("ForceField")
                 .ok()
@@ -111,7 +113,7 @@ pub(super) fn scan_players(
             continue;
         };
         let team: usize = process
-            .read(player.address + offsets::player::TEAM)
+            .read(player.address + offsets::player::__team)
             .map_err(string_error)?;
         let Some(root_position) = root.position().map_err(string_error)? else {
             continue;
@@ -138,12 +140,12 @@ pub(super) fn scan_players(
                 generation: 0,
             },
             user_id: process
-                .read::<u64>(player.address + offsets::player::USER_ID)
+                .read::<u64>(player.address + offsets::player::__user_id)
                 .ok()
                 .filter(|value| *value != 0),
             address: character.address,
             character_address: character.address,
-            display_name: read_string(process, player.address + offsets::player::DISPLAY_NAME)
+            display_name: read_string(process, player.address + offsets::player::__display_name)
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| name.clone()),
@@ -154,6 +156,7 @@ pub(super) fn scan_players(
             health: health.current.unwrap_or(100.0),
             max_health: health.maximum.unwrap_or(100.0),
             life_state: PlayerLifeState::Unknown,
+            control: Default::default(),
             forcefield: character.find_class("ForceField").ok().flatten().is_some(),
             grounded: None,
             visible: None,
@@ -228,6 +231,7 @@ pub(super) fn scan_players(
                 health: health.current.unwrap_or(100.0),
                 max_health: health.maximum.unwrap_or(100.0),
                 life_state: PlayerLifeState::Unknown,
+                control: Default::default(),
                 forcefield: character.find_class("ForceField").ok().flatten().is_some(),
                 grounded: None,
                 visible: None,
@@ -260,6 +264,7 @@ pub(super) fn scan_players(
         }
     }
     Ok(RosterScan {
+        sampled_at_ms,
         local_preview,
         local_position: Some(local_position),
         local_root_address: local_root.address,
@@ -270,6 +275,7 @@ pub(super) fn scan_players(
 
 fn empty_roster_scan() -> RosterScan {
     RosterScan {
+        sampled_at_ms: unix_ms(),
         local_preview: None,
         local_position: None,
         local_root_address: 0,

@@ -11,6 +11,7 @@ pub(crate) struct ResolvedAddresses {
     pub(crate) local_player: usize,
     pub(crate) ping_item: usize,
     pub(crate) user_input_service: usize,
+    pub(crate) mouse_service: usize,
 }
 
 pub(crate) struct ProcessSession {

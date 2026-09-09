@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as rea
 import { createPortal } from "react-dom";
 
 import { format_key_code, get_key_code, get_mouse_code } from "../lib/__keybind";
+import { __CentralIcon } from "./__central_icon";
 
 type button_props = {
 
@@ -63,17 +64,30 @@ type notice_props = {
 
 };
 
+type notify_props = {
+
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  on_change: (checked: boolean) => void;
+
+};
+
 type select_props = {
 
   disabled?: boolean;
   disabled_options?: readonly string[];
   label: string;
   on_change?: (value: string) => void;
+  option_descriptions?: Readonly<Record<string, string>>;
   option_reasons?: Readonly<Record<string, string>>;
   options?: readonly string[];
+  size?: "md" | "sm";
   value?: string;
 
 };
+
+const __select_menu_width = 218;
 
 type slider_props = {
 
@@ -152,18 +166,18 @@ function get_menu_position(button: HTMLButtonElement | null) {
 
   const __edge       = 16;
   const __gap        = 4;
-  const __menu_max   = 288;
+  const __menu_max   = 196;
   const __below      = Math.max(0, window.innerHeight - __rect.bottom - __gap - __edge);
   const __above      = Math.max(0, __rect.top - __gap - __edge);
   const __open_above = __below < Math.min(__menu_max, 160) && __above > __below;
   const __room       = __open_above ? __above : __below;
-  const __max_x      = Math.max(__edge, window.innerWidth - 266 - __edge);
+  const __max_x      = Math.max(__edge, window.innerWidth - __select_menu_width - __edge);
 
   return {
 
     above: __open_above,
     max_height: Math.min(__menu_max, __room),
-    x: Math.min(Math.max(__edge, __rect.right - 266), __max_x),
+    x: Math.min(Math.max(__edge, __rect.right - __select_menu_width), __max_x),
     y: __open_above ? window.innerHeight - __rect.top + __gap : __rect.bottom + __gap,
 
   };
@@ -295,7 +309,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
 }
 
 /**begin settings select */
-export function __SettingsSelect({ disabled = false, disabled_options = [], label, on_change, option_reasons = {}, options = [label, "Automatic", "Disabled"], value }: select_props) {
+export function __SettingsSelect({ disabled = false, disabled_options = [], label, on_change, option_descriptions = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], size = "sm", value }: select_props) {
 
   const [open, set_open]                 = useState(false);
   const [uncontrolled, set_uncontrolled] = useState(value ?? label);
@@ -304,6 +318,7 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
   const __button_ref                     = useRef<HTMLButtonElement>(null);
   const __menu_ref                       = useRef<HTMLDivElement>(null);
   const __reduced_motion                 = useReducedMotion();
+  const __size                           = size === "md" ? "h-[38px] rounded-[10px] px-2.5 py-2" : "h-8 rounded-lg px-2 py-1.5";
 
   function update_position() {
 
@@ -377,7 +392,7 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
       <motion.button
         aria-expanded={open}
         aria-label={label}
-        className={`flex h-8 items-center gap-1 rounded-lg border border-settings-border bg-settings-primary px-2 py-1.5 font-sans text-[14px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+        className={`flex items-center gap-1 border border-settings-border bg-settings-primary font-sans text-[14px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__size}`}
         disabled={disabled}
         onClick={toggle_menu}
         ref={__button_ref}
@@ -397,26 +412,29 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
             <motion.div
               animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: __reduced_motion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] } }}
               aria-label={`${label} options`}
-              className={`fixed z-[120] w-[266px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-2xl border border-settings-border bg-settings-primary p-2 font-sans shadow-[0_1px_1px_rgba(0,0,0,0.14),0_4px_4px_rgba(0,0,0,0.1)] ${position.above ? "origin-bottom-right" : "origin-top-right"}`}
+              className={`fixed z-[120] w-[218px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] border-0 bg-[#242424] p-[3px] font-sans shadow-[0_12px_30px_rgba(0,0,0,0.3)] ring-1 ring-[rgba(255,255,255,0.08)] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${position.above ? "origin-bottom-right" : "origin-top-right"}`}
               exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : position.above ? 2 : -2, transition: { duration: __reduced_motion ? 0 : 0.13, ease: [0.4, 0, 0.2, 1] } }}
               initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : position.above ? 5 : -5 }}
               ref={__menu_ref}
               role="listbox"
               style={{ bottom: position.above ? position.y : undefined, left: position.x, maxHeight: position.max_height, top: position.above ? undefined : position.y }}
             >
-              <div className="flex w-full flex-col gap-1">
+              <div className="flex w-full flex-col">
                 {options.map((option) => {
 
                   const __active          = __selected === option;
+                  const __description     = option_reasons[option] ?? option_descriptions[option];
                   const __option_disabled = disabled_options.includes(option);
 
                   return (
 
                     <motion.button
                       aria-disabled={__option_disabled}
+                      aria-label={option}
                       aria-selected={__active}
-                      className={`flex min-h-9 w-full items-center justify-between rounded-[10px] border-0 p-2 text-left text-[14px] leading-5 font-medium ${__option_disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__active ? "bg-settings-primary-hover text-settings-text-primary" : "bg-transparent text-settings-text-secondary"}`}
+                      className={`flex w-full items-center justify-between gap-1.5 rounded-[11px] border-0 bg-transparent px-[7px] text-left text-[#f5f5f5] ${__description ? "h-auto py-1.5" : "min-h-7 py-0.5"} ${__option_disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
                       disabled={__option_disabled}
+                      {...(!__option_disabled ? { whileHover: { backgroundColor: "rgba(255,255,255,0.055)" } } : {})}
                       key={option}
                       onClick={() => {
 
@@ -428,13 +446,12 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
                       role="option"
                       title={option_reasons[option]}
                       type="button"
-                      whileHover={{ backgroundColor: "color-mix(in srgb, lab(27.036% 0 0) 60%, transparent)", color: "lab(98.26% 0 0)" }}
                     >
                       <span className="flex min-w-0 flex-col">
-                        <span>{option}</span>
-                        {option_reasons[option] && <span className="truncate text-[11px] leading-4 font-normal text-settings-text-tertiary">{option_reasons[option]}</span>}
+                        <span className="text-[13px] leading-4 font-normal">{option}</span>
+                        {__description && <span className="text-[12px] leading-[15px] font-normal text-[#b2b2b2]">{__description}</span>}
                       </span>
-                      {__active && <RiCheckLine aria-hidden="true" className="size-4 text-[#5790f7]" />}
+                      {__active && <RiCheckLine aria-hidden="true" className="size-3 shrink-0 text-[#f5f5f5]" />}
                     </motion.button>
 
                   );
@@ -727,6 +744,7 @@ export function __SettingsKeybind<value_type extends number | string>({ disabled
 
   const [listening, set_listening] = useState(false);
   const __reduced_motion           = useReducedMotion();
+  const __bound                    = typeof value === "number" ? value !== 0 : !["", "None", "Unbound"].includes(value);
 
   useEffect(() => {
 
@@ -778,24 +796,84 @@ export function __SettingsKeybind<value_type extends number | string>({ disabled
 
   const __value = typeof value === "number" ? format_key_code(value) : value;
 
+  function clear_keybind() {
+
+    on_change((typeof value === "number" ? 0 : "None") as value_type);
+    set_listening(false);
+
+  }
+
+  return (
+
+    <div className="flex h-8 items-stretch">
+      <motion.button
+        aria-label={`${label}: ${listening ? "press a shortcut" : __value}`}
+        className={`flex min-w-0 items-center gap-1.5 border bg-settings-primary px-2 text-[13px] leading-[18px] font-medium outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${__bound && !listening ? "rounded-l-lg border-r-0" : "rounded-lg"} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${listening ? "border-[#5790f7] text-settings-text-primary ring-1 ring-[#5790f7]/35" : "border-settings-border text-settings-text-secondary"}`}
+        disabled={disabled}
+        onClick={() => set_listening(true)}
+        transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+        type="button"
+        whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
+        whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+      >
+        <RiKeyboardBoxLine aria-hidden="true" className="size-4" />
+        <AnimatePresence initial={false} mode="wait">
+          <motion.span animate={{ filter: "blur(0px)", opacity: 1, y: 0 }} exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -3 }} initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 3 }} key={listening ? "listening" : __value} transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }}>
+            {listening ? "Press keys…" : __value}
+          </motion.span>
+        </AnimatePresence>
+      </motion.button>
+      {__bound && !listening ? (
+
+        <motion.button
+          aria-label={`Clear ${label}`}
+          className={`grid w-7 place-items-center rounded-r-lg border border-settings-border bg-settings-primary p-0 text-settings-text-tertiary outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+          disabled={disabled}
+          onClick={clear_keybind}
+          title="Remove keybind"
+          transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+          type="button"
+          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
+          whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
+        >
+          <RiCloseLine aria-hidden="true" className="size-3.5" />
+        </motion.button>
+
+      ) : null}
+    </div>
+
+  );
+
+}
+
+/**begin settings notify */
+export function __SettingsNotify({ checked, disabled = false, label, on_change }: notify_props) {
+
+  const __reduced_motion = useReducedMotion();
+
   return (
 
     <motion.button
-      aria-label={`${label}: ${listening ? "press a shortcut" : __value}`}
-      className={`flex h-8 w-fit min-w-0 items-center gap-1.5 rounded-lg border bg-settings-primary px-2 text-[13px] leading-[18px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${listening ? "border-[#5790f7] text-settings-text-primary ring-1 ring-[#5790f7]/35" : "border-settings-border text-settings-text-secondary"}`}
+      animate={{
+
+        backgroundColor: checked ? "rgba(71,138,247,0.16)" : "lab(23.519% 0 0)",
+        borderColor: checked ? "rgba(87,144,247,0.48)" : "lab(33.01% 0 0)",
+        color: checked ? "rgb(120,164,251)" : "lab(71.411% 0 0)",
+
+      }}
+      aria-label={label}
+      aria-pressed={checked}
+      className={`grid size-8 place-items-center rounded-lg border p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
       disabled={disabled}
-      onClick={() => set_listening(true)}
+      initial={false}
+      onClick={() => on_change(!checked)}
+      title={checked ? "Disable shortcut notification" : "Enable shortcut notification"}
       transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
       type="button"
-      whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
-      whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+      whileHover={{ borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
+      whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
     >
-      <RiKeyboardBoxLine aria-hidden="true" className="size-4" />
-      <AnimatePresence initial={false} mode="wait">
-        <motion.span animate={{ filter: "blur(0px)", opacity: 1, y: 0 }} exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -3 }} initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 3 }} key={listening ? "listening" : __value} transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }}>
-          {listening ? "Press keys…" : __value}
-        </motion.span>
-      </AnimatePresence>
+      <__CentralIcon class_name={`size-4 ${checked ? "opacity-100" : "opacity-55"}`} icon_name={checked ? "bell" : "bell-off"} />
     </motion.button>
 
   );

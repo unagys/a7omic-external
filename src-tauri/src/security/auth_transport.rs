@@ -12,11 +12,11 @@ use uuid::Uuid;
 
 use crate::protocol::Operation;
 
-const __ORIGIN: &str = "https://ext.luaegis.net";
-const __PROTOCOL: &str = "a7mc-desktop/1";
-const __CONTENT_TYPE: &str = "text/plain; charset=utf-8";
-const __MAX_WIRE: usize = 48 * 1024;
-const __SESSION_HEADER: &str = "X-A7MC-Session";
+const __origin: &str = "https://ext.luaegis.net";
+const __protocol: &str = "a7mc-desktop/1";
+const __content_type: &str = "text/plain; charset=utf-8";
+const __max_wire: usize = 48 * 1024;
+const __session_header: &str = "X-A7MC-Session";
 
 pub struct WireResponse {
     pub status: u16,
@@ -63,7 +63,7 @@ impl AuthTransport {
         wire: &[u8],
         license: Option<&str>,
     ) -> Result<Request, String> {
-        if wire.len() > __MAX_WIRE {
+        if wire.len() > __max_wire {
             return Err("auth request is too large".to_string());
         }
         match (operation, session_id) {
@@ -79,12 +79,12 @@ impl AuthTransport {
             (_, None) => {}
         }
         let path = operation.path(session_id)?;
-        let url = format!("{__ORIGIN}{path}");
+        let url = format!("{__origin}{path}");
         let mut request = self
             .client
             .post(&url)
-            .header("X-A7MC-Protocol", __PROTOCOL)
-            .header(CONTENT_TYPE, __CONTENT_TYPE)
+            .header("X-A7MC-Protocol", __protocol)
+            .header(CONTENT_TYPE, __content_type)
             .header(ACCEPT, "text/plain")
             .body(wire.to_vec());
         if let Some(license) = license {
@@ -96,7 +96,7 @@ impl AuthTransport {
         if operation == Operation::Refresh {
             let session_id =
                 session_id.ok_or_else(|| "refresh session locator is missing".to_string())?;
-            request = request.header(__SESSION_HEADER, session_id.to_string());
+            request = request.header(__session_header, session_id.to_string());
         }
         request
             .build()
@@ -114,7 +114,7 @@ fn read_response(response: Response) -> Result<WireResponse, String> {
     {
         return Err("auth response cache policy is invalid".to_string());
     }
-    if !has_exact_header(&response, CONTENT_TYPE, __CONTENT_TYPE) {
+    if !has_exact_header(&response, CONTENT_TYPE, __content_type) {
         return Err("auth response content type is invalid".to_string());
     }
     if has_forbidden_browser_headers(response.headers()) {
@@ -122,16 +122,16 @@ fn read_response(response: Response) -> Result<WireResponse, String> {
     }
     if response
         .content_length()
-        .is_some_and(|length| length > __MAX_WIRE as u64)
+        .is_some_and(|length| length > __max_wire as u64)
     {
         return Err("auth response is too large".to_string());
     }
     let mut wire = Vec::with_capacity(response.content_length().unwrap_or_default() as usize);
     response
-        .take((__MAX_WIRE + 1) as u64)
+        .take((__max_wire + 1) as u64)
         .read_to_end(&mut wire)
         .map_err(|error| format!("auth response read failed: {error}"))?;
-    if wire.len() > __MAX_WIRE {
+    if wire.len() > __max_wire {
         return Err("auth response is too large".to_string());
     }
     Ok(WireResponse { status, wire })
@@ -193,12 +193,12 @@ mod tests {
             .build_request(Operation::Refresh, Some(session), b"wire", None)
             .unwrap();
 
-        assert!(!init.headers().contains_key(__SESSION_HEADER));
-        assert!(!start.headers().contains_key(__SESSION_HEADER));
+        assert!(!init.headers().contains_key(__session_header));
+        assert!(!start.headers().contains_key(__session_header));
         assert_eq!(
             refresh
                 .headers()
-                .get_all(__SESSION_HEADER)
+                .get_all(__session_header)
                 .iter()
                 .map(|value| value.to_str().unwrap())
                 .collect::<Vec<_>>(),

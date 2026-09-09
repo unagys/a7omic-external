@@ -7,12 +7,12 @@ use windows::Win32::System::Threading::{
 
 use crate::auth_services::AuthService;
 
-use super::super::identity::{
-    TargetIdentityManifest, observe_process, process_identity_current, verify_process,
-};
+use super::super::identity::{TargetIdentityManifest, observe_process, process_identity_current};
+use super::super::selection::IdentityMode;
 use super::{ProcessError, TargetProcess, close_handle};
 
 pub(crate) struct ProcessStart {
+    account: Option<super::super::__account::AccountTarget>,
     auth: AuthService,
     write_handle: Option<OwnedHandle>,
     pid: u32,
@@ -22,6 +22,7 @@ pub(crate) struct ProcessStart {
     version: String,
     executable_path: String,
     identity_manifest: TargetIdentityManifest,
+    identity_mode: IdentityMode,
     process_start_time_100ns: u64,
 }
 
@@ -72,6 +73,7 @@ impl TargetProcess {
             }
         }
         Ok(ProcessStart {
+            account: self.account,
             auth: self.auth.clone(),
             write_handle,
             pid: self.pid,
@@ -81,6 +83,7 @@ impl TargetProcess {
             version: self.version.clone(),
             executable_path: self.executable_path.clone(),
             identity_manifest: self.identity_manifest.clone(),
+            identity_mode: self.identity_mode,
             process_start_time_100ns: self.process_start_time_100ns,
         })
     }
@@ -98,6 +101,8 @@ impl ProcessStart {
                 .executable_path
                 .eq_ignore_ascii_case(&reader.executable_path)
             && self.identity_manifest == reader.identity_manifest
+            && self.identity_mode == reader.identity_mode
+            && self.account == reader.account
     }
 
     pub(crate) fn open(mut self) -> Result<TargetProcess, ProcessError> {
@@ -118,7 +123,11 @@ impl ProcessStart {
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, self.pid)? };
         let observed = match observe_process(handle).and_then(|observed| {
-            verify_process(&self.identity_manifest, &observed)?;
+            self.identity_mode.verify_observed(
+                &self.identity_manifest,
+                self.process_start_time_100ns,
+                &observed,
+            )?;
             verify_cloned_reader_identity(
                 ReaderIdentityEvidence {
                     path: &self.executable_path,
@@ -151,6 +160,7 @@ impl ProcessStart {
             }
         };
         Ok(TargetProcess {
+            account: self.account,
             auth: self.auth.clone(),
             handle,
             write_handle: None,
@@ -161,6 +171,7 @@ impl ProcessStart {
             version: observed.build_id,
             executable_path: observed.executable_path,
             identity_manifest: self.identity_manifest.clone(),
+            identity_mode: self.identity_mode,
             process_start_time_100ns: self.process_start_time_100ns,
         })
     }

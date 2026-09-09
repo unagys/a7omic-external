@@ -5,9 +5,12 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::shared::frame::{DepthMesh, WorldScene};
 
-const __SHADER: &str = include_str!("__world_overlay.wgsl");
-const __DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+const __shader: &str = include_str!("__world_overlay.wgsl");
+const __depth_format: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
+#[path = "__world_overlay/__bundles.rs"]
+mod __bundles;
+mod __clip;
 #[path = "__world_overlay/__pipeline.rs"]
 mod __pipeline;
 #[path = "__world_overlay/__upload.rs"]
@@ -30,7 +33,7 @@ struct SceneUniform {
     color_scale: [f32; 4],
 }
 
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 #[repr(C)]
 struct InstanceData {
     model: [f32; 16],
@@ -42,18 +45,21 @@ struct GeometryUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     instances: wgpu::Buffer,
-    vertex_count: usize,
     index_count: u32,
     instance_capacity: u64,
     instance_count: u32,
-    source: usize,
+    source_vertices: std::sync::Arc<[crate::shared::frame::MeshVertex]>,
+    source_indices: std::sync::Arc<[u32]>,
+    instance_data: Vec<InstanceData>,
     generation: u64,
+    bounds: [crate::shared::shared_math::Vec3; 2],
 }
 
 struct DepthUpload {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    bounds: [crate::shared::shared_math::Vec3; 2],
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -67,6 +73,7 @@ struct DepthSignature {
 
 pub(super) struct WorldRenderer {
     depth_pipeline: wgpu::RenderPipeline,
+    visible_pipeline: wgpu::RenderPipeline,
     fill_pipeline: wgpu::RenderPipeline,
     outline_pipeline: wgpu::RenderPipeline,
     depth_uniform: wgpu::Buffer,
@@ -75,7 +82,12 @@ pub(super) struct WorldRenderer {
     depth_view: wgpu::TextureView,
     depth_width: u32,
     depth_height: u32,
+    depth_camera: Option<[f32; 16]>,
+    depth_clip: [u32; 4],
+    #[cfg(test)]
+    pub(super) depth_clip_disabled: bool,
     depth_uploads: Vec<DepthUpload>,
+    pub(super) depth_visibility: super::__depth_view::DepthView,
     depth_signatures: Vec<DepthSignature>,
     depth_source: std::sync::Arc<[DepthMesh]>,
     fill_uniform: wgpu::Buffer,
@@ -83,14 +95,21 @@ pub(super) struct WorldRenderer {
     fill_bind_group: wgpu::BindGroup,
     outline_bind_group: wgpu::BindGroup,
     geometry: HashMap<u64, GeometryUpload>,
+    active: HashSet<u64>,
     generation: Option<u64>,
+    color_format: wgpu::TextureFormat,
+    depth_bundle: Option<wgpu::RenderBundle>,
+    object_bundle: Option<wgpu::RenderBundle>,
+    draws: Vec<(u64, u32)>,
+    next_draws: Vec<(u64, u32)>,
+    scene_active: bool,
 }
 
 impl WorldRenderer {
     pub(super) fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("a7omic world esp shader"),
-            source: wgpu::ShaderSource::Wgsl(__SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(__shader.into()),
         });
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("a7omic world esp scene layout"),
@@ -111,6 +130,18 @@ impl WorldRenderer {
             push_constant_ranges: &[],
         });
         let depth_pipeline = create_depth_pipeline(device, color_format, &shader, &pipeline_layout);
+        let visible_pipeline = create_pipeline(
+            device,
+            color_format,
+            &shader,
+            &pipeline_layout,
+            None,
+            wgpu::CompareFunction::GreaterEqual,
+            visible_stencil(),
+            fill_depth_bias(),
+            wgpu::ColorWrites::empty(),
+            "a7omic world esp visible surface mask",
+        );
         let fill_pipeline = create_pipeline(
             device,
             color_format,
@@ -120,6 +151,7 @@ impl WorldRenderer {
             wgpu::CompareFunction::Less,
             fill_stencil(),
             fill_depth_bias(),
+            wgpu::ColorWrites::ALL,
             "a7omic world esp fill pipeline",
         );
         let outline_pipeline = create_pipeline(
@@ -128,9 +160,10 @@ impl WorldRenderer {
             &shader,
             &pipeline_layout,
             Some(wgpu::Face::Front),
-            wgpu::CompareFunction::GreaterEqual,
+            wgpu::CompareFunction::Always,
             outline_stencil(),
             Default::default(),
+            wgpu::ColorWrites::ALL,
             "a7omic world esp outline pipeline",
         );
         let create_uniform = |label: &str| {
@@ -169,6 +202,7 @@ impl WorldRenderer {
 
         Self {
             depth_pipeline,
+            visible_pipeline,
             fill_pipeline,
             outline_pipeline,
             depth_uniform,
@@ -177,7 +211,12 @@ impl WorldRenderer {
             depth_view,
             depth_width: 1,
             depth_height: 1,
+            depth_camera: None,
+            depth_clip: [0; 4],
+            #[cfg(test)]
+            depth_clip_disabled: false,
             depth_uploads: Vec::new(),
+            depth_visibility: super::__depth_view::DepthView::default(),
             depth_signatures: Vec::new(),
             depth_source: std::sync::Arc::from([]),
             fill_uniform,
@@ -185,7 +224,14 @@ impl WorldRenderer {
             fill_bind_group,
             outline_bind_group,
             geometry: HashMap::new(),
+            active: HashSet::new(),
             generation: None,
+            color_format,
+            depth_bundle: None,
+            object_bundle: None,
+            draws: Vec::new(),
+            next_draws: Vec::new(),
+            scene_active: false,
         }
     }
 
@@ -200,11 +246,27 @@ impl WorldRenderer {
         height: u32,
         load: bool,
     ) -> bool {
+        self.scene_active = true;
+        let targets_changed = self.generation != Some(scene.generation);
         if !self.prepare(device, queue, scene) {
             return false;
         }
         self.prepare_depth(device, scene);
         self.resize_depth(device, width, height);
+        if self.depth_visibility.update(
+            scene.view_projection,
+            self.depth_uploads.iter().map(|upload| upload.bounds),
+        ) {
+            self.depth_bundle = None;
+        }
+        self.prepare_bundles(device);
+        let clip = if !targets_changed && self.depth_camera == Some(scene.view_projection.data) {
+            self.depth_clip
+        } else {
+            self.depth_clip(scene, width, height)
+        };
+        let redraw_depth = self.depth_camera != Some(scene.view_projection.data)
+            || !__clip::contains(self.depth_clip, clip);
         let depth_view = &self.depth_view;
         let viewport_scale = [2.0 / width.max(1) as f32, 2.0 / height.max(1) as f32];
 
@@ -259,8 +321,12 @@ impl WorldRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &depth_view,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Discard,
+                    load: if redraw_depth {
+                        wgpu::LoadOp::Clear(0.0)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0),
@@ -271,53 +337,47 @@ impl WorldRenderer {
             occlusion_query_set: None,
         });
 
-        pass.set_pipeline(&self.depth_pipeline);
-        pass.set_bind_group(0, &self.depth_bind_group, &[]);
-        for upload in &self.depth_uploads {
-            pass.set_vertex_buffer(0, upload.vertices.slice(..));
-            pass.set_index_buffer(upload.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..upload.index_count, 0, 0..1);
+        if redraw_depth && clip[2] > 0 && clip[3] > 0 {
+            pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
+            pass.execute_bundles(self.depth_bundle.iter());
         }
-        pass.set_stencil_reference(1);
+        pass.set_scissor_rect(0, 0, width, height);
+        // wgpu forwards stencil reference only after a stencil-using pipeline is active.
         pass.set_pipeline(&self.fill_pipeline);
-        pass.set_bind_group(0, &self.fill_bind_group, &[]);
-        draw_batches(&mut pass, &self.geometry, scene);
-        pass.set_pipeline(&self.outline_pipeline);
-        pass.set_bind_group(0, &self.outline_bind_group, &[]);
-        draw_batches(&mut pass, &self.geometry, scene);
+        pass.set_stencil_reference(1);
+        pass.execute_bundles(self.object_bundle.iter());
+        self.depth_camera = Some(scene.view_projection.data);
+        if redraw_depth {
+            self.depth_clip = clip;
+        }
         true
     }
 
     fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &WorldScene) -> bool {
+        self.scene_active = true;
         if self.generation == Some(scene.generation) {
             return !self.geometry.is_empty();
         }
 
-        let generation_changed = self.generation != Some(scene.generation);
-        let mut active = generation_changed.then(|| HashSet::with_capacity(scene.batches.len()));
+        self.active.clear();
         let mut has_geometry = false;
 
         for batch in scene.batches.iter() {
-            if !valid_batch(
-                batch.vertices.len(),
-                batch.indices.as_ref(),
-                batch.instances.len(),
-            ) {
+            if batch.instances.is_empty() || batch.instances.len() > u32::MAX as usize {
                 continue;
             }
             let required = (batch.instances.len() * size_of::<InstanceData>()) as u64;
-            let source = ArcPointer::from_vertices(&batch.vertices);
-            let stale = self.geometry.get(&batch.key).is_some_and(|upload| {
-                upload.vertex_count != batch.vertices.len()
-                    || upload.index_count != batch.indices.len() as u32
-                    || upload.source != source
+            let reusable = self.geometry.get(&batch.key).is_some_and(|upload| {
+                std::sync::Arc::ptr_eq(&upload.source_vertices, &batch.vertices)
+                    && std::sync::Arc::ptr_eq(&upload.source_indices, &batch.indices)
             });
-            if stale {
-                self.geometry.remove(&batch.key);
-            }
-            if !self.geometry.contains_key(&batch.key) {
+            if !reusable {
+                if !valid_batch(batch.vertices.len(), &batch.indices, batch.instances.len()) {
+                    continue;
+                }
                 self.geometry
-                    .insert(batch.key, upload_geometry(device, batch, required, source));
+                    .insert(batch.key, upload_geometry(device, batch, required));
+                self.object_bundle = None;
             }
             let Some(upload) = self.geometry.get_mut(&batch.key) else {
                 continue;
@@ -325,61 +385,63 @@ impl WorldRenderer {
             if upload.instance_capacity < required {
                 upload.instances = create_instance_buffer(device, required);
                 upload.instance_capacity = required;
+                self.object_bundle = None;
             }
             if upload.generation != scene.generation {
-                let instances = batch
+                if !batch
                     .instances
                     .iter()
                     .map(instance_data)
-                    .collect::<Vec<_>>();
-
-                queue.write_buffer(&upload.instances, 0, bytemuck::cast_slice(&instances));
-                upload.instance_count = instances.len() as u32;
+                    .eq(upload.instance_data.iter().copied())
+                {
+                    upload.instance_data.clear();
+                    upload
+                        .instance_data
+                        .extend(batch.instances.iter().map(instance_data));
+                    queue.write_buffer(
+                        &upload.instances,
+                        0,
+                        bytemuck::cast_slice(&upload.instance_data),
+                    );
+                }
+                upload.instance_count = upload.instance_data.len() as u32;
                 upload.generation = scene.generation;
             }
-            has_geometry = upload.instance_count > 0;
-            if let Some(active) = active.as_mut() {
-                active.insert(batch.key);
-            }
+            has_geometry |= upload.instance_count > 0;
+            self.active.insert(batch.key);
         }
-        if let Some(active) = active {
-            self.geometry.retain(|key, _| active.contains(key));
-            self.generation = Some(scene.generation);
+        self.geometry.retain(|key, _| self.active.contains(key));
+        self.next_draws.clear();
+        self.next_draws
+            .extend(scene.batches.iter().filter_map(|batch| {
+                let upload = self.geometry.get(&batch.key)?;
+                Some((batch.key, upload.instance_count))
+            }));
+        if self.draws != self.next_draws {
+            self.object_bundle = None;
+            std::mem::swap(&mut self.draws, &mut self.next_draws);
         }
+        self.generation = Some(scene.generation);
         has_geometry
     }
 
-    fn prepare_depth(&mut self, device: &wgpu::Device, scene: &WorldScene) {
-        if std::sync::Arc::ptr_eq(&self.depth_source, &scene.depth_meshes) {
+    pub(super) fn deactivate(&mut self) {
+        if !self.scene_active {
             return;
         }
-        let mut current = scene
-            .depth_meshes
-            .iter()
-            .filter(|mesh| valid_depth(mesh))
-            .collect::<Vec<_>>();
-        current.sort_unstable_by_key(|mesh| depth_signature(mesh));
-        let signatures = current
-            .iter()
-            .map(|mesh| depth_signature(mesh))
-            .collect::<Vec<_>>();
-        if signatures != self.depth_signatures {
-            self.depth_uploads = upload_depth_batches(device, &current);
-            self.depth_signatures = signatures;
-        }
-        // retaining the immutable snapshot also prevents pointer reuse.
-        self.depth_source = std::sync::Arc::clone(&scene.depth_meshes);
-    }
-
-    fn resize_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.depth_width == width && self.depth_height == height {
-            return;
-        }
-        self.depth_texture = create_depth_texture(device, width, height);
-        self.depth_view = self
-            .depth_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        self.depth_width = width;
-        self.depth_height = height;
+        self.scene_active = false;
+        self.depth_camera = None;
+        self.depth_clip = [0; 4];
+        self.depth_uploads = Vec::new();
+        self.depth_visibility.clear();
+        self.depth_signatures = Vec::new();
+        self.depth_source = std::sync::Arc::from([]);
+        self.geometry = HashMap::new();
+        self.active = HashSet::new();
+        self.generation = None;
+        self.depth_bundle = None;
+        self.object_bundle = None;
+        self.draws = Vec::new();
+        self.next_draws = Vec::new();
     }
 }

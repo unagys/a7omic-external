@@ -91,6 +91,7 @@ $runtime = @{
 foreach ($name in $runtime.Keys) {
     [Environment]::SetEnvironmentVariable($name, $runtime[$name], 'Process')
 }
+[Environment]::SetEnvironmentVariable('A7MC_DEV_NO_AUTH', '1', 'Process')
 
 $tauri = Join-Path $repo 'node_modules\.bin\tauri.exe'
 if (-not (Test-Path -LiteralPath $tauri -PathType Leaf)) {

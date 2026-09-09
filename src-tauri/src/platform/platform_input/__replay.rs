@@ -92,7 +92,7 @@ fn replay_input(event: RecordedInput) -> Result<INPUT, String> {
         return Ok(keyboard_input(key, !pressed));
     }
     let mut mouse = MOUSEINPUT {
-        dwExtraInfo: __SYNTHETIC_MOUSE_MARKER,
+        dwExtraInfo: __synthetic_mouse_marker,
         ..Default::default()
     };
     match event {

@@ -87,7 +87,12 @@ const __home_state = {
 
 describe("v2 home", () => {
 
-  afterEach(cleanup);
+  afterEach(() => {
+
+    cleanup();
+    vi.useRealTimers();
+
+  });
 
   beforeEach(() => {
 
@@ -143,6 +148,32 @@ describe("v2 home", () => {
       patch: { fly_enabled: true },
 
     }));
+
+  });
+
+  it("pauses hidden home work and accepts a changed session when reopened", async () => {
+
+    vi.useFakeTimers();
+    const __view = render(<__Home active={false} />);
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("get_v2_home_state");
+    __view.rerender(<__Home active />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByText("Owner")).toBeTruthy();
+    __view.rerender(<__Home active={false} />);
+    const __calls = __bridge.invoke_backend.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(__bridge.invoke_backend).toHaveBeenCalledTimes(__calls);
+    __bridge.invoke_backend.mockResolvedValue({
+
+      ...__home_state,
+      player: { ...__home_state.player, display_name: "Second owner", name: "second_owner", user_id: 101 },
+      target_generation: "session-two",
+
+    });
+    __view.rerender(<__Home active />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByText("Second owner")).toBeTruthy();
 
   });
 
@@ -242,6 +273,22 @@ describe("v2 home", () => {
 
     expect(await screen.findByText("Player list unavailable")).toBeTruthy();
     expect(screen.queryByText("No other players in server")).toBeNull();
+
+  });
+
+  it("shows a glowing player skeleton while Roblox identity is loading", () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return new Promise(() => undefined);
+      return Promise.resolve(undefined);
+
+    });
+    render(<__Home />);
+
+    expect(screen.getByRole("status", { name: "Loading Roblox player" })).toBeTruthy();
+    expect(screen.queryByText("Reading Roblox...")).toBeNull();
+    expect(screen.queryByText("Waiting for player data")).toBeNull();
 
   });
 

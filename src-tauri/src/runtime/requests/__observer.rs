@@ -7,7 +7,6 @@ pub(super) fn observer_start(
     profile: GameProfile,
     request: GameObserverStartDto,
 ) -> Result<crate::games::game_observer::GameObserverStart, String> {
-
     let current = state.snapshot();
     let process = &session.process_session.process;
     let target_matches = current.connection == ConnectionStatus::Attached
@@ -67,5 +66,4 @@ pub(super) fn observer_start(
             auth_generation,
         },
     })
-
 }

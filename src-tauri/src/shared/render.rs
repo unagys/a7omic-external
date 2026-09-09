@@ -216,6 +216,28 @@ pub(crate) fn draw_skeleton(
     draw_skeleton_with_thickness(commands, player, matrix, bounds, color, 1.0);
 }
 
+pub(crate) const __skeleton_bones: &[(&str, &str)] = &[
+    ("Head", "UpperTorso"),
+    ("UpperTorso", "LowerTorso"),
+    ("UpperTorso", "LeftUpperArm"),
+    ("LeftUpperArm", "LeftLowerArm"),
+    ("LeftLowerArm", "LeftHand"),
+    ("UpperTorso", "RightUpperArm"),
+    ("RightUpperArm", "RightLowerArm"),
+    ("RightLowerArm", "RightHand"),
+    ("LowerTorso", "LeftUpperLeg"),
+    ("LeftUpperLeg", "LeftLowerLeg"),
+    ("LeftLowerLeg", "LeftFoot"),
+    ("LowerTorso", "RightUpperLeg"),
+    ("RightUpperLeg", "RightLowerLeg"),
+    ("RightLowerLeg", "RightFoot"),
+    ("Head", "Torso"),
+    ("Torso", "Left Arm"),
+    ("Torso", "Right Arm"),
+    ("Torso", "Left Leg"),
+    ("Torso", "Right Leg"),
+];
+
 pub(crate) fn draw_skeleton_with_thickness(
     commands: &mut Vec<DrawCommand>,
     player: &PlayerSnapshot,
@@ -224,28 +246,7 @@ pub(crate) fn draw_skeleton_with_thickness(
     color: [u8; 4],
     thickness: f32,
 ) {
-    const BONES: &[(&str, &str)] = &[
-        ("Head", "UpperTorso"),
-        ("UpperTorso", "LowerTorso"),
-        ("UpperTorso", "LeftUpperArm"),
-        ("LeftUpperArm", "LeftLowerArm"),
-        ("LeftLowerArm", "LeftHand"),
-        ("UpperTorso", "RightUpperArm"),
-        ("RightUpperArm", "RightLowerArm"),
-        ("RightLowerArm", "RightHand"),
-        ("LowerTorso", "LeftUpperLeg"),
-        ("LeftUpperLeg", "LeftLowerLeg"),
-        ("LeftLowerLeg", "LeftFoot"),
-        ("LowerTorso", "RightUpperLeg"),
-        ("RightUpperLeg", "RightLowerLeg"),
-        ("RightLowerLeg", "RightFoot"),
-        ("Head", "Torso"),
-        ("Torso", "Left Arm"),
-        ("Torso", "Right Arm"),
-        ("Torso", "Left Leg"),
-        ("Torso", "Right Leg"),
-    ];
-    for (from, to) in BONES {
+    for (from, to) in __skeleton_bones {
         let Some(from) = player.parts.get(*from).and_then(|position| {
             world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
         }) else {

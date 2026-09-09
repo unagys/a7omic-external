@@ -1,7 +1,6 @@
 use super::*;
 
 pub(crate) fn begin_cleanup_receipt(state: &SharedState, reason: &str) {
-
     state.update(|current| {
         current.cleanup_receipt = CleanupReceiptDto {
             sequence: current.cleanup_receipt.sequence.saturating_add(1),
@@ -11,7 +10,6 @@ pub(crate) fn begin_cleanup_receipt(state: &SharedState, reason: &str) {
             errors: Vec::new(),
         };
     });
-
 }
 
 pub(crate) fn cleanup_profile(
@@ -21,7 +19,6 @@ pub(crate) fn cleanup_profile(
     active_game: &mut Option<Box<dyn GameRuntime>>,
     renderer: &mut Option<PresentationWorker>,
 ) -> Result<bool, String> {
-
     let mut errors = Vec::new();
     if let Some(active) = session.as_mut() {
         let verified = active.process.is_alive();
@@ -118,15 +115,12 @@ pub(crate) fn cleanup_profile(
         };
     });
     error.map_or(Ok(overlay_ready), Err)
-
 }
 
 fn collect(errors: &mut Vec<String>, label: &str, result: Result<(), String>) {
-
     if let Err(error) = result {
         errors.push(format!("{label}: {error}"));
     }
-
 }
 
 pub(crate) fn finish_cleanup(
@@ -134,7 +128,6 @@ pub(crate) fn finish_cleanup(
     mut errors: Vec<String>,
     reset: impl FnOnce(),
 ) -> Option<String> {
-
     if errors.is_empty()
         && let Err(error) = crate::games::game_runtime::deactivate(active_game)
     {
@@ -146,7 +139,6 @@ pub(crate) fn finish_cleanup(
     } else {
         Some(errors.join(" | "))
     }
-
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,7 +152,6 @@ pub(crate) fn disconnect_runtime(
     profile_stopped: &mut bool,
     renderer: &mut Option<PresentationWorker>,
 ) {
-
     let already_stopped = *profile_stopped;
     *profile_stopped = true;
     *attach_enabled = false;
@@ -175,5 +166,4 @@ pub(crate) fn disconnect_runtime(
         set_cleanup_state(current, cleanup_error, ConnectionStatus::Stopped);
     });
     emit(app, state);
-
 }

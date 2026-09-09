@@ -2,9 +2,9 @@ use std::mem::size_of;
 
 use crate::shared::frame::MeshVertex;
 
-use super::__DEPTH_FORMAT;
+use super::__depth_format;
 
-const __SHADER: &str = include_str!("exact_overlay.wgsl");
+const __shader: &str = include_str!("exact_overlay.wgsl");
 
 pub(super) struct PipelineState {
     pub(super) depth_layout: wgpu::BindGroupLayout,
@@ -22,7 +22,7 @@ pub(super) struct PipelineState {
 pub(super) fn create(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> PipelineState {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("a7omic exact avatar shader"),
-        source: wgpu::ShaderSource::Wgsl(__SHADER.into()),
+        source: wgpu::ShaderSource::Wgsl(__shader.into()),
     });
     let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("a7omic exact depth layout"),
@@ -274,7 +274,7 @@ fn primitive_state(cull_mode: Option<wgpu::Face>) -> wgpu::PrimitiveState {
 
 fn depth_state(compare: wgpu::CompareFunction, write: bool) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
-        format: __DEPTH_FORMAT,
+        format: __depth_format,
         depth_write_enabled: write,
         depth_compare: compare,
         stencil: Default::default(),

@@ -13,10 +13,10 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::auth_services::{AuthControl, AuthService, CoreCapability, CorePermit};
 mod cursor;
-#[path = "platform_input/__input_worker.rs"]
-mod input_worker;
 #[path = "platform_input/__hold.rs"]
 mod hold;
+#[path = "platform_input/__input_worker.rs"]
+mod input_worker;
 #[path = "platform_input/keyboard.rs"]
 mod keyboard;
 #[path = "platform_input/__mouse.rs"]
@@ -35,16 +35,16 @@ mod state;
 mod types;
 
 pub(crate) use cursor::client_position as cursor_position;
-pub(crate) use keyboard::{__SYNTHETIC_KEYBOARD_MARKER, physical_key};
+pub(crate) use keyboard::{__synthetic_keyboard_marker, physical_key};
 pub(crate) use mouse::bound_input;
-pub(crate) use state::{input_blocked, input_idle_for, set_input_blocked};
 use mouse_release::{MouseClaim, MouseRelease};
 use release::{
     KeyboardClaim, KeyboardRelease, record_error, release_input, release_keyboard_input,
 };
+pub(crate) use state::{input_blocked, input_idle_for, set_input_blocked};
 pub(crate) use types::*;
 
-pub(crate) const __SYNTHETIC_MOUSE_MARKER: usize = 0x4641_544F_4D49_4302;
+pub(crate) const __synthetic_mouse_marker: usize = 0x4641_544F_4D49_4302;
 
 #[derive(Clone, Copy, Debug)]
 enum ReleaseCommand {
@@ -67,7 +67,7 @@ enum ReleaseCommand {
     Stop,
 }
 
-const __KEYBOARD_RELEASE_RETRY: Duration = Duration::from_millis(8);
+const __keyboard_release_retry: Duration = Duration::from_millis(8);
 
 pub(crate) struct WindowsInput {
     auth: AuthService,
@@ -91,6 +91,15 @@ impl Default for WindowsInput {
 }
 
 impl WindowsInput {
+    pub(crate) fn camera_busy(&self) -> bool {
+        self.keyboard_release.current().is_some()
+            || self.button_release.current().is_some()
+            || self.held_input.action_pending()
+            || self.mouse_pressed.load(Ordering::Acquire)
+            || !self.replay_keys.is_empty()
+            || self.replay_buttons != 0
+    }
+
     pub(crate) fn auth(&self) -> AuthService {
         self.auth.clone()
     }
@@ -115,9 +124,7 @@ impl WindowsInput {
     }
 
     pub(crate) fn quiesce(&mut self) -> Result<(), String> {
-
         self.quiesce_owned()
-
     }
 
     fn permit(&self) -> Result<CorePermit, String> {
@@ -132,6 +139,7 @@ impl WindowsInput {
                     dx: x,
                     dy: y,
                     dwFlags: MOUSEEVENTF_MOVE,
+                    dwExtraInfo: __synthetic_mouse_marker,
                     ..Default::default()
                 },
             },
@@ -162,7 +170,9 @@ impl WindowsInput {
     ) -> Result<TimedClickReceipt, String> {
         self.require_keyboard_release_worker()?;
         self.sequence = self.sequence.wrapping_add(1).max(1);
-        if self.held_input.owns_button(MouseButton::Left) || self.mouse_pressed.swap(true, Ordering::AcqRel) {
+        if self.held_input.owns_button(MouseButton::Left)
+            || self.mouse_pressed.swap(true, Ordering::AcqRel)
+        {
             return Ok(TimedClickReceipt {
                 sequence: self.sequence,
                 down_sent: false,
@@ -264,7 +274,7 @@ impl WindowsInput {
         let Some(claim) = self.keyboard_release.current() else {
             return Ok(());
         };
-        self.schedule_keyboard_release(claim, __KEYBOARD_RELEASE_RETRY)
+        self.schedule_keyboard_release(claim, __keyboard_release_retry)
     }
 }
 
@@ -310,7 +320,7 @@ impl InputSink for WindowsInput {
         self.cancel_game_hold_kind(true);
         if !self.release_button_now() {
             if let Some(claim) = self.button_release.current() {
-                let _ = self.schedule_button_release(claim, __KEYBOARD_RELEASE_RETRY);
+                let _ = self.schedule_button_release(claim, __keyboard_release_retry);
             }
         }
         let generation = self
@@ -324,7 +334,7 @@ impl InputSink for WindowsInput {
                     .release_sender
                     .send(ReleaseCommand::Mouse {
                         generation,
-                        deadline: Instant::now() + __KEYBOARD_RELEASE_RETRY,
+                        deadline: Instant::now() + __keyboard_release_retry,
                     })
                     .is_err()
                 {
@@ -357,12 +367,12 @@ impl Drop for WindowsInput {
         }
         while self.button_release.current().is_some() {
             if !self.release_button_now() {
-                thread::sleep(__KEYBOARD_RELEASE_RETRY);
+                thread::sleep(__keyboard_release_retry);
             }
         }
         while self.keyboard_release.current().is_some() {
             if !self.release_keyboard_now() {
-                thread::sleep(__KEYBOARD_RELEASE_RETRY);
+                thread::sleep(__keyboard_release_retry);
             }
         }
     }
@@ -378,7 +388,7 @@ fn mouse_button_input(released: bool) -> INPUT {
                 } else {
                     MOUSEEVENTF_LEFTDOWN
                 },
-                dwExtraInfo: __SYNTHETIC_MOUSE_MARKER,
+                dwExtraInfo: __synthetic_mouse_marker,
                 ..Default::default()
             },
         },

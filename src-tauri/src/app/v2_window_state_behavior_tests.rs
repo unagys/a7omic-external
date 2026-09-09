@@ -120,6 +120,27 @@ fn returning_to_compact_mode_resets_the_dock_lifecycle() {
 }
 
 #[test]
+fn login_window_stays_locked_and_topmost_until_auth_moves_on() {
+    let state = V2DockState::default();
+
+    state.set_compact(V2WindowMode::Login);
+
+    assert!(state.locks_login_window());
+    assert!(should_topmost_v2_window(true, false, false));
+
+    state.set_compact(V2WindowMode::Bootstrap);
+
+    assert!(!state.locks_login_window());
+    assert!(!should_topmost_v2_window(false, false, true));
+
+    state.set_docked();
+
+    assert!(!state.locks_login_window());
+    assert!(should_topmost_v2_window(false, true, true));
+    assert!(!should_topmost_v2_window(false, true, false));
+}
+
+#[test]
 fn initial_visibility_is_always_reconciled() {
     assert!(should_sync_visibility(None, true));
     assert!(should_sync_visibility(None, false));
@@ -229,7 +250,6 @@ fn menu_press_while_input_is_captured_is_consumed() {
 
 #[test]
 fn hold_menu_opens_on_a_fresh_press_and_closes_on_release() {
-
     let mut key_was_down = false;
 
     assert_eq!(
@@ -265,7 +285,6 @@ fn hold_menu_opens_on_a_fresh_press_and_closes_on_release() {
         ),
         Some(false)
     );
-
 }
 
 #[test]

@@ -5,7 +5,7 @@ import { __Dock } from "../components/__dock";
 import { __Home } from "../components/__home";
 import { __HotkeyList } from "../components/__hotkey_list";
 import { __LiveMetrics } from "../components/__live_metrics";
-import { __NotificationHost, __NotificationStack } from "../components/__notifications";
+import { __NotificationHost, __NotificationStack, type a7omic_notification } from "../components/__notifications";
 import { __RequestModal } from "../components/__request_modal";
 import { get_hotkeys, hotkey_conflicts, hotkey_patch, type hotkey_item } from "../lib/__hotkeys";
 import { format_key_code, get_key_code } from "../lib/__keybind";
@@ -188,6 +188,7 @@ function __Shell() {
   const [shell_present, set_shell_present]                 = useState(false);
   const [waiting_for_roblox, set_waiting_for_roblox]       = useState(false);
   const [notification_batch, set_notification_batch]       = useState(0);
+  const [notification_preview, set_notification_preview]   = useState<a7omic_notification | null>(null);
   const [request_modal_open, set_request_modal_open]       = useState(() => __view === "request-modal");
   const [hotkey_conflict, set_hotkey_conflict]             = useState<{ id: string; keybind: number; conflicts: hotkey_item[]; epoch: string; profile: string | null } | null>(null);
   const [hotkey_error, set_hotkey_error]                   = useState<string | null>(null);
@@ -288,8 +289,9 @@ function __Shell() {
 
   }, []);
 
-  const show_notification_preview = useCallback(() => {
+  const show_notification_preview = useCallback((notification?: a7omic_notification) => {
 
+    set_notification_preview(notification ?? null);
     set_notification_batch((current) => current + 1);
 
   }, []);
@@ -424,6 +426,7 @@ function __Shell() {
         className={`absolute inset-0 ${shell_open ? "pointer-events-auto" : "pointer-events-none"}`}
         custom={__reduced_motion}
         initial={__reduced_motion ? false : "hidden"}
+        style={{ visibility: shell_open || shell_present ? "visible" : "hidden" }}
         onAnimationComplete={(stage) => {
 
           if (stage === "hidden" && !shell_open) set_shell_present(false);
@@ -454,7 +457,7 @@ function __Shell() {
             inert={active_id !== "home"}
             key="home"
           >
-            <__Home store={settings_store} />
+            <__Home active={(shell_open || shell_present) && active_id === "home"} store={settings_store} />
           </motion.div>
 
         )}
@@ -467,6 +470,7 @@ function __Shell() {
             initial={{ opacity: 0 }}
             inert={active_id !== "features"}
             key="features"
+            style={{ visibility: active_id === "features" || features_present ? "visible" : "hidden" }}
             onAnimationComplete={() => {
 
               if (active_id !== "features") set_features_present(false);
@@ -549,7 +553,7 @@ function __Shell() {
         </motion.div>
       </motion.div>
       {!__loading_only && !waiting_for_roblox && <motion.div className="pointer-events-none absolute inset-0 z-[100]" custom={__reduced_motion} variants={__notification_motion}>
-        <__NotificationStack key={notification_batch} visible={notification_batch > 0} />
+        <__NotificationStack key={notification_batch} notification={notification_preview} visible={notification_batch > 0} />
       </motion.div>}
       {!__loading_only && !waiting_for_roblox && <motion.div
         className={`absolute inset-0 z-[200] ${request_modal_open ? "pointer-events-auto" : "pointer-events-none"}`}

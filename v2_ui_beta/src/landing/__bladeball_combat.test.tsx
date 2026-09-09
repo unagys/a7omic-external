@@ -9,6 +9,7 @@ import { __BladeBallVisuals } from "./__bladeball_visuals";
 
 const __auto_parry = {
 
+  aerodynamic_slash_detection: true,
   anti_phantom: {
 
     binding: { enabled: false, keybind: 0x77, mode: "toggle", notify: false },
@@ -93,9 +94,15 @@ describe("Blade Ball settings", () => {
 
     expect(__binding.contains(screen.getByRole("button", { name: "Auto Parry activation mode" }))).toBe(true);
     expect(__binding.contains(screen.getByRole("button", { name: /Auto Parry keybind:/ }))).toBe(true);
+    expect(__binding.contains(screen.getByRole("button", { name: "Auto Parry notifications" }))).toBe(true);
     expect(screen.getByText("Singularity Check")).not.toBeNull();
     expect(screen.getByText("Cooldown Protection")).not.toBeNull();
     expect(screen.getByText("Randomized Curve Multiplier")).not.toBeNull();
+
+    update.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Auto Parry notifications" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { auto_parry: { notify: true } } }));
 
     update.mockClear();
     fireEvent.click(screen.getByRole("switch", { name: "Auto Parry enabled" }));
@@ -113,6 +120,13 @@ describe("Blade Ball settings", () => {
     expect(screen.queryByText("Martyrdom Detection")).toBeNull();
     expect(screen.getByRole("switch", { name: "Dribble Detection enabled" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Bounty Detection enabled" })).toBeDisabled();
+
+    const aerodynamic = screen.getByRole("switch", { name: "Aerodynamic Slash Detection enabled" });
+    expect(aerodynamic).not.toBeDisabled();
+    expect(aerodynamic.getAttribute("aria-checked")).toBe("true");
+    update.mockClear();
+    fireEvent.click(aerodynamic);
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ blade_ball: { auto_parry: { aerodynamic_slash_detection: false } } }));
 
     const __anti_phantom_binding = screen.getByLabelText("Anti Phantom binding controls");
 

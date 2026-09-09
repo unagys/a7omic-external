@@ -99,6 +99,15 @@ describe("desktop notifications", () => {
 
   });
 
+  it("renders one custom A7OMIC notification", () => {
+
+    render(<__NotificationStack notification={{ description: "The config service is unavailable.", kind: "warning", title: "Configs could not be loaded" }} visible />);
+
+    expect(screen.getByRole("button", { name: "Dismiss Configs could not be loaded" }).textContent).toContain("The config service is unavailable.");
+    expect(screen.queryByRole("button", { name: "Dismiss Roblox connected" })).toBeNull();
+
+  });
+
   it("auto-sizes notification height from expanded content", async () => {
 
     const __height_change = vi.fn();

@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import { __violence_district_defaults } from "../lib/__settings_state";
-import { get_player_hud_style, get_player_pill_width, get_world_label } from "./__violence_district_preview";
+import { get_player_hud_style, get_player_pill_width, get_preview_model_options, get_world_label } from "./__violence_district_preview";
 
 describe("Violence District web ESP contract", () => {
+
+  it("lists every selectable preview model", () => {
+
+    expect(get_preview_model_options()).toEqual([
+
+      "Survivor",
+      "Killer",
+      "Generator",
+      "Pallet",
+      "Dropped Pallet",
+      "Window",
+      "Exit Gate",
+      "Hook",
+
+    ]);
+
+  });
 
   it("matches the native player pill sizing math", () => {
 

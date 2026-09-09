@@ -9,7 +9,6 @@ use crate::runtime::{GameObserverStartDto, RuntimeControl};
 use super::web_bridge::{json_result, parse};
 
 pub(super) fn invoke(app: &AppHandle, command: &str, args: Value) -> Response {
-
     match command {
         "get_bladeball_combat_receipt" => json_result(
             app.state::<AuthControl>()
@@ -29,5 +28,4 @@ pub(super) fn invoke(app: &AppHandle, command: &str, args: Value) -> Response {
         }
         _ => (StatusCode::NOT_FOUND, "unknown observer command").into_response(),
     }
-
 }

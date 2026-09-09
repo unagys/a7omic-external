@@ -226,7 +226,6 @@ mod tests {
 
     #[test]
     fn auto_spam_source_slider_limits_commit_atomically() {
-
         let mut settings = BladeBallSettings::default();
         settings
             .apply(BladeBallPatch {
@@ -254,7 +253,6 @@ mod tests {
                 .is_err()
         );
         assert_eq!(settings, before);
-
     }
 
     #[test]

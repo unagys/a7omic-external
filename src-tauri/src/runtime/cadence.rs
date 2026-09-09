@@ -7,11 +7,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::core::PCWSTR;
 
-const __FALLBACK_REFRESH_HZ: f32 = 240.0;
-pub(crate) const __CADENCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
-const __NORMAL_CONTROL_INTERVAL: Duration = Duration::from_millis(4);
-const __URGENT_CONTROL_INTERVAL: Duration = Duration::from_micros(500);
-const __NEAR_CONTROL_INTERVAL: Duration = Duration::from_millis(2);
+const __fallback_refresh_hz: f32 = 240.0;
+pub(crate) const __cadence_refresh_interval: Duration = Duration::from_secs(1);
+const __normal_control_interval: Duration = Duration::from_millis(4);
+const __urgent_control_interval: Duration = Duration::from_micros(500);
+const __near_control_interval: Duration = Duration::from_millis(2);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RuntimeCadence {
@@ -24,7 +24,7 @@ impl RuntimeCadence {
         let refresh_hz = if refresh_hz.is_finite() && refresh_hz >= 30.0 {
             refresh_hz.clamp(30.0, 1_000.0)
         } else {
-            __FALLBACK_REFRESH_HZ
+            __fallback_refresh_hz
         };
         let frame_nanos = (1_000_000_000.0 / refresh_hz).round().max(1.0) as u64;
 
@@ -59,19 +59,19 @@ impl RuntimeCadence {
         }
         if combat_active {
             return match ball_tti_ms.filter(|tti| tti.is_finite() && *tti >= 0.0) {
-                Some(tti) if tti < 40.0 => __URGENT_CONTROL_INTERVAL,
-                Some(tti) if tti <= 150.0 => __NEAR_CONTROL_INTERVAL,
-                Some(_) => __NORMAL_CONTROL_INTERVAL,
-                None => self.render_interval.min(__NORMAL_CONTROL_INTERVAL),
+                Some(tti) if tti < 40.0 => __urgent_control_interval,
+                Some(tti) if tti <= 150.0 => __near_control_interval,
+                Some(_) => __normal_control_interval,
+                None => self.render_interval.min(__normal_control_interval),
             };
         }
         if universal_busy {
-            return self.render_interval.min(__NORMAL_CONTROL_INTERVAL);
+            return self.render_interval.min(__normal_control_interval);
         }
         if recording {
-            return __NORMAL_CONTROL_INTERVAL;
+            return __normal_control_interval;
         }
-        __NORMAL_CONTROL_INTERVAL
+        __normal_control_interval
     }
 }
 

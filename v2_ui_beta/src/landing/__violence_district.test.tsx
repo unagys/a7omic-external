@@ -31,20 +31,18 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 
   vd_combat: {
 
-    actionable: 27,
+    actionable: 49,
     disabled: 0,
     labels: [
 
-      "Auto Parry", "Parry Mode", "Parry Distance", "Reaction Delay", "Require Facing", "Prediction", "Prediction Strength", "Parry Cooldown", "Parry Key",
+      "Flashlight Save",
+      "Auto Parry", "Parry Mode", "Parry Distance",
       "Targeting", "Target Mode", "Max Distance", "Target FOV", "Ignore Downed", "Target Indicator",
-      "Killer", "Auto Attack", "Attack Range", "Click Interval", "Attack Range Indicator", "Lunge Assist", "Lunge Distance", "Auto Carry", "Auto Hook",
+      "Killer", "Auto Attack", "Attack Range", "Lunge Assist", "Auto Carry", "Auto Hook", "Auto Generator Kick", "Auto Pallet Break",
+      "Killer Abilities", "Stalker Assist", "Cure Potion Predictor", "Hidden Mark / Leap Assist",
 
     ],
-    notes: [
-
-      ["Select Violence District to run these actions", 1],
-
-    ],
+    notes: [],
 
   },
   vd_misc: {
@@ -69,80 +67,71 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_player: {
 
-    actionable: 16,
+    actionable: 23,
     disabled: 2,
     labels: [
 
       "Movement", "Walk Speed", "Speed", "Jump Mode", "Jump Power", "Jump Height",
-      "Movement Assist", "No Slow", "No Stun", "No Fall Damage", "Auto Sprint",
-      "Carried", "Auto Wiggle", "Action Bindings", "Camera", "FOV", "No Camera Shake", "Third Person",
+      "Movement Assist", "No Slow", "No Stun", "Auto Sprint", "Auto Crouch", "Crouch Detection",
+      "Carried", "Auto Wiggle", "Camera", "Mouse Free", "Mouse Free Status", "FOV", "No Camera Shake", "Third Person",
 
     ],
     notes: [
 
       ["Runtime state unavailable", 1],
-      ["Disabled", 5],
-      ["Select Violence District to run these actions", 1],
+      ["Disabled", 2],
 
     ],
 
   },
   vd_settings: {
 
-    actionable: 7,
-    disabled: 9,
+    actionable: 0,
+    disabled: 1,
     labels: [
 
-      "Menu", "Menu Key", "UI Scale", "Menu Opacity", "Accent Color",
-      "Config", "Save Config", "Load Config", "Delete Config", "Auto Load Config", "Reset Config",
-      "Application", "Auto Attach", "Auto Reattach", "Start Minimized", "Always On Top", "Unload",
+      "Game", "Unselect Game",
 
     ],
-    notes: [
-
-      ["Only Violence District settings and action bindings are included", 1],
-      ["Other profiles and application settings stay unchanged", 1],
-
-    ],
+    notes: [],
 
   },
   vd_visuals: {
 
-    actionable: 42,
+    actionable: 52,
     disabled: 0,
     labels: [
 
-      "Players", "ESP", "Survivor ESP", "Show Avatar", "Show Display Name", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Max Distance",
+      "ESP Presets", "Players", "ESP", "Survivor ESP", "Show Avatar", "Show Display Name", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Equipped Item", "Item Readiness", "Survivor Status", "Max Distance",
       "Killer", "Killer ESP", "Show Killer Avatar", "Show Killer Display Name", "Facing Direction",
       "World", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress",
-      "ESP Settings", "Box Thickness", "Skeleton Thickness", "Tracer Thickness", "Text Size", "Text Outline", "ESP Opacity", "Fade by Distance",
+      "Ability & Hazard ESP", "Map Radar",
+      "ESP Settings", "Occluded Fill", "Fade During Interactions", "Box Thickness", "Skeleton Thickness", "Tracer Thickness", "Text Size", "Text Outline", "ESP Opacity", "Fade by Distance",
 
     ],
     notes: [
 
-      ["Fades players and world objects to transparent at their draw limit", 1],
 
     ],
 
   },
   vd_world: {
 
-    actionable: 22,
+    actionable: 35,
     disabled: 0,
     labels: [
 
-      "Generator", "Auto Generator", "Auto Skill Check", "Skill Check Delay", "Perfect Skill Check", "Generator Range",
+      "Generator", "Auto Generator", "Auto Skill Check", "Skill Check Delay", "Skill Check Mode", "Generator Range",
       "Healing", "Auto Self Heal", "Auto Heal Teammates", "Heal Range", "Auto Heal Skill Check",
       "Rescue", "Auto Unhook", "Auto Self Unhook", "Unhook Range",
       "Pallets", "Auto Pallet", "Pallet Range", "Windows", "Auto Vault", "Vault Range", "Exit", "Auto Open Exit Gate", "Exit Gate Range",
+      "Chase Assist", "Chase Route",
 
     ],
     notes: [
 
       ["Uses a visible self-heal or recovery prompt first, then one configured input attempt per current recovery cycle", 1],
       ["Attempts only an offered self-rescue; does not guarantee escape", 1],
-      ["Select Violence District to run these actions", 1],
-
     ],
 
   },
@@ -150,6 +139,38 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 };
 
 describe("Violence District V2 structure", () => {
+
+  it("enables experimental silent aim with profile-local configuration", () => {
+
+    const update = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { state: { settings: { violence_district: structuredClone(__violence_district_defaults) } } };
+    const store = { get_snapshot: () => snapshot, subscribe: () => () => undefined, update } as unknown as settings_store;
+    render(<__ViolenceDistrict page="vd_combat" store={store} />);
+    fireEvent.click(screen.getByRole("switch", { name: "VD Silent Aim enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ violence_district: { silent_aim: { binding: { enabled: true } }, aim: { mode: "off" } } });
+    update.mockClear();
+    fireEvent.change(screen.getByRole("slider", { name: "VD Silent Aim FOV radius" }), { target: { value: "220" } });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({ violence_district: { silent_aim: { targeting: { fov: { radius: 220, unit: "pixels" } } } } });
+    fireEvent.click(screen.getByRole("switch", { name: "VD Silent Aim show FOV" }));
+    expect(update).toHaveBeenLastCalledWith({ violence_district: { silent_aim: { targeting: { fov: { circle_visible: true } } } } });
+    fireEvent.click(screen.getByRole("switch", { name: "VD Silent Aim target ESP" }));
+    expect(update).toHaveBeenLastCalledWith({ violence_district: { visuals: { silent_target_esp: false } } });
+
+  });
+
+  it("publishes verified external feature changes through the profile section", () => {
+
+    const update = vi.fn().mockResolvedValue(undefined);
+    const snapshot = { state: { settings: { violence_district: structuredClone(__violence_district_defaults) } } };
+    const store = { get_snapshot: () => snapshot, subscribe: () => () => undefined, update } as unknown as settings_store;
+    render(<__ViolenceDistrict page="vd_combat" store={store} />);
+
+    fireEvent.click(screen.getByRole("switch", { name: "Violence District Stalker Assist" }));
+
+    expect(update).toHaveBeenLastCalledWith({ violence_district: { external: { stalker_assist: true } } });
+
+  });
 
   afterEach(() => {
 
@@ -159,75 +180,12 @@ describe("Violence District V2 structure", () => {
 
   });
 
-  it.each(["vd_combat", "vd_world", "vd_player"] as const)("keeps native action notes visible beside a profile error on %s", (page) => {
+  it.each(["vd_combat", "vd_world", "vd_player"] as const)("does not add runtime status rows on %s", (page) => {
 
-    const update = vi.fn();
-    let snapshot = {
+    render(<__ViolenceDistrict page={page} />);
 
-      state: {
-
-        selected_game: "violence_district",
-        profile_error: "world reader failed",
-        profile_note: "Actions: Pallet prompt text is unreadable",
-        settings: { violence_district: structuredClone(__violence_district_defaults) },
-
-      },
-
-    };
-    const store = {
-
-      get_snapshot: () => snapshot,
-      subscribe: () => () => undefined,
-      update,
-
-    } as unknown as settings_store;
-    const { rerender } = render(<__ViolenceDistrict page={page} store={store} />);
-    expect(screen.getByText("Profile error: world reader failed | Actions: Pallet prompt text is unreadable")).toHaveAttribute("role", "status");
-    snapshot = { state: { ...snapshot.state, profile_note: "Actions: Holding the current action input" } };
-    rerender(<__ViolenceDistrict page={page} store={store} />);
-    expect(screen.getByText("Profile error: world reader failed | Actions: Holding the current action input")).toHaveAttribute("role", "status");
-    expect(screen.queryByText(/Pallet prompt text is unreadable/)).not.toBeInTheDocument();
-    snapshot = { state: { ...snapshot.state, selected_game: "universal" } };
-    rerender(<__ViolenceDistrict page={page} store={store} />);
-    expect(screen.getByText("Select Violence District to run these actions")).toHaveAttribute("role", "status");
-    expect(screen.queryByText(/world reader failed/)).not.toBeInTheDocument();
-    expect(update).not.toHaveBeenCalled();
-    expect(__bridge.invoke_backend).not.toHaveBeenCalled();
-
-  });
-
-  it.each([
-
-    [null, "Actions: Waiting for a prompt", "Actions: Waiting for a prompt"],
-    ["reader failed", null, "Profile error: reader failed"],
-    ["reader failed", "reader failed", "Profile error: reader failed"],
-    [null, null, "Waiting for native action status"],
-
-  ] as const)("renders profile error %s and action note %s without hiding or duplicating them", (profile_error, profile_note, expected) => {
-
-    const snapshot = {
-
-      state: {
-
-        selected_game: "violence_district",
-        profile_error,
-        profile_note,
-        settings: { violence_district: structuredClone(__violence_district_defaults) },
-
-      },
-
-    };
-    const update = vi.fn();
-    const store = {
-
-      get_snapshot: () => snapshot,
-      subscribe: () => () => undefined,
-      update,
-
-    } as unknown as settings_store;
-    render(<__ViolenceDistrict page="vd_world" store={store} />);
-    expect(screen.getByText(expected)).toHaveAttribute("role", "status");
-    expect(update).not.toHaveBeenCalled();
+    expect(screen.queryByText("Runtime")).toBeNull();
+    expect(screen.queryByText("Select Violence District to run these actions")).toBeNull();
 
   });
 
@@ -263,7 +221,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 124, disabled: 11 });
+    expect(__totals).toEqual({ actionable: 169, disabled: 3 });
 
     for (const __control of __disabled) {
 
@@ -281,8 +239,8 @@ describe("Violence District V2 structure", () => {
       expect(screen.getByRole("slider", { name: "Violence District Max Distance" })).toHaveValue("150");
       expect(screen.getByRole("slider", { name: "Violence District Target FOV" })).toHaveValue("120");
       expect(screen.getByRole("slider", { name: "Violence District Attack Range" })).toHaveValue("12");
-      expect(screen.getByRole("slider", { name: "Violence District Lunge Distance" })).toHaveValue("18");
-      expect(screen.getByRole("button", { name: "Violence District Parry Key: Mouse2" })).toBeEnabled();
+      expect(screen.queryByRole("slider", { name: "Violence District Lunge Distance" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Violence District Auto Parry Toggle: Unbound" })).toBeEnabled();
 
     }
 
@@ -306,87 +264,13 @@ describe("Violence District V2 structure", () => {
 
     if (page === "vd_settings") {
 
-      const __settings_snapshot = {
+      const on_unselect_game = vi.fn();
+      rerender(<__ViolenceDistrict on_unselect_game={on_unselect_game} page={page} />);
+      fireEvent.click(screen.getByRole("button", { name: "Unselect Game" }));
 
-        state: {
-
-          settings: {
-
-            application: {
-
-              launch: { auto_attach: false },
-              preferences: {
-
-                behavior: { auto_reconnect: true },
-                interface: { accent_color: "#35D7B3", scale: 1.25 },
-                keybinds: { menu_keybind: 75 },
-
-              },
-            },
-            violence_district: {},
-
-          },
-        },
-
-      } as const;
-      const __settings_store    = {
-
-        get_snapshot: () => __settings_snapshot,
-        subscribe: () => () => undefined,
-        update,
-
-      } as unknown as settings_store;
-
-      rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
-
-      const menu_key = screen.getByRole("button", { name: "Violence District Menu Key: K" });
-      expect(menu_key).toBeEnabled();
-      const ui_scale = screen.getByRole("slider", { name: "Violence District UI Scale" });
-      expect(ui_scale).toHaveValue("125");
-      expect(ui_scale).toBeEnabled();
-      expect(screen.getByRole("slider", { name: "Violence District Menu Opacity" })).toHaveValue("100");
-      const accent_color = screen.getByRole("button", { name: "Violence District Accent Color: #35D7B3" });
-      expect(accent_color).toBeEnabled();
-      expect(screen.getByRole("button", { name: "Violence District Config" })).toHaveTextContent("No saved configs");
-      const auto_attach = screen.getByRole("switch", { name: "Violence District Auto Attach" });
-      expect(auto_attach).not.toBeChecked();
-      expect(auto_attach).toBeEnabled();
-      const auto_reattach = screen.getByRole("switch", { name: "Violence District Auto Reattach" });
-      expect(auto_reattach).toBeChecked();
-      expect(auto_reattach).toBeEnabled();
-      const unload_template = screen.getByRole("button", { name: "Unload" });
-      expect(unload_template).toBeDisabled();
-      fireEvent.click(unload_template);
-      expect(__bridge.invoke_backend).not.toHaveBeenCalled();
-
-      fireEvent.click(menu_key);
-      fireEvent.keyDown(window, { key: "M", keyCode: 77 });
-      fireEvent.change(ui_scale, { target: { value: "130" } });
-      fireEvent.click(accent_color);
-      fireEvent.click(screen.getByRole("button", { name: "Use color #E66B61" }));
-      fireEvent.click(auto_attach);
-      fireEvent.click(auto_reattach);
-
-      expect(update).toHaveBeenNthCalledWith(1, { application: { preferences: { keybinds: { menu_keybind: 77 } } } });
-      expect(update).toHaveBeenNthCalledWith(2, { application: { preferences: { interface: { scale: 1.3 } } } });
-      expect(update).toHaveBeenNthCalledWith(3, { application: { preferences: { interface: { accent_color: "#E66B61" } } } });
-      expect(update).toHaveBeenNthCalledWith(4, { application: { launch: { auto_attach: true } } });
-      expect(update).toHaveBeenNthCalledWith(5, { application: { preferences: { behavior: { auto_reconnect: false } } } });
-      expect(update).toHaveBeenCalledTimes(5);
-
-      __bridge.mode = "app";
-      rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
-      const unload_app = screen.getByRole("button", { name: "Unload" });
-      expect(unload_app).toBeDisabled();
-
-      __bridge.mode = "native";
-      rerender(<__ViolenceDistrict page={page} store={__settings_store} />);
-      const unload_native = screen.getByRole("button", { name: "Unload" });
-      expect(unload_native).toBeEnabled();
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-      fireEvent.click(unload_native);
-      expect(__bridge.invoke_backend).not.toHaveBeenCalled();
-      confirm.mockRestore();
+      expect(on_unselect_game).toHaveBeenCalledOnce();
+      expect(screen.queryByText("Runtime")).toBeNull();
+      expect(screen.queryByText("Application")).toBeNull();
 
     }
 
@@ -466,7 +350,7 @@ describe("Violence District V2 structure", () => {
 
       ["Survivor Color", "Survivor ESP"],
       ["Killer Color", "Killer ESP"],
-      ["Downed Survivor Color", "Downed Indicator"],
+      ["Downed Survivor Color", "Survivor Status"],
       ["Generator Color", "Generators"],
       ["Pallet Color", "Pallets"],
       ["Window Color", "Windows"],
@@ -489,7 +373,7 @@ describe("Violence District V2 structure", () => {
     expect(screen.getByRole("slider", { name: "Violence District Text Size" })).toHaveValue("18");
     expect(screen.getByRole("slider", { name: "Violence District ESP Opacity" })).toHaveValue("65");
 
-    for (const label of ["ESP", "Survivor ESP", "Killer ESP", "Facing Direction", "Box", "Name", "Health Bar", "Skeleton", "Tracer", "Role", "Downed Indicator", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress", "Text Outline"]) {
+    for (const label of ["ESP", "Survivor ESP", "Killer ESP", "Facing Direction", "Box", "Name", "Health Bar", "Skeleton", "Tracer", "Role", "Survivor Status", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress", "Text Outline"]) {
 
       const toggle = screen.getByRole("switch", { name: `Violence District ${label}` });
       expect(toggle).toBeChecked();
@@ -532,7 +416,7 @@ describe("Violence District V2 structure", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Skeleton Thickness" }), { target: { value: "3" } });
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Tracer Thickness" }), { target: { value: "3.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Text Outline" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Violence District Downed Indicator" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Violence District Survivor Status" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Generators" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Pallets" }));
     fireEvent.click(screen.getByRole("switch", { name: "Violence District Windows" }));
@@ -695,6 +579,9 @@ describe("Violence District V2 structure", () => {
 
             player: {
 
+              auto_crouch: false,
+              crouch_distance: 11,
+              crouch_key: 0x43,
               auto_sprint: false,
               auto_wiggle: true,
               fov: 82,
@@ -756,22 +643,26 @@ describe("Violence District V2 structure", () => {
     const auto_sprint = screen.getByRole("switch", { name: "Violence District Auto Sprint" });
     expect(auto_sprint).not.toBeChecked();
     expect(auto_sprint).toBeEnabled();
+    const auto_crouch = screen.getByRole("switch", { name: "Violence District Auto Crouch" });
+    expect(auto_crouch).not.toBeChecked();
+    expect(auto_crouch).toBeEnabled();
+    const crouch_distance = screen.getByRole("slider", { name: "Violence District Crouch Detection" });
+    expect(crouch_distance).toHaveValue("11");
     const no_stun = screen.getByRole("switch", { name: "Violence District No Stun" });
     expect(no_stun).toBeChecked();
     expect(no_stun).toBeEnabled();
 
-    const no_fall_damage = screen.getByRole("switch", { name: "Violence District No Fall Damage" });
-    expect(no_fall_damage).toBeChecked();
-    expect(no_fall_damage).toBeEnabled();
+    expect(screen.queryByRole("switch", { name: "Violence District No Fall Damage" })).toBeNull();
     const speed = screen.getByRole("slider", { name: "Violence District Speed" });
     expect(speed).toHaveValue("48");
     expect(speed).not.toBeDisabled();
     const jump_mode = screen.getByRole("button", { name: "Violence District Jump Mode" });
     expect(jump_mode).toHaveTextContent("Power");
     expect(jump_mode).toBeEnabled();
-    expect(screen.getAllByText("Applied")).toHaveLength(3);
-    expect(screen.getByText("Ready")).toBeTruthy();
-    expect(screen.getByText("Disabled")).toBeTruthy();
+    expect(screen.getByText("Applied")).toBeTruthy();
+    expect(screen.queryByText(/WalkSpeed floor only/)).toBeNull();
+    expect(screen.queryByText(/PlatformStand and AutoRotate assist/)).toBeNull();
+    expect(screen.queryByText("Ready")).toBeNull();
     const jump_power = screen.getByRole("slider", { name: "Violence District Jump Power" });
     expect(jump_power).toHaveValue("72");
     expect(jump_power).toBeEnabled();
@@ -788,7 +679,7 @@ describe("Violence District V2 structure", () => {
     const auto_wiggle = screen.getByRole("switch", { name: "Violence District Auto Wiggle" });
     expect(auto_wiggle).toBeChecked();
     expect(auto_wiggle).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Violence District Action Binding" })).toHaveTextContent("Wiggle");
+    expect(screen.getByRole("button", { name: "Violence District Wiggle input mode" })).toBeEnabled();
     const no_camera_shake = screen.getByRole("switch", { name: "Violence District No Camera Shake" });
     expect(no_camera_shake).not.toBeChecked();
     expect(no_camera_shake).toBeEnabled();
@@ -797,9 +688,10 @@ describe("Violence District V2 structure", () => {
     expect(third_person).toBeEnabled();
 
     fireEvent.click(no_stun);
-    fireEvent.click(no_fall_damage);
     fireEvent.click(no_slow);
     fireEvent.click(auto_sprint);
+    fireEvent.click(auto_crouch);
+    fireEvent.change(crouch_distance, { target: { value: "14" } });
     fireEvent.click(walk_speed);
     fireEvent.change(speed, { target: { value: "56" } });
     fireEvent.change(jump_power, { target: { value: "80" } });
@@ -811,19 +703,20 @@ describe("Violence District V2 structure", () => {
     fireEvent.click(third_person);
     fireEvent.click(auto_wiggle);
     expect(update).toHaveBeenNthCalledWith(1, { violence_district: { player: { no_stun: false } } });
-    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { player: { no_fall_damage: false } } });
-    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { no_slow: false } } });
-    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { player: { auto_sprint: true } } });
-    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { player: { walk_speed: false } } });
-    expect(update).toHaveBeenNthCalledWith(6, { violence_district: { player: { speed: 56 } } });
-    expect(update).toHaveBeenNthCalledWith(7, { violence_district: { player: { jump_power: 80 } } });
-    expect(update).toHaveBeenNthCalledWith(8, { violence_district: { player: { jump_mode: "height" } } });
-    expect(update).toHaveBeenNthCalledWith(9, { violence_district: { player: { fov: 90, fov_override: true } } });
-    expect(update).toHaveBeenNthCalledWith(10, { violence_district: { player: { fov_override: false } } });
-    expect(update).toHaveBeenNthCalledWith(11, { violence_district: { player: { no_camera_shake: true } } });
-    expect(update).toHaveBeenNthCalledWith(12, { violence_district: { player: { third_person: false } } });
-    expect(update).toHaveBeenNthCalledWith(13, { violence_district: { player: { auto_wiggle: false } } });
-    expect(update).toHaveBeenCalledTimes(13);
+    expect(update).toHaveBeenNthCalledWith(2, { violence_district: { player: { no_slow: false } } });
+    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { player: { auto_sprint: true } } });
+    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { player: { auto_crouch: true } } });
+    expect(update).toHaveBeenNthCalledWith(5, { violence_district: { player: { crouch_distance: 14 } } });
+    expect(update).toHaveBeenNthCalledWith(6, { violence_district: { player: { walk_speed: false } } });
+    expect(update).toHaveBeenNthCalledWith(7, { violence_district: { player: { speed: 56 } } });
+    expect(update).toHaveBeenNthCalledWith(8, { violence_district: { player: { jump_power: 80 } } });
+    expect(update).toHaveBeenNthCalledWith(9, { violence_district: { player: { jump_mode: "height" } } });
+    expect(update).toHaveBeenNthCalledWith(10, { violence_district: { player: { fov: 90, fov_override: true } } });
+    expect(update).toHaveBeenNthCalledWith(11, { violence_district: { player: { fov_override: false } } });
+    expect(update).toHaveBeenNthCalledWith(12, { violence_district: { player: { no_camera_shake: true } } });
+    expect(update).toHaveBeenNthCalledWith(13, { violence_district: { player: { third_person: false } } });
+    expect(update).toHaveBeenNthCalledWith(14, { violence_district: { player: { auto_wiggle: false } } });
+    expect(update).toHaveBeenCalledTimes(14);
 
   });
 
@@ -909,7 +802,7 @@ describe("Violence District V2 structure", () => {
 
     const __auto_generator    = screen.getByRole("switch", { name: "Violence District Auto Generator" });
     const __auto_skill_check  = screen.getByRole("switch", { name: "Violence District Auto Skill Check" });
-    const __perfect_check     = screen.getByRole("switch", { name: "Violence District Perfect Skill Check" });
+    const __perfect_check     = screen.getByRole("button", { name: "Violence District Skill Check Mode" });
     const __auto_self_unhook  = screen.getByRole("switch", { name: "Violence District Auto Self Unhook" });
     const __skill_check_delay = screen.getByRole("slider", { name: "Violence District Skill Check Delay" });
     const __generator_range   = screen.getByRole("slider", { name: "Violence District Generator Range" });
@@ -923,8 +816,14 @@ describe("Violence District V2 structure", () => {
     expect(__auto_generator).toBeEnabled();
     expect(__auto_skill_check).toBeChecked();
     expect(__auto_skill_check).toBeEnabled();
-    expect(__perfect_check).toBeChecked();
+    expect(__perfect_check).toHaveTextContent("Perfect");
     expect(__perfect_check).toBeEnabled();
+    fireEvent.click(__perfect_check);
+    expect(screen.getByRole("option", { name: "Perfect" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Legit" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Randomize" })).toBeInTheDocument();
+    fireEvent.click(__perfect_check);
+
     expect(__auto_self_unhook).toBeChecked();
     expect(__auto_self_unhook).toBeEnabled();
 
@@ -950,7 +849,7 @@ describe("Violence District V2 structure", () => {
 
     expect(screen.queryByText("Unavailable: Generator range is not needed for the live GeneratorRepair action")).not.toBeInTheDocument();
     expect(screen.queryByText("Unavailable: SkillCheckPromptGui is separate from Auto Generator")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Violence District Action Binding" })).toHaveTextContent("Generator Repair");
+    expect(screen.getByRole("button", { name: "Violence District Generator Repair input mode" })).toBeEnabled();
     expect(screen.getByText("Uses a visible self-heal or recovery prompt first, then one configured input attempt per current recovery cycle")).toBeVisible();
     expect(screen.getByText("Attempts only an offered self-rescue; does not guarantee escape")).toBeVisible();
     expect(update).toHaveBeenCalledTimes(7);
@@ -958,6 +857,7 @@ describe("Violence District V2 structure", () => {
     fireEvent.click(__auto_generator);
     fireEvent.click(__auto_skill_check);
     fireEvent.click(__perfect_check);
+    fireEvent.click(screen.getByRole("option", { name: "Legit" }));
     fireEvent.click(__auto_self_unhook);
     fireEvent.change(__skill_check_delay, { target: { value: "75" } });
     fireEvent.change(__generator_range, { target: { value: "18" } });
@@ -971,7 +871,7 @@ describe("Violence District V2 structure", () => {
 
       [{ violence_district: { world: { auto_generator: false } } }],
       [{ violence_district: { world: { auto_skill_check: false } } }],
-      [{ violence_district: { world: { perfect_skill_check: false } } }],
+      [{ violence_district: { world: { skill_check_mode: "legit" } } }],
       [{ violence_district: { world: { auto_self_unhook: false } } }],
       [{ violence_district: { world: { skill_check_delay_ms: 75 } } }],
       [{ violence_district: { world: { generator_range: 18 } } }],
@@ -1234,6 +1134,15 @@ describe("Violence District V2 structure", () => {
 
     });
     expect(backend.settings.violence_district.visuals.fade_by_distance).toBe(false);
+    await act(async () => {
+
+      fireEvent.click(screen.getByRole("switch", { name: "Violence District Occluded Fill" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Violence District Fade During Interactions" }));
+
+    });
+    expect(backend.settings.violence_district.visuals.character_wallcheck).toBe(true);
+    expect(backend.settings.violence_district.visuals.fade_during_interactions).toBe(false);
+
     expect(store.get_snapshot().save_state).toBe("saved");
     view.unmount();
     store.stop();
@@ -1244,7 +1153,70 @@ describe("Violence District V2 structure", () => {
     expect(screen.getByRole("slider", { name: "Violence District Distance Culling" })).toHaveValue("800");
     reloaded.rerender(<__ViolenceDistrict page="vd_visuals" store={reloaded_store} />);
     expect(screen.getByRole("switch", { name: "Violence District Fade by Distance" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Violence District Occluded Fill" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Violence District Fade During Interactions" })).not.toBeChecked();
     reloaded_store.stop();
+
+  });
+
+  it("sends flashlight save controls to native settings", () => {
+
+    const update = vi.fn().mockResolvedValue(undefined);
+    const snapshot = {
+
+      state: { settings: { violence_district: {
+
+        ...__violence_district_defaults,
+        combat: {
+
+          ...__violence_district_defaults.combat,
+          flashlight_assist: true,
+          flashlight_key: 0x46,
+
+        },
+
+      } } },
+
+    };
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      update,
+
+    } as unknown as settings_store;
+
+    render(<__ViolenceDistrict page="vd_combat" store={store} />);
+    const enabled = screen.getByRole("switch", { name: "Violence District Flashlight Save" });
+    expect(enabled).toBeChecked();
+    expect(screen.queryByText(/Only an observed carrier release is reported as a save/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Violence District Flashlight Activation: F" })).toHaveTextContent("F");
+
+    fireEvent.click(enabled);
+    expect(update).toHaveBeenLastCalledWith({ violence_district: { combat: { flashlight_assist: false } } });
+
+  });
+
+  it("keeps readiness separate from equipped-item display", () => {
+
+    const update = vi.fn().mockResolvedValue(undefined);
+    const district = structuredClone(__violence_district_defaults);
+    district.visuals.equipped_item = true;
+    const snapshot = { state: { settings: { violence_district: district } } };
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      update,
+
+    } as unknown as settings_store;
+    render(<__ViolenceDistrict page="vd_visuals" store={store} />);
+    expect(screen.getByRole("switch", { name: "Violence District Equipped Item" })).toBeChecked();
+    const readiness = screen.getByRole("switch", { name: "Violence District Item Readiness" });
+    expect(readiness).not.toBeChecked();
+    fireEvent.click(readiness);
+    expect(update).toHaveBeenCalledWith({ violence_district: { visuals: { item_readiness: true } } });
+    expect(update).toHaveBeenCalledTimes(1);
 
   });
 
@@ -1273,20 +1245,14 @@ describe("Violence District V2 structure", () => {
     expect(attack).toBeEnabled();
     expect(attack).toBeChecked();
     expect(screen.getByRole("slider", { name: "Violence District Attack Range" })).toHaveValue("9");
-    expect(screen.getByRole("slider", { name: "Violence District Click Interval" })).toHaveValue("2400");
-    const indicator = screen.getByRole("switch", { name: "Violence District Attack Range Indicator" });
-    expect(indicator).toBeEnabled();
-    expect(indicator).toBeChecked();
+    expect(screen.queryByRole("slider", { name: "Violence District Click Interval" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Violence District Attack Range Indicator" })).toBeNull();
     fireEvent.click(attack);
     fireEvent.change(screen.getByRole("slider", { name: "Violence District Attack Range" }), { target: { value: "11" } });
-    fireEvent.change(screen.getByRole("slider", { name: "Violence District Click Interval" }), { target: { value: "2500" } });
-    fireEvent.click(indicator);
     expect(update.mock.calls).toEqual([
 
       [{ violence_district: { combat: { auto_attack: false } } }],
       [{ violence_district: { combat: { attack_range: 11 } } }],
-      [{ violence_district: { combat: { attack_interval_ms: 2500 } } }],
-      [{ violence_district: { combat: { attack_range_indicator: false } } }],
 
     ]);
 
@@ -1345,26 +1311,29 @@ describe("Violence District V2 structure", () => {
 
     const auto_parry = screen.getByRole("switch", { name: "Violence District Auto Parry" });
     const distance   = screen.getByRole("slider", { name: "Violence District Parry Distance" });
-    const delay      = screen.getByRole("slider", { name: "Violence District Reaction Delay" });
-
     expect(auto_parry).toBeChecked();
     expect(auto_parry).toBeEnabled();
-    expect(screen.getByText("One attempt per recorded swing or exact Attack-named track. Unknown contact timing uses Reaction Delay with your timing lead.")).toBeVisible();
+    expect(screen.queryByText("Keybind toggles Auto Parry. Uses right-click with an equipped Parrying Dagger.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Violence District Auto Parry Toggle: F" })).toBeEnabled();
     expect(distance).toHaveValue("16");
-    expect(delay).toHaveValue("25");
+    expect(screen.queryByRole("slider", { name: "Violence District Reaction Delay" })).toBeNull();
     expect(screen.getByRole("button", { name: "Violence District Parry Mode" })).toHaveTextContent("Aggressive");
 
     fireEvent.click(auto_parry);
     fireEvent.change(distance, { target: { value: "20" } });
-    fireEvent.change(delay, { target: { value: "30" } });
 
     expect(update).toHaveBeenNthCalledWith(1, { violence_district: { combat: { auto_parry: false } } });
     expect(update).toHaveBeenNthCalledWith(2, { violence_district: { combat: { parry_distance: 20 } } });
-    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { combat: { reaction_delay_ms: 30 } } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Violence District Auto Parry Toggle: F" }));
+    fireEvent.keyDown(window, { key: "G", keyCode: 71 });
+    expect(update).toHaveBeenNthCalledWith(3, { violence_district: { combat: { parry_key: 71 } } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear Violence District Auto Parry Toggle" }));
+    expect(update).toHaveBeenNthCalledWith(4, { violence_district: { combat: { parry_key: 0 } } });
 
   });
 
-  it("shows one compact runtime receipt on settings", () => {
+  it("keeps runtime receipts out of VD settings", () => {
 
     const snapshot = {
 
@@ -1392,7 +1361,8 @@ describe("Violence District V2 structure", () => {
 
     render(<__ViolenceDistrict page="vd_settings" store={store} />);
 
-    expect(screen.getByText("Active · Attached · Verified · version-test · Actions: Holding the current action input", { exact: true })).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/Actions: Holding the current action input/)).toBeNull();
+    expect(screen.queryByText("Runtime")).toBeNull();
 
   });
 
@@ -1426,7 +1396,7 @@ describe("Violence District V2 structure", () => {
 
     expect(auto_generator).toBeDisabled();
     expect(screen.getByRole("slider", { name: "Violence District Generator Range" })).toBeEnabled();
-    expect(screen.getByText("Select Violence District to run these actions · Waiting for an attached, verified Violence District runtime", { exact: true })).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/Select Violence District to run these actions/)).toBeNull();
     fireEvent.click(auto_generator);
     expect(update).not.toHaveBeenCalled();
 
