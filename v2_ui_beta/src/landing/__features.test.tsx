@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __Features } from "./__features";
+import { __UniversalUtilities } from "./__universal_utilities";
 import type { settings_store } from "../lib/__settings_state";
 
 const __bridge = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("./__esp_preview", () => ({
 
-  __UniversalPreview: () => <div aria-label="Local 3D avatar preview" />,
+  __EspPreview: () => <div aria-label="Local 3D avatar preview" />,
 
 }));
 
@@ -52,7 +53,67 @@ describe("Universal v2 Combat", () => {
 
   });
 
-  it("opens Universal World through the template game prompt", async () => {
+  it("switches between every game from the persistent web preview picker", async () => {
+
+    const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+    window.history.replaceState({}, "", "/?game=bb");
+    try {
+
+      render(<__Features on_close={vi.fn()} />);
+
+      expect(screen.getByRole("toolbar", { name: "UI preview game" })).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Preview Blade Ball" })).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Violence District" }));
+      await screen.findByRole("dialog", { name: "Violence District features" });
+      expect(screen.getByRole("button", { name: "Preview Violence District" })).toHaveAttribute("aria-pressed", "true");
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("vd");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Blade Ball" }));
+      await screen.findByRole("dialog", { name: "Blade Ball features" });
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("bb");
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview Universal" }));
+      await screen.findByRole("dialog", { name: "Universal features" });
+      expect(new URLSearchParams(window.location.search).get("game")).toBe("universal");
+
+    } finally {
+
+      window.history.replaceState({}, "", __previous_url);
+
+    }
+
+  });
+
+  it("unselects Violence District and returns to its game prompt", async () => {
+
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+    __bridge.mode = "native";
+    __bridge.invoke.mockImplementation((command, args) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({
+        game_name: "Violence District",
+        thumbnail_url: null,
+      });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: args?.profile ?? null });
+
+      return Promise.resolve(null);
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+    await screen.findByRole("complementary", { name: "Violence District supported game" });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Violence District Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unselect Game" }));
+
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Violence District supported game" })).toBeVisible());
+    expect(__bridge.invoke).toHaveBeenCalledWith("select_game_profile", { profile: null });
+    expect(screen.queryByRole("dialog", { name: "Violence District features" })).toBeNull();
+
+  });
+
+  it("opens Universal World after Run in the template and native game prompts", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
 
@@ -70,9 +131,32 @@ describe("Universal v2 Combat", () => {
 
       expect(__prompt.querySelector("img")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Run" }));
+      expect(screen.getByRole("button", { name: "Player Mods" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "FastFlags" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Player Mods" }));
+      await screen.findByRole("group", { name: "Universal player modifier controls" });
+      fireEvent.click(screen.getByRole("button", { name: "FastFlags" }));
+      await screen.findByRole("group", { name: "Universal FastFlag controls" });
       fireEvent.click(screen.getByRole("button", { name: "World" }));
 
       await waitFor(() => expect(screen.getByRole("group", { name: "Universal world controls" })).not.toBeNull());
+
+      cleanup();
+      __bridge.mode = "native";
+      __bridge.invoke.mockImplementation((command) => {
+
+        if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Arena", thumbnail_url: null });
+        if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
+        return Promise.resolve(null);
+
+      });
+      render(<__Features on_close={vi.fn()} />);
+      await screen.findByRole("complementary", { name: "Universal supported game" });
+      expect(screen.queryByRole("button", { name: "World" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Run" }));
+      fireEvent.click(await screen.findByRole("button", { name: "World" }));
+      expect(__bridge.invoke).toHaveBeenCalledWith("select_game_profile", { profile: "universal" });
+      await screen.findByRole("group", { name: "Universal world controls" });
 
     } finally {
 
@@ -82,7 +166,7 @@ describe("Universal v2 Combat", () => {
 
   });
 
-  it("writes Universal crosshair settings from the Utilities page", async () => {
+  it("writes crosshair and session tools through the shared Utilities settings owner", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
 
@@ -106,13 +190,14 @@ describe("Universal v2 Combat", () => {
         profile_error: null,
         profile_status: "active",
         selected_game: "universal",
+        target_generation: "universal-test-session",
         settings: {
 
           universal: {
 
             utilities: {
 
-              crosshair: { color: "#FFFFFF", enabled: false, gap: 3, size: 6, thickness: 1 },
+              crosshair: { color: "#FFFFFF", enabled: false, gap: 0, size: 4, thickness: 1 },
 
             },
 
@@ -125,6 +210,7 @@ describe("Universal v2 Combat", () => {
     } as const;
     const store          = {
 
+      flush_slider: vi.fn().mockResolvedValue(undefined),
       get_snapshot: () => snapshot,
       queue_slider,
       subscribe: () => () => undefined,
@@ -137,7 +223,7 @@ describe("Universal v2 Combat", () => {
 
       render(<__Features on_close={vi.fn()} store={store} />);
       fireEvent.click(screen.getByRole("button", { name: "Run" }));
-      fireEvent.click(screen.getByRole("button", { name: "Crosshair" }));
+      fireEvent.click(screen.getByRole("button", { name: "Utilities" }));
 
       await waitFor(() => expect(screen.getByRole("group", { name: "Universal utility controls" })).not.toBeNull());
       fireEvent.click(screen.getByRole("switch", { name: "Crosshair enabled" }));
@@ -145,6 +231,57 @@ describe("Universal v2 Combat", () => {
 
       expect(update).toHaveBeenCalledWith({ universal: { utilities: { crosshair: { enabled: true } } } });
       expect(queue_slider).toHaveBeenCalledWith({ universal: { utilities: { crosshair: { size: 10 } } } });
+      fireEvent.click(screen.getByRole("switch", { name: "Auto Clicker enabled" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Anti-AFK enabled" }));
+      fireEvent.click(screen.getByRole("button", { name: "Auto Clicker notifications" }));
+      fireEvent.click(screen.getByRole("button", { name: "Auto Clicker activation" }));
+      fireEvent.click(screen.getByRole("option", { name: "Hold" }));
+      fireEvent.change(screen.getByRole("slider", { name: "Auto Clicker rate" }), { target: { value: "15" } });
+      expect(update).toHaveBeenCalledWith({ universal: { utilities: { auto_clicker: { binding: { enabled: true } } } } });
+      expect(update).toHaveBeenCalledWith({ universal: { utilities: { anti_afk: { binding: { enabled: true } } } } });
+      expect(update).toHaveBeenCalledWith({ universal: { utilities: { auto_clicker: { binding: { notify: true } } } } });
+      expect(update).toHaveBeenCalledWith({ universal: { utilities: { auto_clicker: { binding: { mode: "hold" } } } } });
+      expect(queue_slider).toHaveBeenCalledWith({ universal: { utilities: { auto_clicker: { clicks_per_second: 15 } } } });
+      fireEvent.click(screen.getByRole("switch", { name: "Target HUD enabled" }));
+      expect(update).toHaveBeenCalledWith({ universal: { utilities: { target_hud_enabled: true } } });
+
+      cleanup();
+      update.mockClear();
+      __bridge.mode = "native";
+      __bridge.invoke.mockResolvedValue({ active: true, updated_at_ms: 1 });
+      render(<__UniversalUtilities store={store} />);
+      await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("get_universal_state"));
+      expect(screen.getByRole("switch", { name: "Auto Clicker enabled" })).toBeDisabled();
+      expect(screen.getByRole("switch", { name: "Anti-AFK enabled" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Record macro" })).toBeDisabled();
+      expect(screen.getByRole("switch", { name: "Freecam enabled" })).toBeDisabled();
+      expect(update).not.toHaveBeenCalled();
+
+      cleanup();
+      const macro = { status: "empty", events: 0, duration_ms: 0, submitted: 0, error: null };
+      __bridge.invoke.mockImplementation((command) => Promise.resolve(command === "set_macro_action"
+        ? { ...macro, status: "armed_record" }
+        : { active: true, updated_at_ms: 2, session_tools: { macro_recorder: macro } }));
+      render(<__UniversalUtilities store={store} />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Record macro" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Record macro" }));
+      await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("set_macro_action", { action: "record", targetGeneration: "universal-test-session" }));
+      await waitFor(() => expect(screen.getByText("Waiting for Roblox focus")).toBeInTheDocument());
+
+      cleanup();
+      const destination = { ticket: "camera-ticket", position: { x: 10, y: 20, z: 30 }, applied: false };
+      __bridge.invoke.mockImplementation((command, args) => Promise.resolve(command === "set_freecam_teleport"
+        ? { ...destination, applied: args?.ticket === destination.ticket }
+        : { active: true, updated_at_ms: 3, freecam: { active: false, cleanup_pending: false, position: destination.position, revision: 1, error: null } }));
+      render(<__UniversalUtilities store={store} />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Review destination" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Review destination" }));
+      await screen.findByRole("button", { name: "Confirm teleport" });
+      expect(__bridge.invoke).toHaveBeenCalledWith("set_freecam_teleport", { targetGeneration: "universal-test-session", ticket: null });
+      expect(__bridge.invoke).not.toHaveBeenCalledWith("set_freecam_teleport", { targetGeneration: "universal-test-session", ticket: destination.ticket });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm teleport" }));
+      await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("set_freecam_teleport", { targetGeneration: "universal-test-session", ticket: destination.ticket }));
+      await screen.findByText("Position written and read back");
 
     } finally {
 
@@ -272,7 +409,7 @@ describe("Universal v2 Combat", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { ball_stats: { targeting: { enabled: true } } } }));
     fireEvent.click(screen.getByRole("button", { expanded: false, name: "Spam" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto Spam" }));
-    expect(screen.getByRole("switch", { name: "Auto Spam dribble detection enabled" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto Spam dribble detection enabled" })).toBeDisabled());
 
   });
 

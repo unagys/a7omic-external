@@ -1,7 +1,9 @@
 use super::*;
+use std::time::Instant;
 
-const __FPS_MAX_COUNTER_STEP: u32 = 4_000;
-const __FPS_MIN_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
+const __fps_max_counter_step: u32 = 4_000;
+const __fps_min_window: std::time::Duration = std::time::Duration::from_millis(400);
+const __local_position_max_age_ms: u64 = 1_000;
 
 #[path = "engine/frame_rate.rs"]
 mod frame_rate;
@@ -12,32 +14,60 @@ pub(crate) struct EngineSession {
     pub(crate) services: ServiceHub,
     pub(crate) local_preview: Option<PlayerData>,
     pub(crate) local_position: Vec3,
+    pub(crate) local_position_updated_at_ms: u64,
     pub(crate) local_root_address: usize,
     pub(crate) local_team: usize,
     pub(crate) render_fps: Option<f32>,
     pub(crate) roblox_fps: Option<f32>,
+    pub(crate) input_captured: bool,
+    pub(crate) input_capture_reason: Option<String>,
+    input_capture: super::input_capture::Capture,
     fps_tracker: FrameRateTracker,
     pub(crate) ping_ms: Option<f32>,
     pub(crate) ping_sampled_at: Option<std::time::Instant>,
     player_mods: PlayerModsEngine,
     fastflags: FastFlagEngine,
     pub(super) home_player_actions: super::home::HomePlayerActions,
+    pub(super) home_camera: crate::services::value_lease::ValueLease<usize>,
+    pub(super) home_camera_address: usize,
+    pub(super) home_camera_subject: Option<usize>,
+    pub(super) home_position: crate::services::value_lease::ValueLease<Vec3>,
+    pub(super) home_velocity: crate::services::value_lease::ValueLease<Vec3>,
+    pub(super) home_root: usize,
     pub(crate) universal: UniversalEngine,
+    pub(crate) freecam: universal::Freecam,
+    pub(crate) mouse_free: crate::games::violence_district::__mouse_free::Cursor,
+    pub(super) freecam_teleport: Option<super::freecam::FreecamTeleport>,
     pub(super) motion_worker: super::player_cache::MotionWorker,
     pub(super) roster_worker: super::player_cache::RosterWorker,
 }
 
 impl EngineSession {
+    pub(crate) fn update_input_capture(&mut self) {
+        self.input_capture_reason = self.input_capture.refresh(
+            self.process_session.addresses.data_model,
+            self.process_session.addresses.user_input_service,
+            Instant::now(),
+        );
+        self.input_captured = self.input_capture_reason.is_some();
+    }
+
+    pub(crate) fn pause_input_capture(&mut self) {
+        self.input_capture.pause();
+        self.input_captured = false;
+        self.input_capture_reason = None;
+    }
+
     pub(crate) fn game_identity(&self) -> (Option<u64>, Option<u64>) {
         let data_model = self.process_session.addresses.data_model;
         let universe_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::GAME_ID)
+            .read::<u64>(data_model + offsets::data_model::__game_id)
             .ok()
             .filter(|value| *value != 0);
         let place_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::PLACE_ID)
+            .read::<u64>(data_model + offsets::data_model::__place_id)
             .ok()
             .filter(|value| *value != 0);
         (universe_id, place_id)
@@ -47,6 +77,7 @@ impl EngineSession {
         let process = TargetProcess::attach(auth.clone()).map_err(|error| error.to_string())?;
         let addresses =
             resolve_addresses(&process, process.module_base).map_err(|error| error.to_string())?;
+        super::session_resolver::require_connection(&process, addresses.network_client)?;
         let roster_worker = super::player_cache::RosterWorker::spawn(
             process
                 .try_clone_reader()
@@ -58,33 +89,68 @@ impl EngineSession {
                 .map_err(|error| error.to_string())?,
         )?;
         let fastflags = FastFlagEngine::new(&process);
+        let input_capture = super::input_capture::Capture::spawn(
+            process
+                .try_clone_reader()
+                .map_err(|error| error.to_string())?,
+        )?;
+        let mouse_free = crate::games::violence_district::__mouse_free::Cursor::spawn(&process);
         Ok(Self {
             process_session: ProcessSession { process, addresses },
             services: ServiceHub::default(),
             local_preview: None,
             local_position: Vec3::default(),
+            local_position_updated_at_ms: 0,
             local_root_address: 0,
             local_team: 0,
             render_fps: None,
             roblox_fps: None,
+            input_captured: true,
+            input_capture_reason: Some("Waiting for current Roblox input state".into()),
+            input_capture,
             fps_tracker: FrameRateTracker::default(),
             ping_ms: None,
             ping_sampled_at: None,
             player_mods: PlayerModsEngine::default(),
             fastflags,
             home_player_actions: super::home::HomePlayerActions::default(),
+            home_camera: Default::default(),
+            home_camera_address: 0,
+            home_camera_subject: None,
+            home_position: Default::default(),
+            home_velocity: Default::default(),
+            home_root: 0,
             universal: UniversalEngine::with_auth(auth),
+            freecam: universal::Freecam::default(),
+            mouse_free,
+            freecam_teleport: None,
             motion_worker,
             roster_worker,
         })
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        self.process_session.addresses = resolve_addresses(&self.process, self.process.module_base)
+        let addresses = resolve_addresses(&self.process, self.process.module_base)
             .map_err(|error| error.to_string())?;
-        self.fps_tracker.reset();
-        self.roblox_fps = None;
+        super::session_resolver::require_connection(&self.process, addresses.network_client)?;
+        if addresses.data_model != self.addresses.data_model
+            || addresses.network_client != self.addresses.network_client
+        {
+            return Err("the Roblox game session changed; attach again".to_string());
+        }
+        let previous_render_engine = self.addresses.render_engine;
+        refresh_fps_state(
+            &mut self.fps_tracker,
+            &mut self.roblox_fps,
+            previous_render_engine,
+            addresses.render_engine,
+        );
+        self.process_session.addresses = addresses;
         Ok(())
+    }
+
+    pub(crate) fn require_connection(&self) -> Result<(), String> {
+        super::session_resolver::require_connection(&self.process, self.addresses.network_client)
     }
 
     pub(crate) fn explorer_state(&self, request: &ExplorerRequestDto) -> ExplorerStateDto {
@@ -106,7 +172,7 @@ impl EngineSession {
         self.ping_sampled_at = self.ping_ms.map(|_| sampled_at);
         self.roblox_fps = read_value::<u32>(
             &self.process,
-            self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
+            self.addresses.render_engine + offsets::visual_engine::__frame_counter,
         )
         .ok()
         .and_then(|counter| self.fps_tracker.update(counter, sampled_at));
@@ -114,12 +180,14 @@ impl EngineSession {
 
     pub fn reset_profile_state(&mut self) {
         self.motion_worker.clear();
-        self.clear_universal_input();
         self.universal.reset_profile();
+        self.freecam = universal::Freecam::default();
+        self.freecam_teleport = None;
         self.services.players.clear(crate::shared::time::unix_ms());
         self.services.world.clear(crate::shared::time::unix_ms());
         self.local_preview = None;
         self.local_position = Vec3::default();
+        self.local_position_updated_at_ms = 0;
         self.local_root_address = 0;
         self.local_team = 0;
     }
@@ -133,13 +201,16 @@ impl EngineSession {
         let Some(game) = active_game.as_mut() else {
             return Ok(());
         };
-        let Some(observations) = game.observe_world(self, now)? else {
+        let now_ms = crate::shared::time::unix_ms();
+        if !local_position_is_fresh(self.local_position_updated_at_ms, now_ms) {
+            return Ok(());
+        }
+        let Some(observation) = game.observe_world(self, now)? else {
             return Ok(());
         };
-        let now_ms = crate::shared::time::unix_ms();
         self.services
             .world
-            .commit_observations(observations, self.local_position, now_ms)?;
+            .commit_observation(observation, self.local_position, now_ms)?;
         let snapshot = self.services.world.snapshot();
         game.world_committed(settings, &snapshot, now_ms)
     }
@@ -194,6 +265,37 @@ impl EngineSession {
             .filter(|player| player.staff_signal)
             .map(|player| player.name.clone())
             .collect()
+    }
+}
+
+pub(super) fn refresh_fps_state(
+    tracker: &mut FrameRateTracker,
+    fps: &mut Option<f32>,
+    previous_render_engine: usize,
+    current_render_engine: usize,
+) {
+    if previous_render_engine != current_render_engine {
+        tracker.reset();
+        *fps = None;
+    }
+}
+
+fn local_position_is_fresh(updated_at_ms: u64, now_ms: u64) -> bool {
+    updated_at_ms != 0
+        && updated_at_ms <= now_ms
+        && now_ms - updated_at_ms <= __local_position_max_age_ms
+}
+
+#[cfg(test)]
+mod freshness_tests {
+    use super::*;
+
+    #[test]
+    fn local_position_must_be_current_and_not_from_the_future() {
+        assert!(local_position_is_fresh(1_000, 2_000));
+        assert!(!local_position_is_fresh(999, 2_000));
+        assert!(!local_position_is_fresh(0, 2_000));
+        assert!(!local_position_is_fresh(2_001, 2_000));
     }
 }
 

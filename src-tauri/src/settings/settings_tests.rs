@@ -1,6 +1,88 @@
 use super::*;
 
 #[test]
+fn vd_item_readiness_is_independent_default_off_and_persistent() {
+    let old: ViolenceDistrictVisualSettings = serde_json::from_str("{}").unwrap();
+    assert!(!old.item_readiness);
+    let mut settings = AppSettings::default();
+    let before = settings.clone();
+    let patch = serde_json::from_value(serde_json::json!({
+        "violence_district": { "visuals": { "item_readiness": true } }
+    }))
+    .unwrap();
+    settings.apply(patch).unwrap();
+    let restored: AppSettings =
+        serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(restored.violence_district.visuals.item_readiness);
+    settings.violence_district.visuals.item_readiness = false;
+    assert_eq!(settings, before);
+}
+
+#[test]
+fn vd_esp_presets_survive_save_and_old_settings_keep_detailed() {
+    let old: ViolenceDistrictVisualSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.esp_preset, ViolenceDistrictEspPreset::Detailed);
+    let mut settings = AppSettings::default();
+    for (name, preset) in [
+        ("minimal", ViolenceDistrictEspPreset::Minimal),
+        ("contextual", ViolenceDistrictEspPreset::Contextual),
+        ("focus", ViolenceDistrictEspPreset::Focus),
+        ("detailed", ViolenceDistrictEspPreset::Detailed),
+    ] {
+        let patch = serde_json::from_value(
+            serde_json::json!({ "violence_district": { "visuals": { "esp_preset": name } } }),
+        )
+        .unwrap();
+        settings.apply(patch).unwrap();
+        let restored: AppSettings =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(restored.violence_district.visuals.esp_preset, preset);
+        assert_eq!(restored.violence_district.visuals.esp, old.esp);
+    }
+    assert!(
+        serde_json::from_value::<SettingsPatch>(
+            serde_json::json!({ "violence_district": { "visuals": { "esp_preset": "unknown" } } })
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn nearby_alert_settings_round_trip_and_reject_invalid_ranges_atomically() {
+    let mut settings = AppSettings::default();
+    let patch = serde_json::from_value(serde_json::json!({
+        "violence_district": { "alerts": {
+            "killer_nearby": true,
+            "killer_nearby_range": 35.0,
+            "killer_nearby_rearm_range": 45.0
+        }}
+    }))
+    .unwrap();
+    settings.apply(patch).unwrap();
+    let encoded = serde_json::to_value(&settings).unwrap();
+    assert_eq!(
+        encoded["violence_district"]["alerts"]["killer_nearby"],
+        true
+    );
+    assert_eq!(
+        encoded["violence_district"]["alerts"]["killer_nearby_range"],
+        35.0
+    );
+    let restored: AppSettings = serde_json::from_value(encoded.clone()).unwrap();
+    assert_eq!(serde_json::to_value(restored).unwrap(), encoded);
+
+    let invalid = serde_json::from_value(serde_json::json!({
+        "violence_district": { "alerts": {
+            "killer_nearby": false,
+            "killer_nearby_rearm_range": 20.0
+        }}
+    }))
+    .unwrap();
+    assert!(settings.apply(invalid).is_err());
+    assert_eq!(serde_json::to_value(settings).unwrap(), encoded);
+}
+
+#[test]
 fn settings_payload_contains_only_v2_surfaces() {
     let value = serde_json::to_value(AppSettings::default()).unwrap();
     let object = value.as_object().unwrap();
@@ -23,6 +105,14 @@ fn settings_payload_contains_only_v2_surfaces() {
             .behavior
             .display_ping
     );
+}
+
+#[test]
+fn application_defaults_disable_streamproof_and_use_semicolon() {
+    let application = AppSettings::default().application;
+
+    assert!(!application.security.stream_proof);
+    assert_eq!(application.preferences.keybinds.menu_keybind, 0xBA);
 }
 
 #[test]
@@ -58,11 +148,19 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
         .apply(SettingsPatch {
             violence_district: Some(ViolenceDistrictPatch {
                 player: Some(ViolenceDistrictPlayerPatch {
+                    auto_crouch: Some(true),
+                    crouch_distance: Some(14.0),
+                    crouch_key: Some(0x43),
                     walk_speed: Some(true),
-                    speed: Some(48.0),
+                    speed: Some(200.0),
+                    jump_mode: Some(ViolenceDistrictJumpMode::Height),
+                    jump_power: Some(72.0),
+                    jump_height: Some(9.5),
                     no_stun: Some(true),
-                    no_fall_damage: Some(true),
+                    no_fall_damage: Some(false),
                     auto_wiggle: Some(true),
+                    fov_override: Some(true),
+                    fov: Some(10.0),
                     no_camera_shake: Some(true),
                     third_person: Some(true),
                     ..Default::default()
@@ -73,14 +171,94 @@ fn applies_violence_district_player_settings_without_replacing_visuals() {
         })
         .unwrap();
 
+    assert!(settings.violence_district.player.auto_crouch);
+    assert_eq!(settings.violence_district.player.crouch_distance, 14.0);
+    assert_eq!(settings.violence_district.player.crouch_key, 0x43);
     assert!(settings.violence_district.player.walk_speed);
-    assert_eq!(settings.violence_district.player.speed, 48.0);
+    assert_eq!(settings.violence_district.player.speed, 150.0);
+    assert_eq!(
+        settings.violence_district.player.jump_mode,
+        ViolenceDistrictJumpMode::Height
+    );
+    assert_eq!(settings.violence_district.player.jump_power, 72.0);
+    assert_eq!(settings.violence_district.player.jump_height, 9.5);
     assert!(settings.violence_district.player.no_stun);
-    assert!(settings.violence_district.player.no_fall_damage);
+    assert!(!settings.violence_district.player.no_fall_damage);
     assert!(settings.violence_district.player.auto_wiggle);
+    assert!(settings.violence_district.player.fov_override);
+    assert_eq!(settings.violence_district.player.fov, 50.0);
     assert!(settings.violence_district.player.no_camera_shake);
     assert!(settings.violence_district.player.third_person);
     assert!(settings.violence_district.visuals.no_fog);
+
+    let before = settings.clone();
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                speed: Some(f32::NAN),
+                fov: Some(82.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District player speed must be finite"
+    );
+    assert_eq!(settings, before);
+
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                jump_mode: Some(ViolenceDistrictJumpMode::Power),
+                jump_power: Some(f32::NAN),
+                fov: Some(82.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District jump power must be between 0 and 1000"
+    );
+    assert_eq!(settings, before);
+
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                crouch_distance: Some(f32::NAN),
+                crouch_key: Some(0x43),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District crouch detection distance must be between 1 and 50"
+    );
+    assert_eq!(settings, before);
+
+    let result = settings.apply(SettingsPatch {
+        violence_district: Some(ViolenceDistrictPatch {
+            player: Some(ViolenceDistrictPlayerPatch {
+                crouch_key: Some(0x01),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        result.unwrap_err(),
+        "Violence District crouch key must be a keyboard binding"
+    );
+    assert_eq!(settings, before);
 }
 
 #[test]
@@ -88,7 +266,9 @@ fn auto_wiggle_restores_from_persistence() {
     let raw = serde_json::json!({
         "violence_district": {
             "player": {
-                "auto_wiggle": true
+                "auto_wiggle": true,
+                "jump_height": 64.0,
+                "jump_power": true
             }
         }
     });
@@ -96,6 +276,13 @@ fn auto_wiggle_restores_from_persistence() {
     let settings = serde_json::from_value::<AppSettings>(raw).unwrap();
 
     assert!(settings.violence_district.player.auto_wiggle);
+    assert!(!settings.violence_district.player.fov_override);
+    assert_eq!(
+        settings.violence_district.player.jump_mode,
+        ViolenceDistrictJumpMode::Disabled
+    );
+    assert_eq!(settings.violence_district.player.jump_power, 50.0);
+    assert_eq!(settings.violence_district.player.jump_height, 64.0);
 }
 
 #[test]
@@ -141,6 +328,91 @@ fn applies_violence_district_world_settings_atomically() {
 }
 
 #[test]
+fn applies_violence_district_auto_parry_settings_atomically() {
+    let mut settings = AppSettings::default();
+
+    settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                combat: Some(ViolenceDistrictCombatPatch {
+                    auto_parry: Some(true),
+                    parry_mode: Some(ViolenceDistrictParryMode::Aggressive),
+                    parry_distance: Some(80.0),
+                    reaction_delay_ms: Some(35),
+                    require_facing: Some(false),
+                    prediction: Some(true),
+                    prediction_strength: Some(120.0),
+                    parry_cooldown_ms: Some(3_000),
+                    parry_key: Some(0x46),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let combat = settings.violence_district.combat;
+    assert!(combat.auto_parry);
+    assert_eq!(combat.parry_mode, ViolenceDistrictParryMode::Aggressive);
+    assert_eq!(combat.parry_distance, 50.0);
+    assert_eq!(combat.reaction_delay_ms, 35);
+    assert!(!combat.require_facing);
+    assert!(combat.prediction);
+    assert_eq!(combat.prediction_strength, 100.0);
+    assert_eq!(combat.parry_cooldown_ms, 2_500);
+    assert_eq!(combat.parry_key, 0x46);
+}
+
+#[test]
+fn violence_district_parry_activation_allows_unbound_and_rejects_right_mouse() {
+    let mut settings = AppSettings::default();
+    assert_eq!(settings.violence_district.combat.parry_key, 0);
+    settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                combat: Some(ViolenceDistrictCombatPatch {
+                    parry_key: Some(0x46),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(settings.violence_district.combat.parry_key, 0x46);
+
+    let error = settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                combat: Some(ViolenceDistrictCombatPatch {
+                    parry_key: Some(0x02),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert!(error.contains("cannot be right mouse"));
+    assert_eq!(settings.violence_district.combat.parry_key, 0x46);
+
+    settings
+        .apply(SettingsPatch {
+            violence_district: Some(ViolenceDistrictPatch {
+                combat: Some(ViolenceDistrictCombatPatch {
+                    parry_key: Some(0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(settings.violence_district.combat.parry_key, 0);
+}
+
+#[test]
 fn applies_blade_ball_combat_and_ability_esp_atomically() {
     let mut settings = AppSettings::default();
     assert_eq!(
@@ -159,16 +431,11 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
     assert_eq!(settings.blade_ball.ball_stats.distance.color, "#FFFFFF");
     assert_eq!(settings.blade_ball.ball_stats.dot.color, "#FFFFFF");
     assert_eq!(settings.blade_ball.ball_stats.curve_check.color, "#FFFFFF");
-    assert!(!settings.blade_ball.manual_spam.binding.enabled);
-    assert_eq!(
-        settings.blade_ball.manual_spam.binding.mode,
-        FeatureMode::Hold
-    );
-    assert_eq!(settings.blade_ball.manual_spam.target_cps, 150.0);
     settings
         .apply(SettingsPatch {
             blade_ball: Some(BladeBallPatch {
                 auto_parry: Some(BladeBallAutoParryPatch {
+                    aerodynamic_slash_detection: Some(true),
                     anti_phantom: Some(BladeBallAntiPhantomPatch {
                         binding: Some(BoundFeaturePatch {
                             enabled: Some(true),
@@ -231,15 +498,7 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
                     ability_esp: Some(true),
                     ability_esp_color: Some("#ff6b6b".to_string()),
                 }),
-                manual_spam: Some(BladeBallManualSpamPatch {
-                    binding: Some(BoundFeaturePatch {
-                        enabled: Some(true),
-                        keybind: Some(0x78),
-                        ..Default::default()
-                    }),
-                    parry_type: Some(BladeBallParryType::Mouse),
-                    target_cps: Some(240.0),
-                }),
+                ..Default::default()
             }),
             ..Default::default()
         })
@@ -248,13 +507,6 @@ fn applies_blade_ball_combat_and_ability_esp_atomically() {
     assert!(settings.blade_ball.esp.enabled);
     assert!(settings.blade_ball.esp.ability_esp);
     assert_eq!(settings.blade_ball.esp.ability_esp_color, "#FF6B6B");
-    assert!(settings.blade_ball.manual_spam.binding.enabled);
-    assert_eq!(settings.blade_ball.manual_spam.binding.keybind, 0x78);
-    assert_eq!(
-        settings.blade_ball.manual_spam.parry_type,
-        BladeBallParryType::Mouse
-    );
-    assert_eq!(settings.blade_ball.manual_spam.target_cps, 240.0);
     assert!(settings.blade_ball.ball_stats.targeting.enabled);
     assert_eq!(settings.blade_ball.ball_stats.targeting.color, "#123ABC");
     assert!(settings.blade_ball.ball_stats.peak_speed.enabled);
@@ -360,6 +612,7 @@ fn applies_universal_visual_settings_atomically() {
                         gap: Some(4.0),
                         thickness: Some(2.0),
                     }),
+                    ..Default::default()
                 }),
                 ..Default::default()
             }),
@@ -387,6 +640,7 @@ fn applies_universal_visual_settings_atomically() {
                             size: Some(31.0),
                             ..Default::default()
                         }),
+                        ..Default::default()
                     }),
                     ..Default::default()
                 }),

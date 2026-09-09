@@ -341,6 +341,30 @@ pub struct UniversalCrosshairPatch {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct UniversalUtilitiesPatch {
     pub crosshair: Option<UniversalCrosshairPatch>,
+    pub target_hud_enabled: Option<bool>,
+    pub anti_afk: Option<UniversalAntiAfkPatch>,
+    pub auto_clicker: Option<UniversalAutoClickerPatch>,
+    pub freecam: Option<UniversalFreecamPatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalFreecamPatch {
+    pub binding: Option<BoundFeaturePatch>,
+    pub speed: Option<f32>,
+    pub sensitivity: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalAntiAfkPatch {
+    pub binding: Option<BoundFeaturePatch>,
+    pub idle_seconds: Option<u32>,
+    pub key: Option<u16>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalAutoClickerPatch {
+    pub binding: Option<BoundFeaturePatch>,
+    pub clicks_per_second: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -366,6 +390,7 @@ pub struct UniversalPatch {
     pub silent_aim: Option<UniversalSilentAimPatch>,
     pub triggerbot: Option<UniversalTriggerbotPatch>,
     pub esp: Option<UniversalEspPatch>,
+    pub radar: Option<ViolenceDistrictRadarPatch>,
     pub player_mods: Option<UniversalPlayerModsPatch>,
     pub world: Option<UniversalWorldPatch>,
     pub utilities: Option<UniversalUtilitiesPatch>,

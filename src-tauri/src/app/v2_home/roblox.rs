@@ -19,6 +19,7 @@ pub(super) struct V2PlayerDto {
 
 #[derive(Serialize)]
 pub(super) struct V2ServerPlayerDto {
+    player_generation: String,
     user_id: Option<u64>,
     name: String,
     display_name: String,
@@ -184,16 +185,18 @@ pub(super) async fn player_details(
     })
 }
 
-pub(super) async fn server_player_details(
+pub(super) async fn server_player_avatars(
     client: &reqwest::Client,
     runtime: Option<&HomeSnapshot>,
-) -> Vec<V2ServerPlayerDto> {
+) -> HashMap<u64, String> {
     let Some(runtime) = runtime else {
-        return Vec::new();
+        return HashMap::new();
     };
     let ids = runtime
-        .server_players
+        .player_roster
+        .players
         .iter()
+        .filter(|player| !player.bot)
         .filter_map(|player| player.user_id)
         .collect::<Vec<_>>();
     let mut avatars = HashMap::new();
@@ -216,10 +219,23 @@ pub(super) async fn server_player_details(
             }
         }
     }
+    avatars
+}
+
+pub(super) fn server_player_details(
+    runtime: Option<&HomeSnapshot>,
+    avatars: &HashMap<u64, String>,
+) -> Vec<V2ServerPlayerDto> {
+    let Some(runtime) = runtime else {
+        return Vec::new();
+    };
     runtime
-        .server_players
+        .player_roster
+        .players
         .iter()
+        .filter(|player| !player.bot)
         .map(|player| V2ServerPlayerDto {
+            player_generation: player.key.generation.to_string(),
             user_id: player.user_id,
             name: player.name.clone(),
             display_name: player.display_name.clone(),

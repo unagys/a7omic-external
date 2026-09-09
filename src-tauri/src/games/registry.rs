@@ -43,7 +43,19 @@ pub(crate) fn create(profile: GameProfile) -> Result<Box<dyn GameRuntime>, Strin
 }
 
 pub(crate) fn create_default() -> Result<Box<dyn GameRuntime>, String> {
-    create(GameProfile::Universal)
+    create(default_profile())
+}
+
+pub(crate) fn profile_for_identity(universe_id: Option<u64>) -> GameProfile {
+    if universe_id == Some(violence_district::__universe_id) {
+        GameProfile::ViolenceDistrict
+    } else {
+        default_profile()
+    }
+}
+
+pub(crate) fn default_profile() -> GameProfile {
+    GameProfile::Universal
 }
 
 fn descriptor(profile: GameProfile) -> GameProfileDescriptorDto {
@@ -83,5 +95,15 @@ mod tests {
             serde_json::to_string(&GameProfile::ViolenceDistrict).unwrap(),
             "\"violence_district\""
         );
+    }
+
+    #[test]
+    fn exact_violence_district_identity_selects_its_profile() {
+        assert_eq!(
+            profile_for_identity(Some(violence_district::__universe_id)),
+            GameProfile::ViolenceDistrict
+        );
+        assert_eq!(profile_for_identity(None), GameProfile::Universal);
+        assert_eq!(profile_for_identity(Some(1)), GameProfile::Universal);
     }
 }

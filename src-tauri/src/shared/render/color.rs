@@ -1,8 +1,8 @@
-const __FALLBACK: [u8; 4] = [255, 255, 255, 255];
+const __fallback: [u8; 4] = [255, 255, 255, 255];
 
 pub(crate) fn parse_color(value: &str) -> [u8; 4] {
     if value.len() != 7 || !value.starts_with('#') {
-        return __FALLBACK;
+        return __fallback;
     }
 
     let red = u8::from_str_radix(&value[1..3], 16);
@@ -10,7 +10,7 @@ pub(crate) fn parse_color(value: &str) -> [u8; 4] {
     let blue = u8::from_str_radix(&value[5..7], 16);
     match (red, green, blue) {
         (Ok(red), Ok(green), Ok(blue)) => [red, green, blue, 255],
-        _ => __FALLBACK,
+        _ => __fallback,
     }
 }
 
@@ -30,8 +30,8 @@ mod tests {
 
     #[test]
     fn invalid_colors_fall_back_to_white() {
-        assert_eq!(parse_color("transparent"), __FALLBACK);
-        assert_eq!(parse_color("#zzzzzz"), __FALLBACK);
+        assert_eq!(parse_color("transparent"), __fallback);
+        assert_eq!(parse_color("#zzzzzz"), __fallback);
     }
 
     #[test]

@@ -3,7 +3,7 @@ use serde_json::json;
 
 #[test]
 fn web_bridge_ports_do_not_collide_with_vite_in_debug() {
-    assert_ne!(__WEB_BRIDGE_PORT, 1111);
+    assert_ne!(__web_bridge_port, 1111);
 }
 
 #[test]
@@ -14,7 +14,12 @@ fn command_arguments_reject_wrong_shapes() {
         parse::<PlayerActionArgs>(json!({
             "action": "spectate",
             "enabled": true,
-            "player": { "name": "nova", "user_id": 245 }
+            "player": {
+                "name": "nova",
+                "player_generation": "1",
+                "target_generation": "test-session",
+                "user_id": 245
+            }
         }))
         .is_ok()
     );
@@ -22,7 +27,12 @@ fn command_arguments_reject_wrong_shapes() {
         parse::<PlayerActionArgs>(json!({
             "action": "spectate",
             "enabled": "yes",
-            "player": { "name": "nova", "user_id": 245 }
+            "player": {
+                "name": "nova",
+                "player_generation": "1",
+                "target_generation": "test-session",
+                "user_id": 245
+            }
         }))
         .is_err()
     );

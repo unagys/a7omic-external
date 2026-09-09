@@ -19,8 +19,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const __APP_BUILD_ID: &str = "a7mc-app-0123456789abcdef0123456789abcdef01234567-9001";
-const __CORE_BUILD_ID: &str = "a7mc-core-20260826.1";
+const __app_build_id: &str = "a7mc-app-0123456789abcdef0123456789abcdef01234567-9001";
+const __core_build_id: &str = "a7mc-core-20260826.1";
 
 struct MemorySource {
     files: HashMap<Uuid, Vec<u8>>,
@@ -101,8 +101,8 @@ fn plan() -> (
         "x86_64",
         "1.2.3",
         "version-0123456789abcdef",
-        __APP_BUILD_ID,
-        __CORE_BUILD_ID,
+        __app_build_id,
+        __core_build_id,
         "0123456789abcdef0123456789abcdef01234567",
         "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         "a7mc-auth-20260826.1",
@@ -230,11 +230,11 @@ fn verified_plan_becomes_a_pending_immutable_version() {
     assert_eq!(pending.deployment_id(), plan.deployment_id());
     assert_eq!(pending.deployment_sequence(), 42);
     assert_eq!(pending.release_id(), plan.release_id());
-    assert_eq!(pending.app_build_id(), __APP_BUILD_ID);
+    assert_eq!(pending.app_build_id(), __app_build_id);
     assert!(installed.current().is_none());
     let version = program
         .join("versions")
-        .join(format!("42-{__APP_BUILD_ID}"));
+        .join(format!("42-{__app_build_id}"));
     assert_eq!(fs::read(version.join("A7OMIC.exe")).unwrap(), b"app-v42");
     assert_eq!(
         fs::read(
@@ -242,7 +242,7 @@ fn verified_plan_becomes_a_pending_immutable_version() {
                 .join("assets")
                 .join("a7mc")
                 .join("releases")
-                .join(__CORE_BUILD_ID)
+                .join(__core_build_id)
                 .join("core.bin")
         )
         .unwrap(),
@@ -347,13 +347,13 @@ fn rewritten_local_hashes_cannot_replace_signed_evidence() {
     store.commit(staged).unwrap();
     let executable = program
         .join("versions")
-        .join(format!("42-{__APP_BUILD_ID}"))
+        .join(format!("42-{__app_build_id}"))
         .join("A7OMIC.exe");
     fs::write(&executable, b"bad-v42").unwrap();
 
     let state_path = state.join("state.v1.bin");
     let mut raw = fs::read(&state_path).unwrap();
-    let app_hash_offset = 114 + __APP_BUILD_ID.len();
+    let app_hash_offset = 114 + __app_build_id.len();
     raw[app_hash_offset..app_hash_offset + 32].copy_from_slice(&Sha256::digest(b"bad-v42"));
     let checksum_offset = raw.len() - 32;
     let checksum: [u8; 32] = Sha256::digest(&raw[..checksum_offset]).into();

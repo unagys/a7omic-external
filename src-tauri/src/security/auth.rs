@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::auth_clock::monotonic_ms;
 
-const __MAX_LEASE_TTL_S: u64 = 90;
+const __max_lease_ttl_s: u64 = 90;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,6 +92,29 @@ impl AuthPermit {
 }
 
 impl AuthControl {
+    #[cfg(debug_assertions)]
+    pub(crate) fn activate_development(&self) {
+
+        let mut state = self.inner.write();
+        state.epoch = state.epoch.wrapping_add(1);
+        state.active_since_s = None;
+        state.deadline_ms = Some(u64::MAX);
+        state.server_time_watermark_s = None;
+        state.lease_sequence = None;
+        state.dto = AuthStateDto {
+            status: AuthStatus::Active,
+            session_id: Some("00000000-0000-4000-8000-000000000001".to_string()),
+            device_id: Some("00000000-0000-4000-8000-000000000002".to_string()),
+            release_id: Some("00000000-0000-4000-8000-000000000003".to_string()),
+            build_id: Some("development".to_string()),
+            generation: Some("1".to_string()),
+            expires_at_s: None,
+            failure_code: None,
+            retryable: false,
+        };
+
+    }
+
     pub fn snapshot(&self) -> AuthStateDto {
         self.snapshot_at(monotonic_ms())
     }
@@ -220,7 +243,7 @@ impl AuthControl {
             .expires_at_s
             .checked_sub(lease.server_time_s)
             .ok_or_else(|| "lease has expired".to_string())?;
-        if ttl_s == 0 || ttl_s > __MAX_LEASE_TTL_S {
+        if ttl_s == 0 || ttl_s > __max_lease_ttl_s {
             return Err("lease lifetime is invalid".to_string());
         }
         if lease.build_id.is_empty() {
@@ -327,16 +350,29 @@ impl AuthControl {
         if state.dto.status == AuthStatus::Active
             && state.deadline_ms.is_none_or(|deadline| now_ms >= deadline)
         {
+            let transient_failure = state
+                .dto
+                .retryable
+                .then(|| state.dto.failure_code.clone())
+                .flatten();
             state.epoch = state.epoch.wrapping_add(1);
             state.active_since_s = None;
             state.deadline_ms = None;
             state.server_time_watermark_s = None;
             state.lease_sequence = None;
-            state.dto = AuthStateDto {
-                status: AuthStatus::Expired,
-                failure_code: Some("lease_expired".to_string()),
-                retryable: false,
-                ..Default::default()
+            state.dto = match transient_failure {
+                Some(failure_code) => AuthStateDto {
+                    status: AuthStatus::Unavailable,
+                    failure_code: Some(failure_code),
+                    retryable: true,
+                    ..Default::default()
+                },
+                None => AuthStateDto {
+                    status: AuthStatus::Expired,
+                    failure_code: Some("lease_expired".to_string()),
+                    retryable: false,
+                    ..Default::default()
+                },
             };
         }
         state.dto.clone()

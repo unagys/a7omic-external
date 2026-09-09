@@ -36,8 +36,40 @@ impl UniversalEspSettings {
 impl UniversalUtilitiesSettings {
     pub(crate) fn apply(&mut self, patch: UniversalUtilitiesPatch) -> Result<(), String> {
         let mut next = self.clone();
+        set(&mut next.target_hud_enabled, patch.target_hud_enabled);
         if let Some(crosshair) = patch.crosshair {
             next.crosshair.apply(crosshair)?;
+        }
+        if let Some(anti_afk) = patch.anti_afk {
+            apply_bound(&mut next.anti_afk.binding, anti_afk.binding)?;
+            set(&mut next.anti_afk.idle_seconds, anti_afk.idle_seconds);
+            set(&mut next.anti_afk.key, anti_afk.key);
+        }
+        if let Some(auto_clicker) = patch.auto_clicker {
+            apply_bound(&mut next.auto_clicker.binding, auto_clicker.binding)?;
+            set(
+                &mut next.auto_clicker.clicks_per_second,
+                auto_clicker.clicks_per_second,
+            );
+        }
+        next.anti_afk.binding.validate("Anti-AFK")?;
+        next.auto_clicker.binding.validate("Auto Clicker")?;
+        if let Some(freecam) = patch.freecam {
+            apply_bound(&mut next.freecam.binding, freecam.binding)?;
+            set(&mut next.freecam.speed, freecam.speed);
+            set(&mut next.freecam.sensitivity, freecam.sensitivity);
+        }
+        next.freecam.binding.validate("Freecam")?;
+        validate_float("Freecam speed", next.freecam.speed, 1.0, 200.0)?;
+        validate_float("Freecam sensitivity", next.freecam.sensitivity, 0.01, 2.0)?;
+        if !(60..=900).contains(&next.anti_afk.idle_seconds) {
+            return Err("Anti-AFK idle time must be between 60 and 900 seconds".to_string());
+        }
+        if !(8..=254).contains(&next.anti_afk.key) {
+            return Err("Anti-AFK requires a keyboard key".to_string());
+        }
+        if !(1..=30).contains(&next.auto_clicker.clicks_per_second) {
+            return Err("Auto Clicker rate must be between 1 and 30 clicks per second".to_string());
         }
         next.crosshair.validate()?;
         *self = next;

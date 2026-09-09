@@ -151,8 +151,8 @@ pub(super) fn unreadable_property(
 }
 
 pub(super) fn property_offset(group: &str, key: &str) -> Option<usize> {
-    static __OFFSETS: OnceLock<Value> = OnceLock::new();
-    let offsets = __OFFSETS.get_or_init(|| {
+    static __offsets: OnceLock<Value> = OnceLock::new();
+    let offsets = __offsets.get_or_init(|| {
         serde_json::from_str(include_str!("../../../../offsets/__offsets.json"))
             .expect("embedded offsets JSON must be valid")
     });

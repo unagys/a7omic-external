@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { get_icon } from "./__icon_services";
+import { get_app_icon, get_icon } from "./__icon_services";
 
 describe("icon services", () => {
 
@@ -14,6 +14,7 @@ describe("icon services", () => {
   it("selects the fill collection", () => {
 
     expect(get_icon("arrow_box_left.svg", "fill")).toMatch(/central-icons-fill\/arrow-box-left\.svg$/);
+    expect(get_app_icon("settings")).toMatch(/settings_gear_2\.svg$/);
 
   });
 

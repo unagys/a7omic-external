@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const __invoke = vi.hoisted(() => vi.fn());
 
@@ -15,6 +16,13 @@ describe("v2 window sizing", () => {
     __invoke.mockReset();
     __invoke.mockResolvedValue(undefined);
     document.body.replaceChildren();
+
+  });
+
+  afterEach(() => {
+
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 
   });
 
@@ -114,6 +122,124 @@ describe("v2 window sizing", () => {
       { height: 62, width: 275, x: 20, y: 30 },
 
     ]);
+
+  });
+
+  it("reuses frame observers during animation and updates membership on the next frame", async () => {
+
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+    const __observe    = vi.fn();
+    const __unobserve  = vi.fn();
+    const __disconnect = vi.fn();
+    const __callbacks  = new Map<number, FrameRequestCallback>();
+    let __next_id      = 0;
+
+    vi.stubGlobal("ResizeObserver", class {
+
+      observe    = __observe;
+      unobserve  = __unobserve;
+      disconnect = __disconnect;
+
+    });
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+
+      const __id = ++__next_id;
+
+      __callbacks.set(__id, callback);
+      return __id;
+
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+
+      __callbacks.delete(id);
+
+    });
+
+    async function flush_frame() {
+
+      await act(async () => {
+
+        const __pending = [...__callbacks.values()];
+
+        __callbacks.clear();
+        __pending.forEach((callback) => callback(performance.now()));
+
+      });
+
+    }
+
+    function make_frame() {
+
+      const node = document.createElement("div");
+
+      node.dataset.v2Frame = "preview";
+      vi.spyOn(node, "getBoundingClientRect").mockReturnValue({
+
+        bottom: 60, height: 50, left: 10, right: 110,
+        toJSON: () => ({}), top: 10, width: 100, x: 10, y: 10,
+
+      });
+      return node;
+
+    }
+
+    const __first = make_frame();
+
+    document.body.append(__first);
+    const __query = vi.spyOn(document, "querySelectorAll");
+    const { use_hit_regions } = await import("./__window");
+    const { unmount } = renderHook(() => use_hit_regions());
+
+    await flush_frame();
+    expect(__observe).toHaveBeenCalledExactlyOnceWith(__first);
+    const __scans = __query.mock.calls.filter(([selector]) => selector === "[data-v2-frame]").length;
+
+    for (let index = 0; index < 10; index += 1) {
+
+      await act(async () => {
+
+        __first.style.transform = `translateX(${index}px)`;
+
+      });
+
+    }
+    expect(__callbacks.size).toBe(1);
+    await flush_frame();
+    expect(__query.mock.calls.filter(([selector]) => selector === "[data-v2-frame]")).toHaveLength(__scans);
+    expect(__observe).toHaveBeenCalledTimes(1);
+    expect(__disconnect).not.toHaveBeenCalled();
+    expect(__invoke.mock.calls.filter(([command]) => command === "sync_v2_hit_regions")).toHaveLength(1);
+
+    const __second = make_frame();
+
+    await act(async () => {
+
+      __first.remove();
+      document.body.append(__second);
+
+    });
+    await flush_frame();
+    expect(__unobserve).toHaveBeenCalledExactlyOnceWith(__first);
+    expect(__observe).toHaveBeenLastCalledWith(__second);
+    expect(__observe).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+
+      __second.setAttribute("aria-hidden", "true");
+
+    });
+    await flush_frame();
+    expect(__invoke).toHaveBeenLastCalledWith("sync_v2_hit_regions", { regions: [] });
+
+    await act(async () => {
+
+      __second.removeAttribute("aria-hidden");
+
+    });
+    expect(__callbacks.size).toBe(1);
+    unmount();
+    expect(__callbacks.size).toBe(0);
+    expect(__disconnect).toHaveBeenCalledTimes(1);
 
   });
 

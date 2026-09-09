@@ -34,6 +34,9 @@ impl UniversalSettings {
         if let Some(value) = patch.esp {
             next.esp.apply(value)?;
         }
+        if let Some(value) = patch.radar {
+            next.radar.apply(value)?;
+        }
         if let Some(value) = patch.player_mods {
             next.player_mods.apply(value)?;
         }
@@ -261,7 +264,7 @@ impl UniversalSilentSettings {
         }
     }
 
-    fn apply(&mut self, patch: UniversalSilentV2Patch) -> Result<(), String> {
+    pub(crate) fn apply(&mut self, patch: UniversalSilentV2Patch) -> Result<(), String> {
         let mut next = self.clone();
         if let Some(value) = patch.binding {
             next.binding.apply(value)?;

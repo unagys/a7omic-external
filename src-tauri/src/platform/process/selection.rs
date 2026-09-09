@@ -5,25 +5,28 @@ use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use super::discovery::{find_processes, find_window};
+use super::__account::{self, AccountReader, AccountTarget};
+use super::discovery::{find_module, find_processes, find_window};
 use super::identity::{
     ObservedTargetIdentity, TargetIdentityManifest, load_target_manifest, observe_process,
     process_identity_current, verify_process,
 };
-use super::{ProcessError, TARGET_EXE};
+use super::{__target_exe, ProcessError};
 
-static __TARGET_CACHE: LazyLock<Mutex<Option<CachedTarget>>> = LazyLock::new(|| Mutex::new(None));
+static __target_cache: LazyLock<Mutex<Option<CachedTarget>>> = LazyLock::new(|| Mutex::new(None));
 
 pub(super) struct AuthorizedTarget {
+    pub(super) account: Option<AccountTarget>,
     pub pid: u32,
     pub hwnd: HWND,
     pub identity: ObservedTargetIdentity,
     pub manifest: TargetIdentityManifest,
-    mode: IdentityMode,
+    pub(super) mode: IdentityMode,
 }
 
 #[derive(Clone)]
 struct CachedTarget {
+    account: Option<AccountTarget>,
     pid: u32,
     hwnd: usize,
     identity: ObservedTargetIdentity,
@@ -34,6 +37,7 @@ struct CachedTarget {
 impl CachedTarget {
     fn from_target(target: AuthorizedTarget) -> Self {
         Self {
+            account: target.account,
             pid: target.pid,
             hwnd: target.hwnd.0 as usize,
             identity: target.identity,
@@ -44,6 +48,7 @@ impl CachedTarget {
 
     fn into_target(self) -> AuthorizedTarget {
         AuthorizedTarget {
+            account: self.account,
             pid: self.pid,
             hwnd: HWND(self.hwnd as *mut _),
             identity: self.identity,
@@ -54,16 +59,29 @@ impl CachedTarget {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum IdentityMode {
+pub(super) enum IdentityMode {
     Manifest,
     DevPinned,
 }
 
-impl AuthorizedTarget {
-    pub(super) fn verify_observed(&self, observed: &ObservedTargetIdentity) -> Result<(), String> {
-        match self.mode {
-            IdentityMode::Manifest => verify_process(&self.manifest, observed),
-            IdentityMode::DevPinned if observed == &self.identity => Ok(()),
+impl IdentityMode {
+    pub(super) fn verify_observed(
+        self,
+        manifest: &TargetIdentityManifest,
+        start_time_100ns: u64,
+        observed: &ObservedTargetIdentity,
+    ) -> Result<(), String> {
+        match self {
+            IdentityMode::Manifest => verify_process(manifest, observed),
+            IdentityMode::DevPinned
+                if cfg!(debug_assertions)
+                    && observed.executable_path == manifest.executable_path
+                    && observed.sha256 == manifest.sha256
+                    && observed.build_id == manifest.build_id
+                    && observed.start_time_100ns == start_time_100ns =>
+            {
+                Ok(())
+            }
             IdentityMode::DevPinned => {
                 Err("development target identity changed during attachment".to_string())
             }
@@ -71,8 +89,15 @@ impl AuthorizedTarget {
     }
 }
 
+impl AuthorizedTarget {
+    pub(super) fn verify_observed(&self, observed: &ObservedTargetIdentity) -> Result<(), String> {
+        self.mode
+            .verify_observed(&self.manifest, self.identity.start_time_100ns, observed)
+    }
+}
+
 pub(super) fn select_authorized_target() -> Result<AuthorizedTarget, ProcessError> {
-    let mut cache = __TARGET_CACHE
+    let mut cache = __target_cache
         .lock()
         .unwrap_or_else(|error| error.into_inner());
 
@@ -83,6 +108,7 @@ pub(super) fn select_authorized_target() -> Result<AuthorizedTarget, ProcessErro
 }
 
 fn select_target() -> Result<AuthorizedTarget, ProcessError> {
+    let account = __account::configured()?;
     let manifest = load_target_manifest().map_err(ProcessError::Identity)?;
     let allow_dev = cfg!(debug_assertions) && manifest.is_none();
     if manifest.is_none() && !allow_dev {
@@ -94,7 +120,7 @@ fn select_target() -> Result<AuthorizedTarget, ProcessError> {
         .as_ref()
         .map(|manifest| manifest.window_title.as_str())
         .unwrap_or("Roblox");
-    let pids = find_processes(TARGET_EXE)?;
+    let pids = find_processes(__target_exe)?;
     let mut verified = Vec::new();
     let mut rejected = None;
 
@@ -113,22 +139,36 @@ fn select_target() -> Result<AuthorizedTarget, ProcessError> {
         let observed = observe_process(handle).and_then(|identity| {
             let (identity_manifest, mode) =
                 authorize_identity(manifest.as_ref(), &identity, window_title, allow_dev)?;
-            Ok((identity, identity_manifest, mode))
+            let account = account
+                .map(|account| {
+                    if identity.build_id != crate::offsets::__client_version {
+                        return Err(
+                            "target account offsets do not match the client build".to_string()
+                        );
+                    }
+                    let (base, _) =
+                        find_module(pid, __target_exe).map_err(|error| error.to_string())?;
+                    __account::observe(&AccountReader(handle.0 as usize), base, account)
+                        .map_err(|error| error.to_string())
+                })
+                .transpose()?;
+            Ok((identity, identity_manifest, mode, account))
         });
         unsafe {
             let _ = CloseHandle(handle);
         }
         match observed {
-            Ok((identity, identity_manifest, mode)) => {
-                verified.push((pid, hwnd, identity, identity_manifest, mode));
+            Ok((identity, identity_manifest, mode, account)) => {
+                verified.push((pid, hwnd, identity, identity_manifest, mode, account));
             }
             Err(error) => rejected = Some(error),
         }
     }
 
     let empty = rejected.map_or(ProcessError::NotFound, ProcessError::Identity);
-    let (pid, hwnd, identity, manifest, mode) = select_single(verified, empty)?;
+    let (pid, hwnd, identity, manifest, mode, account) = select_single(verified, empty)?;
     Ok(AuthorizedTarget {
+        account,
         pid,
         hwnd,
         identity,
@@ -168,7 +208,9 @@ fn cached_target_current(target: &CachedTarget) -> bool {
         HWND(target.hwnd as *mut _),
         &target.manifest,
         target.identity.start_time_100ns,
-    );
+    ) && target
+        .account
+        .is_none_or(|account| account.current(&AccountReader(handle.0 as usize)));
     unsafe {
         let _ = CloseHandle(handle);
     }
@@ -176,11 +218,14 @@ fn cached_target_current(target: &CachedTarget) -> bool {
 }
 
 fn cached_foreground_target(foreground_pid: u32, foreground: HWND) -> Option<Option<HWND>> {
-    let cache = __TARGET_CACHE
+    let cache = __target_cache
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     cache.as_ref().map(|target| {
-        (target.pid == foreground_pid && target.hwnd == foreground.0 as usize).then_some(foreground)
+        (target.pid == foreground_pid
+            && target.hwnd == foreground.0 as usize
+            && (target.account.is_none() || cached_target_current(target)))
+        .then_some(foreground)
     })
 }
 
@@ -199,7 +244,7 @@ fn authorize_identity(
     }
     if Path::new(&observed.executable_path)
         .file_name()
-        .is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case(TARGET_EXE))
+        .is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case(__target_exe))
         || window_title.trim().is_empty()
     {
         return Err("development target metadata is invalid".to_string());
@@ -231,7 +276,7 @@ pub(crate) fn target_foreground_window() -> Option<HWND> {
     if let Some(cached) = cached_foreground_target(foreground_pid, foreground) {
         return cached;
     }
-    if !find_processes(TARGET_EXE).ok()?.contains(&foreground_pid) {
+    if !find_processes(__target_exe).ok()?.contains(&foreground_pid) {
         return None;
     }
     let target = select_authorized_target().ok()?;
@@ -271,6 +316,41 @@ mod tests {
         assert_eq!(manifest.sha256, observed.sha256);
         assert_eq!(manifest.build_id, observed.build_id);
         assert_eq!(manifest.window_title, "Roblox");
+    }
+
+    #[test]
+    fn cloned_dev_target_requires_every_original_identity_field() {
+        let observed = observed_fishstrap_target();
+        let (manifest, mode) = authorize_identity(None, &observed, "Roblox", true).unwrap();
+        let verify = |identity: &ObservedTargetIdentity| {
+            mode.verify_observed(&manifest, observed.start_time_100ns, identity)
+        };
+        assert!(verify(&observed).is_ok());
+        let mut changed = observed.clone();
+        changed.executable_path = r"D:\Other\RobloxPlayerBeta.exe".to_string();
+        assert!(verify(&changed).is_err());
+        let mut changed = observed.clone();
+        changed.sha256 = "b".repeat(64);
+        assert!(verify(&changed).is_err());
+        let mut changed = observed.clone();
+        changed.build_id = "version-other".to_string();
+        assert!(verify(&changed).is_err());
+        let mut changed = observed.clone();
+        changed.start_time_100ns += 1;
+        assert!(verify(&changed).is_err());
+    }
+
+    #[test]
+    fn manifest_target_never_inherits_development_authorization() {
+        let observed = observed_fishstrap_target();
+        let (manifest, _) = authorize_identity(None, &observed, "Roblox", true).unwrap();
+        assert!(
+            IdentityMode::Manifest
+                .verify_observed(&manifest, observed.start_time_100ns, &observed)
+                .is_err()
+        );
+        assert!(authorize_identity(Some(&manifest), &observed, "Roblox", true).is_err());
+        assert!(authorize_identity(None, &observed, "Roblox", false).is_err());
     }
 
     #[test]

@@ -1,23 +1,27 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { RiEyeLine, RiNavigationFill, RiRadarLine, type RemixiconComponentType } from "@remixicon/react";
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import __logo from "../assets/__logo.svg";
-import __arrow_icon from "../assets/icons/central-icons-fill/arrow-up-right.svg";
-import __camera_icon from "../assets/icons/central-icons-fill/camera-1.svg";
-import __eye_icon from "../assets/icons/central-icons-fill/eye-slash.svg";
-import __heart_icon from "../assets/icons/central-icons-fill/heart-2.svg";
-import __reset_icon from "../assets/icons/central-icons-fill/arrow-rotate-counter-clockwise.svg";
-import __refresh_icon from "../assets/icons/central-icons-fill/arrow-rotate-clockwise.svg";
-import __shuffle_icon from "../assets/icons/central-icons-fill/shuffle.svg";
-import __spin_icon from "../assets/icons/central-icons-fill/around.svg";
 import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
+import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { __Button } from "./__button";
 import { __Icon } from "./__icon";
 
+const __arrow_icon   = get_icon("arrow-up-right");
+const __camera_icon  = get_icon("camera-1");
+const __eye_icon     = get_icon("eye-slash");
+const __heart_icon   = get_icon("heart-2");
+const __reset_icon   = get_icon("arrow-rotate-counter-clockwise");
+const __refresh_icon = get_icon("arrow-rotate-clockwise");
+const __shuffle_icon = get_icon("shuffle");
+const __spin_icon    = get_icon("around");
+
 type home_state = {
 
+  target_generation?: string | null;
   a7mc_version: string;
   auth_active: boolean;
   discord_name?: string | null;
@@ -27,8 +31,8 @@ type home_state = {
   player_actions: player_actions_state;
   player_count: number | null;
   player_mods: player_mods;
+  player_roster: player_roster_state;
   roblox_version: string | null;
-  server_players: readonly server_player_state[];
   server_capacity: number | null;
   subscription_days_left?: number | null;
   thumbnail_url: string | null;
@@ -73,10 +77,21 @@ type player_mods = {
 
 type server_player_state = {
 
+  player_generation?: string;
   avatar_url: string | null;
   display_name: string;
   name: string;
   user_id: number | null;
+
+};
+
+type player_roster_state = {
+
+  error: string | null;
+  generation: number;
+  players: readonly server_player_state[];
+  status: "loading" | "ready" | "empty" | "stale" | "unavailable" | "error";
+  updated_at_ms: number | null;
 
 };
 
@@ -230,6 +245,100 @@ const __default_mods: player_mods = {
 
 };
 
+const __empty_settings_snapshot: settings_snapshot = {
+
+  error: null,
+  loading: false,
+  pending_fields: [],
+  revision: 0,
+  save_state: "idle",
+  state: null,
+
+};
+
+function empty_settings_subscribe() {
+
+  return () => undefined;
+
+}
+
+function empty_settings_snapshot() {
+
+  return __empty_settings_snapshot;
+
+}
+
+function player_mods_from_state(value: app_state | null | undefined): player_mods | null {
+
+  const mods = value?.settings.universal.player_mods;
+
+  if (!mods) return null;
+  return {
+
+    camera_fov_degrees: mods.camera_fov.value,
+    camera_fov_enabled: mods.camera_fov.binding.enabled,
+    fly_enabled: mods.fly.binding.enabled,
+    fly_speed: mods.fly.value,
+    jump_power: mods.jump_power.value,
+    jump_power_enabled: mods.jump_power.binding.enabled,
+    noclip_enabled: mods.noclip.enabled,
+    spinbot_enabled: mods.spinbot.binding.enabled,
+    spinbot_speed: mods.spinbot.value,
+    walkspeed: mods.walkspeed.value,
+    walkspeed_enabled: mods.walkspeed.binding.enabled,
+
+  };
+
+}
+
+function player_mods_patch(patch: Partial<player_mods>): settings_patch {
+
+  return {
+
+    universal: {
+
+      player_mods: {
+
+        ...(patch.camera_fov_enabled === undefined && patch.camera_fov_degrees === undefined ? {} : {
+          camera_fov: {
+            ...(patch.camera_fov_enabled === undefined ? {} : { binding: { enabled: patch.camera_fov_enabled } }),
+            ...(patch.camera_fov_degrees === undefined ? {} : { value: patch.camera_fov_degrees }),
+          },
+        }),
+        ...(patch.fly_enabled === undefined && patch.fly_speed === undefined ? {} : {
+          fly: {
+            ...(patch.fly_enabled === undefined ? {} : { binding: { enabled: patch.fly_enabled } }),
+            ...(patch.fly_speed === undefined ? {} : { value: patch.fly_speed }),
+          },
+        }),
+        ...(patch.jump_power_enabled === undefined && patch.jump_power === undefined ? {} : {
+          jump_power: {
+            ...(patch.jump_power_enabled === undefined ? {} : { binding: { enabled: patch.jump_power_enabled } }),
+            ...(patch.jump_power === undefined ? {} : { value: patch.jump_power }),
+          },
+        }),
+        ...(patch.noclip_enabled === undefined ? {} : { noclip: { enabled: patch.noclip_enabled } }),
+        ...(patch.spinbot_enabled === undefined && patch.spinbot_speed === undefined ? {} : {
+          spinbot: {
+            ...(patch.spinbot_enabled === undefined ? {} : { binding: { enabled: patch.spinbot_enabled } }),
+            ...(patch.spinbot_speed === undefined ? {} : { value: patch.spinbot_speed }),
+          },
+        }),
+        ...(patch.walkspeed_enabled === undefined && patch.walkspeed === undefined ? {} : {
+          walkspeed: {
+            ...(patch.walkspeed_enabled === undefined ? {} : { binding: { enabled: patch.walkspeed_enabled } }),
+            ...(patch.walkspeed === undefined ? {} : { value: patch.walkspeed }),
+          },
+        }),
+
+      },
+
+    },
+
+  };
+
+}
+
 const __web_server_players: readonly server_player_state[] = [
 
   { avatar_url: __mock_player_avatars.builderman, display_name: "Builderman", name: "builderman", user_id: 156 },
@@ -237,6 +346,16 @@ const __web_server_players: readonly server_player_state[] = [
   { avatar_url: __mock_player_avatars.sirius, display_name: "Sirius", name: "sirius_dev", user_id: 913 },
 
 ];
+
+const __loading_player_roster: player_roster_state = {
+
+  error: null,
+  generation: 0,
+  players: [],
+  status: "loading",
+  updated_at_ms: null,
+
+};
 
 const __web_state: home_state = {
 
@@ -249,8 +368,16 @@ const __web_state: home_state = {
   player_actions: { spectate: null, track: null },
   player_count: null,
   player_mods: __default_mods,
+  player_roster: {
+
+    error: null,
+    generation: 1,
+    players: __web_server_players,
+    status: "ready",
+    updated_at_ms: Date.now(),
+
+  },
   roblox_version: null,
-  server_players: __web_server_players,
   server_capacity: null,
   subscription_days_left: 30,
   thumbnail_url: null,
@@ -258,7 +385,7 @@ const __web_state: home_state = {
 };
 
 /**begin home */
-export function __Home() {
+export function __Home({ active = true, store }: { active?: boolean; store?: settings_store | undefined }) {
 
   const [clock, set_clock]                 = useState(() => new Date());
   const [ping, set_ping]                   = useState<number | null>(null);
@@ -268,6 +395,13 @@ export function __Home() {
   const [control_error, set_control_error] = useState("");
   const __session_started                  = useRef(Date.now());
   const __control_version                  = useRef(0);
+  const __target_generation                = useRef<string | null | undefined>(undefined);
+  const __shared_player_mods               = useRef("");
+  const __settings_snapshot                = useSyncExternalStore(
+    store?.subscribe ?? empty_settings_subscribe,
+    store?.get_snapshot ?? empty_settings_snapshot,
+    store?.get_snapshot ?? empty_settings_snapshot,
+  );
   const __reduced_motion                   = useReducedMotion();
   const __motion                           = __reduced_motion ? { duration: 0 } : __enter;
   const __game                             = state?.game_name ?? "Roblox";
@@ -276,11 +410,13 @@ export function __Home() {
 
   useEffect(() => {
 
+    if (!active) return;
+    set_clock(new Date());
     const __timer = window.setInterval(() => set_clock(new Date()), 1000);
 
     return () => window.clearInterval(__timer);
 
-  }, []);
+  }, [active]);
 
   useEffect(() => {
 
@@ -290,14 +426,42 @@ export function __Home() {
 
   useEffect(() => {
 
-    if (!has_backend()) return;
+    const __mods = player_mods_from_state(__settings_snapshot.state);
+
+    if (!__mods) return;
+    const __key = JSON.stringify(__mods);
+
+    if (__shared_player_mods.current === __key) return;
+    __shared_player_mods.current = __key;
+    __control_version.current += 1;
+    set_state((current) => current ? { ...current, player_mods: __mods } : current);
+
+  }, [__settings_snapshot.revision, __settings_snapshot.state?.state_epoch]);
+
+  useEffect(() => {
+
+    if (!active || !has_backend()) return;
+    __target_generation.current = undefined;
     let __active  = true;
     let __syncing = false;
+    let __resync = false;
     const __unlisten: UnlistenFn[] = [];
+
+    function keep_listener(stop: UnlistenFn) {
+
+      if (__active) __unlisten.push(stop);
+      else stop();
+
+    }
 
     async function sync_state() {
 
-      if (__syncing) return;
+      if (__syncing) {
+
+        __resync = true;
+        return;
+
+      }
       __syncing = true;
       const __version = __control_version.current;
 
@@ -313,6 +477,12 @@ export function __Home() {
       } finally {
 
         __syncing = false;
+        if (__active && __resync) {
+
+          __resync = false;
+          void sync_state();
+
+        }
 
       }
 
@@ -321,7 +491,38 @@ export function __Home() {
     void sync_state();
     if (get_runtime_mode() === "native") {
 
-      void listen<ball_state>("app://ball-state", ({ payload }) => set_ping(payload.ping_ms)).then((stop) => __unlisten.push(stop));
+      void listen<ball_state>("app://ball-state", ({ payload }) => {
+
+        if (__active) set_ping(payload.ping_ms);
+
+      }).then(keep_listener).catch(() => undefined);
+      void listen<{ target_generation?: string | null }>("app://state", ({ payload }) => {
+
+        const generation = payload.target_generation ?? null;
+
+        if (!__active || __target_generation.current === generation) return;
+        __target_generation.current = generation;
+        __control_version.current += 1;
+        set_state((current) => current ? {
+
+          ...current,
+          player_actions: { spectate: null, track: null },
+          player_roster: { error: null, generation: 0, players: [], status: generation ? "loading" : "unavailable", updated_at_ms: null },
+          target_generation: generation,
+
+        } : current);
+        void sync_state();
+
+      }).then(keep_listener).catch(() => undefined);
+      void listen<[string | null, player_actions_state]>("app://player-actions", ({ payload }) => {
+
+        const [generation, actions] = payload;
+
+        if (!__active || generation !== __target_generation.current) return;
+        __control_version.current += 1;
+        set_state((current) => current?.target_generation === generation ? { ...current, player_actions: actions } : current);
+
+      }).then(keep_listener).catch(() => undefined);
 
     }
 
@@ -335,7 +536,7 @@ export function __Home() {
 
     };
 
-  }, []);
+  }, [active]);
 
   async function run_game() {
 
@@ -420,10 +621,27 @@ export function __Home() {
 
     try {
 
-      const __player_mods = await invoke_backend<player_mods>("update_v2_home_mods", { patch });
+      let __player_mods: player_mods | null;
+
+      if (store) {
+
+        const __receipt = await store.update(player_mods_patch(patch));
+
+        if (__receipt.status === "superseded") return;
+        if (__receipt.status === "failed") throw new Error(__receipt.error ?? "Player modifier settings were not saved.");
+        __player_mods = player_mods_from_state(__receipt.state);
+
+      } else {
+
+        __player_mods = await invoke_backend<player_mods>("update_v2_home_mods", { patch });
+
+      }
+      if (!__player_mods) throw new Error("Player modifier settings are unavailable.");
+      const __saved_mods = __player_mods;
+
       if (__version === __control_version.current) {
 
-        set_state((current) => current ? { ...current, player_mods: __player_mods } : current);
+        set_state((current) => current ? { ...current, player_mods: __saved_mods } : current);
 
       }
 
@@ -431,7 +649,9 @@ export function __Home() {
 
       if (__version === __control_version.current) {
 
-        set_state((current) => current ? { ...current, player_mods: __previous } : current);
+        const __rollback = player_mods_from_state(store?.get_snapshot().state) ?? __previous;
+
+        set_state((current) => current ? { ...current, player_mods: __rollback } : current);
 
       }
       set_control_error(String(error));
@@ -465,6 +685,14 @@ export function __Home() {
       return;
 
     }
+    const generation = state.target_generation;
+
+    if (!generation || !player.player_generation) {
+
+      set_control_error("Refresh the player list before using player actions");
+      return;
+
+    }
 
     try {
 
@@ -472,12 +700,12 @@ export function __Home() {
 
         action,
         enabled,
-        player: { name: player.name, user_id: player.user_id },
+        player: { name: player.name, player_generation: player.player_generation, target_generation: generation, user_id: player.user_id },
 
       });
       if (__version === __control_version.current) {
 
-        set_state((current) => current ? { ...current, player_actions: __actions } : current);
+        set_state((current) => current?.target_generation === generation ? { ...current, player_actions: __actions } : current);
 
       }
 
@@ -491,9 +719,13 @@ export function __Home() {
 
   function apply_home_state(next: home_state, control_version: number) {
 
+    const generation = next.target_generation ?? null;
+
+    if (__target_generation.current !== undefined && __target_generation.current !== generation) return;
+    __target_generation.current = generation;
     set_state((current) => {
 
-      if (!current || control_version === __control_version.current) return next;
+      if (!current || current.target_generation !== next.target_generation || control_version === __control_version.current) return next;
       return {
 
         ...next,
@@ -947,7 +1179,9 @@ function __PlayerPanel({ control_error, elapsed, on_commit, on_player_action, on
   const __player         = state?.player;
   const __mods           = state?.player_mods;
   const __actions        = state?.player_actions ?? { spectate: null, track: null };
-  const __server_players = sort_server_players(state?.server_players ?? [], __actions.track);
+  const __roster         = state?.player_roster ?? __loading_player_roster;
+  const __server_players = sort_server_players(__roster.players, __actions.track);
+  const __roster_message = get_player_roster_message(__roster);
   const __reduced_motion = transition.duration === 0;
   const __dashboard      = get_dashboard_variants(__reduced_motion);
   const __player_frame   = get_frame_variants(__reduced_motion, 0);
@@ -966,30 +1200,36 @@ function __PlayerPanel({ control_error, elapsed, on_commit, on_player_action, on
         data-v2-frame="player"
         variants={__player_frame}
       >
-        <motion.div className="relative size-[180px] shrink-0 rounded-full bg-[#4e8cff] p-[4px]" variants={__item_variants}>
-          <div className="size-full overflow-hidden rounded-full bg-[#202225] p-[8px]">
-            <div className="size-full overflow-hidden rounded-full bg-[#191b1d]">
-              {__player?.avatar_url ? (
+        {__player ? (
 
-                <img alt={`${__player.display_name} avatar`} className="size-full object-cover" src={__player.avatar_url} />
+          <>
+            <motion.div className="relative size-[180px] shrink-0 rounded-full bg-[#4e8cff] p-[4px]" variants={__item_variants}>
+              <div className="size-full overflow-hidden rounded-full bg-[#202225] p-[8px]">
+                <div className="size-full overflow-hidden rounded-full bg-[#191b1d]">
+                  {__player.avatar_url ? (
 
-              ) : (
+                    <img alt={`${__player.display_name} avatar`} className="size-full object-cover" src={__player.avatar_url} />
 
-                <div className="grid size-full place-items-center opacity-20"><img alt="" className="w-16" src={__logo} /></div>
+                  ) : (
 
-              )}
+                    <div className="grid size-full place-items-center opacity-20"><img alt="" className="w-16" src={__logo} /></div>
+
+                  )}
+                </div>
+              </div>
+            </motion.div>
+
+            <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-white" variants={__item_variants}>{__player.display_name}</motion.p>
+            <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-white/28" variants={__item_variants}>{__player.name}</motion.p>
+
+            <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
+              <__ProfileFact label="Joined" value={format_joined_long(__player.created_at)} />
+              <__ProfileFact label={`${format_count(__player.friends_joined)} friends`} value="joined" />
+              <__ProfileFact label={`${format_count(__player.friends_online)} friends`} value="online" />
             </div>
-          </div>
-        </motion.div>
+          </>
 
-        <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-white" variants={__item_variants}>{__player?.display_name ?? "Reading Roblox..."}</motion.p>
-        <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-white/28" variants={__item_variants}>{__player?.name ?? "Waiting for player data"}</motion.p>
-
-        <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
-          <__ProfileFact label="Joined" value={format_joined_long(__player?.created_at)} />
-          <__ProfileFact label={`${format_count(__player?.friends_joined)} friends`} value="joined" />
-          <__ProfileFact label={`${format_count(__player?.friends_online)} friends`} value="online" />
-        </div>
+        ) : <__PlayerIdentitySkeleton reduced_motion={__reduced_motion} />}
 
         <div className={`mt-[28px] flex w-full flex-col gap-[12px] ${control_error ? "mb-[18px]" : ""}`}>
           <div className="grid w-full gap-[10px]">
@@ -1077,7 +1317,12 @@ function __PlayerPanel({ control_error, elapsed, on_commit, on_player_action, on
           variants={__activity_frame}
         >
           <motion.p className="m-0 text-[22px] leading-none font-medium tracking-[-0.025em] text-white" variants={__item_variants}>Players in Server</motion.p>
-          <motion.div className="mt-4 grid max-h-[calc(100%-38px)] gap-2 overflow-y-auto pr-1 pb-7 [mask-image:linear-gradient(to_bottom,#000_0%,#000_calc(100%-32px),transparent_100%)] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin]" variants={__item_variants}>
+          <motion.div aria-live="polite" className="mt-4 grid max-h-[calc(100%-38px)] gap-2 overflow-y-auto pr-1 pb-7 [mask-image:linear-gradient(to_bottom,#000_0%,#000_calc(100%-32px),transparent_100%)] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin]" variants={__item_variants}>
+            {__roster.status === "stale" && __server_players.length > 0 ? (
+
+              <div className="rounded-[10px] border border-amber-300/12 bg-amber-300/6 px-3 py-2 text-[11px] font-medium text-amber-100/58" title={__roster.error ?? undefined}>Roster may be outdated</div>
+
+            ) : null}
             {__server_players.length > 0 ? __server_players.map((player) => {
 
               const __key     = get_player_key(player);
@@ -1096,7 +1341,7 @@ function __PlayerPanel({ control_error, elapsed, on_commit, on_player_action, on
 
             }) : (
 
-              <div className="grid min-h-36 place-items-center text-center text-[13px] font-medium text-white/24">No players detected</div>
+              <div className="grid min-h-36 place-items-center px-4 text-center text-[13px] font-medium text-white/32" title={__roster.error ?? undefined}>{__roster_message}</div>
 
             )}
           </motion.div>
@@ -1236,6 +1481,39 @@ type profile_fact_props = {
   value: string;
 
 };
+
+/**begin player identity skeleton */
+function __PlayerIdentitySkeleton({ reduced_motion }: { reduced_motion: boolean }) {
+
+  const __pulse = reduced_motion ? { opacity: 0.62 } : { opacity: [0.42, 0.78, 0.42] };
+  const __glow  = reduced_motion
+    ? { boxShadow: "0 0 24px rgba(78,140,255,0.16)" }
+    : { boxShadow: ["0 0 16px rgba(78,140,255,0.10)", "0 0 38px rgba(78,140,255,0.28)", "0 0 16px rgba(78,140,255,0.10)"] };
+  const __loop  = reduced_motion ? { duration: 0 } : { duration: 1.45, ease: "easeInOut" as const, repeat: Infinity };
+
+  return (
+
+    <motion.div aria-label="Loading Roblox player" className="flex w-full flex-col items-center" role="status" variants={__item_variants}>
+      <motion.div animate={__glow} className="size-[180px] shrink-0 rounded-full bg-[#24334b] p-[4px]" transition={__loop}>
+        <motion.div animate={__pulse} className="size-full rounded-full bg-[radial-gradient(circle_at_34%_28%,rgba(78,140,255,0.28),rgba(255,255,255,0.055)_54%,rgba(255,255,255,0.025))]" transition={__loop} />
+      </motion.div>
+      <motion.div animate={__pulse} className="mt-[22px] h-[22px] w-[148px] rounded-full bg-white/[0.10]" transition={__loop} />
+      <motion.div animate={__pulse} className="mt-2 h-[14px] w-[96px] rounded-full bg-white/[0.065]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.08 }} />
+      <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
+        {[0, 1, 2].map((item) => (
+
+          <div className="grid min-w-0 content-center justify-items-center gap-1.5 border-r border-white/10 px-2 last:border-r-0" key={item}>
+            <motion.div animate={__pulse} className="h-[10px] w-[54px] rounded-full bg-white/[0.09]" transition={{ ...__loop, delay: reduced_motion ? 0 : item * 0.06 }} />
+            <motion.div animate={__pulse} className="h-[10px] w-[38px] rounded-full bg-white/[0.055]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.08 + item * 0.06 }} />
+          </div>
+
+        ))}
+      </div>
+    </motion.div>
+
+  );
+
+}
 
 /**begin profile fact */
 function __ProfileFact({ label, value }: profile_fact_props) {
@@ -1509,6 +1787,21 @@ function sort_server_players(players: readonly server_player_state[], tracked: s
   if (!tracked) return players;
 
   return [...players].sort((left, right) => Number(get_player_key(right) === tracked) - Number(get_player_key(left) === tracked));
+
+}
+
+/**begin get player roster message */
+function get_player_roster_message(roster: player_roster_state) {
+
+  switch (roster.status) {
+
+    case "loading": return "Loading players";
+    case "unavailable": return "Player list unavailable";
+    case "error": return roster.error || "Player list failed";
+    case "stale": return "Roster may be outdated";
+    default: return "No other players in server";
+
+  }
 
 }
 

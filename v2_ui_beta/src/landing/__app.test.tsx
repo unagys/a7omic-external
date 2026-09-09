@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, __violence_district_defaults, type app_state } from "../lib/__settings_state";
+import { __universal_defaults } from "../lib/__universal";
 
 const __tauri = vi.hoisted(() => ({
 
@@ -19,15 +20,49 @@ function backend_state(menu_open = true): app_state {
 
   return {
 
+    state_epoch: "test",
+    state_revision: 1,
     connection: "attached",
     error: null,
     menu_open,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fall_guard_ready: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      stun_applied: false,
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "active",
     selected_game: "universal",
     settings: {
 
       application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 
     },
@@ -110,7 +145,14 @@ vi.mock("./__explorer", () => ({
 
 vi.mock("./__features", () => ({
 
-  __Features: () => <input aria-label="Feature profile" defaultValue="universal" />,
+  __Features: ({ preview_active }: { preview_active: boolean }) => (
+
+    <>
+      <input aria-label="Feature profile" defaultValue="universal" />
+      {preview_active && <div aria-label="Active preview resources" />}
+    </>
+
+  ),
 
 }));
 
@@ -151,6 +193,8 @@ describe("v2 application shell", () => {
 
     expect(screen.getByLabelText("Desktop notification host")).not.toBeNull();
     expect(screen.queryByTestId("v2-dock")).toBeNull();
+    expect(__tauri.invoke).not.toHaveBeenCalled();
+    expect(__tauri.listen).not.toHaveBeenCalled();
 
   });
 
@@ -206,7 +250,7 @@ describe("v2 application shell", () => {
 
   });
 
-  it("toggles the preview shell with Insert", async () => {
+  it("toggles the preview shell with semicolon", async () => {
 
     delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     vi.resetModules();
@@ -215,7 +259,7 @@ describe("v2 application shell", () => {
     render(<__App />);
     await waitFor(() => expect(screen.getByTestId("v2-dock").closest("[aria-hidden='true']")).toBeNull());
     fireEvent.click(screen.getByTestId("v2-dock"));
-    fireEvent.keyDown(window, { code: "Insert", key: "Insert" });
+    fireEvent.keyDown(window, { code: "Semicolon", key: ";" });
 
     expect(screen.getByLabelText("Home interface").closest("[aria-hidden='true']")).not.toBeNull();
     expect(screen.getByLabelText("Persistent stats").closest("[aria-hidden='true']")).toBeNull();
@@ -255,7 +299,7 @@ describe("v2 application shell", () => {
     fireEvent.click(screen.getByTestId("v2-dock"));
     fireEvent.click(screen.getByRole("button", { name: "Open features" }));
 
-    const __profile = screen.getByLabelText<HTMLInputElement>("Feature profile");
+    const __profile = await screen.findByLabelText<HTMLInputElement>("Feature profile");
 
     fireEvent.change(__profile, { target: { value: "universal active" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
@@ -267,6 +311,40 @@ describe("v2 application shell", () => {
 
     expect(screen.getByLabelText("Feature profile")).toBe(__profile);
     expect(__profile.value).toBe("universal active");
+
+  });
+
+  it("releases hidden preview resources without clearing the feature profile", async () => {
+
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await screen.findByRole("button", { name: "Open features" });
+    fireEvent.click(screen.getByTestId("v2-dock"));
+    fireEvent.click(screen.getByRole("button", { name: "Open features" }));
+
+    const __profile = await screen.findByLabelText<HTMLInputElement>("Feature profile");
+
+    await screen.findByLabelText("Active preview resources");
+    fireEvent.change(__profile, { target: { value: "unchanged settings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+
+    await waitFor(() => expect(screen.queryByLabelText("Active preview resources")).toBeNull());
+    expect(__profile.isConnected).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Open features" }));
+    await screen.findByLabelText("Active preview resources");
+
+    act(() => window.dispatchEvent(new Event("a7mc:v2-shell-close")));
+
+    await waitFor(() => expect(screen.queryByLabelText("Active preview resources")).toBeNull());
+    expect(screen.getByLabelText("Persistent stats")).toBeInTheDocument();
+    expect(screen.getByLabelText("Persistent hotkeys")).toBeInTheDocument();
+
+    act(() => window.dispatchEvent(new Event("a7mc:v2-shell-open")));
+
+    await screen.findByLabelText("Active preview resources");
+    expect(screen.getByLabelText("Feature profile")).toBe(__profile);
+    expect(__profile.value).toBe("unchanged settings");
 
   });
 

@@ -127,7 +127,13 @@ export async function fit_window(width: number, height: number, mode: window_mod
 /**begin get hit regions */
 export function get_hit_regions(root: ParentNode = document): hit_region[] {
 
-  return Array.from(root.querySelectorAll<HTMLElement>("[data-v2-frame]"))
+  return read_hit_regions(root.querySelectorAll<HTMLElement>("[data-v2-frame]"));
+
+}
+
+function read_hit_regions(nodes: Iterable<HTMLElement>): hit_region[] {
+
+  return Array.from(nodes)
     .flatMap((node) => {
 
       const __style   = window.getComputedStyle(node);
@@ -166,6 +172,8 @@ export function use_hit_regions() {
     let __last_signature               = "";
     let __pending: hit_region[] | null = null;
     let __sending                      = false;
+    let __refresh_frames               = true;
+    let __frames                       = new Set<HTMLElement>();
 
     async function send_regions() {
 
@@ -188,7 +196,26 @@ export function use_hit_regions() {
     function sync_regions() {
 
       __frame = null;
-      const __regions   = get_hit_regions();
+      if (!__active) return;
+      if (__refresh_frames) {
+
+        __refresh_frames = false;
+        const __next = new Set(document.querySelectorAll<HTMLElement>("[data-v2-frame]"));
+
+        for (const node of __frames) {
+
+          if (!__next.has(node)) __resize.unobserve(node);
+
+        }
+        for (const node of __next) {
+
+          if (!__frames.has(node)) __resize.observe(node);
+
+        }
+        __frames = __next;
+
+      }
+      const __regions   = read_hit_regions(__frames);
       const __signature = JSON.stringify(__regions);
 
       if (__signature === __last_signature) return;
@@ -208,10 +235,13 @@ export function use_hit_regions() {
 
     const __resize = new ResizeObserver(queue_regions);
 
-    function observe_frames() {
+    function observe_frames(records: MutationRecord[]) {
 
-      __resize.disconnect();
-      document.querySelectorAll<HTMLElement>("[data-v2-frame]").forEach((node) => __resize.observe(node));
+      if (records.some((record) => record.type === "childList" || record.attributeName === "data-v2-frame")) {
+
+        __refresh_frames = true;
+
+      }
       queue_regions();
 
     }
@@ -220,14 +250,14 @@ export function use_hit_regions() {
 
     __mutations.observe(document.documentElement, {
 
-      attributeFilter: ["class", "data-v2-frame", "hidden", "style"],
+      attributeFilter: ["aria-hidden", "class", "data-v2-frame", "hidden", "style"],
       attributes: true,
       childList: true,
       subtree: true,
 
     });
     window.addEventListener("resize", queue_regions);
-    observe_frames();
+    queue_regions();
 
     return () => {
 

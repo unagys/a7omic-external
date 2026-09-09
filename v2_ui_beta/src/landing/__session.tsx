@@ -1,13 +1,15 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 
-import __home_icon from "../assets/icons/home.svg";
-import __session_icon from "../assets/icons/central-icons-fill/shield-keyhole.svg";
 import __logo from "../assets/__logo.svg";
 import { __Icon } from "../components/__icon";
 import { __LaserEffect } from "../components/__laser_effect";
 import { __WindowControls } from "../components/__window_controls";
 import type { auth_state } from "../lib/__auth";
+import { get_app_icon, get_icon } from "../lib/__icon_services";
+
+const __home_icon    = get_app_icon("home");
+const __session_icon = get_icon("shield-keyhole");
 
 type session_props = {
 

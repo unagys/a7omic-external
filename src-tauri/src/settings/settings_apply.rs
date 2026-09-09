@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::shared::atomic_file::write_atomic;
 
-const __RUNTIME_V2_BACKUP: &str = "settings.pre_runtime_v2.json";
+const __runtime_v2_backup: &str = "settings.pre_runtime_v2.json";
 #[cfg(test)]
-static __TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static __temp_sequence: AtomicU64 = AtomicU64::new(0);
 
 impl AppSettings {
     pub fn load() -> Self {
@@ -40,6 +40,7 @@ impl AppSettings {
                 silent_aim: Some(UniversalSilentAimPatch::default()),
                 triggerbot: Some(UniversalTriggerbotPatch::default()),
                 esp: Some(UniversalEspPatch::default()),
+                radar: Some(ViolenceDistrictRadarPatch::default()),
                 player_mods: Some(UniversalPlayerModsPatch::default()),
                 world: Some(UniversalWorldPatch::default()),
                 utilities: Some(UniversalUtilitiesPatch::default()),
@@ -80,6 +81,12 @@ fn load_path(path: &PathBuf) -> Result<(AppSettings, bool), String> {
         .map_err(|error| format!("invalid settings: {error}"))?;
     let mut settings = serde_json::from_value::<AppSettings>(raw.clone())
         .map_err(|error| format!("invalid settings: {error}"))?;
+    if raw.pointer("/universal/radar").is_none()
+        && let Some(radar) = raw.pointer("/violence_district/radar")
+    {
+        settings.universal.radar = serde_json::from_value(radar.clone())
+            .map_err(|error| format!("invalid legacy radar settings: {error}"))?;
+    }
     settings.universal.migrate_legacy(&raw);
     settings.validate_for_persistence()?;
     Ok((settings, runtime_v2_required(&raw)))
@@ -89,7 +96,7 @@ fn migrate_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "settings directory is unavailable".to_string())?;
-    let backup = parent.join(__RUNTIME_V2_BACKUP);
+    let backup = parent.join(__runtime_v2_backup);
     if !backup.exists() {
         fs::copy(path, &backup).map_err(|error| format!("settings backup failed: {error}"))?;
     }
@@ -99,6 +106,8 @@ fn migrate_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
 
 fn runtime_v2_required(raw: &serde_json::Value) -> bool {
     raw.pointer("/universal/combat_v2").is_none()
+        || (raw.pointer("/universal/radar").is_none()
+            && raw.pointer("/violence_district/radar").is_some())
         || [raw.pointer("/universal/aimbot")]
             .into_iter()
             .flatten()
@@ -133,7 +142,7 @@ mod tests {
     use super::*;
 
     fn test_directory(label: &str) -> PathBuf {
-        let sequence = __TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let sequence = __temp_sequence.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
             "a7omic-settings-{label}-{}-{sequence}",
             std::process::id()
@@ -145,7 +154,7 @@ mod tests {
         let directory = test_directory("migration");
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join("settings.json");
-        let backup = directory.join(__RUNTIME_V2_BACKUP);
+        let backup = directory.join(__runtime_v2_backup);
         let legacy = serde_json::to_vec_pretty(&serde_json::json!({
             "universal": {
                 "aimbot": {
@@ -190,7 +199,7 @@ mod tests {
 
         assert!(load_path(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
-        assert!(!directory.join(__RUNTIME_V2_BACKUP).exists());
+        assert!(!directory.join(__runtime_v2_backup).exists());
 
         fs::remove_file(path).unwrap();
         fs::remove_dir(directory).unwrap();

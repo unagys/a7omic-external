@@ -9,11 +9,11 @@ use windows::Win32::Foundation::{FILETIME, HANDLE, HWND, STILL_ACTIVE};
 use windows::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, GetWindowThreadProcessId, IsWindow};
 
-use super::TARGET_EXE;
+use super::__target_exe;
 use super::discovery::process_path;
 
-const __MANIFEST_ENV: &str = "A7OMIC_TARGET_MANIFEST";
-const __MANIFEST_FILE: &str = "target_identity.json";
+const __manifest_env: &str = "A7OMIC_TARGET_MANIFEST";
+const __manifest_file: &str = "target_identity.json";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -129,16 +129,16 @@ pub(super) fn process_identity_current(
 }
 
 fn manifest_path() -> Result<(PathBuf, bool), String> {
-    if let Some(path) = env::var_os(__MANIFEST_ENV) {
+    if let Some(path) = env::var_os(__manifest_env) {
         if path.is_empty() {
-            return Err(format!("{__MANIFEST_ENV} is empty"));
+            return Err(format!("{__manifest_env} is empty"));
         }
         return Ok((PathBuf::from(path), true));
     }
     let local = env::var_os("LOCALAPPDATA")
         .ok_or_else(|| "LOCALAPPDATA is unavailable for target identity manifest".to_string())?;
     Ok((
-        PathBuf::from(local).join("A7OMIC").join(__MANIFEST_FILE),
+        PathBuf::from(local).join("A7OMIC").join(__manifest_file),
         false,
     ))
 }
@@ -148,10 +148,10 @@ fn validate_manifest(manifest: &TargetIdentityManifest) -> Result<(), String> {
     if !path.is_absolute()
         || path
             .file_name()
-            .is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case(TARGET_EXE))
+            .is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case(__target_exe))
     {
         return Err(format!(
-            "target executable_path must be an absolute {TARGET_EXE} path"
+            "target executable_path must be an absolute {__target_exe} path"
         ));
     }
     if is_rejected_roblox_location(&normalize_path(&manifest.executable_path)) {

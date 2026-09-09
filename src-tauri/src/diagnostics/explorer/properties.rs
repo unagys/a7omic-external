@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::process::{ProcessIo, read_value};
 use crate::sdk::{Instance, read_string};
 
-use super::{__MAX_DEPTH, ExplorerPropertyDto, SelectedNode};
+use super::{__max_depth, ExplorerPropertyDto, SelectedNode};
 
 #[derive(Clone, Copy)]
 enum PropertySource {
@@ -100,22 +100,22 @@ pub(super) fn read_properties(
     let gui_object =
         class_inherits(process, selected.address, "GuiObject") || is_gui_object(class_name);
     if base_part {
-        specs.extend_from_slice(base::__BASE_PART_PROPERTIES);
+        specs.extend_from_slice(base::__base_part_properties);
     }
     if class_name == "Camera" {
-        specs.extend_from_slice(base::__CAMERA_PROPERTIES);
+        specs.extend_from_slice(base::__camera_properties);
     }
     if class_name == "Lighting" {
-        specs.extend_from_slice(base::__LIGHTING_PROPERTIES);
+        specs.extend_from_slice(base::__lighting_properties);
     }
     if class_name == "Humanoid" {
-        specs.extend_from_slice(character::__HUMANOID_PROPERTIES);
+        specs.extend_from_slice(character::__humanoid_properties);
     }
     if class_name == "Player" {
-        specs.extend_from_slice(character::__PLAYER_PROPERTIES);
+        specs.extend_from_slice(character::__player_properties);
     }
     if gui_object {
-        specs.extend_from_slice(gui::__GUI_PROPERTIES);
+        specs.extend_from_slice(gui::__gui_properties);
     }
     add_class_specs(class_name, &mut specs);
 
@@ -192,7 +192,7 @@ fn class_inherits(process: &dyn ProcessIo, address: usize, expected: &str) -> bo
         return false;
     };
     let mut seen = HashSet::new();
-    for _ in 0..=__MAX_DEPTH {
+    for _ in 0..=__max_depth {
         if descriptor == 0 || !seen.insert(descriptor) {
             return false;
         }

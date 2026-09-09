@@ -7,10 +7,10 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::device::{DeviceIdentity, TpmDeviceIdentity};
 
-const __KDF_DOMAIN: &[u8] = b"A7MC-SESSION-WRAP-KDF-V1";
-const __AAD_DOMAIN: &[u8] = b"A7MC-SESSION-WRAP-AAD-V1";
-const __MAGIC: &[u8; 4] = b"A7S1";
-const __PLAINTEXT_BYTES: usize = 52;
+const __kdf_domain: &[u8] = b"A7MC-SESSION-WRAP-KDF-V1";
+const __aad_domain: &[u8] = b"A7MC-SESSION-WRAP-AAD-V1";
+const __magic: &[u8; 4] = b"A7S1";
+const __plaintext_bytes: usize = 52;
 
 pub struct SessionWrapContext<'a> {
     pub session_id: Uuid,
@@ -58,7 +58,7 @@ fn decrypt_session(
     context: &SessionWrapContext<'_>,
     wrapped: &WrappedSession<'_>,
 ) -> Result<SessionKeys, String> {
-    if wrapped.ciphertext.len() != __PLAINTEXT_BYTES {
+    if wrapped.ciphertext.len() != __plaintext_bytes {
         return Err("wrapped session payload length is invalid".to_string());
     }
     validate_context(context)?;
@@ -83,7 +83,7 @@ fn parse_plaintext(
     plaintext: &[u8],
     context: &SessionWrapContext<'_>,
 ) -> Result<SessionKeys, String> {
-    if plaintext.len() != __PLAINTEXT_BYTES || &plaintext[..4] != __MAGIC {
+    if plaintext.len() != __plaintext_bytes || &plaintext[..4] != __magic {
         return Err("session wrap plaintext is invalid".to_string());
     }
     let session_secret: [u8; 32] = plaintext[4..36]
@@ -124,7 +124,7 @@ fn validate_context(context: &SessionWrapContext<'_>) -> Result<(), String> {
 
 fn kdf_info(context: &SessionWrapContext<'_>) -> Result<Vec<u8>, String> {
     let mut output = Vec::with_capacity(192);
-    push_lp(&mut output, __KDF_DOMAIN)?;
+    push_lp(&mut output, __kdf_domain)?;
     push_lp(&mut output, context.session_id.as_bytes())?;
     push_lp(&mut output, context.device_id.as_bytes())?;
     push_lp(&mut output, &context.generation.to_be_bytes())?;
@@ -135,7 +135,7 @@ fn kdf_info(context: &SessionWrapContext<'_>) -> Result<Vec<u8>, String> {
 
 fn aad(context: &SessionWrapContext<'_>) -> Result<Vec<u8>, String> {
     let mut output = Vec::with_capacity(192 + context.auth_build_id.len());
-    push_lp(&mut output, __AAD_DOMAIN)?;
+    push_lp(&mut output, __aad_domain)?;
     push_lp(&mut output, context.session_id.as_bytes())?;
     push_lp(&mut output, context.device_id.as_bytes())?;
     push_lp(&mut output, b"bootstrapper")?;
@@ -168,7 +168,7 @@ mod tests {
             auth_binding_hash: [4; 32],
             start_request_hash: [5; 32],
         };
-        let mut plaintext = Vec::from(__MAGIC);
+        let mut plaintext = Vec::from(__magic);
         plaintext.extend_from_slice(&[6; 32]);
         plaintext.extend_from_slice(&7u64.to_be_bytes());
         plaintext.extend_from_slice(&1u64.to_be_bytes());

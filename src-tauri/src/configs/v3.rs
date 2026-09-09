@@ -8,19 +8,20 @@ use serde::{Deserialize, Serialize};
 use super::{
     AppSettings, ConfigEntryDto, GameProfile, ScopedConfigFile, config_directory, validate_name,
 };
-use crate::settings::{ApplicationSettings, UniversalSettings};
+use crate::settings::{ApplicationSettings, UniversalSettings, ViolenceDistrictSettings};
 use crate::shared::atomic_file::write_atomic;
 use crate::shared::time::unix_ms;
 
-const __FORMAT: &str = "a7omic_config";
-const __VERSION: u8 = 3;
-const __MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
+const __format: &str = "a7omic_config";
+const __version: u8 = 3;
+const __max_import_bytes: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigScope {
     Settings,
     Universal,
+    ViolenceDistrict,
     Bundle,
 }
 
@@ -29,6 +30,7 @@ impl ConfigScope {
         match self {
             Self::Settings => "settings",
             Self::Universal => "universal",
+            Self::ViolenceDistrict => "violence_district",
             Self::Bundle => "bundle",
         }
     }
@@ -36,6 +38,7 @@ impl ConfigScope {
     fn profile(self) -> Option<GameProfile> {
         match self {
             Self::Universal => Some(GameProfile::Universal),
+            Self::ViolenceDistrict => Some(GameProfile::ViolenceDistrict),
             Self::Settings | Self::Bundle => None,
         }
     }
@@ -45,6 +48,7 @@ impl ConfigScope {
 #[serde(default)]
 struct ConfigProfiles {
     universal: Option<UniversalSettings>,
+    violence_district: Option<ViolenceDistrictSettings>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -88,6 +92,7 @@ pub fn list_v3() -> Result<Vec<ConfigEntryDto>, String> {
     for scope in [
         ConfigScope::Settings,
         ConfigScope::Universal,
+        ConfigScope::ViolenceDistrict,
         ConfigScope::Bundle,
     ] {
         let directory = scope_directory(scope)?;
@@ -121,7 +126,7 @@ pub fn list_v3() -> Result<Vec<ConfigEntryDto>, String> {
                 profile: scope.profile(),
                 modified_at_ms,
                 size: metadata.len(),
-                version: __VERSION,
+                version: __version,
                 auto_load: meta.auto_load.get(&scope).map(String::as_str) == Some(name),
             });
         }
@@ -214,7 +219,7 @@ pub fn export_v3(name: &str, scope: ConfigScope) -> Result<String, String> {
 }
 
 pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, String> {
-    if content.len() > __MAX_IMPORT_BYTES {
+    if content.len() > __max_import_bytes {
         return Err("config import exceeds the 8 MB limit".to_string());
     }
     let (envelope, migrated) = decode_import(content.as_bytes())?;
@@ -233,7 +238,7 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
         profile: envelope.scope.profile(),
         modified_at_ms: unix_ms(),
         size: bytes.len() as u64,
-        version: __VERSION,
+        version: __version,
         auto_load: meta.auto_load.get(&envelope.scope) == Some(&envelope.name),
     };
     if let Some(parent) = path.parent() {
@@ -250,7 +255,11 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
 pub(super) fn load_v3_auto(settings: &mut AppSettings) -> Result<(), String> {
     let meta = read_meta()?.unwrap_or_default();
     let mut next = settings.clone();
-    for scope in [ConfigScope::Settings, ConfigScope::Universal] {
+    for scope in [
+        ConfigScope::Settings,
+        ConfigScope::Universal,
+        ConfigScope::ViolenceDistrict,
+    ] {
         let Some(name) = meta.auto_load.get(&scope) else {
             continue;
         };
@@ -273,7 +282,7 @@ mod tests {
         let settings = AppSettings::default();
         let value = envelope("bundle", ConfigScope::Bundle, &settings);
         validate_envelope(&value).expect("valid bundle");
-        assert_eq!(affected_scopes(&value).len(), 2);
+        assert_eq!(affected_scopes(&value).len(), 3);
         let mut applied = AppSettings::default();
         apply_envelope(value, &mut applied);
         assert_eq!(applied, settings);

@@ -3,20 +3,44 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, UniversalSettings};
 use crate::shared::atomic_file::write_atomic;
 use crate::state::GameProfile;
 
-const __CONFIG_VERSION: u8 = 2;
+const __config_version: u8 = 2;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "settings")]
+enum ConfigPayload {
+    Universal(Box<UniversalSettings>),
+}
+
+pub struct LoadedConfig {
+    pub profile: GameProfile,
+    payload: ConfigPayload,
+}
+
+impl LoadedConfig {
+    fn migrate_universal(&mut self, aimbot: Option<&Value>) {
+        let ConfigPayload::Universal(universal) = &mut self.payload;
+        universal.migrate_legacy_aimbot(aimbot);
+    }
+
+    fn migrate_runtime_v2(&mut self, universal_aimbot: Option<&Value>) {
+        self.migrate_universal(universal_aimbot);
+    }
+
+    pub fn apply_to(self, settings: &mut AppSettings) {
+        let ConfigPayload::Universal(universal) = self.payload;
+        settings.universal = *universal;
+    }
+}
 
 #[path = "v3.rs"]
 mod v3;
 pub use v3::*;
-
-#[path = "payload.rs"]
-mod payload;
-use payload::*;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ConfigEntryDto {
@@ -110,7 +134,7 @@ fn collect_directory(
             profile: Some(GameProfile::Universal),
             modified_at_ms,
             size: metadata.len(),
-            version: __CONFIG_VERSION,
+            version: __config_version,
             auto_load: auto_load.as_deref() == Some(name),
         });
     }
@@ -124,7 +148,7 @@ pub fn save(name: &str, profile: GameProfile, settings: &AppSettings) -> Result<
     }
     let payload = ConfigPayload::Universal(Box::new(settings.universal.clone()));
     let bytes = serde_json::to_vec_pretty(&ScopedConfigFile {
-        version: __CONFIG_VERSION,
+        version: __config_version,
         profile,
         payload,
     })
@@ -145,7 +169,7 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let raw = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
     if let Ok(file) = serde_json::from_slice::<ScopedConfigFile>(&bytes) {
-        if !matches!(file.version, 1 | __CONFIG_VERSION) {
+        if !matches!(file.version, 1 | __config_version) {
             return Err("config profile payload is invalid".to_string());
         }
         let mut loaded = LoadedConfig {
@@ -248,9 +272,29 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[path = "meta.rs"]
-mod meta;
-use meta::*;
+fn meta_path() -> Result<PathBuf, String> {
+    Ok(config_directory()?.join("config_meta.json"))
+}
+
+fn read_meta() -> Result<Option<ConfigMeta>, String> {
+    let path = meta_path()?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| format!("invalid config metadata: {error}"))
+}
+
+fn write_meta(meta: &ConfigMeta) -> Result<(), String> {
+    let path = meta_path()?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(meta).map_err(|error| error.to_string())?;
+    write_atomic(&path, &bytes)
+}
 
 #[cfg(test)]
 #[path = "configs_tests.rs"]

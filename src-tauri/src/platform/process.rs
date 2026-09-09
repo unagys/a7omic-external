@@ -1,3 +1,5 @@
+#[path = "process/__account.rs"]
+mod __account;
 mod discovery;
 mod identity;
 mod memory;
@@ -8,4 +10,4 @@ mod selection;
 pub(crate) use memory::*;
 pub(crate) use selection::{target_foreground_window, target_version};
 
-pub const TARGET_EXE: &str = "RobloxPlayerBeta.exe";
+pub const __target_exe: &str = "RobloxPlayerBeta.exe";

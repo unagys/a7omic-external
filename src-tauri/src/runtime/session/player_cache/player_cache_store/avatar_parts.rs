@@ -58,20 +58,25 @@ pub(crate) fn read_avatar_parts(
             continue;
         }
         let class = part.class().map_err(string_error)?;
-        let rendered = class == "MeshPart"
-            || (class == "Part"
-                && part
-                    .find_class("SpecialMesh")
-                    .map_err(string_error)?
-                    .is_some());
+        let rendered = matches!(
+            class.as_str(),
+            "Part" | "MeshPart" | "WedgePart" | "CornerWedgePart"
+        );
         if !rendered {
+            continue;
+        }
+        if part
+            .transparency()
+            .ok()
+            .is_some_and(|value| value.is_finite() && value >= 0.95)
+        {
             continue;
         }
         if !is_avatar_mesh(character, part, &body_parts)? {
             continue;
         }
         let name = part.name().map_err(string_error)?;
-        if name == "HumanoidRootPart" {
+        if is_helper_part(&name) {
             continue;
         }
         add_avatar_part(
@@ -92,28 +97,34 @@ fn is_avatar_mesh(
     body_parts: &HashSet<usize>,
 ) -> Result<bool, String> {
     let mut current = part.parent().map_err(string_error)?;
-    let mut accessory = false;
-    let mut nested_model = false;
     let mut seen = HashSet::new();
     while let Some(parent) = current {
         if !seen.insert(parent.address) {
             return Ok(false);
         }
         if parent.address == character.address {
-            return Ok(accessory || !nested_model);
+            return Ok(true);
         }
         if body_parts.contains(&parent.address) {
             return Ok(true);
         }
         match parent.class().map_err(string_error)?.as_str() {
             "Tool" => return Ok(false),
-            "Accessory" | "Accoutrement" => accessory = true,
-            "Model" => nested_model = true,
             _ => {}
         }
         current = parent.parent().map_err(string_error)?;
     }
     Ok(false)
+}
+
+fn is_helper_part(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+
+    name == "humanoidrootpart"
+        || name.contains("hitbox")
+        || name.contains("collision")
+        || name.contains("trigger")
+        || name.contains("prompt")
 }
 
 fn add_avatar_part(

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "__bladeball_apply.rs"]
+mod __bladeball_apply;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BladeBallParryType {
@@ -78,6 +81,7 @@ impl Default for BladeBallAutoCurveSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BladeBallAutoParrySettings {
+    pub aerodynamic_slash_detection: bool,
     pub anti_phantom: BladeBallAntiPhantomSettings,
     pub enabled: bool,
     pub keybind: u16,
@@ -99,6 +103,7 @@ pub struct BladeBallAutoParrySettings {
 impl Default for BladeBallAutoParrySettings {
     fn default() -> Self {
         Self {
+            aerodynamic_slash_detection: true,
             anti_phantom: BladeBallAntiPhantomSettings::default(),
             enabled: false,
             keybind: 0,
@@ -152,17 +157,38 @@ impl Default for BladeBallEspSettings {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BladeBallSettings {
     pub auto_parry: BladeBallAutoParrySettings,
+    pub auto_spam: BladeBallAutoSpamSettings,
+    pub manual_spam: BladeBallManualSpamSettings,
+    pub triggerbot: BladeBallTriggerSettings,
+    pub ability_triggerbot: BladeBallTriggerSettings,
+    pub trigger_singularity_check: bool,
     pub ball_stats: BladeBallBallStatsSettings,
     pub esp: BladeBallEspSettings,
-    pub manual_spam: BladeBallManualSpamSettings,
+}
+
+impl Default for BladeBallSettings {
+    fn default() -> Self {
+        Self {
+            auto_parry: BladeBallAutoParrySettings::default(),
+            auto_spam: BladeBallAutoSpamSettings::default(),
+            manual_spam: BladeBallManualSpamSettings::default(),
+            triggerbot: BladeBallTriggerSettings::default(),
+            ability_triggerbot: BladeBallTriggerSettings::default(),
+            trigger_singularity_check: true,
+            ball_stats: BladeBallBallStatsSettings::default(),
+            esp: BladeBallEspSettings::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BladeBallAutoParryPatch {
+    pub aerodynamic_slash_detection: Option<bool>,
     pub anti_phantom: Option<BladeBallAntiPhantomPatch>,
     pub enabled: Option<bool>,
     pub keybind: Option<u16>,
@@ -205,15 +231,24 @@ pub struct BladeBallEspPatch {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BladeBallPatch {
     pub auto_parry: Option<BladeBallAutoParryPatch>,
+    pub auto_spam: Option<BladeBallAutoSpamPatch>,
+    pub manual_spam: Option<BladeBallManualSpamPatch>,
+    pub triggerbot: Option<BladeBallTriggerPatch>,
+    pub ability_triggerbot: Option<BladeBallTriggerPatch>,
+    pub trigger_singularity_check: Option<bool>,
     pub ball_stats: Option<BladeBallBallStatsPatch>,
     pub esp: Option<BladeBallEspPatch>,
-    pub manual_spam: Option<BladeBallManualSpamPatch>,
 }
 
 impl BladeBallAutoParrySettings {
     fn apply(&mut self, patch: BladeBallAutoParryPatch) -> Result<(), String> {
+        set(
+            &mut self.aerodynamic_slash_detection,
+            patch.aerodynamic_slash_detection,
+        );
         if let Some(patch) = patch.anti_phantom {
             apply_bound(&mut self.anti_phantom.binding, patch.binding)?;
             set(
@@ -339,25 +374,31 @@ impl BladeBallAutoCurveSettings {
     }
 }
 
-impl BladeBallSettings {
-    pub(crate) fn apply(&mut self, patch: BladeBallPatch) -> Result<(), String> {
-        let mut next = self.clone();
-        if let Some(patch) = patch.auto_parry {
-            next.auto_parry.apply(patch)?;
-        }
-        if let Some(patch) = patch.ball_stats {
-            next.ball_stats.apply(patch)?;
-        }
-        if let Some(patch) = patch.esp {
-            set(&mut next.esp.enabled, patch.enabled);
-            set(&mut next.esp.ability_esp, patch.ability_esp);
-            set_color(&mut next.esp.ability_esp_color, patch.ability_esp_color)?;
-        }
-        if let Some(patch) = patch.manual_spam {
-            next.manual_spam.apply(patch)?;
-        }
-        next.auto_parry.validate()?;
-        *self = next;
-        Ok(())
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn aerodynamic_setting_survives_roundtrip_and_preserves_older_profiles() {
+        let mut settings: BladeBallSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.auto_parry.aerodynamic_slash_detection);
+        let patch: BladeBallPatch =
+            serde_json::from_str(r#"{"auto_parry":{"aerodynamic_slash_detection":false}}"#)
+                .unwrap();
+        settings.apply(patch).unwrap();
+        assert!(!settings.auto_parry.aerodynamic_slash_detection);
+
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: BladeBallSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+
+        let before = settings.clone();
+        let invalid: BladeBallPatch = serde_json::from_str(
+            r#"{"auto_parry":{"aerodynamic_slash_detection":true,"curve_multiplier":-1}}"#,
+        )
+        .unwrap();
+        assert!(settings.apply(invalid).is_err());
+        assert_eq!(settings, before);
     }
 }

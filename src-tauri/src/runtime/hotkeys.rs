@@ -16,27 +16,35 @@ pub(super) struct HotkeyState {
 }
 
 impl HotkeyState {
-    pub(super) fn sample(&mut self, settings: &AppSettings) -> HotkeySample {
-        self.sample_keys(settings, key_down)
+    pub(super) fn sample(&mut self, settings: &AppSettings, manage_menu: bool) -> HotkeySample {
+        self.sample_keys(settings, manage_menu, key_down)
     }
 
     #[cfg(test)]
     pub(super) fn sample_with(
         &mut self,
         settings: &AppSettings,
+        manage_menu: bool,
         read: impl FnMut(u16) -> bool,
     ) -> HotkeySample {
-        self.sample_keys(settings, read)
+        self.sample_keys(settings, manage_menu, read)
     }
 
     fn sample_keys(
         &mut self,
         settings: &AppSettings,
+        manage_menu: bool,
         mut read: impl FnMut(u16) -> bool,
     ) -> HotkeySample {
         let keybinds = &settings.application.preferences.keybinds;
-        let menu_key = enabled_key(keybinds.menu_key_enabled, keybinds.menu_keybind);
-        let panic_key = enabled_key(keybinds.panic_key_enabled, keybinds.panic_keybind);
+        let menu_key = enabled_key(
+            manage_menu && keybinds.global_shortcuts && keybinds.menu_key_enabled,
+            keybinds.menu_keybind,
+        );
+        let panic_key = enabled_key(
+            keybinds.global_shortcuts && keybinds.panic_key_enabled,
+            keybinds.panic_keybind,
+        );
         let menu_down = menu_key != 0 && read(menu_key);
         let panic_down = if panic_key == menu_key {
             menu_down

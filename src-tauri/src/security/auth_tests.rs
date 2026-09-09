@@ -199,6 +199,68 @@ mod tests {
     }
 
     #[test]
+    fn transient_failure_crossing_the_deadline_stays_retryable() {
+        let auth = AuthControl::default();
+        let now_ms = monotonic_ms();
+        let epoch = auth.begin_auth();
+        auth.activate_at(
+            lease(1_000, 1_001),
+            now_ms,
+            now_ms,
+            LeaseTransition::Initial {
+                attempt_epoch: epoch,
+            },
+        )
+        .unwrap();
+
+        auth.temporary_failure_at("AUTH_UNAVAILABLE".to_string(), now_ms + 999);
+        let snapshot = auth.snapshot_at(now_ms + 1_000);
+
+        assert_eq!(snapshot.status, AuthStatus::Unavailable);
+        assert_eq!(snapshot.failure_code.as_deref(), Some("AUTH_UNAVAILABLE"));
+        assert!(snapshot.retryable);
+        assert!(snapshot.session_id.is_none());
+        assert!(snapshot.device_id.is_none());
+        assert!(snapshot.release_id.is_none());
+        assert!(snapshot.build_id.is_none());
+        assert!(snapshot.generation.is_none());
+        assert!(snapshot.expires_at_s.is_none());
+        assert!(auth.inner.read().deadline_ms.is_none());
+        assert!(auth.permit().is_none());
+    }
+
+    #[test]
+    fn first_transient_failure_after_the_deadline_is_unavailable() {
+        let auth = AuthControl::default();
+        let now_ms = monotonic_ms();
+        let epoch = auth.begin_auth();
+        auth.activate_at(
+            lease(1_000, 1_001),
+            now_ms,
+            now_ms,
+            LeaseTransition::Initial {
+                attempt_epoch: epoch,
+            },
+        )
+        .unwrap();
+
+        auth.temporary_failure_at("AUTH_UNAVAILABLE".to_string(), now_ms + 1_000);
+        let snapshot = auth.snapshot_at(now_ms + 1_000);
+
+        assert_eq!(snapshot.status, AuthStatus::Unavailable);
+        assert_eq!(snapshot.failure_code.as_deref(), Some("AUTH_UNAVAILABLE"));
+        assert!(snapshot.retryable);
+        assert!(snapshot.session_id.is_none());
+        assert!(snapshot.device_id.is_none());
+        assert!(snapshot.release_id.is_none());
+        assert!(snapshot.build_id.is_none());
+        assert!(snapshot.generation.is_none());
+        assert!(snapshot.expires_at_s.is_none());
+        assert!(auth.inner.read().deadline_ms.is_none());
+        assert!(auth.permit().is_none());
+    }
+
+    #[test]
     fn sign_out_clears_the_active_lease() {
         let auth = AuthControl::default();
         let epoch = auth.begin_auth();

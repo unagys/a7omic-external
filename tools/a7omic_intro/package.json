@@ -1,0 +1,22 @@
+{
+  "name": "a7omic-intro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio __root.tsx",
+    "typecheck": "tsc --noEmit",
+    "build": "remotion bundle __root.tsx --out-dir=../../work/a7omic_intro/bundle",
+    "render": "remotion render __root.tsx A7omicIntro ../../outputs/a7omic_intro/a7omic_external.mp4 --concurrency=2 --crf=17"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.520",
+    "remotion": "4.0.520",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "motion": "12.23.12"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "@types/react": "^19.1.10"
+  }
+}

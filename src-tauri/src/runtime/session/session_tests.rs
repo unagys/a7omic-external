@@ -34,12 +34,12 @@ fn resolves_direct_visual_engine_chain_until_services() {
         bytes: Mutex::new(HashMap::new()),
     };
     let base = 0x100;
-    fake.set(base + offsets::fake_data_model::POINTER, 0x200usize);
+    fake.set(base + offsets::fake_data_model::__pointer, 0x200usize);
     fake.set(
-        0x200 + offsets::fake_data_model::REAL_DATA_MODEL,
+        0x200 + offsets::fake_data_model::__real_data_model,
         0x400usize,
     );
-    fake.set(base + offsets::visual_engine::POINTER, 0x800usize);
+    fake.set(base + offsets::visual_engine::__pointer, 0x800usize);
     assert!(resolve_addresses(&fake, base).is_err());
 }
 
@@ -49,7 +49,7 @@ fn reads_stats_item_metric_value() {
         bytes: Mutex::new(HashMap::new()),
     };
     let item = 0x1000;
-    fake.set(item + offsets::stats_item::VALUE, 42.5_f64);
+    fake.set(item + offsets::stats_item::__value, 42.5_f64);
     assert_eq!(read_metric(&fake, item), Some(42.5));
     assert_eq!(read_metric(&fake, 0), None);
 }
@@ -75,4 +75,36 @@ fn frame_counter_tracks_a_drop_within_half_a_second() {
             assert!((fps.unwrap() - 120.0).abs() < 0.01);
         }
     }
+}
+
+#[test]
+fn refresh_keeps_fps_when_render_engine_is_unchanged() {
+    let started = std::time::Instant::now();
+    let mut tracker = session_engine::FrameRateTracker::default();
+    let mut fps = None;
+    for sample in 0..=4 {
+        if let Some(value) = tracker.update(
+            1_000 + sample * 12,
+            started + std::time::Duration::from_millis(sample as u64 * 100),
+        ) {
+            fps = Some(value);
+        }
+    }
+    assert!(fps.is_some());
+
+    session_engine::refresh_fps_state(&mut tracker, &mut fps, 0x1000, 0x1000);
+
+    assert!(fps.is_some());
+    let next = tracker
+        .update(1_060, started + std::time::Duration::from_millis(500))
+        .unwrap();
+    assert!((next - 120.0).abs() < 0.01);
+
+    session_engine::refresh_fps_state(&mut tracker, &mut fps, 0x1000, 0x2000);
+
+    assert_eq!(fps, None);
+    assert_eq!(
+        tracker.update(2_000, started + std::time::Duration::from_millis(600)),
+        None
+    );
 }

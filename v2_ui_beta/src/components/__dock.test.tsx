@@ -9,18 +9,6 @@ const __bridge = vi.hoisted(() => ({
 
 }));
 
-const __window = vi.hoisted(() => ({
-
-  is_visible: vi.fn(),
-
-}));
-
-vi.mock("@tauri-apps/api/window", () => ({
-
-  getCurrentWindow: () => ({ isVisible: __window.is_visible }),
-
-}));
-
 vi.mock("../lib/__bridge", () => ({
 
   has_backend: () => true,
@@ -57,8 +45,6 @@ describe("v2 dock boot", () => {
     delete (window as Window & { __A7MC_V2_DOCKED__?: boolean }).__A7MC_V2_DOCKED__;
     delete (window as Window & { __A7MC_V2_SHOW__?: boolean }).__A7MC_V2_SHOW__;
     __bridge.invoke_backend.mockReset();
-    __window.is_visible.mockReset();
-    __window.is_visible.mockResolvedValue(true);
     __bridge.invoke_backend.mockResolvedValue({
 
       roblox_running: true,
@@ -91,10 +77,34 @@ describe("v2 dock boot", () => {
 
     });
 
-    expect(__window.is_visible).toHaveBeenCalledTimes(1);
     expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_boot_state");
     expect(screen.queryByText("Checking for Updates...")).toBeNull();
     expect(screen.queryByText("Updating...")).toBeNull();
+
+  });
+
+  it("boots when the native show event fired before React mounted", async () => {
+
+    window.dispatchEvent(new Event("a7mc:v2-show"));
+
+    render(
+
+      <__Dock
+        active_id="home"
+        on_navigate={() => undefined}
+        on_ready={() => undefined}
+        on_waiting_change={() => undefined}
+      />,
+
+    );
+
+    await act(async () => {
+
+      await Promise.resolve();
+
+    });
+
+    expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_boot_state");
 
   });
 

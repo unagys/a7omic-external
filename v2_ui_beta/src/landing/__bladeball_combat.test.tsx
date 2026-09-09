@@ -1,11 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { __auto_spam_defaults, __manual_spam_defaults, __trigger_defaults } from "../lib/__bladeball";
 import type { settings_store } from "../lib/__settings_state";
 import { __BladeBallCombat } from "./__bladeball_combat";
+import { __BladeBallSpam } from "./__bladeball_spam";
+import { __BladeBallVisuals } from "./__bladeball_visuals";
 
 const __auto_parry = {
 
+  aerodynamic_slash_detection: true,
   anti_phantom: {
 
     binding: { enabled: false, keybind: 0x77, mode: "toggle", notify: false },
@@ -39,34 +43,42 @@ const __auto_parry = {
 
 } as const;
 
-function make_store() {
+function make_store(error: string | null = null) {
 
-  const queue_slider = vi.fn();
-  const update       = vi.fn().mockResolvedValue(undefined);
+  const update = vi.fn().mockResolvedValue(undefined);
   const snapshot = {
 
-    error: null,
+    error,
     loading: false,
     pending_fields: [],
     revision: 1,
     save_state: "idle",
-    state: { settings: { blade_ball: { auto_parry: structuredClone(__auto_parry) } } },
+    state: { settings: { blade_ball: {
+
+      auto_parry: structuredClone(__auto_parry),
+      auto_spam: { ...structuredClone(__auto_spam_defaults), spam_threshold: 1.8 },
+      manual_spam: { ...structuredClone(__manual_spam_defaults), target_cps: 240 },
+      triggerbot: { ...structuredClone(__trigger_defaults), reaction_ms: 18 },
+      ability_triggerbot: { ...structuredClone(__trigger_defaults), reaction_ms: 30 },
+      trigger_singularity_check: false,
+      esp: { enabled: false, ability_esp: true, ability_esp_color: "#AABBCC" },
+
+    } } },
 
   };
   const store = {
 
     get_snapshot: () => snapshot,
-    queue_slider,
     subscribe: () => () => undefined,
     update,
 
   } as unknown as settings_store;
 
-  return { queue_slider, store, update };
+  return { store, update };
 
 }
 
-describe("Blade Ball Auto Parry settings", () => {
+describe("Blade Ball settings", () => {
 
   afterEach(cleanup);
 
@@ -82,9 +94,15 @@ describe("Blade Ball Auto Parry settings", () => {
 
     expect(__binding.contains(screen.getByRole("button", { name: "Auto Parry activation mode" }))).toBe(true);
     expect(__binding.contains(screen.getByRole("button", { name: /Auto Parry keybind:/ }))).toBe(true);
+    expect(__binding.contains(screen.getByRole("button", { name: "Auto Parry notifications" }))).toBe(true);
     expect(screen.getByText("Singularity Check")).not.toBeNull();
     expect(screen.getByText("Cooldown Protection")).not.toBeNull();
     expect(screen.getByText("Randomized Curve Multiplier")).not.toBeNull();
+
+    update.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Auto Parry notifications" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { auto_parry: { notify: true } } }));
 
     update.mockClear();
     fireEvent.click(screen.getByRole("switch", { name: "Auto Parry enabled" }));
@@ -96,13 +114,19 @@ describe("Blade Ball Auto Parry settings", () => {
     render(<__BladeBallCombat page="blade_ability_detection" store={store} />);
 
     await waitFor(() => expect(screen.getByRole("switch", { name: "Anti Phantom enabled" }).getAttribute("aria-checked")).toBe("false"));
-    expect(screen.queryByLabelText("Ability Detection binding controls")).toBeNull();
     expect(screen.getByRole("switch", { name: "Stationary Ball Protection enabled" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByText("Telekinesis Detection")).toBeNull();
     expect(screen.queryByText("Freeze Detection")).toBeNull();
     expect(screen.queryByText("Martyrdom Detection")).toBeNull();
     expect(screen.getByRole("switch", { name: "Dribble Detection enabled" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Bounty Detection enabled" })).toBeDisabled();
+
+    const aerodynamic = screen.getByRole("switch", { name: "Aerodynamic Slash Detection enabled" });
+    expect(aerodynamic).not.toBeDisabled();
+    expect(aerodynamic.getAttribute("aria-checked")).toBe("true");
+    update.mockClear();
+    fireEvent.click(aerodynamic);
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ blade_ball: { auto_parry: { aerodynamic_slash_detection: false } } }));
 
     const __anti_phantom_binding = screen.getByLabelText("Anti Phantom binding controls");
 
@@ -129,7 +153,7 @@ describe("Blade Ball Auto Parry settings", () => {
 
   it("loads persisted Auto Curve controls and sends the nested binding patch", async () => {
 
-    const { queue_slider, store, update } = make_store();
+    const { store, update } = make_store();
 
     render(<__BladeBallCombat page="blade_auto_curve" store={store} />);
 
@@ -151,9 +175,59 @@ describe("Blade Ball Auto Parry settings", () => {
 
     await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { auto_parry: { auto_curve: { binding: { enabled: true } } } } }));
 
-    fireEvent.change(screen.getByRole("slider", { name: "Backwards Y" }), { target: { value: "421" } });
+  });
 
-    expect(queue_slider).toHaveBeenCalledWith({ blade_ball: { auto_parry: { auto_curve: { backwards_y: 421 } } } });
+  it("routes persisted spam, trigger, and visual controls to their own store fields", async () => {
+
+    const { store, update } = make_store();
+    const view = render(<__BladeBallSpam manual={false} store={store} />);
+
+    expect(screen.getByRole("slider", { name: "Spam threshold" })).toHaveValue("1.8");
+    expect(screen.getByRole("slider", { name: "Minimum distance speed divisor" })).toHaveValue("6");
+    expect(screen.getByRole("slider", { name: "Minimum spam distance" })).toHaveValue("95");
+    expect(screen.getByRole("slider", { name: "Maximum speed divisor" })).toHaveValue("5");
+    expect(screen.getByRole("slider", { name: "Maximum spam distance" })).toHaveValue("30");
+    fireEvent.change(screen.getByRole("slider", { name: "Maximum spam distance" }), { target: { value: "44" } });
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { auto_spam: { max_spam_distance: 44 } } });
+    fireEvent.click(screen.getByRole("switch", { name: "Auto Spam enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { auto_spam: { binding: { enabled: true } } } });
+
+    view.rerender(<__BladeBallSpam manual store={store} />);
+    expect(screen.getByRole("slider", { name: "Target CPS" })).toHaveValue("240");
+    fireEvent.change(screen.getByRole("slider", { name: "Target CPS" }), { target: { value: "300" } });
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { manual_spam: { target_cps: 300 } } });
+
+    view.rerender(<__BladeBallCombat page="blade_triggerbot" store={store} />);
+    expect(screen.getByRole("slider", { name: "Reaction time" })).toHaveValue("18");
+    fireEvent.click(screen.getByRole("switch", { name: "Triggerbot enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { triggerbot: { binding: { enabled: true } } } });
+
+    view.rerender(<__BladeBallCombat page="blade_ability_triggerbot" store={store} />);
+    expect(screen.getByRole("slider", { name: "Ability reaction time" })).toHaveValue("30");
+    fireEvent.click(screen.getByRole("switch", { name: "Ability Triggerbot enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { ability_triggerbot: { binding: { enabled: true } } } });
+    fireEvent.click(screen.getByRole("switch", { name: "Singularity Detection enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ blade_ball: { trigger_singularity_check: true } });
+
+    view.rerender(<__BladeBallVisuals store={store} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ blade_ball: { esp: { ability_esp: true, enabled: true } } }));
+
+  });
+
+  it("keeps missing backend controls disabled and shows the store error", () => {
+
+    const view = render(<__BladeBallSpam manual={false} />);
+
+    expect(screen.getByRole("switch", { name: "Auto Spam enabled" })).toBeDisabled();
+    view.rerender(<__BladeBallCombat page="blade_triggerbot" />);
+    expect(screen.getByRole("switch", { name: "Triggerbot enabled" })).toBeDisabled();
+
+    const { store } = make_store("settings write rejected");
+
+    view.rerender(<__BladeBallSpam manual={false} store={store} />);
+    expect(screen.getByText("settings write rejected")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Auto Spam enabled" })).toHaveAttribute("aria-checked", "false");
 
   });
 

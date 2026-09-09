@@ -87,4 +87,24 @@ mod tests {
             assert!(!should_forget_saved_login(code), "{code}");
         }
     }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn development_service_skips_remote_login_but_keeps_scoped_permits() {
+
+        let auth = AuthControl::default();
+        let service = crate::auth_services::AuthService::development(auth.clone());
+
+        assert_eq!(auth.snapshot().status, AuthStatus::Active);
+        let input = service.authorize(CoreCapability::Input).unwrap();
+        assert_eq!(
+            input.run_if_valid(CoreCapability::Input, || 7),
+            Some(7)
+        );
+        assert_eq!(
+            input.run_if_valid(CoreCapability::MemoryWrite, || 7),
+            None
+        );
+
+    }
 }

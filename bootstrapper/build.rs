@@ -5,13 +5,13 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant, Version};
 
-const __FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
-const __FIXTURE_PIN: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
-const __ED25519_SPKI_PREFIX: &[u8] = &[
+const __fixture_script: &str = "11111111-1111-4111-8111-111111111111";
+const __fixture_pin: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
+const __ed25519_spki_prefix: &[u8] = &[
     0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 ];
 
-const __REQUIRED: &[&str] = &[
+const __required: &[&str] = &[
     "A7MC_AUTH_PURPOSE",
     "A7MC_AUTH_RELEASE_ID",
     "A7MC_AUTH_BUILD_ID",
@@ -28,7 +28,7 @@ const __REQUIRED: &[&str] = &[
 ];
 
 fn main() {
-    for name in __REQUIRED {
+    for name in __required {
         println!("cargo:rerun-if-env-changed={name}");
     }
     for name in [
@@ -56,7 +56,7 @@ fn validate_release() -> Result<(), String> {
     }
     let auth_release = uuid(&value("A7MC_AUTH_RELEASE_ID")?, "A7MC_AUTH_RELEASE_ID")?;
     let script = uuid(&value("A7MC_SCRIPT_ID")?, "A7MC_SCRIPT_ID")?;
-    if script.to_string() == __FIXTURE_SCRIPT {
+    if script.to_string() == __fixture_script {
         return Err("the public fixture script cannot be compiled into a release".to_string());
     }
     let client_release = uuid(&value("A7MC_CLIENT_RELEASE_ID")?, "A7MC_CLIENT_RELEASE_ID")?;
@@ -108,7 +108,7 @@ fn validate_release() -> Result<(), String> {
 
     let current_pin = value("A7MC_SERVER_SPKI_CURRENT_B64")?;
     let next_pin = value("A7MC_SERVER_SPKI_NEXT_B64")?;
-    if current_pin == __FIXTURE_PIN || next_pin == __FIXTURE_PIN {
+    if current_pin == __fixture_pin || next_pin == __fixture_pin {
         return Err("the public fixture server key cannot be compiled into a release".to_string());
     }
     let current_spki = b64(&current_pin, "A7MC_SERVER_SPKI_CURRENT_B64")?;
@@ -182,7 +182,7 @@ fn b64(value: &str, field: &str) -> Result<Vec<u8>, String> {
 fn root(kid: &str, spki: &str) -> Result<(), String> {
     let spki = b64(spki, "update root SPKI")?;
     ed25519_spki(&spki, "update root SPKI")?;
-    if URL_SAFE_NO_PAD.encode(&spki) == __FIXTURE_PIN {
+    if URL_SAFE_NO_PAD.encode(&spki) == __fixture_pin {
         return Err("the public fixture root cannot be compiled into a release".to_string());
     }
     let kid_bytes = b64(kid, "update root KID")?;
@@ -193,7 +193,7 @@ fn root(kid: &str, spki: &str) -> Result<(), String> {
 }
 
 fn ed25519_spki(value: &[u8], field: &str) -> Result<(), String> {
-    if value.len() != __ED25519_SPKI_PREFIX.len() + 32 || !value.starts_with(__ED25519_SPKI_PREFIX)
+    if value.len() != __ed25519_spki_prefix.len() + 32 || !value.starts_with(__ed25519_spki_prefix)
     {
         return Err(format!("{field} is not a canonical Ed25519 SPKI"));
     }
@@ -225,11 +225,11 @@ fn decimal(value: &str, field: &str) -> Result<(), String> {
 
 mod hex {
     pub fn encode(value: &[u8]) -> String {
-        const ALPHABET: &[u8; 16] = b"0123456789abcdef";
+        const __alphabet: &[u8; 16] = b"0123456789abcdef";
         let mut output = String::with_capacity(value.len() * 2);
         for byte in value {
-            output.push(ALPHABET[(byte >> 4) as usize] as char);
-            output.push(ALPHABET[(byte & 0x0f) as usize] as char);
+            output.push(__alphabet[(byte >> 4) as usize] as char);
+            output.push(__alphabet[(byte & 0x0f) as usize] as char);
         }
         output
     }

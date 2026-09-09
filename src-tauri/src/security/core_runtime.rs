@@ -24,6 +24,17 @@ impl Drop for CorePermit {
 }
 
 impl CorePermit {
+    #[cfg(debug_assertions)]
+    pub(crate) fn development(auth: AuthPermit, capability: CoreCapability) -> Self {
+
+        Self {
+            auth,
+            capability,
+            result: 1,
+        }
+
+    }
+
     pub(crate) fn run_if_valid<T>(
         &self,
         capability: CoreCapability,

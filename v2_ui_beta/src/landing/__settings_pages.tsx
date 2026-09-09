@@ -1,12 +1,9 @@
 import {
   RiCloseLine,
-  RiDeleteBinLine,
   RiDownloadCloud2Line,
   RiFileCopyLine,
   RiLogoutCircleRLine,
   RiRefreshLine,
-  RiSaveLine,
-  RiUploadCloud2Line,
 } from "@remixicon/react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -17,10 +14,12 @@ import {
   __SettingsButton as __Button,
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
+  __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
+import type { a7omic_notification } from "../components/__notifications";
 import {
   __SettingsCard as __Card,
   __SettingsGroup,
@@ -35,6 +34,7 @@ import type {
   application_settings,
   settings_patch,
   settings_snapshot,
+  settings_store,
 } from "../lib/__settings_state";
 
 export type settings_page_id =
@@ -42,7 +42,6 @@ export type settings_page_id =
   | "client"
   | "configuration"
   | "designsystem"
-  | "diagnostics"
   | "fflags"
   | "launch"
   | "notifications"
@@ -60,12 +59,13 @@ export type settings_page_id =
 type settings_pages_props = {
 
   flush_slider: () => Promise<void>;
-  on_notify: () => void;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
+  on_notify: (notification?: a7omic_notification) => void;
   page: settings_page_id;
   queue_slider: (patch: settings_patch) => void;
   retry: () => Promise<void>;
   snapshot: settings_snapshot;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
@@ -158,7 +158,7 @@ type performance_alert = {
 
 };
 
-type config_scope = "bundle" | "settings" | "universal";
+type config_scope = "bundle" | "settings" | "universal" | "violence_district";
 
 type config_entry = {
 
@@ -166,7 +166,7 @@ type config_entry = {
   id?: string;
   modified_at_ms: number;
   name: string;
-  profile: "universal" | null;
+  profile: "universal" | "violence_district" | null;
   scope: config_scope;
   size: number;
   version?: number;
@@ -179,24 +179,6 @@ const __empty_fastflags: Record<string, unknown> = {};
 function error_text(error: unknown) {
 
   return error instanceof Error ? error.message : String(error);
-
-}
-
-function redact(value: string | null) {
-
-  if (!value) return "Unavailable";
-  if (value.length <= 8) return "••••";
-  return `${value.slice(0, 4)}••••${value.slice(-4)}`;
-
-}
-
-function format_expiry(value: string | null) {
-
-  if (!value) return "Unavailable";
-  const seconds = Number(value);
-
-  if (!Number.isFinite(seconds)) return "Unavailable";
-  return new Date(seconds * 1_000).toLocaleString();
 
 }
 
@@ -241,20 +223,9 @@ function scope_label(entry: Pick<config_entry, "profile" | "scope">): string {
     bundle: "Full Bundle",
     settings: "Settings",
     universal: "Universal External",
+    violence_district: "Violence District",
 
   } as const)[scope];
-
-}
-
-function scope_value(label: string): config_scope | null {
-
-  return ({
-
-    "Full Bundle": "bundle",
-    "Settings": "settings",
-    "Universal External": "universal",
-
-  } as const)[label as "Full Bundle" | "Settings" | "Universal External"] ?? null;
 
 }
 
@@ -565,20 +536,20 @@ function use_fastflag_values(fallback: Record<string, unknown>, revision: number
 }
 
 /**begin settings pages */
-export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
+export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
 
   if (snapshot.loading) return <__Notice description="Reading the authoritative application state." on_close={() => undefined} title="Loading settings" />;
   if (!snapshot.state) return <__Notice description={snapshot.error ?? "The application state is unavailable."} on_close={() => void retry()} title="Settings unavailable" tone="warning" />;
 
-  const props = { flush_slider, queue_slider, state: snapshot.state, update };
+  const props = { flush_slider, on_hotkey_change, queue_slider, state: snapshot.state, update };
   let content;
 
   if (page === "profile") content = <__ProfilePage />;
   else if (page === "preferences") content = <__PreferencesOverview application={snapshot.state.settings.application} />;
-  else if (page === "preferences_interface") content = <__InterfacePage {...props} />;
+  else if (page === "preferences_interface") content = <__InterfacePage />;
   else if (page === "preferences_behavior") content = <__BehaviorPage {...props} />;
   else if (page === "preferences_keybinds") content = <__KeybindsPage {...props} />;
-  else if (page === "configuration") content = <__ConfigurationPage state={snapshot.state} />;
+  else if (page === "configuration") content = <__ConfigurationPage on_notify={on_notify} />;
   else if (page === "security") content = <__SecurityPage {...props} />;
   else if (page === "performance") content = <__PerformanceOverview />;
   else if (page === "performance_alerts") content = <__PerformanceAlertsPage {...props} />;
@@ -587,7 +558,6 @@ export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, r
   else if (page === "launch") content = <__LaunchPage {...props} />;
   else if (page === "fflags") content = <__FflagsPage state={snapshot.state} />;
   else if (page === "notifications") content = <__NotificationsPage on_notify={on_notify} {...props} />;
-  else if (page === "diagnostics") content = <__DiagnosticsPage state={snapshot.state} />;
   else if (page === "updates") content = <__UpdatesPage />;
   else if (page === "designsystem") content = <__DesignSystemPage />;
   else content = <__AboutPage />;
@@ -608,7 +578,6 @@ function __ProfilePage() {
   const auth                         = use_auth_state();
   const profile                      = use_profile_state();
   const [key_visible, set_key_visible] = useState(false);
-  const value                        = auth.state;
   const key                          = profile.state?.license_key ?? null;
   const key_label                    = key ? (key_visible ? key : "•".repeat(key.length)) : "Unavailable";
 
@@ -644,14 +613,6 @@ function __ProfilePage() {
           <__Row label="Active Since"><__Value>{format_active_since(profile.state?.active_since_s ?? null)}</__Value></__Row>
         </__Card>
       </__SettingsGroup>
-      <__SettingsGroup label="Authentication">
-        <__Card>
-          <__Row label="Access expires"><__Value>{format_expiry(value?.expires_at_s ?? null)}</__Value></__Row>
-          <__Row label="Device ID"><__Value>{redact(value?.device_id ?? null)}</__Value></__Row>
-          <__Row label="Release"><__Value>{value?.release_id ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Build"><__Value>{value?.build_id ?? "Unavailable"}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
       <__SettingsGroup label="Session controls">
         <__Card>
           <__Row description="End this local session and detach the active runtime" label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} /></__Row>
@@ -685,15 +646,14 @@ function __PreferencesOverview({ application }: { application: application_setti
 type application_page_props = {
 
   flush_slider: () => Promise<void>;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   queue_slider: (patch: settings_patch) => void;
   state: app_state;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
-function __InterfacePage({ flush_slider, queue_slider, state, update }: application_page_props) {
-
-  const value = state.settings.application.preferences.interface;
+function __InterfacePage() {
 
   return (
 
@@ -701,13 +661,6 @@ function __InterfacePage({ flush_slider, queue_slider, state, update }: applicat
       <__SettingsGroup description="Only the existing dark token system is exposed." label="Interface">
         <__Card>
           <__Row description="Light theme stays hidden until every V2 surface supports it" label="Theme"><__Select disabled label="Dark" options={["Dark"]} value="Dark" /></__Row>
-          <__Row label="Interface scale"><div onBlur={() => void flush_slider()} onPointerUp={() => void flush_slider()}><__Slider label="Interface scale" max={150} min={75} on_change={(next) => queue_slider({ application: { preferences: { interface: { scale: next / 100 } } } })} suffix="%" value={Math.round(value.scale * 100)} /></div></__Row>
-          <__Row label="Interface motion"><__Toggle checked={value.motion} label="Interface motion" on_change={(motion) => void update({ application: { preferences: { interface: { motion } } } })} /></__Row>
-          <__Row label="Background dimming"><__Toggle checked={value.background_dimming} label="Background dimming" on_change={(background_dimming) => void update({ application: { preferences: { interface: { background_dimming } } } })} /></__Row>
-          <__Row label="Dimming strength"><div onBlur={() => void flush_slider()} onPointerUp={() => void flush_slider()}><__Slider disabled={!value.background_dimming} label="Dimming strength" on_change={(dimming_strength) => queue_slider({ application: { preferences: { interface: { dimming_strength } } } })} value={value.dimming_strength} /></div></__Row>
-          <__Row description="The current dock geometry has no compact native hit-region contract yet" label="Compact dock"><__Unavailable /></__Row>
-          <__Row description="Wallpaper consumers are not implemented in the current V2 shell" label="Wallpaper source"><__Unavailable /></__Row>
-          <__Row description="Accent remains controlled by the existing token system" label="Accent color"><__Unavailable /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -739,7 +692,7 @@ function __BehaviorPage({ state, update }: application_page_props) {
 
 }
 
-function __KeybindsPage({ state, update }: application_page_props) {
+function __KeybindsPage({ on_hotkey_change, state, update }: application_page_props) {
 
   const value = state.settings.application.preferences.keybinds;
   const set = (patch: Partial<typeof value>) => void update({ application: { preferences: { keybinds: patch } } });
@@ -755,16 +708,27 @@ function __KeybindsPage({ state, update }: application_page_props) {
           <__Row description="Use the real Rescan button until a shortcut consumer is added" label="Rescan Roblox"><__Unavailable /></__Row>
           <__Row description="No transactional shortcut consumer is active yet" label="Apply active config"><__Unavailable /></__Row>
           <__Row description="No Roblox launcher command is active yet" label="Quick launch"><__Unavailable /></__Row>
-          <__Row label="Menu key"><__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => set({ menu_keybind })} value={value.menu_keybind} /></__Row>
+          <__Row label="Menu key">
+            <div aria-label="Menu key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={value.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set({ menu_key_notify })} />
+              <__Select label="Menu key activation" on_change={(next) => set({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} />
+              <__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => on_hotkey_change ? on_hotkey_change("menu", menu_keybind) : set({ menu_keybind })} value={value.menu_keybind} />
+              <__Toggle checked={value.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set({ menu_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row label="Panic key">
+            <div aria-label="Panic key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={value.panic_key_notify} label="Panic key notification" on_change={(panic_key_notify) => set({ panic_key_notify })} />
+              <__Keybind disabled={!value.panic_key_enabled} label="Panic key" on_change={(panic_keybind) => on_hotkey_change ? on_hotkey_change("panic", panic_keybind) : set({ panic_keybind })} value={value.panic_keybind} />
+              <__Toggle checked={value.panic_key_enabled} label="Panic key enabled" on_change={(panic_key_enabled) => set({ panic_key_enabled })} />
+            </div>
+          </__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Shortcut policy">
         <__Card>
-          <__Row label="Menu key enabled"><__Toggle checked={value.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set({ menu_key_enabled })} /></__Row>
-          <__Row label="Menu key mode"><__Select label={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} on_change={(next) => set({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} /></__Row>
-          <__Row label="Menu key notification"><__Toggle checked={value.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set({ menu_key_notify })} /></__Row>
-          <__Row description="Menu key remains blocked while editing inputs" label="Allow while typing"><__Unavailable /></__Row>
-          <__Row description="Only the existing menu key consumer is active" label="Global shortcuts"><__Unavailable /></__Row>
+          <__Row description="Allow the menu key to open the shell while editing inputs" label="Allow while typing"><__Toggle checked={value.allow_while_typing} label="Allow while typing" on_change={(allow_while_typing) => set({ allow_while_typing })} /></__Row>
+          <__Row description="Enable the active menu and panic shortcuts" label="Global shortcuts"><__Toggle checked={value.global_shortcuts} label="Global shortcuts" on_change={(global_shortcuts) => set({ global_shortcuts })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -773,27 +737,11 @@ function __KeybindsPage({ state, update }: application_page_props) {
 
 }
 
-function affinity_label(value: app_state["streamproof"]["menu"]) {
-
-  if (!value.requested) return "Disabled";
-  if (value.error) return value.applied ? "Partially protected" : "Failed";
-  return value.applied ? "Protected" : "Applying";
-
-}
-
 function __SecurityPage({ state, update }: application_page_props) {
 
-  const auth = use_auth_state();
   const value = state.settings.application.security;
   const [private_error, set_private_error] = useState<string | null>(null);
   const set = (patch: Partial<typeof value>) => void update({ application: { security: patch } });
-
-  async function sign_out() {
-
-    await sign_out_auth();
-    await auth.load();
-
-  }
 
   async function clear_private_data() {
 
@@ -818,13 +766,6 @@ function __SecurityPage({ state, update }: application_page_props) {
       <__SettingsGroup description="Requested state and native affinity are shown separately per surface." label="Capture protection">
         <__Card>
           <__Row description="Requests native capture affinity for supported surfaces" label="Streamproof"><__Toggle checked={value.stream_proof} label="Streamproof" on_change={(stream_proof) => set({ stream_proof })} /></__Row>
-          {(["menu", "overlay", "notifications"] as const).map((surface) => {
-
-            const status = state.streamproof[surface];
-
-            return <__Row description={`Requested: ${status.requested ? "yes" : "no"} · Affinity: ${status.affinity} · ${status.error ?? "No native error"}`} key={surface} label={surface === "menu" ? "V2 menu" : surface === "overlay" ? "Overlay" : "Notifications"}><__Value>{affinity_label(status)}</__Value></__Row>;
-
-          })}
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup description="Stealth mode only hides the diagnostic console. It does not hide process identity or traffic." label="Stealth">
@@ -846,14 +787,6 @@ function __SecurityPage({ state, update }: application_page_props) {
       <__SettingsGroup label="Private local data">
         <__Card>
           <__Row description="Removes the DPAPI saved login and local diagnostics files. Settings and configs are kept." label="Clear private data"><__Button label="Clear" on_click={() => void clear_private_data()} tone="danger" /></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Session">
-        <__Card>
-          <__Row label="Active session"><__Value>{auth.state?.status ?? "Unavailable"}</__Value></__Row>
-          <__Row description="Successful license login is stored through the DPAPI credential store" label="Remember device"><__Value>{auth.state?.status === "active" ? "Saved login available" : "Unavailable"}</__Value></__Row>
-          <__Row label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} tone="danger" /></__Row>
-          <__Row label="Clear saved login"><__Button label="Clear" on_click={() => void invoke_backend("clear_saved_login")} tone="danger" /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -905,17 +838,10 @@ function __PerformanceOverview() {
 function __PerformanceAlertsPage({ flush_slider, queue_slider, state, update }: application_page_props) {
 
   const value = state.settings.application.performance;
-  const perf = use_runtime_performance();
-  const alerts = perf.state?.alerts ?? [];
 
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Only sustained alert states are shown. Unavailable metrics never enter this list." label="Active alerts">
-        <__Card>
-          {alerts.length ? alerts.map((alert) => <__Row description={`Threshold ${alert.threshold.toFixed(1)} · ${new Date(alert.timestamp_ms).toLocaleTimeString()}`} key={alert.metric} label={alert.metric.replaceAll("_", " ")}><__Value>{`${alert.level} · ${alert.value.toFixed(1)}`}</__Value></__Row>) : <__Row label="Runtime status"><__Value>{perf.state ? "No active alerts" : "Unavailable"}</__Value></__Row>}
-        </__Card>
-      </__SettingsGroup>
       <__SettingsGroup description="A condition must persist across the configured sample count before it can notify." label="Alert engine">
         <__Card>
           <__Row label="Sampling interval"><__Select label={`${value.sample_interval_ms} ms`} on_change={(next) => void update({ application: { performance: { sample_interval_ms: Number(next.split(" ")[0]) } } })} options={["500 ms", "1000 ms", "2000 ms"]} value={`${value.sample_interval_ms} ms`} /></__Row>
@@ -999,21 +925,10 @@ function __ClientPage({ state, update }: application_page_props) {
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Target identity is accepted only after backend discovery and validation." label="Detected client">
-        <__Card>
-          <__Row label="Connection"><__Value>{state.connection}</__Value></__Row>
-          <__Row label="Process ID"><__Value>{state.target_pid ? String(state.target_pid) : "Unavailable"}</__Value></__Row>
-          <__Row label="Version"><__Value>{state.target_version ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Path"><__Value>{state.target_path ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Release channel"><__Unavailable /></__Row>
-          <__Row label="Exact identity"><__Value>{state.target_identity_verified ? "Verified by backend" : "Unavailable"}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
       <__SettingsGroup label="Discovery">
         <__Card>
           <__Row label="Auto-detect Roblox"><__Toggle checked={value.auto_detect} label="Auto-detect Roblox" on_change={(auto_detect) => set({ auto_detect })} /></__Row>
           <__Row label="Watch Roblox process"><__Toggle checked={value.watch_process} label="Watch Roblox process" on_change={(watch_process) => set({ watch_process })} /></__Row>
-          <__Row description="No Roblox client-log reader is active" label="Client log policy"><__Unavailable /></__Row>
           <__Row description="Ask the backend watcher to rescan without restarting Roblox" label="Rescan"><__Button icon={RiRefreshLine} label="Rescan" on_click={() => void invoke_backend("rescan_game")} /></__Row>
         </__Card>
       </__SettingsGroup>
@@ -1060,39 +975,35 @@ function __FflagsPage({ state }: { state: app_state }) {
   const universal                     = (state.settings.universal ?? {}) as { fastflags?: Record<string, unknown> };
   const resolved                      = use_fastflag_values(universal.fastflags ?? __empty_fastflags, state.settings_revision);
   const flags                         = resolved.values;
-  const entries                       = Object.entries(flags).sort(([left], [right]) => left.localeCompare(right));
+  const entries                       = useMemo(() => Object.entries(flags).sort(([left], [right]) => left.localeCompare(right)), [flags]);
   const content                       = JSON.stringify(Object.fromEntries(entries), null, 2);
 
   return (
 
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
       {resolved.error ? <__Notice description={resolved.error} on_close={() => void resolved.load()} title="FFlags could not be resolved" tone="warning" /> : null}
-      <div className="flex min-h-8 items-center gap-3">
-        <span className="mr-auto text-[13px] leading-[18px] text-settings-text-secondary">{entries.length} configured FFlag{entries.length === 1 ? "" : "s"}</span>
-        <__Button icon={RiDownloadCloud2Line} label="Export FFlags" on_click={() => set_export_open(true)} />
-      </div>
-      <div className="overflow-hidden rounded-2xl border border-settings-separator bg-settings-secondary">
-        <div className="max-h-[440px] overflow-auto">
-          <table className="w-full min-w-[520px] border-collapse text-left">
-            <thead className="sticky top-0 bg-settings-secondary">
-              <tr className="border-b border-settings-separator text-[12px] leading-4 text-settings-text-tertiary">
-                <th className="w-[62%] px-3 py-2 font-normal" scope="col">FFlag</th>
-                <th className="px-3 py-2 font-normal" scope="col">Value</th>
-              </tr>
+      <__SettingsGroup action={<__Button icon={RiDownloadCloud2Line} label="Export FFlags" on_click={() => set_export_open(true)} />} label="Configured FFlags">
+        <div className="overflow-hidden rounded-2xl bg-settings-secondary pl-3">
+          <table aria-label="FFlags" className="w-full table-fixed border-collapse text-left">
+            <thead className="sr-only">
+              <tr><th scope="col">FFlag</th><th scope="col">Type</th><th scope="col">Value</th></tr>
             </thead>
             <tbody>
               {entries.length ? entries.map(([name, value]) => (
 
-                <tr className="border-b border-settings-separator last:border-b-0" key={name}>
-                  <th className="break-words px-3 py-2.5 text-[13px] leading-[18px] font-normal text-settings-text-primary" scope="row">{name}</th>
-                  <td className="break-words px-3 py-2.5 text-[13px] leading-[18px] text-settings-text-secondary"><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
+                <tr className="h-[58px] border-b border-settings-separator last:border-b-0" key={name}>
+                  <th className="w-[62%] min-w-0 py-2.5 pr-3 font-normal" scope="row">
+                    <span className="block truncate text-[14px] leading-5 text-settings-text-primary" title={name}>{name}</span>
+                  </th>
+                  <td className="sr-only">{flag_type(value)}</td>
+                  <td className="w-[38%] truncate py-2.5 pr-2.5 text-right text-[14px] leading-5 text-settings-text-secondary" title={flag_value(value)}><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
                 </tr>
 
-              )) : <tr><td className="px-3 py-8 text-center text-[13px] text-settings-text-secondary" colSpan={2}>No FFlags configured.</td></tr>}
+              )) : <tr><td className="py-7 pr-3 text-center text-[13px] text-settings-text-secondary" colSpan={3}>No FFlags configured.</td></tr>}
             </tbody>
           </table>
         </div>
-      </div>
+      </__SettingsGroup>
       {createPortal(
 
         <AnimatePresence>{export_open && <__FflagsExportModal content={content} count={entries.length} on_close={() => set_export_open(false)} />}</AnimatePresence>,
@@ -1105,7 +1016,7 @@ function __FflagsPage({ state }: { state: app_state }) {
 
 }
 
-function __NotificationsPage({ on_notify, state, update }: application_page_props & { on_notify: () => void }) {
+function __NotificationsPage({ on_notify, state, update }: application_page_props & { on_notify: (notification?: a7omic_notification) => void }) {
 
   const value = state.settings.application.notifications;
   const set = (patch: Partial<typeof value>) => void update({ application: { notifications: patch } });
@@ -1143,14 +1054,10 @@ function __NotificationsPage({ on_notify, state, update }: application_page_prop
 
 }
 
-function __ConfigurationPage({ state }: { state: app_state }) {
+function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_notification) => void }) {
 
   const [entries, set_entries] = useState<config_entry[]>([]);
-  const [query, set_query] = useState("");
-  const [scope, set_scope] = useState("All scopes");
-  const [sort, set_sort] = useState("Modified");
-  const [selected, set_selected] = useState<string[]>([]);
-  const [error, set_error] = useState<string | null>(null);
+  const [error, set_error]     = useState<string | null>(null);
 
   const load = useCallback(async () => {
 
@@ -1162,7 +1069,6 @@ function __ConfigurationPage({ state }: { state: app_state }) {
     } catch (error) {
 
       set_entries([]);
-      set_selected([]);
       set_error(error_text(error));
 
     }
@@ -1175,50 +1081,17 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
   }, [load]);
 
-  const visible = useMemo(() => entries.filter((entry) => {
+  useEffect(() => {
 
-    const matches_query = entry.name.toLowerCase().includes(query.trim().toLowerCase());
-    const matches_scope = scope === "All scopes" || scope_label(entry) === scope;
+    if (!error) return;
+    on_notify({ description: error, kind: "warning", title: "Configs could not be loaded" });
 
-    return matches_query && matches_scope;
+  }, [error, on_notify]);
 
-  }).sort((left, right) => {
-
-    if (sort === "Name") return left.name.localeCompare(right.name);
-    if (sort === "Size") return right.size - left.size;
-    return right.modified_at_ms - left.modified_at_ms;
-
-  }), [entries, query, scope, sort]);
-
-  function select(entry: config_entry) {
-
-    set_selected((current) => current.includes(entry.id ?? entry.name)
-      ? current.filter((id) => id !== (entry.id ?? entry.name))
-      : [...current, entry.id ?? entry.name]);
-
-  }
-
-  async function save_config() {
-
-    const name = window.prompt("Config name");
-
-    if (!name) return;
-    const fallback = scope_value(scope) ?? "settings";
-    const requested = window.prompt("Scope: settings, universal, or bundle", fallback);
-
-    if (!requested || !(["settings", "universal", "bundle"] as string[]).includes(requested)) return;
-    try {
-
-      await invoke_backend("save_config", { name, scope: requested });
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
+  const visible = useMemo(
+    () => [...entries].sort((left, right) => right.modified_at_ms - left.modified_at_ms),
+    [entries],
+  );
 
   async function load_config(entry: config_entry) {
 
@@ -1244,288 +1117,40 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
   }
 
-  async function delete_config(entry: config_entry) {
-
-    if (!window.confirm(`Delete ${entry.name}? This cannot be undone.`)) return;
-    try {
-
-      await invoke_backend("delete_config", config_args(entry));
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function set_auto_load(entry: config_entry) {
-
-    try {
-
-      await invoke_backend("set_config_auto_load", { ...config_args(entry), name: entry.auto_load ? null : entry.name });
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function export_entry(entry: config_entry) {
-
-    if (entry.version !== 3) throw new Error("Export this legacy config by loading and saving it as a version 3 scope first.");
-    const content = await invoke_backend<string>("export_config", config_args(entry));
-
-    download_config(entry.name, content);
-
-  }
-
-  async function export_selected() {
-
-    try {
-
-      const chosen = entries.filter((entry) => selected.includes(entry.id ?? entry.name));
-
-      if (!chosen.length) throw new Error("Select at least one version 3 config first.");
-      for (const entry of chosen) await export_entry(entry);
-      set_error(null);
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function delete_selected() {
-
-    const chosen = entries.filter((entry) => selected.includes(entry.id ?? entry.name));
-
-    if (!chosen.length || !window.confirm(`Delete ${chosen.length} selected config${chosen.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
-    try {
-
-      for (const entry of chosen) await invoke_backend("delete_config", config_args(entry));
-      set_selected([]);
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function import_content(content: string) {
-
-    try {
-
-      await invoke_backend("import_config", { content, replace: false });
-
-    } catch (error) {
-
-      if (!error_text(error).includes("already exists")) throw error;
-      if (window.confirm("A config with this name already exists. Replace it?")) {
-
-        await invoke_backend("import_config", { content, replace: true });
-
-      } else {
-
-        const name = window.prompt("Enter a new config name");
-
-        if (!name) return;
-        const value = JSON.parse(content) as { name?: string };
-
-        value.name = name;
-        await invoke_backend("import_config", { content: JSON.stringify(value), replace: false });
-
-      }
-
-    }
-    await load();
-
-  }
-
-  function import_config() {
-
-    const input = document.createElement("input");
-
-    input.accept = "application/json,.json";
-    input.type = "file";
-    input.onchange = () => {
-
-      const file = input.files?.[0];
-
-      if (!file) return;
-      if (file.size > 8 * 1024 * 1024) {
-
-        set_error("Config import exceeds the 8 MB limit.");
-        return;
-
-      }
-      void file.text().then(import_content).catch((error) => set_error(error_text(error)));
-
-    };
-    input.click();
-
-  }
-
-  async function duplicate(entry: config_entry, remove_original = false) {
-
-    try {
-
-      if (entry.version !== 3) throw new Error("Load and save legacy configs as version 3 before renaming or duplicating them.");
-      const name = window.prompt(remove_original ? "New config name" : "Duplicate name", `${entry.name} copy`);
-
-      if (!name || name === entry.name) return;
-      const content = await invoke_backend<string>("export_config", config_args(entry));
-      const value = JSON.parse(content) as { name: string };
-
-      value.name = name;
-      await invoke_backend("import_config", { content: JSON.stringify(value), replace: false });
-      if (remove_original) await invoke_backend("delete_config", config_args(entry));
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  return (
-
-    <div className="flex flex-col gap-4">
-      {error ? <__Notice description={error} on_close={() => void load()} title="Configs could not be loaded" tone="warning" /> : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <__Button icon={RiSaveLine} label="New config" on_click={() => void save_config()} />
-        <__Button icon={RiUploadCloud2Line} label="Import" on_click={import_config} />
-        <__Button disabled={selected.length !== 1} label="Load selected" on_click={() => {
-
-          const entry = entries.find((item) => selected.includes(item.id ?? item.name));
-
-          if (entry) void load_config(entry);
-
-        }} />
-        <__Button disabled={!selected.length} icon={RiDownloadCloud2Line} label="Export selected" on_click={() => void export_selected()} />
-        <__Button disabled={!selected.length} icon={RiDeleteBinLine} label="Delete selected" on_click={() => void delete_selected()} tone="danger" />
-        <__Button icon={RiRefreshLine} label="Refresh" on_click={() => void load()} />
-        <label className="ml-auto flex h-8 min-w-[170px] items-center rounded-lg border border-settings-border bg-settings-primary px-2">
-          <input aria-label="Search configs" className="w-full border-0 bg-transparent text-[13px] outline-none placeholder:text-settings-text-tertiary" onChange={(event) => set_query(event.target.value)} placeholder="Search configs" value={query} />
-        </label>
-        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Full Bundle"]} value={scope} />
-        <__Select label={sort} on_change={set_sort} options={["Modified", "Name", "Size"]} value={sort} />
-      </div>
-      <div className="overflow-x-auto rounded-2xl border border-settings-separator bg-settings-secondary">
-        <div className="grid min-w-[1160px] grid-cols-[24px_minmax(130px,1fr)_130px_110px_110px_90px_430px] gap-2 border-b border-settings-separator px-3 py-2 text-[12px] text-settings-text-tertiary">
-          <span /><span>Name</span><span>Scope</span><span>Profile</span><span>Modified</span><span>Size</span><span>Actions</span>
-        </div>
-        {visible.length === 0 ? <div className="p-5 text-center text-[13px] text-settings-text-secondary">{entries.length ? "No configs match these filters." : "No saved configs yet."}</div> : visible.map((entry) => (
-
-          <div className="grid min-w-[1160px] grid-cols-[24px_minmax(130px,1fr)_130px_110px_110px_90px_430px] items-center gap-2 border-b border-settings-separator px-3 py-2 last:border-b-0" key={entry.id ?? `${entry.profile}/${entry.name}`}>
-            <input aria-label={`Select ${entry.name}`} checked={selected.includes(entry.id ?? entry.name)} onChange={() => select(entry)} type="checkbox" />
-            <div className="min-w-0"><p className="m-0 truncate text-[13px] text-settings-text-primary">{entry.name}</p><p className="m-0 text-[11px] text-settings-text-tertiary">{entry.auto_load ? "Auto-load" : state.selected_game === entry.profile ? "Active scope" : "Saved locally"}</p></div>
-            <span className="truncate text-[12px] text-settings-text-secondary">{scope_label(entry)}</span>
-            <span className="truncate text-[12px] text-settings-text-secondary">{entry.profile ? scope_label({ profile: entry.profile, scope: entry.profile }) : "Application"}</span>
-            <span className="text-[12px] text-settings-text-secondary">{new Date(entry.modified_at_ms).toLocaleDateString()}</span>
-            <span className="text-[12px] text-settings-text-secondary">{format_bytes(entry.size)}</span>
-            <div className="flex gap-1"><__Button label="Load" on_click={() => void load_config(entry)} /><__Button icon={RiDownloadCloud2Line} label="Export" on_click={() => void export_entry(entry).catch((error) => set_error(error_text(error)))} /><__Button icon={RiFileCopyLine} label="Copy" on_click={() => void duplicate(entry)} /><__Button label="Rename" on_click={() => void duplicate(entry, true)} /><__Button label={entry.auto_load ? "Unset" : "Auto"} on_click={() => void set_auto_load(entry)} /><__Button icon={RiDeleteBinLine} label="Delete" on_click={() => void delete_config(entry)} tone="danger" /></div>
-          </div>
-
-        ))}
-      </div>
-      <__Notice description="Version 3 configs validate the entire payload before writing. Credentials, sessions, device secrets, and live process state are not part of the envelope." on_close={() => undefined} title="Transactional scoped configuration" />
-    </div>
-
-  );
-
-}
-
-function redacted_report(state: app_state, performance: runtime_perf | null) {
-
-  return JSON.stringify({
-
-    connection: state.connection,
-    error: state.error,
-    profile_error: state.profile_error,
-    profile_status: state.profile_status,
-    selected_game: state.selected_game,
-    settings_revision: state.settings_revision,
-    streamproof: state.streamproof,
-    runtime: performance ? {
-
-      alerts: performance.alerts,
-      control: performance.control,
-      dropped_frames: performance.dropped_frames,
-      maintenance: performance.maintenance,
-      present_fps: performance.present_fps,
-      present_interval: performance.present_interval,
-      refresh_hz: performance.refresh_hz,
-      render: performance.render,
-      trace_enabled: performance.trace_enabled,
-      trace_events_buffered: performance.trace_events_buffered,
-
-    } : null,
-    target: {
-
-      attached: state.target_pid !== null,
-      version: state.target_version,
-
-    },
-
-  }, null, 2);
-
-}
-
-function __DiagnosticsPage({ state }: { state: app_state }) {
-
-  const performance = use_runtime_performance();
-
-  async function copy() {
-
-    await navigator.clipboard.writeText(redacted_report(state, performance.state));
-
-  }
-
-  function download() {
-
-    const blob = new Blob([redacted_report(state, performance.state)], { type: "application/json" });
-    const href = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.download = "a7omic-diagnostics-redacted.json";
-    link.href = href;
-    link.click();
-    URL.revokeObjectURL(href);
-
-  }
-
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Reports exclude credentials, session IDs, raw device IDs, bridge tokens, and raw process memory." label="Redacted diagnostics">
-        <__Card>
-          <__Row label="Connection"><__Value>{state.connection}</__Value></__Row>
-          <__Row label="Profile"><__Value>{state.selected_game ?? "None"}</__Value></__Row>
-          <__Row label="Latest native error"><__Value>{state.error ?? state.profile_error ?? "None"}</__Value></__Row>
-          <__Row label="Runtime performance"><__Value>{performance.state ? `${performance.state.present_fps.toFixed(1)} present FPS` : "Unavailable"}</__Value></__Row>
-          <__Row label="Runtime trace"><__Value>{performance.state?.trace_enabled ? `${performance.state.trace_events_buffered} buffered events` : "Unavailable"}</__Value></__Row>
-          <__Row label="Capture surfaces"><__Value>{`${Object.values(state.streamproof).filter((surface) => surface.applied).length}/3 applied`}</__Value></__Row>
-          <__Row label="Copy report"><__Button icon={RiFileCopyLine} label="Copy" on_click={() => void copy()} /></__Row>
-          <__Row label="Export report"><__Button icon={RiDownloadCloud2Line} label="Export" on_click={download} /></__Row>
-        </__Card>
+      <__SettingsGroup label="Saved configurations">
+        <div className="overflow-hidden rounded-2xl bg-settings-secondary pl-3">
+          <table aria-label="Saved configurations" className="w-full table-fixed border-collapse text-left">
+            <thead className="sr-only">
+              <tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Modified</th><th scope="col">Size</th><th scope="col">Action</th></tr>
+            </thead>
+            <tbody>
+              {visible.length ? visible.map((entry) => (
+
+                <tr className="h-[62px] border-b border-settings-separator last:border-b-0" key={entry.id ?? `${entry.profile}/${entry.name}`}>
+                  <th className="w-[48%] min-w-0 py-2.5 pr-3 font-normal" scope="row">
+                    <span className="block truncate text-[14px] leading-5 text-settings-text-primary">{entry.name}</span>
+                    <span className="block truncate text-[13px] leading-[18px] text-settings-text-secondary">{entry.auto_load ? "Auto-load · " : ""}{scope_label(entry)}</span>
+                  </th>
+                  <td className="sr-only">{scope_label(entry)}</td>
+                  <td className="w-[22%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{new Date(entry.modified_at_ms).toLocaleDateString()}</td>
+                  <td className="w-[14%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{format_bytes(entry.size)}</td>
+                  <td className="w-[16%] py-2.5 pr-2.5 text-right"><__Button label="Load" on_click={() => void load_config(entry)} /></td>
+                </tr>
+
+              )) : <tr><td className="py-7 pr-3 text-center text-[13px] text-settings-text-secondary" colSpan={5}>No saved configs yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </__SettingsGroup>
     </div>
 
   );
 
 }
+
 
 function __UpdatesPage() {
 
