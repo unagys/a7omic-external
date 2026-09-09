@@ -18,10 +18,10 @@ use windows::Win32::Networking::WinHttp::{
 };
 use windows::core::{PCWSTR, w};
 
-const __HOST: &str = "ext.luaegis.net";
-const __CONTROL_TYPE: &str = "text/plain; charset=utf-8";
-const __DOWNLOAD_TYPE: &str = "application/octet-stream";
-const __MAX_CONTROL_WIRE: usize = 384 * 1024;
+const __host: &str = "ext.luaegis.net";
+const __control_type: &str = "text/plain; charset=utf-8";
+const __download_type: &str = "application/octet-stream";
+const __max_control_wire: usize = 384 * 1024;
 
 pub struct WireResponse {
     pub status: u16,
@@ -58,7 +58,7 @@ impl HttpClient {
         set_u32(&session, WINHTTP_OPTION_CONNECT_TIMEOUT, 5_000)?;
         set_u32(&session, WINHTTP_OPTION_SEND_TIMEOUT, 10_000)?;
         set_u32(&session, WINHTTP_OPTION_RECEIVE_TIMEOUT, 30_000)?;
-        let host = wide(__HOST);
+        let host = wide(__host);
         let connection = unsafe {
             InternetHandle::new(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), 443, 0))?
         };
@@ -75,19 +75,19 @@ impl HttpClient {
         body: &[u8],
         license: Option<&str>,
     ) -> Result<WireResponse, String> {
-        if body.len() > __MAX_CONTROL_WIRE {
+        if body.len() > __max_control_wire {
             return Err("A7MC control request is too large".to_string());
         }
         let request = self.request(operation, session_id, license, false)?;
         send(&request, body)?;
         let status = status(&request)?;
         require_no_redirect(&request)?;
-        exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __CONTROL_TYPE)?;
+        exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __control_type)?;
         exact_header(&request, WINHTTP_QUERY_CACHE_CONTROL, "no-store")?;
         exact_header(&request, WINHTTP_QUERY_PRAGMA, "no-cache")?;
         Ok(WireResponse {
             status,
-            wire: read_limited(&request, __MAX_CONTROL_WIRE)?,
+            wire: read_limited(&request, __max_control_wire)?,
         })
     }
 
@@ -105,10 +105,10 @@ impl HttpClient {
         let status = status(&request)?;
         require_no_redirect(&request)?;
         if status != if offset == 0 { 200 } else { 206 } {
-            exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __CONTROL_TYPE)?;
+            exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __control_type)?;
             return Err("signed update download returned an error response".to_string());
         }
-        exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __DOWNLOAD_TYPE)?;
+        exact_header(&request, WINHTTP_QUERY_CONTENT_TYPE, __download_type)?;
         let remaining = total_size
             .checked_sub(offset)
             .ok_or_else(|| "download offset is invalid".to_string())?;
@@ -180,12 +180,12 @@ impl HttpClient {
             WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
         )?;
         let accept = if download {
-            __DOWNLOAD_TYPE
+            __download_type
         } else {
-            __CONTROL_TYPE
+            __control_type
         };
         let mut headers = format!(
-            "X-A7MC-Protocol: a7mc-desktop/1\r\nContent-Type: {__CONTROL_TYPE}\r\nAccept: {accept}\r\n"
+            "X-A7MC-Protocol: a7mc-desktop/1\r\nContent-Type: {__control_type}\r\nAccept: {accept}\r\n"
         );
         if let Some(session_id) = session_id.filter(|_| operation != Operation::Start) {
             headers.push_str(&format!("X-A7MC-Session: {session_id}\r\n"));

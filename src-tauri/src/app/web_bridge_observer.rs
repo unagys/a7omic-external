@@ -3,12 +3,18 @@ use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::auth_services::AuthControl;
 use crate::runtime::{GameObserverStartDto, RuntimeControl};
 
-use super::{json_result, parse};
+use super::web_bridge::{json_result, parse};
 
 pub(super) fn invoke(app: &AppHandle, command: &str, args: Value) -> Response {
     match command {
+        "get_bladeball_combat_receipt" => json_result(
+            app.state::<AuthControl>()
+                .require_active()
+                .map(|_| crate::runtime::game_observer_receipt()),
+        ),
         "start_game_observer" => {
             let request = match parse::<GameObserverStartDto>(args) {
                 Ok(request) => request,

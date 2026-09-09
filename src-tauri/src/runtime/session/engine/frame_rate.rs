@@ -21,7 +21,7 @@ impl FrameRateTracker {
         if self
             .samples
             .back()
-            .is_some_and(|sample| counter.wrapping_sub(sample.counter) > __FPS_MAX_COUNTER_STEP)
+            .is_some_and(|sample| counter.wrapping_sub(sample.counter) > __fps_max_counter_step)
         {
             self.samples.clear();
         }
@@ -31,14 +31,14 @@ impl FrameRateTracker {
         });
         while self.samples.len() > 2
             && self.samples.get(1).is_some_and(|sample| {
-                sampled_at.saturating_duration_since(sample.sampled_at) >= __FPS_MIN_WINDOW
+                sampled_at.saturating_duration_since(sample.sampled_at) >= __fps_min_window
             })
         {
             self.samples.pop_front();
         }
         let first = self.samples.front()?;
         let elapsed = sampled_at.saturating_duration_since(first.sampled_at);
-        if elapsed < __FPS_MIN_WINDOW || elapsed.is_zero() {
+        if elapsed < __fps_min_window || elapsed.is_zero() {
             return None;
         }
         let frames = counter.wrapping_sub(first.counter);

@@ -51,8 +51,14 @@ impl UniversalPlayerModsSettings {
         PlayerModsSettings {
             walkspeed_enabled: self.walkspeed.binding.enabled,
             walkspeed: self.walkspeed.value,
-            jump_power_enabled: self.jump_power.binding.enabled,
-            jump_power: self.jump_power.value,
+            walkspeed_floor: false,
+            jump: if self.jump_power.binding.enabled {
+                PlayerJump::Power(self.jump_power.value)
+            } else {
+                PlayerJump::Disabled
+            },
+            clear_stun: false,
+            fall_guard_enabled: false,
             camera_fov_enabled: self.camera_fov.binding.enabled,
             camera_fov_degrees: self.camera_fov.value,
             noclip_enabled: self.noclip.enabled,
@@ -60,6 +66,166 @@ impl UniversalPlayerModsSettings {
             fly_speed: self.fly.value,
             spinbot_enabled: self.spinbot.binding.enabled,
             spinbot_speed: self.spinbot.value,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldValueSettings {
+    pub enabled: bool,
+    pub value: f32,
+}
+
+impl Default for UniversalWorldValueSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            value: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldColorSettings {
+    pub enabled: bool,
+    pub color: String,
+}
+
+impl Default for UniversalWorldColorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#808080".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFogSettings {
+    pub enabled: bool,
+    pub start: f32,
+    pub end: f32,
+}
+
+impl Default for UniversalFogSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            start: 0.0,
+            end: 1_000.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldSettings {
+    pub time: UniversalWorldValueSettings,
+    pub brightness: UniversalWorldValueSettings,
+    pub ambient: UniversalWorldColorSettings,
+    pub fog: UniversalFogSettings,
+}
+
+impl Default for UniversalWorldSettings {
+    fn default() -> Self {
+        Self {
+            time: UniversalWorldValueSettings {
+                value: 12.0,
+                ..Default::default()
+            },
+            brightness: UniversalWorldValueSettings {
+                value: 2.0,
+                ..Default::default()
+            },
+            ambient: UniversalWorldColorSettings::default(),
+            fog: UniversalFogSettings::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalCrosshairSettings {
+    pub enabled: bool,
+    pub color: String,
+    pub size: f32,
+    pub gap: f32,
+    pub thickness: f32,
+}
+
+impl Default for UniversalCrosshairSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#FFFFFF".to_string(),
+            size: 4.0,
+            gap: 0.0,
+            thickness: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalUtilitiesSettings {
+    pub crosshair: UniversalCrosshairSettings,
+    pub target_hud_enabled: bool,
+    pub anti_afk: UniversalAntiAfkSettings,
+    pub auto_clicker: UniversalAutoClickerSettings,
+    pub freecam: UniversalFreecamSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFreecamSettings {
+    pub binding: BoundFeatureSettings,
+    pub speed: f32,
+    pub sensitivity: f32,
+}
+
+impl Default for UniversalFreecamSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            speed: 30.0,
+            sensitivity: 0.2,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAntiAfkSettings {
+    pub binding: BoundFeatureSettings,
+    pub idle_seconds: u32,
+    pub key: u16,
+}
+
+impl Default for UniversalAntiAfkSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            idle_seconds: 600,
+            key: 0x20,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAutoClickerSettings {
+    pub binding: BoundFeatureSettings,
+    pub clicks_per_second: u16,
+}
+
+impl Default for UniversalAutoClickerSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            clicks_per_second: 10,
         }
     }
 }
@@ -128,6 +294,9 @@ pub struct UniversalSettings {
     pub silent_aim: UniversalSilentAimSettings,
     pub triggerbot: UniversalTriggerbotSettings,
     pub esp: UniversalEspSettings,
+    pub radar: ViolenceDistrictRadarSettings,
     pub player_mods: UniversalPlayerModsSettings,
+    pub world: UniversalWorldSettings,
+    pub utilities: UniversalUtilitiesSettings,
     pub fastflags: UniversalFastFlagSettings,
 }

@@ -1,10 +1,10 @@
 use super::*;
 
-const __FRAME_DUE_TOLERANCE: Duration = Duration::from_micros(150);
+const __frame_due_tolerance: Duration = Duration::from_micros(300);
 
-fn frame_due(now: Instant, last: &mut Instant, interval: Duration) -> bool {
+pub(super) fn frame_due(now: Instant, last: &mut Instant, interval: Duration) -> bool {
     let deadline = *last + interval;
-    if now < deadline && deadline.duration_since(now) > __FRAME_DUE_TOLERANCE {
+    if now < deadline && deadline.duration_since(now) > __frame_due_tolerance {
         return false;
     }
     *last = if now > deadline && now.duration_since(deadline) > interval {
@@ -21,19 +21,15 @@ pub(super) struct PresentationContext<'a> {
     pub(super) active: &'a mut EngineSession,
     pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
     pub(super) settings: &'a AppSettings,
-    pub(super) target_focused: bool,
+    pub(super) surface_focused: bool,
     pub(super) now: Instant,
     pub(super) last_players: &'a mut Instant,
-    pub(super) last_player_motion: &'a mut Instant,
     pub(super) last_render: &'a mut Instant,
     pub(super) last_metrics: &'a mut Instant,
-    pub(super) last_rendered_at: &'a mut Option<Instant>,
-    pub(super) smoothed_fps: &'a mut Option<f32>,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
     pub(super) bounds: WindowBounds,
     pub(super) announced_staff: &'a mut HashSet<String>,
     pub(super) cadence: RuntimeCadence,
-    pub(super) game_demand: GameDemand,
     pub(super) runtime_metrics: &'a RuntimeMetrics,
 }
 
@@ -44,83 +40,77 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         active,
         active_game,
         settings,
-        target_focused,
+        surface_focused,
         now,
         last_players,
-        last_player_motion,
         last_render,
         last_metrics,
-        last_rendered_at,
-        smoothed_fps,
         renderer,
         bounds,
         announced_staff,
         cadence,
-        game_demand,
         runtime_metrics,
     } = context;
+    let mut presentation_error = None;
     if let Some(renderer) = renderer.as_ref() {
         while let Some(event) = renderer.poll_event() {
             match event {
-                PresentationEvent::Presented(presented_at) => {
-                    if let Some(fps) = sample_fps(last_rendered_at, smoothed_fps, presented_at) {
-                        active.set_render_fps(fps);
-                    }
-                }
+                PresentationEvent::Presented(fps) => active.set_render_fps(fps),
                 PresentationEvent::Failed(error) => {
-                    record_runtime_result(
-                        app,
-                        state,
-                        Err(format!("overlay render failed: {error}")),
-                    );
+                    presentation_error = Some(error);
+                    break;
                 }
             }
         }
     }
-    if now.duration_since(*last_metrics) >= __LIVE_METRIC_INTERVAL {
+    if let Some(error) = presentation_error {
+        renderer.take();
+        record_runtime_result(app, state, Err(format!("overlay render failed: {error}")));
+    }
+    if now.duration_since(*last_metrics) >= __live_metric_interval {
         *last_metrics = now;
         active.update_metrics();
     }
     match active.poll_player_scan() {
-        Ok(true) => sync_staff_notices(
-            app,
-            state,
-            active,
-            settings.application.preferences.behavior.staff_detection,
-            announced_staff,
-        ),
-        Ok(false) => {}
+        Ok(Some(snapshot)) => {
+            if let Some(game) = active_game.as_mut() {
+                if let Err(error) = game.player_roster_committed(settings, &snapshot) {
+                    record_runtime_result(app, state, Err(error));
+                }
+            }
+            sync_staff_notices(
+                app,
+                state,
+                active,
+                settings.application.preferences.behavior.staff_detection,
+                announced_staff,
+            );
+        }
+        Ok(None) => {}
         Err(error) => record_runtime_result(app, state, Err(error)),
     }
-    let update_players = now.duration_since(*last_players) >= ROSTER_POLL_INTERVAL;
-    let update_player_motion = game_demand.full_skeleton
-        && frame_due(now, last_player_motion, cadence.render_interval());
-    let render = target_focused && frame_due(now, last_render, cadence.render_interval());
-    if !target_focused {
-        *last_rendered_at = None;
-        *smoothed_fps = None;
+    let update_players = now.duration_since(*last_players) >= __roster_poll_interval;
+    let render = surface_focused && frame_due(now, last_render, cadence.render_interval());
+    if !surface_focused {
         active.set_render_fps(0.0);
+        if let Some(renderer) = renderer.as_mut() {
+            record_runtime_result(app, state, renderer.clear().map(|_| ()));
+        }
     }
     if render {
-        let render_started = Instant::now();
-        let result = if let Some(renderer) = renderer.as_ref() {
+        if let Some(renderer) = renderer.as_mut() {
             let frame = match active_game.as_mut() {
-                Some(game) => game.scene(active, settings, bounds).map(|scene| scene.frame),
+                Some(game) => game
+                    .scene(active, settings, bounds)
+                    .map(|scene| scene.frame),
                 None => Ok(RenderFrame::default()),
             };
-            frame.and_then(|frame| renderer.submit(frame))
-        } else {
-            Ok(())
-        };
-        record_runtime_result(app, state, result);
-        runtime_metrics.record_lane(
-            RuntimeLane::Render,
-            render_started.elapsed(),
-            cadence.render_interval(),
-        );
-    }
-    if update_player_motion {
-        active.refresh_positions();
+            let result = frame.and_then(|frame| {
+                runtime_metrics.record_frame(&frame);
+                renderer.submit(frame)
+            });
+            record_runtime_result(app, state, result);
+        }
     }
     if update_players {
         *last_players = now;

@@ -1,17 +1,25 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { __Dock } from "../components/__dock";
 import { __Home } from "../components/__home";
-import { __HotkeyList, type hotkey_item } from "../components/__hotkey_list";
+import { __HotkeyList } from "../components/__hotkey_list";
 import { __LiveMetrics } from "../components/__live_metrics";
-import { __NotificationHost, __NotificationStack } from "../components/__notifications";
+import { __NotificationHost, __NotificationStack, type a7omic_notification } from "../components/__notifications";
 import { __RequestModal } from "../components/__request_modal";
+import { get_hotkeys, hotkey_conflicts, hotkey_patch, type hotkey_item } from "../lib/__hotkeys";
+import { format_key_code, get_key_code } from "../lib/__keybind";
+import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { dock_item } from "../lib/__navigation";
 import { create_settings_port, create_settings_store } from "../lib/__settings_state";
-import { __Explorer } from "./__explorer";
-import { __Features } from "./__features";
-import { __Settings } from "./__settings";
+
+let __explorer_module: Promise<typeof import("./__explorer")> | undefined;
+let __features_module: Promise<typeof import("./__features")> | undefined;
+let __settings_module: Promise<typeof import("./__settings")> | undefined;
+
+const __Explorer = lazy(() => load_explorer().then((module) => ({ default: module.__Explorer })));
+const __Features = lazy(() => load_features().then((module) => ({ default: module.__Features })));
+const __Settings = lazy(() => load_settings().then((module) => ({ default: module.__Settings })));
 
 type shell_stage = "hidden" | "visible";
 
@@ -121,13 +129,6 @@ const __waiting_slot_motion = {
 
 const __native_host = "__TAURI_INTERNALS__" in window;
 
-const __default_hotkey_items: readonly hotkey_item[] = [
-
-  { id: "freecam", label: "Freecam", shortcut: "K" },
-  { id: "teleport_freecam", label: "Teleport to freecam", shortcut: "N" },
-
-];
-
 function is_toggle_blocked() {
 
   const __active = document.activeElement;
@@ -142,6 +143,40 @@ function is_toggle_blocked() {
 /**begin app */
 export function __App() {
 
+  if (new URLSearchParams(window.location.search).get("view") === "notifications") return <__NotificationHost />;
+
+  return <__Shell />;
+
+}
+
+function prepare_page(id: dock_item["id"]) {
+
+  if (id === "features") void load_features().catch(() => undefined);
+  if (id === "settings") void load_settings().catch(() => undefined);
+  if (id === "explorer") void load_explorer().catch(() => undefined);
+
+}
+
+function load_explorer() {
+
+  return __explorer_module ??= import("./__explorer");
+
+}
+
+function load_features() {
+
+  return __features_module ??= import("./__features");
+
+}
+
+function load_settings() {
+
+  return __settings_module ??= import("./__settings");
+
+}
+
+function __Shell() {
+
   const __params                                           = new URLSearchParams(window.location.search);
   const __view                                             = __params.get("view");
   const __loading_only                                     = __params.get("onloading") === "true"
@@ -149,10 +184,15 @@ export function __App() {
   const [active_id, set_active_id]                         = useState<dock_item["id"]>("home");
   const [dock_ready, set_dock_ready]                       = useState(false);
   const [features_mounted, set_features_mounted]           = useState(false);
+  const [features_present, set_features_present]           = useState(false);
+  const [shell_present, set_shell_present]                 = useState(false);
   const [waiting_for_roblox, set_waiting_for_roblox]       = useState(false);
   const [notification_batch, set_notification_batch]       = useState(0);
+  const [notification_preview, set_notification_preview]   = useState<a7omic_notification | null>(null);
   const [request_modal_open, set_request_modal_open]       = useState(() => __view === "request-modal");
-  const [hotkey_items, set_hotkey_items]                   = useState<readonly hotkey_item[]>(__default_hotkey_items);
+  const [hotkey_conflict, set_hotkey_conflict]             = useState<{ id: string; keybind: number; conflicts: hotkey_item[]; epoch: string; profile: string | null } | null>(null);
+  const [hotkey_error, set_hotkey_error]                   = useState<string | null>(null);
+  const [hotkey_saving, set_hotkey_saving]                 = useState(false);
   const [hotkey_list_collapsed, set_hotkey_list_collapsed] = useState(false);
   const [hotkey_list_visible, set_hotkey_list_visible]     = useState(true);
   const [shell_open, set_shell_open]                       = useState(() => (window as v2_window).__A7MC_V2_SHELL_OPEN__ === true);
@@ -162,19 +202,81 @@ export function __App() {
   const __backend_menu_open                                = __settings_snapshot.state?.menu_open;
   const __interface                                        = __settings_snapshot.state?.settings.application.preferences.interface;
   const __behavior                                         = __settings_snapshot.state?.settings.application.preferences.behavior;
+  const __keybinds                                         = __settings_snapshot.state?.settings.application.preferences.keybinds;
+  const __allow_while_typing                               = __keybinds?.allow_while_typing ?? false;
+  const __hotkey_items                                     = get_hotkeys(__settings_snapshot.state);
+  const __cleanup                                          = __settings_snapshot.state?.cleanup_receipt;
   const __interface_scale                                  = __interface?.scale ?? 1;
   const __system_reduced_motion                            = useReducedMotion();
   const __reduced_motion                                   = Boolean(__system_reduced_motion || __interface?.motion === false);
   const __stage: shell_stage                               = shell_open ? "visible" : "hidden";
 
-  function update_hotkey(id: string, shortcut: string) {
+  async function save_hotkey(id: string, keybind: number, release: readonly hotkey_item[] = []) {
 
-    set_hotkey_items((current) => current.map((item) => item.id === id ? { ...item, shortcut } : item));
+    set_hotkey_error(null);
+    set_hotkey_saving(true);
+    try {
+
+      const receipt = await settings_store.update(hotkey_patch(id, keybind, release));
+
+      if (receipt.status === "failed") set_hotkey_error(receipt.error);
+      if (receipt.status === "superseded") set_hotkey_error("Shortcut change was replaced by a newer request.");
+
+    } catch (error) {
+
+      set_hotkey_error(error instanceof Error ? error.message : String(error));
+
+    } finally {
+
+      set_hotkey_saving(false);
+
+    }
+
+  }
+
+  function update_hotkey(id: string, keybind: number) {
+
+    const state = settings_store.get_snapshot().state;
+    const items = get_hotkeys(state, true);
+
+    if (!state || !items.some((item) => item.id === id)) return;
+    const conflicts = hotkey_conflicts(items, id, keybind);
+
+    if (conflicts.length > 0) set_hotkey_conflict({ id, keybind, conflicts, epoch: state.state_epoch, profile: state.selected_game });
+    else void save_hotkey(id, keybind);
+
+  }
+
+  function confirm_hotkey() {
+
+    if (!hotkey_conflict) return;
+    const { id, keybind, conflicts: approved } = hotkey_conflict;
+    const state = settings_store.get_snapshot().state;
+    const items = get_hotkeys(state, true);
+
+    if (state?.state_epoch !== hotkey_conflict.epoch || state.selected_game !== hotkey_conflict.profile || !items.some((item) => item.id === id)) {
+
+      set_hotkey_conflict(null);
+      set_hotkey_error("The active profile changed. Choose the shortcut again.");
+      return;
+
+    }
+    const conflicts = hotkey_conflicts(items, id, keybind);
+
+    if (conflicts.some((item) => !approved.some((entry) => entry.id === item.id))) {
+
+      set_hotkey_conflict({ ...hotkey_conflict, conflicts });
+      return;
+
+    }
+    set_hotkey_conflict(null);
+    void save_hotkey(id, keybind, conflicts);
 
   }
 
   function navigate(id: dock_item["id"]) {
 
+    prepare_page(id);
     if (id === "features") set_features_mounted(true);
     set_active_id(id);
 
@@ -187,8 +289,9 @@ export function __App() {
 
   }, []);
 
-  const show_notification_preview = useCallback(() => {
+  const show_notification_preview = useCallback((notification?: a7omic_notification) => {
 
+    set_notification_preview(notification ?? null);
     set_notification_batch((current) => current + 1);
 
   }, []);
@@ -202,12 +305,63 @@ export function __App() {
 
   useEffect(() => {
 
+    if (get_runtime_mode() === "template") return;
+    let previous: boolean | undefined;
+
+    function sync_capture() {
+
+      const captured = document.hasFocus() && ((is_toggle_blocked() && !__allow_while_typing) || Boolean(document.querySelector("[data-key-capture='true']")));
+
+      if (captured === previous) return;
+      previous = captured;
+      void invoke_backend("set_input_capture", { captured }).catch((error: unknown) => {
+
+        if (captured) set_hotkey_error(error instanceof Error ? error.message : "Shortcut input guard is unavailable.");
+
+      });
+
+    }
+
+    function sync_focus() {
+
+      queueMicrotask(sync_capture);
+
+    }
+
+    window.addEventListener("a7mc:key-capture", sync_capture);
+    window.addEventListener("focus", sync_capture);
+    window.addEventListener("blur", sync_capture);
+    document.addEventListener("focusin", sync_focus);
+    document.addEventListener("focusout", sync_focus);
+    sync_capture();
+
+    return () => {
+
+      window.removeEventListener("a7mc:key-capture", sync_capture);
+      window.removeEventListener("focus", sync_capture);
+      window.removeEventListener("blur", sync_capture);
+      document.removeEventListener("focusin", sync_focus);
+      document.removeEventListener("focusout", sync_focus);
+      void invoke_backend("set_input_capture", { captured: false }).catch(() => undefined);
+
+    };
+
+  }, [__allow_while_typing]);
+
+  useEffect(() => {
+
     if (__backend_menu_open === undefined) return;
 
     (window as v2_window).__A7MC_V2_SHELL_OPEN__ = __backend_menu_open;
     set_shell_open(__backend_menu_open);
 
   }, [__backend_menu_open]);
+
+  useEffect(() => {
+
+    if (__behavior) set_hotkey_list_visible(__behavior.hotkey_overlay_visible);
+
+  }, [__behavior?.hotkey_overlay_visible]);
 
   useEffect(() => {
 
@@ -227,7 +381,9 @@ export function __App() {
 
     function toggle_shell(event: KeyboardEvent) {
 
-      if (__native_host || event.code !== "Insert" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || is_toggle_blocked()) return;
+      const __capture_active = Boolean(document.querySelector("[data-key-capture='true']"));
+
+      if (__native_host || !__keybinds?.global_shortcuts || !__keybinds.menu_key_enabled || get_key_code(event) !== __keybinds.menu_keybind || event.repeat || __capture_active || (is_toggle_blocked() && !__allow_while_typing)) return;
 
       event.preventDefault();
       set_shell_open((current) => {
@@ -253,9 +409,7 @@ export function __App() {
 
     };
 
-  }, []);
-
-  if (__view === "notifications") return <__NotificationHost />;
+  }, [__allow_while_typing, __keybinds?.global_shortcuts, __keybinds?.menu_key_enabled, __keybinds?.menu_keybind]);
 
   return (
 
@@ -264,7 +418,7 @@ export function __App() {
       aria-hidden={false}
       className="pointer-events-none relative isolate size-full min-w-0 overflow-hidden bg-transparent font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] text-[#f5f7fb]"
       ref={__shell_ref}
-      style={{ height: `${100 / __interface_scale}%`, width: `${100 / __interface_scale}%`, zoom: __interface_scale }}
+      style={{ height: `${100 / __interface_scale}%`, width: `${100 / __interface_scale}%`, zoom: __interface_scale, opacity: (__interface?.menu_opacity ?? 100) / 100 }}
     >
       <motion.div
         animate={__stage}
@@ -272,6 +426,17 @@ export function __App() {
         className={`absolute inset-0 ${shell_open ? "pointer-events-auto" : "pointer-events-none"}`}
         custom={__reduced_motion}
         initial={__reduced_motion ? false : "hidden"}
+        style={{ visibility: shell_open || shell_present ? "visible" : "hidden" }}
+        onAnimationComplete={(stage) => {
+
+          if (stage === "hidden" && !shell_open) set_shell_present(false);
+
+        }}
+        onAnimationStart={(stage) => {
+
+          if (stage === "visible") set_shell_present(true);
+
+        }}
         variants={__shell_motion}
       >
       {dock_ready && <motion.div
@@ -292,7 +457,7 @@ export function __App() {
             inert={active_id !== "home"}
             key="home"
           >
-            <__Home />
+            <__Home active={(shell_open || shell_present) && active_id === "home"} store={settings_store} />
           </motion.div>
 
         )}
@@ -305,8 +470,26 @@ export function __App() {
             initial={{ opacity: 0 }}
             inert={active_id !== "features"}
             key="features"
+            style={{ visibility: active_id === "features" || features_present ? "visible" : "hidden" }}
+            onAnimationComplete={() => {
+
+              if (active_id !== "features") set_features_present(false);
+
+            }}
+            onAnimationStart={() => {
+
+              if (active_id === "features") set_features_present(true);
+
+            }}
           >
-            <__Features on_close={() => set_active_id("home")} store={settings_store} />
+            <Suspense fallback={null}>
+              <__Features
+                on_close={() => set_active_id("home")}
+                on_hotkey_change={update_hotkey}
+                preview_active={(shell_open || shell_present) && (active_id === "features" || features_present)}
+                store={settings_store}
+              />
+            </Suspense>
           </motion.div>
 
         )}
@@ -320,14 +503,17 @@ export function __App() {
               initial={{ opacity: 0 }}
               key="settings"
             >
-              <__Settings
-                hotkey_list_visible={hotkey_list_visible}
-                manage_store={false}
-                on_close={() => set_active_id("home")}
-                on_hotkey_list_change={set_hotkey_list_visible}
-                on_notify={show_notification_preview}
-                store={settings_store}
-              />
+              <Suspense fallback={null}>
+                <__Settings
+                  hotkey_list_visible={hotkey_list_visible}
+                  manage_store={false}
+                  on_close={() => set_active_id("home")}
+                  on_hotkey_change={update_hotkey}
+                  on_hotkey_list_change={set_hotkey_list_visible}
+                  on_notify={show_notification_preview}
+                  store={settings_store}
+                />
+              </Suspense>
             </motion.div>
 
           )}
@@ -340,7 +526,9 @@ export function __App() {
               initial={{ opacity: 0 }}
               key="explorer"
             >
-              <__Explorer on_close={() => set_active_id("home")} />
+              <Suspense fallback={null}>
+                <__Explorer on_close={() => set_active_id("home")} />
+              </Suspense>
             </motion.div>
 
           )}
@@ -358,13 +546,14 @@ export function __App() {
             active_id={active_id}
             loading_only={__loading_only}
             on_navigate={navigate}
+            on_prepare={prepare_page}
             on_ready={show_dock}
             on_waiting_change={set_waiting_for_roblox}
           />
         </motion.div>
       </motion.div>
       {!__loading_only && !waiting_for_roblox && <motion.div className="pointer-events-none absolute inset-0 z-[100]" custom={__reduced_motion} variants={__notification_motion}>
-        <__NotificationStack key={notification_batch} visible={notification_batch > 0} />
+        <__NotificationStack key={notification_batch} notification={notification_preview} visible={notification_batch > 0} />
       </motion.div>}
       {!__loading_only && !waiting_for_roblox && <motion.div
         className={`absolute inset-0 z-[200] ${request_modal_open ? "pointer-events-auto" : "pointer-events-none"}`}
@@ -405,7 +594,8 @@ export function __App() {
           >
             <__HotkeyList
               collapsed={hotkey_list_collapsed}
-              items={hotkey_items}
+              disabled={!__settings_snapshot.state || __settings_snapshot.save_state === "saving" || hotkey_conflict !== null}
+              items={__hotkey_items}
               on_change={update_hotkey}
               on_collapsed_change={set_hotkey_list_collapsed}
             />
@@ -413,6 +603,51 @@ export function __App() {
 
         )}
       </AnimatePresence>
+      {(hotkey_saving || hotkey_error) && <aside className="pointer-events-auto absolute top-6 right-6 z-[270] max-w-[320px] rounded-xl bg-settings-full p-3 text-[12px] shadow-xl">
+        {hotkey_saving && <p className="m-0 text-settings-text-secondary" role="status">Saving shortcut…</p>}
+        {hotkey_error && <p className="m-0 text-red-300" role="alert">{hotkey_error}</p>}
+      </aside>}
+      {hotkey_conflict && <div className="pointer-events-auto absolute inset-0 z-[260] flex items-center justify-center bg-black/35">
+        <div
+          aria-labelledby="hotkey-conflict-title"
+          aria-modal="true"
+          className="w-[360px] rounded-2xl bg-settings-full p-5 text-[13px] shadow-xl"
+          data-key-capture="true"
+          onKeyDown={(event) => {
+
+            if (event.key === "Escape") { event.stopPropagation(); set_hotkey_conflict(null); }
+            if (event.key === "Tab") {
+
+              const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button");
+              const first = buttons[0];
+              const last = buttons[buttons.length - 1];
+
+              if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+              if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+
+            }
+
+          }}
+          role="alertdialog"
+        >
+          <p className="m-0 font-semibold" id="hotkey-conflict-title">Shortcut already in use</p>
+          <p className="my-3 text-settings-text-secondary">{format_key_code(hotkey_conflict.keybind)} is assigned to {hotkey_conflict.conflicts.map((item) => item.label).join(", ")}. Reassigning will clear those shortcuts.</p>
+          <div className="flex justify-end gap-2">
+            <button autoFocus className="rounded-lg bg-settings-primary px-3 py-2" onClick={() => set_hotkey_conflict(null)} type="button">Cancel</button>
+            <button className="rounded-lg bg-settings-accent-500 px-3 py-2" onClick={confirm_hotkey} type="button">Reassign shortcut</button>
+          </div>
+        </div>
+      </div>}
+      {__cleanup && (__cleanup.status === "pending" || __cleanup.status === "failed" || __settings_snapshot.state?.panic_stopped) && <aside
+        aria-label="Runtime cleanup"
+        className="pointer-events-auto absolute right-6 bottom-6 z-[250] max-h-[35vh] w-[320px] overflow-y-auto rounded-2xl bg-settings-full p-4 text-[13px] shadow-xl"
+        role={__cleanup.status === "failed" ? "alert" : "status"}
+      >
+        <p className="m-0 font-semibold">{__settings_snapshot.state?.panic_stopped ? "Panic stop" : "Runtime cleanup"}</p>
+        <p className="my-2 text-settings-text-secondary">{__cleanup.status === "succeeded" ? "Cleanup finished. Select a profile to resume." : __cleanup.status === "failed" ? "Cleanup needs attention." : "Stopping active features…"}</p>
+        {__cleanup.pending.length > 0 && <p className="my-2 text-settings-text-secondary">Pending: {__cleanup.pending.join(", ")}</p>}
+        {__cleanup.errors.map((error, index) => <p className="my-2 text-red-300" key={index}>{error}</p>)}
+      </aside>}
     </main>
     </MotionConfig>
 

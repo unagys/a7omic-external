@@ -3,14 +3,14 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-static __SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static __sequence: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "destination directory is unavailable".to_string())?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let sequence = __SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let sequence = __sequence.fetch_add(1, Ordering::Relaxed);
     let name = path
         .file_name()
         .and_then(|name| name.to_str())

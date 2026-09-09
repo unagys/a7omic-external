@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::ops::Range;
 
 use bytemuck::{Pod, bytes_of, bytes_of_mut};
 use thiserror::Error;
@@ -16,12 +17,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::auth_services::{AuthService, CoreCapability};
-use crate::offsets::CLIENT_VERSION;
+use crate::offsets::__client_version;
 
-use super::TARGET_EXE;
+use super::__target_exe;
 use super::discovery::find_module;
 use super::identity::{TargetIdentityManifest, observe_process, process_identity_current};
-use super::selection::{select_authorized_target, target_foreground_window};
+use super::selection::{IdentityMode, select_authorized_target, target_foreground_window};
 
 pub(crate) fn is_target_foreground() -> bool {
     target_foreground_window().is_some()
@@ -72,6 +73,7 @@ pub trait ProcessMemory: ProcessIo + ProcessWrite {}
 impl<T> ProcessMemory for T where T: ProcessIo + ProcessWrite {}
 
 pub struct TargetProcess {
+    account: Option<super::__account::AccountTarget>,
     auth: AuthService,
     handle: HANDLE,
     write_handle: Option<HANDLE>,
@@ -82,6 +84,7 @@ pub struct TargetProcess {
     pub version: String,
     pub executable_path: String,
     identity_manifest: TargetIdentityManifest,
+    identity_mode: IdentityMode,
     process_start_time_100ns: u64,
 }
 
@@ -91,18 +94,8 @@ pub(crate) struct MemoryRegion {
     pub(crate) size: usize,
 }
 
-impl std::fmt::Debug for TargetProcess {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TargetProcess")
-            .field("pid", &self.pid)
-            .field("module_base", &self.module_base)
-            .field("module_size", &self.module_size)
-            .field("version", &self.version)
-            .field("executable_path", &self.executable_path)
-            .finish_non_exhaustive()
-    }
-}
+#[path = "memory/__debug.rs"]
+mod __debug;
 
 unsafe impl Send for TargetProcess {}
 unsafe impl Sync for TargetProcess {}
@@ -120,33 +113,41 @@ impl Drop for TargetProcess {
 
 impl ProcessIo for TargetProcess {
     fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
-        let mut transferred = 0;
-        if let Err(source) = unsafe {
-            ReadProcessMemory(
-                self.handle,
-                address as *const c_void,
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                Some(&mut transferred),
-            )
-        } {
-            return Err(ProcessError::MemoryApi {
-                operation: "read",
-                address,
-                source,
-            });
-        }
-
-        if transferred != buffer.len() {
-            return Err(ProcessError::PartialTransfer {
-                address,
-                actual: transferred,
-                expected: buffer.len(),
-            });
-        }
-
-        Ok(())
+        read_handle(self.handle, address, buffer)
     }
+}
+
+pub(super) fn read_handle(
+    handle: HANDLE,
+    address: usize,
+    buffer: &mut [u8],
+) -> Result<(), ProcessError> {
+    let mut transferred = 0;
+    if let Err(source) = unsafe {
+        ReadProcessMemory(
+            handle,
+            address as *const c_void,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            Some(&mut transferred),
+        )
+    } {
+        return Err(ProcessError::MemoryApi {
+            operation: "read",
+            address,
+            source,
+        });
+    }
+
+    if transferred != buffer.len() {
+        return Err(ProcessError::PartialTransfer {
+            address,
+            actual: transferred,
+            expected: buffer.len(),
+        });
+    }
+
+    Ok(())
 }
 
 impl ProcessWrite for TargetProcess {
@@ -169,10 +170,15 @@ impl ProcessWrite for TargetProcess {
 }
 
 impl TargetProcess {
+    pub(crate) fn auth(&self) -> AuthService {
+        self.auth.clone()
+    }
+
     pub(crate) fn try_clone_reader(&self) -> Result<Self, ProcessError> {
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, self.pid)? };
         Ok(Self {
+            account: self.account,
             auth: self.auth.clone(),
             handle,
             write_handle: None,
@@ -183,6 +189,7 @@ impl TargetProcess {
             version: self.version.clone(),
             executable_path: self.executable_path.clone(),
             identity_manifest: self.identity_manifest.clone(),
+            identity_mode: self.identity_mode,
             process_start_time_100ns: self.process_start_time_100ns,
         })
     }
@@ -255,20 +262,28 @@ impl TargetProcess {
             ));
         }
         let version = observed.build_id.clone();
-        if version != CLIENT_VERSION {
+        if version != __client_version {
             close_handle(handle);
             return Err(ProcessError::VersionMismatch {
                 actual: version,
-                expected: CLIENT_VERSION.to_string(),
+                expected: __client_version.to_string(),
             });
         }
-        let (module_base, module_size) = match find_module(pid, TARGET_EXE) {
+        let (module_base, module_size) = match find_module(pid, __target_exe) {
             Ok(module) => module,
             Err(error) => {
                 close_handle(handle);
                 return Err(error);
             }
         };
+        if selected.account.is_some_and(|account| {
+            !account.current(&super::__account::AccountReader(handle.0 as usize))
+        }) {
+            close_handle(handle);
+            return Err(ProcessError::Identity(
+                "target account changed during attachment".into(),
+            ));
+        }
         if !process_identity_current(
             handle,
             pid,
@@ -300,6 +315,7 @@ impl TargetProcess {
         }
 
         Ok(Self {
+            account: selected.account,
             auth,
             handle,
             write_handle,
@@ -310,6 +326,7 @@ impl TargetProcess {
             version,
             executable_path: observed.executable_path,
             identity_manifest: selected.manifest,
+            identity_mode: selected.mode,
             process_start_time_100ns: observed.start_time_100ns,
         })
     }
@@ -332,6 +349,88 @@ impl TargetProcess {
 
     pub(crate) fn identity_token(&self) -> u64 {
         self.process_start_time_100ns
+    }
+
+    pub(crate) fn check_private_data(
+        &self,
+        address: usize,
+        count: usize,
+        writable: bool,
+    ) -> Result<(), String> {
+        __pages::check(self.handle.0, address, count, writable)
+    }
+
+    pub(crate) fn write_private_data(
+        &self,
+        address: usize,
+        bytes: &[u8],
+        check: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.identity_current() {
+            return Err("target identity changed before private data write".into());
+        }
+        let handle = self
+            .write_handle
+            .ok_or_else(|| ProcessError::WriteUnavailable.to_string())?;
+        let permit = self
+            .auth
+            .authorize(CoreCapability::MemoryWrite)
+            .map_err(|_| ProcessError::Authorization.to_string())?;
+        permit
+            .run_if_valid(CoreCapability::MemoryWrite, || {
+                check()?;
+                __pages::write(handle.0, address, bytes)
+            })
+            .ok_or_else(|| ProcessError::Authorization.to_string())?
+    }
+
+    pub(crate) fn readable_regions(
+        &self,
+        range: Range<usize>,
+        private_only: bool,
+    ) -> Vec<MemoryRegion> {
+        let mut regions = Vec::new();
+        let mut address = range.start;
+        while address < range.end {
+            let mut info = MEMORY_BASIC_INFORMATION::default();
+            let written = unsafe {
+                VirtualQueryEx(
+                    self.handle,
+                    Some(address as *const c_void),
+                    &mut info,
+                    std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+                )
+            };
+            if written == 0 || info.RegionSize == 0 {
+                break;
+            }
+            let base = info.BaseAddress as usize;
+            let Some(end) = base.checked_add(info.RegionSize) else {
+                break;
+            };
+            let start = base.max(range.start);
+            let finish = end.min(range.end);
+            if start < finish
+                && info.State == MEM_COMMIT
+                && (!private_only || info.Type == MEM_PRIVATE)
+                && !info.Protect.contains(PAGE_GUARD)
+                && !info.Protect.contains(PAGE_NOACCESS)
+            {
+                regions.push(MemoryRegion {
+                    base: start,
+                    size: finish - start,
+                });
+            }
+            if end <= address {
+                break;
+            }
+            address = end;
+        }
+        regions
+    }
+
+    pub(crate) fn identity_sha256(&self) -> &str {
+        &self.identity_manifest.sha256
     }
 
     pub(crate) fn cleanup(&self) -> CleanupProcess<'_> {
@@ -382,11 +481,15 @@ impl TargetProcess {
             self.hwnd,
             &self.identity_manifest,
             self.process_start_time_100ns,
-        )
+        ) && self.account.is_none_or(|account| account.current(self))
     }
 }
 
+#[path = "memory/__pages.rs"]
+mod __pages;
 mod io;
+mod reader;
 pub(crate) use io::CleanupProcess;
 use io::close_handle;
 pub use io::{WindowBounds, read_value, write_value};
+pub(crate) use reader::ProcessStart;

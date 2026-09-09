@@ -6,7 +6,7 @@ use parking_lot::RwLock;
 type Callback<T> = Arc<dyn Fn(&T) + Send + Sync + 'static>;
 
 struct SignalInner<T> {
-    callbacks: RwLock<Vec<(u64, Callback<T>)>>,
+    callbacks: RwLock<Arc<[(u64, Callback<T>)]>>,
     next_id: AtomicU64,
     subscriber_count: AtomicUsize,
 }
@@ -14,7 +14,7 @@ struct SignalInner<T> {
 impl<T> Default for SignalInner<T> {
     fn default() -> Self {
         Self {
-            callbacks: RwLock::new(Vec::new()),
+            callbacks: RwLock::new(Arc::from([])),
             next_id: AtomicU64::new(1),
             subscriber_count: AtomicUsize::new(0),
         }
@@ -44,7 +44,11 @@ impl<T> Default for Signal<T> {
 impl<T: 'static> Signal<T> {
     pub(crate) fn connect(&self, callback: impl Fn(&T) + Send + Sync + 'static) -> Connection<T> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        self.inner.callbacks.write().push((id, Arc::new(callback)));
+        let mut callbacks = self.inner.callbacks.write();
+        let mut next = Vec::with_capacity(callbacks.len() + 1);
+        next.extend(callbacks.iter().cloned());
+        next.push((id, Arc::new(callback)));
+        *callbacks = next.into();
         self.inner.subscriber_count.fetch_add(1, Ordering::Release);
 
         Connection {
@@ -58,15 +62,9 @@ impl<T: 'static> Signal<T> {
             return;
         }
 
-        let callbacks = self
-            .inner
-            .callbacks
-            .read()
-            .iter()
-            .map(|(_, callback)| Arc::clone(callback))
-            .collect::<Vec<_>>();
+        let callbacks = Arc::clone(&self.inner.callbacks.read());
 
-        for callback in callbacks {
+        for (_, callback) in callbacks.iter() {
             callback(event);
         }
     }
@@ -89,9 +87,14 @@ impl<T> Drop for Connection<T> {
         };
 
         let mut callbacks = inner.callbacks.write();
-        let before = callbacks.len();
-        callbacks.retain(|(id, _)| *id != self.id);
-        if callbacks.len() != before {
+        if callbacks.iter().any(|(id, _)| *id == self.id) {
+            let next = callbacks
+                .iter()
+                .filter(|(id, _)| *id != self.id)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into();
+            *callbacks = next;
             inner.subscriber_count.fetch_sub(1, Ordering::Release);
         }
     }
@@ -144,17 +147,46 @@ mod tests {
         let nested_signal = signal.clone();
         let nested = Arc::new(Mutex::new(None));
         let nested_connection = Arc::clone(&nested);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let nested_calls = Arc::clone(&calls);
         let _outer = signal.connect(move |_| {
             let mut connection = nested_connection.lock();
             if connection.is_none() {
-                *connection = Some(nested_signal.connect(|_| {}));
+                let calls = Arc::clone(&nested_calls);
+                *connection = Some(nested_signal.connect(move |_| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                }));
             }
         });
 
         signal.emit(&());
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
         signal.emit(&());
 
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
         assert_eq!(signal.subscriber_count(), 2);
+    }
+
+    #[test]
+    fn emission_uses_one_registry_snapshot() {
+        let signal = Signal::default();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let second = Arc::new(Mutex::new(None));
+
+        let first_calls = Arc::clone(&calls);
+        let second_connection = Arc::clone(&second);
+        let _first = signal.connect(move |_| {
+            first_calls.lock().push(1);
+            drop(second_connection.lock().take());
+        });
+        let next_calls = Arc::clone(&calls);
+        *second.lock() = Some(signal.connect(move |_| next_calls.lock().push(2)));
+
+        signal.emit(&());
+        signal.emit(&());
+
+        assert_eq!(*calls.lock(), vec![1, 2, 1]);
+        assert_eq!(signal.subscriber_count(), 1);
     }
 
     #[test]

@@ -24,9 +24,11 @@ v2_ui_beta/src/                  only active React/TypeScript control panel
 src-tauri/src/                   native application
   app/                           Tauri commands and window ownership
   games/
-    universal/                   only active game profile
+    universal/                   shared combat, targeting, and rendering
+    violence_district/           Violence District mechanics and presentation
+    bladeball/                   Auto Parry and Ability ESP extensions
     registry.rs                  profile discovery and selection seam
-    runtime.rs                   shared profile runtime seam
+    game_runtime.services.rs     shared profile runtime seam
   runtime/session/               attach, sampling, overlay, and input runtime
   settings/                      persisted settings and apply paths
   services/                      cross-domain application services
@@ -46,7 +48,9 @@ archive/legacy_features/         retired feature implementations
 archive/external_cpp/            retired C++/ImGui parity reference
 ```
 
-The only active frontend is `v2_ui_beta`. Universal owns the active runtime, and Blade Ball Ability ESP is the only active game-specific extension; it renders through the same V2 player snapshot, projection, and full-refresh presentation path. UI V1 is preserved under `archive/ui_v1`; the retired Blade Ball and Violence District V1 implementations are preserved under `archive/game_profiles_v1`. Archived directories are excluded from development and release builds and cannot be imported by active modules. `games/game_runtime.rs` and `games/registry.rs` remain the stable seams used by the shared runtime.
+The active profiles are Universal and Violence District. Blade Ball Auto Parry and Ability ESP extend Universal; Ability ESP uses the same V2 player snapshot, projection, and presentation path. Start with the [Rust source map](docs/__rust_structure.md) to find a feature's owning module.
+
+The only active frontend is `v2_ui_beta`. UI V1 is preserved under `archive/ui_v1`; retired Blade Ball and Violence District V1 implementations are preserved under `archive/game_profiles_v1`. Archived directories are excluded from development and release builds and cannot be imported by active modules. `games/game_runtime.services.rs` and `games/registry.rs` remain the stable seams used by the shared runtime.
 ## Offsets
 
 The build uses the vendored [`bimoraa/a7omic` offset snapshot](https://github.com/bimoraa/a7omic/blob/main/__offsets.json) at `src-tauri/offsets/__offsets.json`. `build.rs` validates the required keys and generates only the Rust constants used by A7OMIC. The application performs no runtime network request.

@@ -8,66 +8,37 @@ pub(crate) fn toggle_menu(
     app: &AppHandle,
     state: &SharedState,
     allowed: bool,
-    key: &mut MenuKey,
+    settings: &AppSettings,
+    sample: HotkeySample,
 ) -> Option<bool> {
-    let (enabled, keybind, mode, notify) = state.read(|current| {
-        (
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_enabled,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_keybind,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_mode,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_notify,
-        )
-    });
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = false;
-    }
-    let down = enabled && keybind != 0 && key_down(keybind);
-    let pressed = down && !key.down;
-    key.down = down;
-    if !allowed || !enabled {
+    let keybinds = &settings.application.preferences.keybinds;
+    if !allowed
+        || state.input_captured()
+        || !keybinds.global_shortcuts
+        || !keybinds.menu_key_enabled
+    {
         return None;
     }
-    let open = match mode {
-        FeatureMode::Toggle if pressed => state.update(|current| {
+    let open = match keybinds.menu_key_mode {
+        FeatureMode::Toggle if sample.menu_pressed => state.update(|current| {
             current.menu_open = !current.menu_open;
             current.menu_open
         }),
         FeatureMode::Hold => {
             let changed = state.update(|current| {
-                let changed = current.menu_open != down;
-                current.menu_open = down;
+                let changed = current.menu_open != sample.menu_down;
+                current.menu_open = sample.menu_down;
                 changed
             });
             if !changed {
                 return None;
             }
-            down
+            sample.menu_down
         }
         FeatureMode::Toggle => return None,
     };
     emit(app, state);
-    if notify {
+    if keybinds.menu_key_notify {
         emit_feature_notice(
             app,
             state,
@@ -103,7 +74,7 @@ pub(crate) fn update_focus_gate(
         *focus_lost_at = None;
     } else if *armed {
         let lost_at = focus_lost_at.get_or_insert(now);
-        if now.duration_since(*lost_at) >= __FOCUS_GRACE {
+        if now.duration_since(*lost_at) >= __focus_grace {
             *armed = false;
             *focus_lost_at = None;
         }
@@ -162,7 +133,9 @@ pub(crate) fn sync_menu_visibility(
 
 pub(crate) fn restore_game_focus(target: HWND) {
     unsafe {
-        let _ = ShowWindow(target, SW_RESTORE);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
         let _ = SetForegroundWindow(target);
     }
 }
@@ -189,13 +162,14 @@ pub(crate) fn sync_overlay_visibility(
     window: &Window,
     state: &SharedState,
     requested_visible: bool,
+    renderer_ready: bool,
     visible: &mut bool,
 ) {
-    let should_show = requested_visible
-        && state.read(|current| {
-            let requested = current.settings.application.security.stream_proof;
-            capture_ready(requested, &current.streamproof.overlay)
-        });
+    let capture_ready = state.read(|current| {
+        let requested = current.settings.application.security.stream_proof;
+        capture_ready(requested, &current.streamproof.overlay)
+    });
+    let should_show = should_show_overlay_surface(requested_visible, capture_ready, renderer_ready);
     if should_show == *visible {
         return;
     }
@@ -207,6 +181,14 @@ pub(crate) fn sync_overlay_visibility(
     if result.is_ok() {
         *visible = should_show;
     }
+}
+
+fn should_show_overlay_surface(
+    requested_visible: bool,
+    capture_ready: bool,
+    renderer_ready: bool,
+) -> bool {
+    requested_visible && capture_ready && renderer_ready
 }
 
 pub(crate) fn capture_ready(requested: bool, status: &AffinityStatus) -> bool {
@@ -303,6 +285,24 @@ pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
     let _ = app.emit("app://state", state.snapshot());
 }
 
+pub(crate) fn emit_player_mods(app: &AppHandle, receipt: &PlayerModsStateDto) {
+    let state = app.state::<SharedState>();
+    let changed = state.update(|current| {
+        let mut comparable = receipt.clone();
+        comparable.updated_at_ms = current.player_mods_state.updated_at_ms;
+        let changed = current.player_mods_state != comparable;
+        if !changed {
+            return false;
+        }
+        current.player_mods_state.clone_from(receipt);
+        true
+    });
+    if changed {
+        emit(app, &state);
+    }
+    let _ = app.emit("app://player-mods-state", receipt);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +318,60 @@ mod tests {
 
         assert!(!focused);
         assert_eq!(polls, 0);
+
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 46;
+        let mut hotkeys = HotkeyState::default();
+        let mut keys = Vec::new();
+
+        let first = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            false
+        });
+        assert_eq!(keys, vec![46]);
+        assert!(!first.menu_pressed);
+        assert!(!first.panic_pressed);
+
+        let pressed = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            key == 46
+        });
+
+        assert_eq!(keys, vec![46, 46]);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn v2_owned_menu_still_samples_a_matching_panic_key() {
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 45;
+        let mut hotkeys = HotkeyState::default();
+        let mut polls = 0;
+
+        hotkeys.sample_with(&settings, false, |_| {
+            polls += 1;
+            false
+        });
+        let pressed = hotkeys.sample_with(&settings, false, |_| {
+            polls += 1;
+            true
+        });
+
+        assert_eq!(polls, 2);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn overlay_stays_hidden_until_a_matching_frame_was_presented() {
+        assert!(!should_show_overlay_surface(true, true, false));
+        assert!(!should_show_overlay_surface(true, false, true));
+        assert!(should_show_overlay_surface(true, true, true));
+        assert!(!should_show_overlay_surface(false, true, true));
     }
 }

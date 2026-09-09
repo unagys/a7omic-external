@@ -1,0 +1,2249 @@
+{
+  "format": 1,
+  "captured_at_utc": "2026-09-09T12:38:55.529502+00:00",
+  "source": "saved payloads are copied only from the current local Roblox cache",
+  "identity": {
+    "user_id": 9138945623,
+    "username": "biixiann",
+    "display_name": "bryann",
+    "place_id": 111471342435471,
+    "model_path": "Workspace/biixiann",
+    "roblox_pid": 70036
+  },
+  "snapshot": {
+    "captured_at_utc": "2026-09-09T12:09:11.158022+00:00",
+    "instances": 319,
+    "parts": 19,
+    "classes": {
+      "Accessory": 3,
+      "AccessoryDescription": 3,
+      "Animation": 27,
+      "AnimationConstraint": 15,
+      "Animator": 1,
+      "Attachment": 56,
+      "BallSocketConstraint": 14,
+      "BindableFunction": 1,
+      "BodyColors": 1,
+      "BodyPartDescription": 6,
+      "FaceControls": 1,
+      "Humanoid": 1,
+      "HumanoidDescription": 1,
+      "LocalScript": 1,
+      "MeshPart": 18,
+      "Model": 1,
+      "NoCollisionConstraint": 19,
+      "NumberValue": 18,
+      "Pants": 1,
+      "Part": 1,
+      "RigidConstraint": 3,
+      "Script": 1,
+      "Shirt": 1,
+      "Sound": 9,
+      "Status": 1,
+      "StringValue": 24,
+      "SurfaceAppearance": 1,
+      "Vector3Value": 75,
+      "WrapTarget": 15
+    }
+  },
+  "cache_scan": {
+    "database_rows": 64118,
+    "database_bytes": 3102357204,
+    "scanned_files": 20539,
+    "scanned_bytes": 3039720259,
+    "saved_files": 22
+  },
+  "saved_cache_files": [
+    {
+      "cache_key": "a7e62c2b88981458411c7f19a510492e",
+      "category": 10,
+      "database_size": 354269,
+      "hits": 21,
+      "atime_ms": 1788954261883,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 354269,
+      "payload_bytes": 354232,
+      "payload_sha256": "4a47128ce6453587afc7abafda0432f07060b5a107d0ca42c2f83f569f426cbd",
+      "raw_file": "cache_payloads/a7e62c2b88981458411c7f19a510492e/raw.rbxcache",
+      "payload_file": "cache_payloads/a7e62c2b88981458411c7f19a510492e/payload.rbxm"
+    },
+    {
+      "cache_key": "18138c30230914d847b3e6fc0a6b7254",
+      "category": 10,
+      "database_size": 17104,
+      "hits": 916,
+      "atime_ms": 1788954081547,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 17104,
+      "payload_bytes": 17067,
+      "payload_sha256": "4ba0706db829fd5902da7ae87603d9ce05258f999df4a31bdac35d0e564ef2d0",
+      "raw_file": "cache_payloads/18138c30230914d847b3e6fc0a6b7254/raw.rbxcache",
+      "payload_file": "cache_payloads/18138c30230914d847b3e6fc0a6b7254/payload.png"
+    },
+    {
+      "cache_key": "b1a012ce81a006438e225ccf68805126",
+      "category": 10,
+      "database_size": 174242,
+      "hits": 63,
+      "atime_ms": 1788954081545,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 174242,
+      "payload_bytes": 174205,
+      "payload_sha256": "ca58137d76420330cd81445225daa9b235daf54fa77e93c9efc8ea2ffe97439b",
+      "raw_file": "cache_payloads/b1a012ce81a006438e225ccf68805126/raw.rbxcache",
+      "payload_file": "cache_payloads/b1a012ce81a006438e225ccf68805126/payload.mesh"
+    },
+    {
+      "cache_key": "662f9b67e0bfbeca2dd690b0dea45b4c",
+      "category": 10,
+      "database_size": 397654,
+      "hits": 62,
+      "atime_ms": 1788954081544,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 397654,
+      "payload_bytes": 397617,
+      "payload_sha256": "b8a6848c87e347f1237d42b95cf4abdf83bb5ae57bb267b6a0f9774a5ed9e2fa",
+      "raw_file": "cache_payloads/662f9b67e0bfbeca2dd690b0dea45b4c/raw.rbxcache",
+      "payload_file": "cache_payloads/662f9b67e0bfbeca2dd690b0dea45b4c/payload.mesh"
+    },
+    {
+      "cache_key": "79caa76653e0bfe1fd5ff4c076525d5c",
+      "category": 10,
+      "database_size": 173587,
+      "hits": 599,
+      "atime_ms": 1788954081547,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 173587,
+      "payload_bytes": 173550,
+      "payload_sha256": "d04d75dfa3025079c45d75bfb4327b96df220b5eecd1ab6139bfe325912468e0",
+      "raw_file": "cache_payloads/79caa76653e0bfe1fd5ff4c076525d5c/raw.rbxcache",
+      "payload_file": "cache_payloads/79caa76653e0bfe1fd5ff4c076525d5c/payload.png"
+    },
+    {
+      "cache_key": "2e7f3b8cb809bdd86f28b040b3497772",
+      "category": 10,
+      "database_size": 76640,
+      "hits": 592,
+      "atime_ms": 1788954081547,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 76640,
+      "payload_bytes": 76603,
+      "payload_sha256": "41dd8fe66a59d309796de7c81a82e0d7213f9fbba19f3d8ede8a638fee0ed4ea",
+      "raw_file": "cache_payloads/2e7f3b8cb809bdd86f28b040b3497772/raw.rbxcache",
+      "payload_file": "cache_payloads/2e7f3b8cb809bdd86f28b040b3497772/payload.png"
+    },
+    {
+      "cache_key": "3065d4f91f7264f32ded89cc6e00b0c8",
+      "category": 10,
+      "database_size": 58669,
+      "hits": 47,
+      "atime_ms": 1788954081545,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 58669,
+      "payload_bytes": 58632,
+      "payload_sha256": "37c3db9a6424150b9438111a86bf9a8a5001968a044e42b7ff984b9d788d1ab9",
+      "raw_file": "cache_payloads/3065d4f91f7264f32ded89cc6e00b0c8/raw.rbxcache",
+      "payload_file": "cache_payloads/3065d4f91f7264f32ded89cc6e00b0c8/payload.mesh"
+    },
+    {
+      "cache_key": "62da40662c62161e79d1f023d2cd0d4f",
+      "category": 10,
+      "database_size": 41004,
+      "hits": 0,
+      "atime_ms": 1788954252662,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 41004,
+      "payload_bytes": 40967,
+      "payload_sha256": "ed2385fe738ed0b5a0279861db102e51e3623ccb0529af364a83cb8e135bcd7c",
+      "raw_file": "cache_payloads/62da40662c62161e79d1f023d2cd0d4f/raw.rbxcache",
+      "payload_file": "cache_payloads/62da40662c62161e79d1f023d2cd0d4f/payload.rbxm"
+    },
+    {
+      "cache_key": "6920401ea6c0a1ce0b807fdb2bc2ac62",
+      "category": 10,
+      "database_size": 75505,
+      "hits": 0,
+      "atime_ms": 1788954252671,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 75505,
+      "payload_bytes": 75468,
+      "payload_sha256": "f993d29679a967f3ad59deea6920c2b646f07f511ca5ef2664e2b2010b918292",
+      "raw_file": "cache_payloads/6920401ea6c0a1ce0b807fdb2bc2ac62/raw.rbxcache",
+      "payload_file": "cache_payloads/6920401ea6c0a1ce0b807fdb2bc2ac62/payload.rbxm"
+    },
+    {
+      "cache_key": "a90e9390cdb82a102d170268e5597a54",
+      "category": 10,
+      "database_size": 32507,
+      "hits": 0,
+      "atime_ms": 1788954252697,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 32507,
+      "payload_bytes": 32470,
+      "payload_sha256": "941e82748cc061981dd7efcfe4dfeda069f5b299ba75ecf2900184648f58530c",
+      "raw_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/raw.rbxcache",
+      "payload_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/payload.rbxm"
+    },
+    {
+      "cache_key": "6ad0115ca4e55dceffe2e9336636bc19",
+      "category": 10,
+      "database_size": 20144,
+      "hits": 0,
+      "atime_ms": 1788954252708,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 20144,
+      "payload_bytes": 20107,
+      "payload_sha256": "a893b4e3bb9b1605feed7e0543ba6c7eacd95d5b7f422e0f357aa4513c26fb9b",
+      "raw_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/raw.rbxcache",
+      "payload_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/payload.rbxm"
+    },
+    {
+      "cache_key": "f167ce6a400b795d4bec54d8af156515",
+      "category": 10,
+      "database_size": 57830,
+      "hits": 0,
+      "atime_ms": 1788954252767,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 57830,
+      "payload_bytes": 57793,
+      "payload_sha256": "8104c0c5f49908b05acf36ed6a385ad54bf8986ff70787bc61649f9e7f03d731",
+      "raw_file": "cache_payloads/f167ce6a400b795d4bec54d8af156515/raw.rbxcache",
+      "payload_file": "cache_payloads/f167ce6a400b795d4bec54d8af156515/payload.rbxm"
+    },
+    {
+      "cache_key": "b7d0934ba4742af7b50faae1f2e43a41",
+      "category": 10,
+      "database_size": 50825,
+      "hits": 0,
+      "atime_ms": 1788954252800,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 50825,
+      "payload_bytes": 50788,
+      "payload_sha256": "05595bd295e4a8484c683a8c0ddf4f5733d0c7aee6e7d901d0bd9f52115cd036",
+      "raw_file": "cache_payloads/b7d0934ba4742af7b50faae1f2e43a41/raw.rbxcache",
+      "payload_file": "cache_payloads/b7d0934ba4742af7b50faae1f2e43a41/payload.rbxm"
+    },
+    {
+      "cache_key": "c2d110126f94ecead1d172885e427d0a",
+      "category": 10,
+      "database_size": 618289,
+      "hits": 0,
+      "atime_ms": 1788954252980,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 618289,
+      "payload_bytes": 618252,
+      "payload_sha256": "0d799a9f7b9ee83ee7b2a5cf4da8587678e78b1dae7d3c03d532e48b9e194adf",
+      "raw_file": "cache_payloads/c2d110126f94ecead1d172885e427d0a/raw.rbxcache",
+      "payload_file": "cache_payloads/c2d110126f94ecead1d172885e427d0a/payload.rbxm"
+    },
+    {
+      "cache_key": "27d15c439a553129768c5b294edd36c5",
+      "category": 10,
+      "database_size": 54865,
+      "hits": 0,
+      "atime_ms": 1788954253006,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 54865,
+      "payload_bytes": 54828,
+      "payload_sha256": "2c0e5b1dae664b09bf03fae2e45fe82a48096769727d1ae3a875acf5a7b311da",
+      "raw_file": "cache_payloads/27d15c439a553129768c5b294edd36c5/raw.rbxcache",
+      "payload_file": "cache_payloads/27d15c439a553129768c5b294edd36c5/payload.rbxm"
+    },
+    {
+      "cache_key": "47a6a89e49946fbfd8d2e1d607ff13bf",
+      "category": 10,
+      "database_size": 32661,
+      "hits": 0,
+      "atime_ms": 1788954253012,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 32661,
+      "payload_bytes": 32624,
+      "payload_sha256": "9a2d08a2ad36374658f42597725a69f6720ba5489137c63484a193317d3ce49b",
+      "raw_file": "cache_payloads/47a6a89e49946fbfd8d2e1d607ff13bf/raw.rbxcache",
+      "payload_file": "cache_payloads/47a6a89e49946fbfd8d2e1d607ff13bf/payload.rbxm"
+    },
+    {
+      "cache_key": "0d7838ae9a44e66c2ddbdc85117b2a51",
+      "category": 10,
+      "database_size": 34547,
+      "hits": 0,
+      "atime_ms": 1788954253025,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 34547,
+      "payload_bytes": 34510,
+      "payload_sha256": "ac416989853e06a35d8c66b4a6d3cdd13d5d1c6cd4df9b88136da21068468c41",
+      "raw_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/raw.rbxcache",
+      "payload_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/payload.rbxm"
+    },
+    {
+      "cache_key": "3ad317a50a4527cd11f523927406b9cf",
+      "category": 10,
+      "database_size": 37576,
+      "hits": 0,
+      "atime_ms": 1788954253077,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 37576,
+      "payload_bytes": 37539,
+      "payload_sha256": "899a7943968e7febb1eea26f03babac404849b093c3115254e5f3a87680e1cab",
+      "raw_file": "cache_payloads/3ad317a50a4527cd11f523927406b9cf/raw.rbxcache",
+      "payload_file": "cache_payloads/3ad317a50a4527cd11f523927406b9cf/payload.rbxm"
+    },
+    {
+      "cache_key": "8410d7f6387a39d7528cfd937178557f",
+      "category": 10,
+      "database_size": 48919,
+      "hits": 0,
+      "atime_ms": 1788954253132,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 48919,
+      "payload_bytes": 48882,
+      "payload_sha256": "ef93d8084115565060333ec2553ccf25a9f81a0fc1b74bcdbf5be564de49e980",
+      "raw_file": "cache_payloads/8410d7f6387a39d7528cfd937178557f/raw.rbxcache",
+      "payload_file": "cache_payloads/8410d7f6387a39d7528cfd937178557f/payload.rbxm"
+    },
+    {
+      "cache_key": "6d7f61fe40f6e30f57e943f9d0abc8bc",
+      "category": 10,
+      "database_size": 200896,
+      "hits": 0,
+      "atime_ms": 1788954253179,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 200896,
+      "payload_bytes": 200859,
+      "payload_sha256": "767bf8af63c845a7fd8e70b09f97213139cfe3b78e8ac99433bdcacca9ad133c",
+      "raw_file": "cache_payloads/6d7f61fe40f6e30f57e943f9d0abc8bc/raw.rbxcache",
+      "payload_file": "cache_payloads/6d7f61fe40f6e30f57e943f9d0abc8bc/payload.rbxm"
+    },
+    {
+      "cache_key": "c47e76140f4263b072cb19334a39b05c",
+      "category": 10,
+      "database_size": 43372,
+      "hits": 0,
+      "atime_ms": 1788954253199,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 43372,
+      "payload_bytes": 43335,
+      "payload_sha256": "da51938658cf6ccc75d0d523f9678e8e9b641e540823a00643e13101467fc021",
+      "raw_file": "cache_payloads/c47e76140f4263b072cb19334a39b05c/raw.rbxcache",
+      "payload_file": "cache_payloads/c47e76140f4263b072cb19334a39b05c/payload.rbxm"
+    },
+    {
+      "cache_key": "cef05f96d289da62fdc3e952452c82ba",
+      "category": 10,
+      "database_size": 166825,
+      "hits": 0,
+      "atime_ms": 1788954253229,
+      "payload_offset": 37,
+      "compressed_zstd": false,
+      "raw_bytes": 166825,
+      "payload_bytes": 166788,
+      "payload_sha256": "4732a324c26825b4c02f7bcf83ff9021b2b3cade56dba24c19cfe91e8cbde3e5",
+      "raw_file": "cache_payloads/cef05f96d289da62fdc3e952452c82ba/raw.rbxcache",
+      "payload_file": "cache_payloads/cef05f96d289da62fdc3e952452c82ba/payload.rbxm"
+    }
+  ],
+  "references": [
+    {
+      "asset_id": "3",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Climbing",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_footsteps_plastic.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Died",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/uuhhh.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/GettingUp",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_get_up.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Swimming",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_swim.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Jumping",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_jump.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Landing",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_jump_land.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Splash",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/impact_water.mp3"
+        },
+        {
+          "source": "live_model",
+          "path": "biixiann/HumanoidRootPart/Running",
+          "class": "Sound",
+          "property": "sound_id",
+          "value": "rbxasset://sounds/action_footsteps_plastic.mp3"
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 404: Not Found"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507765000",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/jump/JumpAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507765000"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 54828,
+        "sha256": "2c0e5b1dae664b09bf03fae2e45fe82a48096769727d1ae3a875acf5a7b311da",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "27d15c439a553129768c5b294edd36c5",
+          "payload_file": "cache_payloads/27d15c439a553129768c5b294edd36c5/payload.rbxm",
+          "raw_file": "cache_payloads/27d15c439a553129768c5b294edd36c5/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507765644",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/climb/ClimbAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507765644"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 75468,
+        "sha256": "f993d29679a967f3ad59deea6920c2b646f07f511ca5ef2664e2b2010b918292",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "6920401ea6c0a1ce0b807fdb2bc2ac62",
+          "payload_file": "cache_payloads/6920401ea6c0a1ce0b807fdb2bc2ac62/payload.rbxm",
+          "raw_file": "cache_payloads/6920401ea6c0a1ce0b807fdb2bc2ac62/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507766388",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/idle/Animation1",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507766388"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 354232,
+        "sha256": "4a47128ce6453587afc7abafda0432f07060b5a107d0ca42c2f83f569f426cbd",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "a7e62c2b88981458411c7f19a510492e",
+          "payload_file": "cache_payloads/a7e62c2b88981458411c7f19a510492e/payload.rbxm",
+          "raw_file": "cache_payloads/a7e62c2b88981458411c7f19a510492e/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507766666",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/idle/Animation2",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507766666"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 618252,
+        "sha256": "0d799a9f7b9ee83ee7b2a5cf4da8587678e78b1dae7d3c03d532e48b9e194adf",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "c2d110126f94ecead1d172885e427d0a",
+          "payload_file": "cache_payloads/c2d110126f94ecead1d172885e427d0a/payload.rbxm",
+          "raw_file": "cache_payloads/c2d110126f94ecead1d172885e427d0a/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507767968",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/fall/FallAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507767968"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 57793,
+        "sha256": "8104c0c5f49908b05acf36ed6a385ad54bf8986ff70787bc61649f9e7f03d731",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "f167ce6a400b795d4bec54d8af156515",
+          "payload_file": "cache_payloads/f167ce6a400b795d4bec54d8af156515/payload.rbxm",
+          "raw_file": "cache_payloads/f167ce6a400b795d4bec54d8af156515/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507768375",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/toolnone/ToolNoneAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507768375"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 3331,
+        "sha256": "b308d0dba543e48185b72fb73590ddaf03f280b259439b740c34bf401f4489ae",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507770239",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/wave/WaveAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507770239"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 32624,
+        "sha256": "9a2d08a2ad36374658f42597725a69f6720ba5489137c63484a193317d3ce49b",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "47a6a89e49946fbfd8d2e1d607ff13bf",
+          "payload_file": "cache_payloads/47a6a89e49946fbfd8d2e1d607ff13bf/payload.rbxm",
+          "raw_file": "cache_payloads/47a6a89e49946fbfd8d2e1d607ff13bf/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507770453",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/point/PointAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507770453"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 37539,
+        "sha256": "899a7943968e7febb1eea26f03babac404849b093c3115254e5f3a87680e1cab",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "3ad317a50a4527cd11f523927406b9cf",
+          "payload_file": "cache_payloads/3ad317a50a4527cd11f523927406b9cf/payload.rbxm",
+          "raw_file": "cache_payloads/3ad317a50a4527cd11f523927406b9cf/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507770677",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/cheer/CheerAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507770677"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 40967,
+        "sha256": "ed2385fe738ed0b5a0279861db102e51e3623ccb0529af364a83cb8e135bcd7c",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "62da40662c62161e79d1f023d2cd0d4f",
+          "payload_file": "cache_payloads/62da40662c62161e79d1f023d2cd0d4f/payload.rbxm",
+          "raw_file": "cache_payloads/62da40662c62161e79d1f023d2cd0d4f/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507770818",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/laugh/LaughAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507770818"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 50788,
+        "sha256": "05595bd295e4a8484c683a8c0ddf4f5733d0c7aee6e7d901d0bd9f52115cd036",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "b7d0934ba4742af7b50faae1f2e43a41",
+          "payload_file": "cache_payloads/b7d0934ba4742af7b50faae1f2e43a41/payload.rbxm",
+          "raw_file": "cache_payloads/b7d0934ba4742af7b50faae1f2e43a41/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507771019",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance/Animation1",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507771019"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 20107,
+        "sha256": "a893b4e3bb9b1605feed7e0543ba6c7eacd95d5b7f422e0f357aa4513c26fb9b",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "6ad0115ca4e55dceffe2e9336636bc19",
+          "payload_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/payload.rbxm",
+          "raw_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507771955",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance/Animation2",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507771955"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 20107,
+        "sha256": "a893b4e3bb9b1605feed7e0543ba6c7eacd95d5b7f422e0f357aa4513c26fb9b",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "6ad0115ca4e55dceffe2e9336636bc19",
+          "payload_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/payload.rbxm",
+          "raw_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507772104",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance/Animation3",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507772104"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 20107,
+        "sha256": "a893b4e3bb9b1605feed7e0543ba6c7eacd95d5b7f422e0f357aa4513c26fb9b",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "6ad0115ca4e55dceffe2e9336636bc19",
+          "payload_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/payload.rbxm",
+          "raw_file": "cache_payloads/6ad0115ca4e55dceffe2e9336636bc19/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507776043",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance2/Animation1",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507776043"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 34510,
+        "sha256": "ac416989853e06a35d8c66b4a6d3cdd13d5d1c6cd4df9b88136da21068468c41",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "0d7838ae9a44e66c2ddbdc85117b2a51",
+          "payload_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/payload.rbxm",
+          "raw_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507776720",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance2/Animation2",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507776720"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 34510,
+        "sha256": "ac416989853e06a35d8c66b4a6d3cdd13d5d1c6cd4df9b88136da21068468c41",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "0d7838ae9a44e66c2ddbdc85117b2a51",
+          "payload_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/payload.rbxm",
+          "raw_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507776879",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance2/Animation3",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507776879"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 34510,
+        "sha256": "ac416989853e06a35d8c66b4a6d3cdd13d5d1c6cd4df9b88136da21068468c41",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "0d7838ae9a44e66c2ddbdc85117b2a51",
+          "payload_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/payload.rbxm",
+          "raw_file": "cache_payloads/0d7838ae9a44e66c2ddbdc85117b2a51/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507777268",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance3/Animation1",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507777268"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 32470,
+        "sha256": "941e82748cc061981dd7efcfe4dfeda069f5b299ba75ecf2900184648f58530c",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "a90e9390cdb82a102d170268e5597a54",
+          "payload_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/payload.rbxm",
+          "raw_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507777451",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance3/Animation2",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507777451"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 32470,
+        "sha256": "941e82748cc061981dd7efcfe4dfeda069f5b299ba75ecf2900184648f58530c",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "a90e9390cdb82a102d170268e5597a54",
+          "payload_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/payload.rbxm",
+          "raw_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "507777623",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/dance3/Animation3",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=507777623"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 32470,
+        "sha256": "941e82748cc061981dd7efcfe4dfeda069f5b299ba75ecf2900184648f58530c",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "a90e9390cdb82a102d170268e5597a54",
+          "payload_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/payload.rbxm",
+          "raw_file": "cache_payloads/a90e9390cdb82a102d170268e5597a54/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "522635514",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/toolslash/ToolSlashAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=522635514"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 3385,
+        "sha256": "63329b32e2fcefeeec76ee552d1ee918392be02b286d429a39ba1572d0426cc7",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "522638767",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/toollunge/ToolLungeAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=522638767"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 3596,
+        "sha256": "23bd62fada1084455a42bf0bc8eebf119f5bcff741857991895c198ad2bb6fe2",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "913376220",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/run/RunAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=913376220"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 48882,
+        "sha256": "ef93d8084115565060333ec2553ccf25a9f81a0fc1b74bcdbf5be564de49e980",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "8410d7f6387a39d7528cfd937178557f",
+          "payload_file": "cache_payloads/8410d7f6387a39d7528cfd937178557f/payload.rbxm",
+          "raw_file": "cache_payloads/8410d7f6387a39d7528cfd937178557f/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "913384386",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/swim/Swim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=913384386"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 166788,
+        "sha256": "4732a324c26825b4c02f7bcf83ff9021b2b3cade56dba24c19cfe91e8cbde3e5",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "cef05f96d289da62fdc3e952452c82ba",
+          "payload_file": "cache_payloads/cef05f96d289da62fdc3e952452c82ba/payload.rbxm",
+          "raw_file": "cache_payloads/cef05f96d289da62fdc3e952452c82ba/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "913389285",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/swimidle/SwimIdle",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=913389285"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 200859,
+        "sha256": "767bf8af63c845a7fd8e70b09f97213139cfe3b78e8ac99433bdcacca9ad133c",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "6d7f61fe40f6e30f57e943f9d0abc8bc",
+          "payload_file": "cache_payloads/6d7f61fe40f6e30f57e943f9d0abc8bc/payload.rbxm",
+          "raw_file": "cache_payloads/6d7f61fe40f6e30f57e943f9d0abc8bc/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "913402848",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/walk/WalkAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=913402848"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 43335,
+        "sha256": "da51938658cf6ccc75d0d523f9678e8e9b641e540823a00643e13101467fc021",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "c47e76140f4263b072cb19334a39b05c",
+          "payload_file": "cache_payloads/c47e76140f4263b072cb19334a39b05c/payload.rbxm",
+          "raw_file": "cache_payloads/c47e76140f4263b072cb19334a39b05c/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "2506281703",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/sit/SitAnim",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "http://www.roblox.com/asset/?id=2506281703"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 5753,
+        "sha256": "900a06e2269fd361a848f5fa86d968ae6fcd0b661e9ad52284f083cc9de99fa6",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "3360686498",
+      "sources": [
+        {
+          "source": "avatar_api_emote",
+          "name": "Stadium",
+          "position": 2
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 852,
+        "sha256": "24592dcb1532896485b0a5d5496a164f51066f8878dbba1ada2a393e46d23a16",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "3576686446",
+      "sources": [
+        {
+          "source": "avatar_api_emote",
+          "name": "Hello",
+          "position": 1
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 856,
+        "sha256": "6b7b6435eb338f48c0b67b2c4d07fe69ac5762a2f8aa3568c31b1f23c7613abc",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "3576823880",
+      "sources": [
+        {
+          "source": "avatar_api_emote",
+          "name": "Point2",
+          "position": 3
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 852,
+        "sha256": "7df36fe738d1330f9629be288f6daa50cc12825f4d86a5db0ca15a48459bf310",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "3576968026",
+      "sources": [
+        {
+          "source": "avatar_api_emote",
+          "name": "Shrug",
+          "position": 4
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 850,
+        "sha256": "8b7feff18820b73e3613ddd4679babded5aa26579ea2b07f8bab6a323d92f664",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "7430070991",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftHand",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftHand",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 9089,
+        "sha256": "2ae22ae71882975864293509e552821eec379bf6757d699259cba48158c2f1d7",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+          "vertices_file": "geometry/7430070991_lefthand.vertices.bin",
+          "faces_file": "geometry/7430070991_lefthand.faces.bin",
+          "resident_obj": "geometry/7430070991_lefthand.resident.obj",
+          "vertices_sha256": "cf01863deeeadaa29982f4898d1e9009484b57a23d1db8c478584025841ff949",
+          "faces_sha256": "4254f6a42f310cab55bb26b09eec367aa6b6899c0c4cf48b7fcf27ab1bff76c8",
+          "vertices": 193,
+          "faces": 164
+        }
+      ]
+    },
+    {
+      "asset_id": "7430070997",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightHand",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightHand",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 9089,
+        "sha256": "b47b17b00cea548b9fd1d427fded07d173ff37dfc197aa89abef6a5535205aa9",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+          "vertices_file": "geometry/7430070997_righthand.vertices.bin",
+          "faces_file": "geometry/7430070997_righthand.faces.bin",
+          "resident_obj": "geometry/7430070997_righthand.resident.obj",
+          "vertices_sha256": "6458a380d1868446bd87aee3ed12d2234685fde1046b7edc61708ab7962334d8",
+          "faces_sha256": "d26bb1fce7ae67228abf9d2b71b69122aeb5743f9bcd53caf026d46ec8bc0042",
+          "vertices": 193,
+          "faces": 164
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071005",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftLowerArm",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftLowerArm",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 19457,
+        "sha256": "8565f9a72b9524301d024829a47d1bd03aea85cf7537ad75feb3b67c449519b3",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+          "vertices_file": "geometry/7430071005_leftlowerarm.vertices.bin",
+          "faces_file": "geometry/7430071005_leftlowerarm.faces.bin",
+          "resident_obj": "geometry/7430071005_leftlowerarm.resident.obj",
+          "vertices_sha256": "abc833023019f30a94c84b0ed2e3b3c3256ce60973bc96d6772bfe9b2d1f1bce",
+          "faces_sha256": "cd4ad9dcb0360732ce5982f315b28694c8900378cea2358723427113934833fc",
+          "vertices": 394,
+          "faces": 470
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071013",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightLowerArm",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightLowerArm",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 19577,
+        "sha256": "8e0eb184efa76c731cb1c0e7871e8a335ad45341189558f801c8cfb08f0af4a2",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+          "vertices_file": "geometry/7430071013_rightlowerarm.vertices.bin",
+          "faces_file": "geometry/7430071013_rightlowerarm.faces.bin",
+          "resident_obj": "geometry/7430071013_rightlowerarm.resident.obj",
+          "vertices_sha256": "e637963cf9ec44bb0327b09997e8461e3c728092c7b50e9b5fa43b1b1ce938f3",
+          "faces_sha256": "3c60f098bb30dfd43d1350742383bf28afcda88de6b76406392d672f1b22519f",
+          "vertices": 397,
+          "faces": 470
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071038",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/UpperTorso",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/UpperTorso",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 16057,
+        "sha256": "cda655cf08f5eb565cdae92b0b02b5d60ce1ac2ca3e12fd80213f7a5594a82e5",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+          "vertices_file": "geometry/7430071038_uppertorso.vertices.bin",
+          "faces_file": "geometry/7430071038_uppertorso.faces.bin",
+          "resident_obj": "geometry/7430071038_uppertorso.resident.obj",
+          "vertices_sha256": "c621666574af14e09b36955cabba6e7ae11261633459efec9e18624e0cafb74d",
+          "faces_sha256": "5c49486affa7b6e5476819fd95c50f7ba94f2933e536fbe31de7f04ce721e994",
+          "vertices": 312,
+          "faces": 500
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071039",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftFoot",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftFoot",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 8329,
+        "sha256": "3075fdcdc9d80d4893490da8bdbcf2aa8789fc53d0bf0e881a21723a2c32b8a6",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+          "vertices_file": "geometry/7430071039_leftfoot.vertices.bin",
+          "faces_file": "geometry/7430071039_leftfoot.faces.bin",
+          "resident_obj": "geometry/7430071039_leftfoot.resident.obj",
+          "vertices_sha256": "83886c48a68afb762f4f00112ddfd87914f3cc97ab55ad44c48f9dbdf72513f2",
+          "faces_sha256": "cb29bbf80035aead4e1172de2c54a211b0a30b0383873abb04802f3932a7f5fc",
+          "vertices": 174,
+          "faces": 164
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071041",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightUpperArm",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightUpperArm",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 19017,
+        "sha256": "d184afda7d4ad37684367c2ac5c4b6626ddbb329c083984cad4fcf7a24153be0",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+          "vertices_file": "geometry/7430071041_rightupperarm.vertices.bin",
+          "faces_file": "geometry/7430071041_rightupperarm.faces.bin",
+          "resident_obj": "geometry/7430071041_rightupperarm.resident.obj",
+          "vertices_sha256": "e8a7da90cc7cdfeedcc27acc303040b2808d79cc12c959a9f53e02162cf70c86",
+          "faces_sha256": "3374d11a5c90656a40f0a68d24bc8ba31c55323189c88b6b9a752d650b8054d1",
+          "vertices": 383,
+          "faces": 490
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071044",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftUpperArm",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftUpperArm",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 18777,
+        "sha256": "07d94ac1994abfbf2563a5317451e21632226846712065dc7f04c4bef23b924f",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+          "vertices_file": "geometry/7430071044_leftupperarm.vertices.bin",
+          "faces_file": "geometry/7430071044_leftupperarm.faces.bin",
+          "resident_obj": "geometry/7430071044_leftupperarm.resident.obj",
+          "vertices_sha256": "2f91ce3d5a43d8a096a6b72f8f1d3829f5aa85cc3cd85ef5afffca721c135288",
+          "faces_sha256": "f97a0665a75df779c0322db3db3212a604e261cb12b2aa97c5ff8dae1b667a3c",
+          "vertices": 377,
+          "faces": 488
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071049",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftLowerLeg",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftLowerLeg",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 24049,
+        "sha256": "e9cb2fceaeef739fb0c1d2b5535679b9381eb8067c8ca977815e16203b5537e4",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+          "vertices_file": "geometry/7430071049_leftlowerleg.vertices.bin",
+          "faces_file": "geometry/7430071049_leftlowerleg.faces.bin",
+          "resident_obj": "geometry/7430071049_leftlowerleg.resident.obj",
+          "vertices_sha256": "3f167d004b3b54f5be46bbdc880219467e75afc1c0f0b5f19c1c898d8a282b8c",
+          "faces_sha256": "c14b5b9a2d01ca4d9f8fe040482bfadf9f58274651190049eae2fe3b4c877fd2",
+          "vertices": 501,
+          "faces": 542
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071065",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LeftUpperLeg",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LeftUpperLeg",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 18993,
+        "sha256": "373c60dc8c5f935e729b9a8eb1427be584ae49a4199280b421c1c34258944aa6",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+          "vertices_file": "geometry/7430071065_leftupperleg.vertices.bin",
+          "faces_file": "geometry/7430071065_leftupperleg.faces.bin",
+          "resident_obj": "geometry/7430071065_leftupperleg.resident.obj",
+          "vertices_sha256": "415ea8c3b2103e24dfbebc0b97b2e2ec96532c7e4690ccd59bc451d7cfc06cbf",
+          "faces_sha256": "9ef7c2e966db921177b010ed3d2ac66df5124aa1ce056501012c43b1fa6ed588",
+          "vertices": 371,
+          "faces": 614
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071082",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightFoot",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightFoot",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 8129,
+        "sha256": "7eb1aed64cd2bcefd87dd8dddd80b67de7795179d6afa645c37739cf3ae7ea40",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+          "vertices_file": "geometry/7430071082_rightfoot.vertices.bin",
+          "faces_file": "geometry/7430071082_rightfoot.faces.bin",
+          "resident_obj": "geometry/7430071082_rightfoot.resident.obj",
+          "vertices_sha256": "777666ac95d6aa79a42cde4aec3a259e88735b908d123c1fbc9508ca44655354",
+          "faces_sha256": "dec9041551ace29f673d1186ea0d456f5044762cfd4fc9a8225013bcdc8883b2",
+          "vertices": 169,
+          "faces": 164
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071105",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightLowerLeg",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightLowerLeg",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 24129,
+        "sha256": "13f6b4acbcfb697cf78f21f3436125bbb5c8bc2db22440ef587733b91914b374",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+          "vertices_file": "geometry/7430071105_rightlowerleg.vertices.bin",
+          "faces_file": "geometry/7430071105_rightlowerleg.faces.bin",
+          "resident_obj": "geometry/7430071105_rightlowerleg.resident.obj",
+          "vertices_sha256": "5014e791819790c4286fed22a04f50fa8aade1ae25a369d3e1fa626bb4626ff9",
+          "faces_sha256": "31865a072c7cb99b511f9155fe7ec0e1a60fb8337036e988c32ec666b1b7496d",
+          "vertices": 503,
+          "faces": 542
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071109",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/LowerTorso",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/LowerTorso",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 8201,
+        "sha256": "aaef6aa25dbbfb43a0c0da1de2166b96c5945d62e7af70bee0445afb37781e2e",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+          "vertices_file": "geometry/7430071109_lowertorso.vertices.bin",
+          "faces_file": "geometry/7430071109_lowertorso.faces.bin",
+          "resident_obj": "geometry/7430071109_lowertorso.resident.obj",
+          "vertices_sha256": "cdfd4a9702789e829dd3e3d72d506370c70021ff62d2307bd1b78649d03e8e6f",
+          "faces_sha256": "7c60ec88fd0ebaffff5107cc5fb59e7b11ca4c8191bc302d20130a0023367b22",
+          "vertices": 172,
+          "faces": 152
+        }
+      ]
+    },
+    {
+      "asset_id": "7430071119",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RightUpperLeg",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RightUpperLeg",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 19113,
+        "sha256": "7cc4b940a2767e4da2429d9f98453fe629bb1f11f6d152cf6ea9ab1af5f150d9",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+          "vertices_file": "geometry/7430071119_rightupperleg.vertices.bin",
+          "faces_file": "geometry/7430071119_rightupperleg.faces.bin",
+          "resident_obj": "geometry/7430071119_rightupperleg.resident.obj",
+          "vertices_sha256": "835ff10b42a4b6bec2263e202f673b09a4d55a3dacb32faa989915611f11d1da",
+          "faces_sha256": "e1bfbb0accd4eef3046cdf1601b29ba8cd7ac76a79ca0f91d7b06584db1b36d6",
+          "vertices": 374,
+          "faces": 614
+        }
+      ]
+    },
+    {
+      "asset_id": "10546832797",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "Heart Boxers",
+          "asset_type": "Pants",
+          "asset_type_id": 12,
+          "current_version_id": 13205213594,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "12824499088",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Messy Curly Hair/Handle",
+          "class": "MeshPart",
+          "property": "texture_id",
+          "value": "http://www.roblox.com/asset/?id=12824499088"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 76603,
+        "sha256": "41dd8fe66a59d309796de7c81a82e0d7213f9fbba19f3d8ede8a638fee0ed4ea",
+        "content_type": "binary/octet-stream",
+        "image_rgba": {
+          "width": 420,
+          "height": 420,
+          "sha256": "3809e35565dc977cad2c4a255d0a12537e0d562c1d1af213419fa1ad1c1e7b6b"
+        }
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "2e7f3b8cb809bdd86f28b040b3497772",
+          "payload_file": "cache_payloads/2e7f3b8cb809bdd86f28b040b3497772/payload.png",
+          "raw_file": "cache_payloads/2e7f3b8cb809bdd86f28b040b3497772/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "13433172589",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Messy Curly Hair/Handle",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "rbxassetid://13433172589"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/Messy Curly Hair/Handle",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset?id=13433172589"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 397617,
+        "sha256": "b8a6848c87e347f1237d42b95cf4abdf83bb5ae57bb267b6a0f9774a5ed9e2fa",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "662f9b67e0bfbeca2dd690b0dea45b4c",
+          "payload_file": "cache_payloads/662f9b67e0bfbeca2dd690b0dea45b4c/payload.mesh",
+          "raw_file": "cache_payloads/662f9b67e0bfbeca2dd690b0dea45b4c/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=13433172589",
+          "vertices_file": "geometry/13433172589_handle.vertices.bin",
+          "faces_file": "geometry/13433172589_handle.faces.bin",
+          "resident_obj": "geometry/13433172589_handle.resident.obj",
+          "vertices_sha256": "8ff3ff6d41fb84a82daf0da19038fdcb79fe81747142e328700434a833dba038",
+          "faces_sha256": "4d81ab1eb62995554524cdc49b63ecec655fa5578791fafe71e8e0b5260510ea",
+          "vertices": 7787,
+          "faces": 7173
+        }
+      ]
+    },
+    {
+      "asset_id": "13433353255",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "Messy Curly Hair(Pink)",
+          "asset_type": "HairAccessory",
+          "asset_type_id": 41,
+          "current_version_id": 17373176214,
+          "meta": {
+            "order": 13,
+            "puffiness": 1.0,
+            "version": 1
+          }
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 5574,
+        "sha256": "ac10653fd7703d7a4bd161180449ff2b05478671fbbe26e04349dfb8375e876f",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "14307177709",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RoundGlasses/Handle",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "rbxassetid://14307177709"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/RoundGlasses/Handle",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset?id=14307177709"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 174205,
+        "sha256": "ca58137d76420330cd81445225daa9b235daf54fa77e93c9efc8ea2ffe97439b",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "b1a012ce81a006438e225ccf68805126",
+          "payload_file": "cache_payloads/b1a012ce81a006438e225ccf68805126/payload.mesh",
+          "raw_file": "cache_payloads/b1a012ce81a006438e225ccf68805126/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=14307177709",
+          "vertices_file": "geometry/14307177709_handle.vertices.bin",
+          "faces_file": "geometry/14307177709_handle.faces.bin",
+          "resident_obj": "geometry/14307177709_handle.resident.obj",
+          "vertices_sha256": "7f1a8c9ccb9b3224b2da93aa101a2272ca74c087d7108564dd5ab8da5509b006",
+          "faces_sha256": "5e545c7330ed8c9b1a7b4a5b0e5c3d45b75e5186490e9b5904150cb480fbf73b",
+          "vertices": 2526,
+          "faces": 6092
+        }
+      ]
+    },
+    {
+      "asset_id": "14309098873",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/RoundGlasses/Handle",
+          "class": "MeshPart",
+          "property": "texture_id",
+          "value": "rbxassetid://14309098873"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 173550,
+        "sha256": "d04d75dfa3025079c45d75bfb4327b96df220b5eecd1ab6139bfe325912468e0",
+        "content_type": "binary/octet-stream",
+        "image_rgba": {
+          "width": 1024,
+          "height": 1024,
+          "sha256": "aa0aabc4faa9ef8b879de23d20f24a5403fd5e9f5b6b3ada7a8add9d331473d2"
+        }
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "79caa76653e0bfe1fd5ff4c076525d5c",
+          "payload_file": "cache_payloads/79caa76653e0bfe1fd5ff4c076525d5c/payload.png",
+          "raw_file": "cache_payloads/79caa76653e0bfe1fd5ff4c076525d5c/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "14315043500",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "Glasses",
+          "asset_type": "FaceAccessory",
+          "asset_type_id": 42,
+          "current_version_id": 18633927331,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "14618196485",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Animate/mood/Animation1",
+          "class": "Animation",
+          "property": "animation_id",
+          "value": "rbxassetid://14618196485"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 2601,
+        "sha256": "27518cda0500a0146fea8e4f1e6e6ddd0ee4abdc24278ae8e25b01c4f037e5df",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "14618207727",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "Default Mood",
+          "asset_type": "MoodAnimation",
+          "asset_type_id": 78,
+          "current_version_id": 19059427142,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 1183,
+        "sha256": "4845f99e017474ee7a162451b4c5b77321edcc4913c47b9ca80ee958de478a89",
+        "content_type": "binary/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "17013631000",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Shirt",
+          "class": "Shirt",
+          "property": "template",
+          "value": "http://www.roblox.com/asset/?id=17013631000"
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "17013631047",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "yabujin",
+          "asset_type": "Shirt",
+          "asset_type_id": 11,
+          "current_version_id": 22521813458,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "17717451124",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Accessory (cat)/Handle",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "rbxassetid://17717451124"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/Accessory (cat)/Handle",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset?id=17717451124"
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=17717451124",
+          "vertices_file": "geometry/17717451124_handle.vertices.bin",
+          "faces_file": "geometry/17717451124_handle.faces.bin",
+          "resident_obj": "geometry/17717451124_handle.resident.obj",
+          "vertices_sha256": "2fec47c21c49b1bef98e5aa3935389570041c328cd2e18e29c8dea35bf45d85d",
+          "faces_sha256": "9bb0751bb2fbc8909a7d02271a1188e73c85497941bf2382a50aa5c30c20d268",
+          "vertices": 6928,
+          "faces": 7252
+        }
+      ]
+    },
+    {
+      "asset_id": "17717470414",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Accessory (cat)/Handle",
+          "class": "MeshPart",
+          "property": "texture_id",
+          "value": "http://www.roblox.com/asset/?id=17717470414"
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "17725090842",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "white cute cat pink bow paw on head ragdoll kitty",
+          "asset_type": "Hat",
+          "asset_type_id": 8,
+          "current_version_id": 23621175142,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "unavailable",
+        "error": "HTTP Error 401: Unauthorized"
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "78443815752991",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Head/SurfaceAppearance",
+          "class": "SurfaceAppearance",
+          "property": "color_map",
+          "value": "rbxassetid://78443815752991"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 17067,
+        "sha256": "4ba0706db829fd5902da7ae87603d9ce05258f999df4a31bdac35d0e564ef2d0",
+        "content_type": "application/octet-stream",
+        "image_rgba": {
+          "width": 512,
+          "height": 512,
+          "sha256": "2c8501b3917c5ac3c5e569fbbacb09604ee7950ae1d74238d20de5c4dc23fb54"
+        }
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "18138c30230914d847b3e6fc0a6b7254",
+          "payload_file": "cache_payloads/18138c30230914d847b3e6fc0a6b7254/payload.png",
+          "raw_file": "cache_payloads/18138c30230914d847b3e6fc0a6b7254/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": []
+    },
+    {
+      "asset_id": "99768533974565",
+      "sources": [
+        {
+          "source": "live_model",
+          "path": "biixiann/Head",
+          "class": "MeshPart",
+          "property": "mesh_id",
+          "value": "rbxassetid://99768533974565"
+        },
+        {
+          "source": "model_export",
+          "path": "biixiann/Head",
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset?id=99768533974565"
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 58632,
+        "sha256": "37c3db9a6424150b9438111a86bf9a8a5001968a044e42b7ff984b9d788d1ab9",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [
+        {
+          "match": "content_sha256",
+          "cache_key": "3065d4f91f7264f32ded89cc6e00b0c8",
+          "payload_file": "cache_payloads/3065d4f91f7264f32ded89cc6e00b0c8/payload.mesh",
+          "raw_file": "cache_payloads/3065d4f91f7264f32ded89cc6e00b0c8/raw.rbxcache"
+        }
+      ],
+      "geometry_matches": [
+        {
+          "match": "exact_resident",
+          "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=99768533974565",
+          "vertices_file": "geometry/99768533974565_head.vertices.bin",
+          "faces_file": "geometry/99768533974565_head.faces.bin",
+          "resident_obj": "geometry/99768533974565_head.resident.obj",
+          "vertices_sha256": "bc782f92f03ebaf7843170e8ea776a880db8934af96a2c7afcaeb955488a2b05",
+          "faces_sha256": "8019a2c307eb293587a9da79dc4d8547ad2c438d8148632050f0e4c0d95563c1",
+          "vertices": 1146,
+          "faces": 1740
+        }
+      ]
+    },
+    {
+      "asset_id": "109457593852612",
+      "sources": [
+        {
+          "source": "avatar_api",
+          "name": "Giggle - Dynamic Head",
+          "asset_type": "DynamicHead",
+          "asset_type_id": 79,
+          "current_version_id": 6341865485530,
+          "meta": null
+        }
+      ],
+      "probe": {
+        "status": "ready",
+        "bytes": 1249,
+        "sha256": "aaecef3e9c97083d2f651a5cee54c4710548254116551beef6c393c92f0b803a",
+        "content_type": "application/octet-stream",
+        "image_rgba": null
+      },
+      "cache_matches": [],
+      "geometry_matches": []
+    }
+  ],
+  "non_numeric_live_references": [
+    {
+      "path": "biixiann/HumanoidRootPart/FreeFalling",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_falling.ogg",
+      "asset_id": null
+    }
+  ],
+  "unresolved_reference_ids": [
+    "17013631000",
+    "2506281703",
+    "522638767",
+    "507768375",
+    "522635514",
+    "14618196485",
+    "17717470414",
+    "3",
+    "10546832797",
+    "13433353255",
+    "14315043500",
+    "14618207727",
+    "17013631047",
+    "17725090842",
+    "109457593852612",
+    "3576686446",
+    "3360686498",
+    "3576823880",
+    "3576968026"
+  ],
+  "verification": {
+    "numeric_references": 62,
+    "content_exact_references": 28,
+    "geometry_matched_references": 18,
+    "saved_unique_cache_files": 22,
+    "unresolved_references": 19
+  }
+}

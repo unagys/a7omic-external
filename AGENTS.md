@@ -28,9 +28,14 @@ archive/          retired code and reference snapshots only
 ## Naming
 
 * Use lowercase `snake_case` for folders and source filenames.
+* Consolidated Rust domain files may use `<domain>.services.rs`, `<domain>.static.rs`, and `<domain>.tests.rs`. Use `#[path]` to preserve their logical module names.
+* Game folders must use one complete `.services.rs` owner per feature or engine concern. Keep private helpers and focused tests inside that owner instead of creating a file for each function, reader, worker, or test case.
+* Keep game entry files as short ownership maps. Use `#[path]` for one logical module per owner and root-level `include!` only when one physical feature owner must preserve several existing sibling module names.
 * Prefix feature and component source files with two underscores, for example `__hero.tsx` and `__navigation.ts`.
 * Prefix exported React components with `__` and keep the remainder PascalCase, for example `__NorthstarHero`.
 * Use module-level `__double_underscore` prefixes for constants.
+* Name project-owned Rust constants and statics in lowercase `__snake_case`. Preserve external library identifiers and upstream trait contracts.
+* Keep cohesive services together instead of creating files for individual types, events, or short helpers. Extract shared behavior when real callers reuse it, and keep implementation details private.
 * All function names must be lowercase.
 * Prefer lowercase `snake_case` for functions, for example `load_config`, `get_user`, `handle_click`, and `__render_dock`.
 * Never use PascalCase or camelCase for regular function names.

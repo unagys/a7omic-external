@@ -10,9 +10,9 @@ use crate::sdk::Instance;
 use crate::shared::shared_math::Vec3;
 use crate::shared::time::unix_ms;
 
-const __MAX_NODES: usize = 50_000;
-const __MAX_DEPTH: u16 = 32;
-const __MAX_ERRORS: usize = 100;
+const __max_nodes: usize = 50_000;
+const __max_depth: u16 = 32;
+const __max_errors: usize = 100;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct WorkspaceNodeDto {
@@ -79,7 +79,7 @@ pub fn scan(process: &dyn ProcessIo, workspace: usize) -> Result<WorkspaceSnapsh
     let mut errors = Vec::new();
 
     while let Some(pending) = queue.pop_front() {
-        if nodes.len() >= __MAX_NODES {
+        if nodes.len() >= __max_nodes {
             break;
         }
         if !seen.insert(pending.instance.address) {
@@ -163,7 +163,7 @@ pub fn scan(process: &dyn ProcessIo, workspace: usize) -> Result<WorkspaceSnapsh
             velocity,
         });
 
-        if pending.depth >= __MAX_DEPTH {
+        if pending.depth >= __max_depth {
             continue;
         }
         for child in children {
@@ -251,7 +251,7 @@ impl WorkspaceSnapshot {
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let path = directory.join(format!("workspace-{}.json", self.summary.generation));
         let document = WorkspaceExport {
-            client_version: offsets::CLIENT_VERSION,
+            client_version: offsets::__client_version,
             summary: &self.summary,
             nodes: &self.nodes,
         };
@@ -277,7 +277,7 @@ fn valid_vec(value: &Vec3) -> bool {
 }
 
 fn push_error(errors: &mut Vec<String>, error: String) {
-    if errors.len() < __MAX_ERRORS {
+    if errors.len() < __max_errors {
         errors.push(error);
     }
 }

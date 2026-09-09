@@ -96,7 +96,7 @@ pub(super) fn derive_hmac_key(
     operation: Operation,
     direction: Direction,
 ) -> Result<[u8; 32], String> {
-    let salt = Sha256::digest(__HKDF_SALT_DOMAIN);
+    let salt = Sha256::digest(__hkdf_salt_domain);
     let hkdf = Hkdf::<Sha256>::new(Some(&salt), ikm);
     let info = format!("{}/{}", operation.text(), direction.text());
     let mut output = [0u8; 32];

@@ -17,12 +17,12 @@ pub(crate) fn run() {
 }
 
 fn validate_a7mc_release() {
-    const FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
-    const FIXTURE_PIN: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
-    const ED25519_SPKI_PREFIX: &[u8] = &[
+    const __fixture_script: &str = "11111111-1111-4111-8111-111111111111";
+    const __fixture_pin: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
+    const __ed25519_spki_prefix: &[u8] = &[
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
     ];
-    const RUNTIME_REQUIRED: [&str; 9] = [
+    const __runtime_required: [&str; 9] = [
         "A7MC_SCRIPT_ID",
         "A7MC_AUTH_RELEASE_ID",
         "A7MC_AUTH_BUILD_ID",
@@ -33,22 +33,22 @@ fn validate_a7mc_release() {
         "A7MC_SERVER_SPKI_CURRENT_B64",
         "A7MC_SERVER_SPKI_NEXT_B64",
     ];
-    const RELEASE_REQUIRED: [&str; 2] = [
+    const __release_required: [&str; 2] = [
         "A7MC_WINDOWS_SIGNING_THUMBPRINT",
         "A7MC_WINDOWS_TIMESTAMP_URL",
     ];
-    const AUTH_BODY_VERSION: &str = "A7MC_AUTH_BODY_VERSION";
-    const APP_RELEASE_ID: &str = "A7MC_APP_RELEASE_ID";
-    const PUBLISHER_POLICY: &str = "A7MC_WINDOWS_PUBLISHER_POLICY";
-    for name in RUNTIME_REQUIRED.into_iter().chain(RELEASE_REQUIRED) {
+    const __auth_body_version: &str = "A7MC_AUTH_BODY_VERSION";
+    const __app_release_id: &str = "A7MC_APP_RELEASE_ID";
+    const __publisher_policy: &str = "A7MC_WINDOWS_PUBLISHER_POLICY";
+    for name in __runtime_required.into_iter().chain(__release_required) {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    println!("cargo:rerun-if-env-changed={AUTH_BODY_VERSION}");
-    println!("cargo:rerun-if-env-changed={APP_RELEASE_ID}");
-    println!("cargo:rerun-if-env-changed={PUBLISHER_POLICY}");
-    let runtime_present = RUNTIME_REQUIRED.map(|name| env::var_os(name).is_some());
-    let release_present = RELEASE_REQUIRED.map(|name| env::var_os(name).is_some());
-    let auth_body_version = env::var(AUTH_BODY_VERSION).ok();
+    println!("cargo:rerun-if-env-changed={__auth_body_version}");
+    println!("cargo:rerun-if-env-changed={__app_release_id}");
+    println!("cargo:rerun-if-env-changed={__publisher_policy}");
+    let runtime_present = __runtime_required.map(|name| env::var_os(name).is_some());
+    let release_present = __release_required.map(|name| env::var_os(name).is_some());
+    let auth_body_version = env::var(__auth_body_version).ok();
     if let Some(value) = auth_body_version.as_deref() {
         assert!(
             matches!(value, "1" | "2" | "3"),
@@ -75,11 +75,11 @@ fn validate_a7mc_release() {
     if is_release && auth_body_version.as_deref() != Some("3") {
         panic!("release builds require A7MC auth body version 3");
     }
-    let app_release_id = env::var(APP_RELEASE_ID).ok();
+    let app_release_id = env::var(__app_release_id).ok();
     if is_release && app_release_id.is_none() {
         panic!("release builds require an A7MC app release id");
     }
-    let publisher_policy = env::var(PUBLISHER_POLICY).ok();
+    let publisher_policy = env::var(__publisher_policy).ok();
     if is_release
         && !matches!(
             publisher_policy.as_deref(),
@@ -105,7 +105,7 @@ fn validate_a7mc_release() {
     );
     assert!(!parsed_script.is_nil(), "A7MC_SCRIPT_ID cannot be nil");
     assert_ne!(
-        script_id, FIXTURE_SCRIPT,
+        script_id, __fixture_script,
         "the public A7MC fixture script cannot be compiled into a release"
     );
     for name in ["A7MC_AUTH_RELEASE_ID", "A7MC_CLIENT_RELEASE_ID"] {
@@ -156,18 +156,18 @@ fn validate_a7mc_release() {
     }
     let current_pin = env::var("A7MC_SERVER_SPKI_CURRENT_B64").unwrap();
     assert_ne!(
-        current_pin, FIXTURE_PIN,
+        current_pin, __fixture_pin,
         "the public A7MC fixture signing key cannot be compiled into a release"
     );
     let current_spki = decode_b64(&current_pin, "A7MC_SERVER_SPKI_CURRENT_B64");
-    validate_ed25519_spki(&current_spki, ED25519_SPKI_PREFIX);
+    validate_ed25519_spki(&current_spki, __ed25519_spki_prefix);
     let next_pin = env::var("A7MC_SERVER_SPKI_NEXT_B64").unwrap();
     assert_ne!(
-        next_pin, FIXTURE_PIN,
+        next_pin, __fixture_pin,
         "the public A7MC fixture signing key cannot be compiled into a release"
     );
     let next_spki = decode_b64(&next_pin, "A7MC_SERVER_SPKI_NEXT_B64");
-    validate_ed25519_spki(&next_spki, ED25519_SPKI_PREFIX);
+    validate_ed25519_spki(&next_spki, __ed25519_spki_prefix);
     assert_ne!(next_spki, current_spki, "current and next pins must differ");
 
     let manifest_root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
@@ -338,20 +338,28 @@ fn generate_offsets() {
         .get("Roblox Version")
         .and_then(Value::as_str)
         .expect("offsets JSON is missing Roblox Version");
+    let fastflag_version = fastflag_data
+        .get("Roblox Version")
+        .and_then(Value::as_str)
+        .expect("FastFlag offsets JSON is missing Roblox Version");
+    assert_eq!(
+        version, fastflag_version,
+        "FastFlag offsets version does not match the main offset dump"
+    );
     let mut output = String::new();
-    writeln!(output, "pub const CLIENT_VERSION: &str = {version:?};").unwrap();
+    writeln!(output, "pub const __client_version: &str = {version:?};").unwrap();
 
     add_module(
         &mut output,
         &data,
         "data_model",
         &[
-            ("PLACE_ID", "DataModel", "PlaceId"),
-            ("GAME_ID", "DataModel", "GameId"),
-            ("GAME_LOADED", "DataModel", "GameLoaded"),
-            ("TO_RENDER_VIEW_1", "DataModel", "ToRenderView1"),
-            ("TO_RENDER_VIEW_2", "DataModel", "ToRenderView2"),
-            ("TO_RENDER_VIEW_3", "DataModel", "ToRenderView3"),
+            ("__place_id", "DataModel", "PlaceId"),
+            ("__game_id", "DataModel", "GameId"),
+            ("__game_loaded", "DataModel", "GameLoaded"),
+            ("__to_render_view_1", "DataModel", "ToRenderView1"),
+            ("__to_render_view_2", "DataModel", "ToRenderView2"),
+            ("__to_render_view_3", "DataModel", "ToRenderView3"),
         ],
     );
     add_module(
@@ -359,8 +367,8 @@ fn generate_offsets() {
         &data,
         "fake_data_model",
         &[
-            ("POINTER", "FakeDataModel", "Pointer"),
-            ("REAL_DATA_MODEL", "FakeDataModel", "RealDataModel"),
+            ("__pointer", "FakeDataModel", "Pointer"),
+            ("__real_data_model", "FakeDataModel", "RealDataModel"),
         ],
     );
     add_module(
@@ -368,29 +376,29 @@ fn generate_offsets() {
         &data,
         "visual_engine",
         &[
-            ("POINTER", "VisualEngine", "Pointer"),
-            ("FRAME_COUNTER", "VisualEngine", "FrameCounter"),
-            ("VIEW_MATRIX", "VisualEngine", "ViewMatrix"),
+            ("__pointer", "VisualEngine", "Pointer"),
+            ("__frame_counter", "VisualEngine", "FrameCounter"),
+            ("__view_matrix", "VisualEngine", "ViewMatrix"),
         ],
     );
     add_module(
         &mut output,
         &data,
         "render_view",
-        &[("VISUAL_ENGINE", "RenderView", "VisualEngine")],
+        &[("__visual_engine", "RenderView", "VisualEngine")],
     );
     add_module(
         &mut output,
         &data,
         "instance",
         &[
-            ("CHILDREN_END", "Instance", "ChildrenEnd"),
-            ("CHILDREN_START", "Instance", "ChildrenStart"),
-            ("CLASS_DESCRIPTOR", "Instance", "ClassDescriptor"),
-            ("CLASS_NAME", "Instance", "ClassName"),
-            ("NAME_CONTAINER", "Instance", "NameContainer"),
-            ("NAME", "Instance", "Name"),
-            ("PARENT", "Instance", "Parent"),
+            ("__children_end", "Instance", "ChildrenEnd"),
+            ("__children_start", "Instance", "ChildrenStart"),
+            ("__class_descriptor", "Instance", "ClassDescriptor"),
+            ("__class_name", "Instance", "ClassName"),
+            ("__name_container", "Instance", "NameContainer"),
+            ("__name", "Instance", "Name"),
+            ("__parent", "Instance", "Parent"),
         ],
     );
     add_module(
@@ -398,38 +406,53 @@ fn generate_offsets() {
         &data,
         "player",
         &[
-            ("LOCAL_PLAYER", "Player", "LocalPlayer"),
-            ("DISPLAY_NAME", "Player", "DisplayName"),
-            ("USER_ID", "Player", "UserId"),
-            ("MODEL_INSTANCE", "Player", "ModelInstance"),
-            ("TEAM", "Player", "Team"),
-            ("MIN_ZOOM_DISTANCE", "Player", "MinZoomDistance"),
-            ("MAX_ZOOM_DISTANCE", "Player", "MaxZoomDistance"),
-            ("CAMERA_MODE", "Player", "CameraMode"),
+            ("__local_player", "Player", "LocalPlayer"),
+            ("__display_name", "Player", "DisplayName"),
+            ("__user_id", "Player", "UserId"),
+            ("__model_instance", "Player", "ModelInstance"),
+            ("__team", "Player", "Team"),
+            ("__min_zoom_distance", "Player", "MinZoomDistance"),
+            ("__max_zoom_distance", "Player", "MaxZoomDistance"),
+            ("__camera_mode", "Player", "CameraMode"),
         ],
     );
     add_module(
         &mut output,
         &data,
+        "model",
+        &[("__primary_part", "Model", "PrimaryPart")],
+    );
+    add_module(
+        &mut output,
+        &data,
         "base_part",
-        &[("PRIMITIVE", "BasePart", "Primitive")],
+        &[
+            ("__primitive", "BasePart", "Primitive"),
+            ("__transparency", "BasePart", "Transparency"),
+            ("__shape", "BasePart", "Shape"),
+        ],
     );
     add_module(
         &mut output,
         &data,
         "mesh_part",
-        &[("MESH_ID", "MeshPart", "MeshId")],
+        &[("__mesh_id", "MeshPart", "MeshId")],
     );
     add_module(
         &mut output,
         &data,
         "mesh_content_provider",
         &[
-            ("CACHE", "MeshContentProvider", "Cache"),
-            ("LRU_CACHE", "MeshContentProvider", "LRUCache"),
-            ("MESH_DATA", "MeshContentProvider", "MeshData"),
-            ("TO_MESH_DATA", "MeshContentProvider", "ToMeshData"),
-            ("ASSET_ID", "MeshContentProvider", "AssetID"),
+            ("__cache", "MeshContentProvider", "Cache"),
+            ("__lru_cache", "MeshContentProvider", "LRUCache"),
+            ("__head", "MeshContentProvider", "Head"),
+            ("__count", "MeshContentProvider", "Count"),
+            ("__cached_item", "MeshContentProvider", "CachedItem"),
+            ("__cached_item_ref", "MeshContentProvider", "CachedItemRef"),
+            ("__mesh_data", "MeshContentProvider", "MeshData"),
+            ("__mesh_data_ref", "MeshContentProvider", "MeshDataRef"),
+            ("__to_mesh_data", "MeshContentProvider", "ToMeshData"),
+            ("__asset_id", "MeshContentProvider", "AssetID"),
         ],
     );
     add_module(
@@ -437,10 +460,10 @@ fn generate_offsets() {
         &data,
         "mesh_data",
         &[
-            ("VERTEX_START", "MeshData", "VertexStart"),
-            ("VERTEX_END", "MeshData", "VertexEnd"),
-            ("FACE_START", "MeshData", "FaceStart"),
-            ("FACE_END", "MeshData", "FaceEnd"),
+            ("__vertex_start", "MeshData", "VertexStart"),
+            ("__vertex_end", "MeshData", "VertexEnd"),
+            ("__face_start", "MeshData", "FaceStart"),
+            ("__face_end", "MeshData", "FaceEnd"),
         ],
     );
     add_module(
@@ -448,8 +471,8 @@ fn generate_offsets() {
         &data,
         "special_mesh",
         &[
-            ("MESH_ID", "SpecialMesh", "MeshId"),
-            ("SCALE", "SpecialMesh", "Scale"),
+            ("__mesh_id", "SpecialMesh", "MeshId"),
+            ("__scale", "SpecialMesh", "Scale"),
         ],
     );
     add_module(
@@ -457,8 +480,8 @@ fn generate_offsets() {
         &data,
         "character_mesh",
         &[
-            ("MESH_ID", "CharacterMesh", "MeshId"),
-            ("BODY_PART", "CharacterMesh", "BodyPart"),
+            ("__mesh_id", "CharacterMesh", "MeshId"),
+            ("__body_part", "CharacterMesh", "BodyPart"),
         ],
     );
     add_module(
@@ -466,15 +489,15 @@ fn generate_offsets() {
         &data,
         "primitive",
         &[
-            ("POSITION", "Primitive", "Position"),
-            ("ROTATION", "Primitive", "Rotation"),
-            ("SIZE", "Primitive", "Size"),
+            ("__position", "Primitive", "Position"),
+            ("__rotation", "Primitive", "Rotation"),
+            ("__size", "Primitive", "Size"),
             (
-                "ASSEMBLY_LINEAR_VELOCITY",
+                "__assembly_linear_velocity",
                 "Primitive",
                 "AssemblyLinearVelocity",
             ),
-            ("FLAGS", "Primitive", "Flags"),
+            ("__flags", "Primitive", "Flags"),
         ],
     );
     add_module(
@@ -482,58 +505,88 @@ fn generate_offsets() {
         &data,
         "humanoid",
         &[
-            ("HEALTH", "Humanoid", "Health"),
-            ("MAX_HEALTH", "Humanoid", "MaxHealth"),
-            ("WALKSPEED", "Humanoid", "Walkspeed"),
-            ("WALKSPEED_CHECK", "Humanoid", "WalkspeedCheck"),
-            ("JUMP_POWER", "Humanoid", "JumpPower"),
-            ("ROOT_PART", "Humanoid", "HumanoidRootPart"),
-            ("CAMERA_OFFSET", "Humanoid", "CameraOffset"),
-            ("AUTO_ROTATE", "Humanoid", "AutoRotate"),
+            ("__health", "Humanoid", "Health"),
+            ("__max_health", "Humanoid", "MaxHealth"),
+            ("__walkspeed", "Humanoid", "Walkspeed"),
+            ("__walkspeed_check", "Humanoid", "WalkspeedCheck"),
+            ("__jump_power", "Humanoid", "JumpPower"),
+            ("__jump_height", "Humanoid", "JumpHeight"),
+            ("__use_jump_power", "Humanoid", "UseJumpPower"),
+            ("__root_part", "Humanoid", "HumanoidRootPart"),
+            ("__camera_offset", "Humanoid", "CameraOffset"),
+            ("__auto_rotate", "Humanoid", "AutoRotate"),
+            ("__platform_stand", "Humanoid", "PlatformStand"),
         ],
     );
     add_module(
         &mut output,
         &data,
         "workspace",
-        &[("CURRENT_CAMERA", "Workspace", "CurrentCamera")],
+        &[("__current_camera", "Workspace", "CurrentCamera")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "user_input_service",
+        &[(
+            "__window_input_state",
+            "UserInputService",
+            "WindowInputState",
+        )],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "mouse_service",
+        &[
+            ("__input_object", "MouseService", "InputObject"),
+            ("__input_object_2", "MouseService", "InputObject2"),
+            ("__mouse_position", "MouseService", "MousePosition"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "window_input_state",
+        &[("__current_text_box", "WindowInputState", "CurrentTextBox")],
     );
     add_module(
         &mut output,
         &data,
         "camera",
         &[
-            ("POSITION", "Camera", "Position"),
-            ("ROTATION", "Camera", "Rotation"),
-            ("FIELD_OF_VIEW", "Camera", "FieldOfView"),
-            ("CAMERA_TYPE", "Camera", "CameraType"),
-            ("CAMERA_SUBJECT", "Camera", "CameraSubject"),
+            ("__position", "Camera", "Position"),
+            ("__rotation", "Camera", "Rotation"),
+            ("__field_of_view", "Camera", "FieldOfView"),
+            ("__camera_type", "Camera", "CameraType"),
+            ("__camera_subject", "Camera", "CameraSubject"),
+            ("__viewport", "Camera", "Viewport"),
         ],
     );
     add_module(
         &mut output,
         &data,
         "primitive_flags",
-        &[("CAN_COLLIDE", "PrimitiveFlags", "CanCollide")],
+        &[("__can_collide", "PrimitiveFlags", "CanCollide")],
     );
     add_module(
         &mut output,
         &data,
         "stats_item",
-        &[("VALUE", "StatsItem", "Value")],
+        &[("__value", "StatsItem", "Value")],
     );
     add_module(
         &mut output,
         &data,
         "gui_object",
         &[
-            ("ENABLED", "GuiObject", "ScreenGui_Enabled"),
-            ("POSITION", "GuiObject", "Position"),
-            ("SIZE", "GuiObject", "Size"),
-            ("VISIBLE", "GuiObject", "Visible"),
-            ("IMAGE", "GuiObject", "Image"),
-            ("TEXT", "GuiObject", "Text"),
-            ("ROTATION", "GuiObject", "Rotation"),
+            ("__enabled", "GuiObject", "ScreenGui_Enabled"),
+            ("__position", "GuiObject", "Position"),
+            ("__size", "GuiObject", "Size"),
+            ("__visible", "GuiObject", "Visible"),
+            ("__image", "GuiObject", "Image"),
+            ("__text", "GuiObject", "Text"),
+            ("__rotation", "GuiObject", "Rotation"),
         ],
     );
     add_module(
@@ -541,20 +594,28 @@ fn generate_offsets() {
         &data,
         "gui_base_2d",
         &[
-            ("ABSOLUTE_SIZE", "GuiBase2D", "AbsoluteSize"),
-            ("ABSOLUTE_POSITION", "GuiBase2D", "AbsolutePosition"),
-            ("ABSOLUTE_ROTATION", "GuiBase2D", "AbsoluteRotation"),
+            ("__absolute_size", "GuiBase2D", "AbsoluteSize"),
+            ("__absolute_position", "GuiBase2D", "AbsolutePosition"),
+            ("__absolute_rotation", "GuiBase2D", "AbsoluteRotation"),
         ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "animator",
+        &[("__active_animations", "Animator", "ActiveAnimations")],
     );
     add_module(
         &mut output,
         &data,
         "animation_track",
         &[
-            ("ANIMATION", "AnimationTrack", "Animation"),
-            ("SPEED", "AnimationTrack", "Speed"),
-            ("TIME_POSITION", "AnimationTrack", "TimePosition"),
-            ("IS_PLAYING", "AnimationTrack", "IsPlaying"),
+            ("__animator", "AnimationTrack", "Animator"),
+            ("__animation", "AnimationTrack", "Animation"),
+            ("__speed", "AnimationTrack", "Speed"),
+            ("__time_position", "AnimationTrack", "TimePosition"),
+            ("__looped", "AnimationTrack", "Looped"),
+            ("__is_playing", "AnimationTrack", "IsPlaying"),
         ],
     );
     add_module(
@@ -562,41 +623,52 @@ fn generate_offsets() {
         &data,
         "lighting",
         &[
-            ("CLOCK_TIME", "Lighting", "ClockTime"),
-            ("BRIGHTNESS", "Lighting", "Brightness"),
-            ("AMBIENT", "Lighting", "Ambient"),
-            ("FOG_START", "Lighting", "FogStart"),
-            ("FOG_END", "Lighting", "FogEnd"),
-            ("GLOBAL_SHADOWS", "Lighting", "GlobalShadows"),
-            ("OUTDOOR_AMBIENT", "Lighting", "OutdoorAmbient"),
-            ("EXPOSURE_COMPENSATION", "Lighting", "ExposureCompensation"),
+            ("__clock_time", "Lighting", "ClockTime"),
+            ("__brightness", "Lighting", "Brightness"),
+            ("__ambient", "Lighting", "Ambient"),
+            ("__fog_start", "Lighting", "FogStart"),
+            ("__fog_end", "Lighting", "FogEnd"),
+            ("__global_shadows", "Lighting", "GlobalShadows"),
+            ("__outdoor_ambient", "Lighting", "OutdoorAmbient"),
+            (
+                "__exposure_compensation",
+                "Lighting",
+                "ExposureCompensation",
+            ),
         ],
     );
     add_module(
         &mut output,
         &data,
         "atmosphere",
-        &[("DENSITY", "Atmosphere", "Density")],
+        &[("__density", "Atmosphere", "Density")],
     );
     add_module(
         &mut output,
         &data,
         "blur_effect",
-        &[("ENABLED", "BlurEffect", "Enabled")],
+        &[("__enabled", "BlurEffect", "Enabled")],
     );
     add_module(
         &mut output,
         &data,
         "depth_of_field_effect",
-        &[("ENABLED", "DepthOfFieldEffect", "Enabled")],
+        &[("__enabled", "DepthOfFieldEffect", "Enabled")],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "color_correction_effect",
+        &[("__enabled", "ColorCorrectionEffect", "Enabled")],
     );
     add_module(
         &mut output,
         &data,
         "misc",
         &[
-            ("STRING_LENGTH", "Misc", "StringLength"),
-            ("ANIMATION_ID", "Misc", "AnimationId"),
+            ("__string_length", "Misc", "StringLength"),
+            ("__animation_id", "Misc", "AnimationId"),
+            ("__value", "Misc", "Value"),
         ],
     );
     add_fastflag_module(&mut output, &fastflag_data);
@@ -640,13 +712,17 @@ fn add_fastflag_module(output: &mut String, data: &Value) {
     flags.sort_unstable_by_key(|(name, _)| *name);
 
     writeln!(output, "\npub mod fastflags {{").unwrap();
-    writeln!(output, "    pub const SOURCE: &str = {source:?};").unwrap();
-    writeln!(output, "    pub const CLIENT_VERSION: &str = {version:?};").unwrap();
-    writeln!(output, "    pub const DUMPED_AT: &str = {dumped_at:?};").unwrap();
+    writeln!(output, "    pub const __source: &str = {source:?};").unwrap();
+    writeln!(
+        output,
+        "    pub const __client_version: &str = {version:?};"
+    )
+    .unwrap();
+    writeln!(output, "    pub const __dumped_at: &str = {dumped_at:?};").unwrap();
     for (constant, key) in [
-        ("LIST_POINTER", "Pointer"),
-        ("TO_FLAG", "ToFlag"),
-        ("TO_VALUE", "ToValue"),
+        ("__list_pointer", "Pointer"),
+        ("__to_flag", "ToFlag"),
+        ("__to_value", "ToValue"),
     ] {
         let value = list
             .get(key)
@@ -654,12 +730,12 @@ fn add_fastflag_module(output: &mut String, data: &Value) {
             .unwrap_or_else(|| panic!("FastFlag offsets JSON is missing FFlagList.{key}"));
         writeln!(output, "    pub const {constant}: usize = 0x{value:x};").unwrap();
     }
-    writeln!(output, "    pub const FLAGS: &[(&str, usize)] = &[").unwrap();
+    writeln!(output, "    pub const __flags: &[(&str, usize)] = &[").unwrap();
     for (name, value) in flags {
         writeln!(output, "        ({name:?}, 0x{value:x}),").unwrap();
     }
     writeln!(output, "    ];").unwrap();
-    writeln!(output, "    pub const MISSING: &[&str] = &[").unwrap();
+    writeln!(output, "    pub const __missing: &[&str] = &[").unwrap();
     for name in data
         .get("Missing")
         .and_then(Value::as_array)

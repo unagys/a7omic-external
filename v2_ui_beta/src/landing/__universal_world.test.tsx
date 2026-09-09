@@ -54,6 +54,7 @@ function create_store(active = true, profile_error: string | null = null) {
   };
   const store        = {
 
+    flush_slider: vi.fn().mockResolvedValue(undefined),
     get_snapshot: () => snapshot,
     queue_slider,
     subscribe: () => () => undefined,

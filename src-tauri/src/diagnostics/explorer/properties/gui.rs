@@ -1,6 +1,6 @@
 use super::PropertySpec;
 
-pub(super) const __GUI_PROPERTIES: &[PropertySpec] = &[
+pub(super) const __gui_properties: &[PropertySpec] = &[
     property!(
         "Transform",
         "Position",

@@ -68,3 +68,54 @@ Reference: https://notifications.framer.website/
 - Product-specific copy replaces the reference placeholder copy without changing the component geometry.
 - No actionable P0, P1, or P2 visual differences remain in the focused comparison.
 - `bun run typecheck`, `bun run build`, and `git diff --check` pass.
+
+---
+
+# FFlags table redesign design QA
+
+Source visual truth path: https://www.boardui.com/components/table
+
+Implementation screenshot path: http://localhost:1111/ (captured in the in-app browser during this QA pass)
+
+Viewport: 1441 x 1040 CSS pixels at device pixel ratio 1, dark mode.
+
+State: FFlags selected, first page, 12 configured flags, no active filters, empty search.
+
+## Full-view comparison evidence
+
+- The BoardUI source and A7OMIC implementation were captured together at the same viewport and dark-mode state.
+- Both use the same rounded table shell, dark semantic surfaces, 38 px filters, 45 px header, 59 px rows, subtle separators, search treatment, and bordered pagination controls.
+- The A7OMIC version keeps the product-specific settings frame, FFlag fields, export action, and compact five-row page size required by the available modal height.
+
+## Focused region comparison evidence
+
+- The table shells were measured directly in the browser. The source shell was 567 px wide; the implementation shell was 523 px wide inside the existing A7OMIC content pane.
+- Typography, spacing, controls, table header, rows, and pagination remained readable in the full-view captures, so no additional raster crop was needed.
+- Source and implementation pixel density were already normalized at one captured pixel per CSS pixel.
+
+## Interaction checks
+
+- Search reduced the result set to the matching FFlag and reset pagination.
+- Pagination moved between result pages and updated the visible rows.
+- Type filtering reduced the table to numeric FFlags.
+- The configuration Refresh action routed its backend failure to one A7OMIC notification instead of rendering the old inline warning.
+- The Notifications settings item was absent from the live sidebar.
+- Browser console errors checked: none.
+- `bun.cmd run typecheck`, `bun.cmd run build`, 22 focused tests, and `git diff --check` passed.
+
+## Comparison history
+
+- Iteration 1 found that the first implementation used 32 px filters and 52 px rows while BoardUI used 38 px filters and 59 px rows.
+- The filters, search field, and row height were aligned to the source measurements, and the page size was reduced from six rows to five to keep pagination visible inside the existing modal.
+- The post-fix side-by-side browser capture showed no remaining actionable P0, P1, or P2 differences. Product copy, columns, and the five-row page size are intentional A7OMIC constraints.
+
+## Findings
+
+- No actionable P0, P1, or P2 visual differences remain.
+- Fonts and typography: Inter, 14 px toolbar and row text, 20 px line height, and medium weights match the source treatment.
+- Spacing and layout rhythm: shell padding, control heights, header height, row height, borders, radii, and pagination rhythm match the measured source while fitting the narrower settings pane.
+- Colors and visual tokens: the implementation uses the existing A7OMIC settings tokens, which already map to the BoardUI dark Lab values.
+- Image quality and asset fidelity: the FFlags table has no raster imagery; existing Remix icons are retained for product actions.
+- Copy and content: BoardUI customer data is intentionally replaced with live A7OMIC FFlag names, types, values, filters, and counts.
+
+final result: passed

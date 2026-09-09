@@ -69,3 +69,6 @@ codegen-units = 1
 panic = "abort"
 strip = "symbols"
 debug = 0
+
+[lints.rust]
+non_upper_case_globals = "allow"

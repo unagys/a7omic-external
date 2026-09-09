@@ -12,12 +12,14 @@ pub struct GameObserverStartDto {
 pub(crate) struct GameObserverStart {
     pub(crate) request: GameObserverStartDto,
     pub(crate) workspace_root: PathBuf,
+    pub(crate) target_path: PathBuf,
     pub(crate) provenance: GameObserverProvenance,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GameObserverProvenance {
+    pub(crate) captured_at_unix_ms: u64,
     pub(crate) target_pid: u32,
     pub(crate) target_version: String,
     pub(crate) target_executable: String,
@@ -34,6 +36,11 @@ pub(crate) struct GameObserverProvenance {
 #[serde(rename_all = "camelCase")]
 pub struct GameObserverStatusDto {
     pub active: bool,
+    pub starting: bool,
+    pub accepting: bool,
+    pub stopping: bool,
+    pub input_quiescent: bool,
+    pub input_error: Option<String>,
     pub complete: bool,
     pub run_id: Option<String>,
     pub artifact_path: Option<String>,

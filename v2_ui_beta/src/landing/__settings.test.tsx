@@ -8,6 +8,7 @@ import {
   type app_state,
   type settings_port,
 } from "../lib/__settings_state";
+import { __universal_defaults } from "../lib/__universal";
 import { __Settings } from "./__settings";
 
 function state(): app_state {
@@ -16,15 +17,49 @@ function state(): app_state {
 
   return {
 
+    state_epoch: "test",
+    state_revision: 1,
     connection: "searching",
     error: null,
     menu_open: true,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fall_guard_ready: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      stun_applied: false,
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
     settings: {
 
       application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 
     },
@@ -127,9 +162,10 @@ describe("v2 settings", () => {
 
     current.settings.universal = {
 
+      ...structuredClone(__universal_defaults),
       fastflags: {
 
-        channel: "balanced",
+        ...structuredClone(__universal_defaults.fastflags),
         fps_boost: true,
         low_quality_value: 44,
 
@@ -144,10 +180,12 @@ describe("v2 settings", () => {
     fireEvent.click(page.getByRole("button", { name: "FFlags" }));
 
     expect(await page.findByRole("columnheader", { name: "FFlag" })).toBeTruthy();
+    expect(page.getByRole("columnheader", { name: "Type" })).toBeTruthy();
     expect(page.getByRole("columnheader", { name: "Value" })).toBeTruthy();
-    expect(page.getByRole("row", { name: "fps_boost true" })).toBeTruthy();
-    expect(page.getByRole("row", { name: "low_quality_value 44" })).toBeTruthy();
-    expect(page.getByRole("row", { name: "channel balanced" })).toBeTruthy();
+    expect(page.getByRole("row", { name: "fps_boost boolean true" })).toBeTruthy();
+    expect(page.getByRole("row", { name: "low_quality_value number 44" })).toBeTruthy();
+    expect(page.queryByRole("textbox", { name: "Search FFlags" })).toBeNull();
+    expect(page.queryByLabelText("FFlag pagination")).toBeNull();
 
     fireEvent.click(page.getByRole("button", { name: "Export FFlags" }));
 
@@ -173,6 +211,46 @@ describe("v2 settings", () => {
     expect(navigation.queryByRole("button", { name: "Runtime" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "Launch" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "Design System" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Notifications" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Diagnostics" })).toBeNull();
+
+  });
+
+  it("removes the settings rows selected in the review", async () => {
+
+    const { view } = render_settings();
+    const page = within(view.container);
+
+    await page.findByText("Account");
+    expect(page.queryByText("Authentication")).toBeNull();
+    fireEvent.click(page.getByRole("button", { name: /Preferences/ }));
+    expect(await page.findByText("Theme")).toBeTruthy();
+    expect(page.queryByText("Interface scale")).toBeNull();
+    expect(page.queryByText("Interface motion")).toBeNull();
+    expect(page.queryByText("Background dimming")).toBeNull();
+    expect(page.queryByText("Dimming strength")).toBeNull();
+    expect(page.queryByText("Compact dock")).toBeNull();
+    expect(page.queryByText("Wallpaper source")).toBeNull();
+    expect(page.queryByText("Accent color")).toBeNull();
+
+    fireEvent.click(page.getByRole("button", { name: "Security" }));
+    expect(await page.findByText("Streamproof")).toBeTruthy();
+    expect(page.queryByText("V2 menu")).toBeNull();
+    expect(page.queryByText("Overlay")).toBeNull();
+    expect(page.queryByText("Active session")).toBeNull();
+    expect(page.queryByText("Remember device")).toBeNull();
+    expect(page.queryByText("Clear saved login")).toBeNull();
+
+    fireEvent.click(page.getByRole("button", { name: "Performance" }));
+    fireEvent.click(page.getByRole("button", { name: "Alerts" }));
+    expect(await page.findByText("Alert engine")).toBeTruthy();
+    expect(page.queryByText("Active alerts")).toBeNull();
+    expect(page.queryByText("Runtime status")).toBeNull();
+
+    fireEvent.click(page.getByRole("button", { name: "Client" }));
+    expect(await page.findByText("Discovery")).toBeTruthy();
+    expect(page.queryByText("Detected client")).toBeNull();
+    expect(page.queryByText("Client log policy")).toBeNull();
 
   });
 

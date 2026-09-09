@@ -1,13 +1,18 @@
 use base64::Engine;
 
+use super::{EspPreviewAvatarCapture, EspPreviewAvatarDto, EspPreviewMeshDto};
 use crate::shared::frame::{MeshVertex, SkinnedMesh};
 use crate::shared::shared_math::Mat4;
-use super::{EspPreviewAvatarCapture, EspPreviewAvatarDto, EspPreviewMeshDto};
 
 pub(super) fn bake_scene(scene: &[EspPreviewAvatarCapture]) -> Option<super::EspPreviewSceneDto> {
     let avatars = scene.iter().filter_map(bake_avatar).collect::<Vec<_>>();
 
-    (!avatars.is_empty()).then_some(super::EspPreviewSceneDto { avatars })
+    (!avatars.is_empty()).then_some(super::EspPreviewSceneDto {
+        format: 1,
+        source: "live".to_string(),
+        textures: Vec::new(),
+        avatars,
+    })
 }
 
 fn bake_avatar(avatar: &EspPreviewAvatarCapture) -> Option<EspPreviewAvatarDto> {
@@ -23,6 +28,7 @@ fn bake_avatar(avatar: &EspPreviewAvatarCapture) -> Option<EspPreviewAvatarDto> 
     center_meshes(&mut meshes)?;
     Some(EspPreviewAvatarDto {
         user_id: avatar.user_id,
+        model_key: avatar.model_key.clone(),
         username: avatar.username.clone(),
         display_name: avatar.display_name.clone(),
         is_local: true,
@@ -98,6 +104,10 @@ fn bake_mesh(mesh: &SkinnedMesh) -> Option<EspPreviewMeshDto> {
         positions: encode_f32(&positions),
         normals: encode_f32(&normals),
         indices: encode_u32(mesh.indices.as_ref()),
+        uvs: String::new(),
+        color: [216, 219, 224, 255],
+        texture: None,
+        transparent: false,
     })
 }
 
@@ -290,6 +300,7 @@ mod tests {
         ]);
         let avatar = EspPreviewAvatarCapture {
             user_id: None,
+            model_key: "fixture".to_string(),
             username: "fixture".to_string(),
             display_name: "Fixture".to_string(),
             health: 100.0,
@@ -303,6 +314,7 @@ mod tests {
                 bones: Arc::from([identity()]),
                 model: identity(),
                 occluded_color: [255; 4],
+                style: crate::shared::frame::ExactMeshStyle::OccludedFill,
             }]),
         };
         let baked = bake_avatar(&avatar).unwrap();

@@ -11,31 +11,31 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::{Uuid, Variant, Version as UuidVersion};
 
-const __MANIFEST_DOMAIN: &str = "a7mc-update-manifest/2";
-const __BOOTSTRAPPER_MANIFEST_DOMAIN: &str = "a7mc-bootstrapper-manifest/1";
-const __DELEGATION_DOMAIN: &str = "a7mc-update-delegation/1";
-const __LEASE_DOMAIN: &str = "a7mc-update-lease/2";
-const __LEASE_TRANSCRIPT_DOMAIN: &[u8] = b"A7MC-UPDATE-LEASE-V2";
-const __REPO: &str = "bimoraa/a7omic-external";
-const __WORKFLOW: &str = ".github/workflows/a7mc_update_release.yml";
-const __REF_NAME: &str = "refs/heads/main";
-const __CHANNEL: &str = "stable";
-const __PURPOSE: &str = "update_manifest";
-const __BOOTSTRAPPER_PURPOSE: &str = "bootstrapper_manifest";
-const __MAX_MANIFEST_BYTES: usize = 64 * 1024;
-const __MAX_DELEGATION_BYTES: usize = 16 * 1024;
-const __MAX_LEASE_BYTES: usize = 16 * 1024;
-const __MAX_APP_BYTES: u64 = 512 * 1024 * 1024;
-const __MAX_CORE_BYTES: u64 = 16 * 1024 * 1024;
-const __MAX_BOOTSTRAPPER_BYTES: u64 = 10 * 1024 * 1024;
-const __MIN_BOOTSTRAPPER_BYTES: u64 = 1024 * 1024;
-const __MAX_BUILD_ID_BYTES: usize = 128;
-const __MAX_LABEL_BYTES: usize = 96;
-const __MAX_FUTURE_SKEW_S: u64 = 300;
-const __MAX_DELEGATION_LIFETIME_S: u64 = 90 * 24 * 60 * 60;
-const __MAX_UPDATE_LEASE_LIFETIME_S: u64 = 120;
-const __MAX_TICKETS: u64 = 8;
-const __MAX_BOOTSTRAPPER_TICKETS: u64 = 4;
+const __manifest_domain: &str = "a7mc-update-manifest/2";
+const __bootstrapper_manifest_domain: &str = "a7mc-bootstrapper-manifest/1";
+const __delegation_domain: &str = "a7mc-update-delegation/1";
+const __lease_domain: &str = "a7mc-update-lease/2";
+const __lease_transcript_domain: &[u8] = b"A7MC-UPDATE-LEASE-V2";
+const __repo: &str = "bimoraa/a7omic-external";
+const __workflow: &str = ".github/workflows/a7mc_update_release.yml";
+const __ref_name: &str = "refs/heads/main";
+const __channel: &str = "stable";
+const __purpose: &str = "update_manifest";
+const __bootstrapper_purpose: &str = "bootstrapper_manifest";
+const __max_manifest_bytes: usize = 64 * 1024;
+const __max_delegation_bytes: usize = 16 * 1024;
+const __max_lease_bytes: usize = 16 * 1024;
+const __max_app_bytes: u64 = 512 * 1024 * 1024;
+const __max_core_bytes: u64 = 16 * 1024 * 1024;
+const __max_bootstrapper_bytes: u64 = 10 * 1024 * 1024;
+const __min_bootstrapper_bytes: u64 = 1024 * 1024;
+const __max_build_id_bytes: usize = 128;
+const __max_label_bytes: usize = 96;
+const __max_future_skew_s: u64 = 300;
+const __max_delegation_lifetime_s: u64 = 90 * 24 * 60 * 60;
+const __max_update_lease_lifetime_s: u64 = 120;
+const __max_tickets: u64 = 8;
+const __max_bootstrapper_tickets: u64 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentPurpose {
@@ -604,12 +604,12 @@ pub fn verify_update_lease(
     online: &OnlineKeySet,
     policy: &LeasePolicy,
 ) -> Result<VerifiedDeployment, VerifyError> {
-    size(raw, __MAX_LEASE_BYTES)?;
+    size(raw, __max_lease_bytes)?;
     let transcript = update_lease_transcript(raw)?;
     online.verify(kid, &transcript, signature)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __LEASE_DOMAIN
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
     {
         return Err(VerifyError::Invalid("update lease identity"));
     }
@@ -636,7 +636,7 @@ pub fn verify_update_lease(
     let expires_at_s = positive_decimal(&fields[16], "lease expiry")?;
     if not_before_s < issued_at_s
         || expires_at_s <= not_before_s
-        || expires_at_s.saturating_sub(issued_at_s) > __MAX_UPDATE_LEASE_LIFETIME_S
+        || expires_at_s.saturating_sub(issued_at_s) > __max_update_lease_lifetime_s
         || policy.now_s < not_before_s
         || policy.now_s >= expires_at_s
     {
@@ -644,8 +644,8 @@ pub fn verify_update_lease(
     }
     let max_tickets = positive_decimal(&fields[17], "max tickets")?;
     let ticket_limit = match policy.purpose {
-        DeploymentPurpose::App => __MAX_TICKETS,
-        DeploymentPurpose::Bootstrapper => __MAX_BOOTSTRAPPER_TICKETS,
+        DeploymentPurpose::App => __max_tickets,
+        DeploymentPurpose::Bootstrapper => __max_bootstrapper_tickets,
     };
     if max_tickets > ticket_limit {
         return Err(VerifyError::Invalid("max tickets"));
@@ -730,10 +730,10 @@ pub fn verify_stored_bootstrapper_release(
 }
 
 fn stored_lease_policy(raw: &[u8]) -> Result<(Uuid, Uuid, u64, u64, u64), VerifyError> {
-    size(raw, __MAX_LEASE_BYTES)?;
+    size(raw, __max_lease_bytes)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __LEASE_DOMAIN
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
     {
         return Err(VerifyError::Invalid("update lease identity"));
     }
@@ -747,10 +747,10 @@ fn stored_lease_policy(raw: &[u8]) -> Result<(Uuid, Uuid, u64, u64, u64), Verify
 }
 
 pub fn update_lease_transcript(raw: &[u8]) -> Result<Vec<u8>, VerifyError> {
-    size(raw, __MAX_LEASE_BYTES)?;
+    size(raw, __max_lease_bytes)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __LEASE_DOMAIN
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
     {
         return Err(VerifyError::Invalid("update lease identity"));
     }
@@ -769,7 +769,7 @@ pub fn update_lease_transcript(raw: &[u8]) -> Result<Vec<u8>, VerifyError> {
     let max_tickets = positive_decimal(&fields[17], "max tickets")?;
 
     let mut transcript = Vec::with_capacity(384);
-    push_lp(&mut transcript, __LEASE_TRANSCRIPT_DOMAIN)?;
+    push_lp(&mut transcript, __lease_transcript_domain)?;
     push_lp(&mut transcript, lease_id.as_bytes())?;
     push_lp(&mut transcript, session_id.as_bytes())?;
     push_lp(&mut transcript, device_id.as_bytes())?;
@@ -807,18 +807,18 @@ pub fn verify_manifest(
     if deployment.purpose != DeploymentPurpose::App {
         return Err(VerifyError::Invalid("deployment purpose"));
     }
-    size(signed.certificate_raw, __MAX_DELEGATION_BYTES)?;
+    size(signed.certificate_raw, __max_delegation_bytes)?;
     roots.verify_root(
         signed.certificate_root_kid,
         signed.certificate_raw,
         signed.certificate_root_signature,
     )?;
-    let delegation = parse_delegation(signed.certificate_raw, deployment, policy, __PURPOSE)?;
+    let delegation = parse_delegation(signed.certificate_raw, deployment, policy, __purpose)?;
     if signed.manifest_leaf_kid != delegation.leaf_kid {
         return Err(VerifyError::DelegationScope);
     }
 
-    size(signed.manifest_raw, __MAX_MANIFEST_BYTES)?;
+    size(signed.manifest_raw, __max_manifest_bytes)?;
     verify_signature(
         &delegation.leaf_key,
         signed.manifest_raw,
@@ -833,8 +833,8 @@ pub fn verify_manifest(
     let value = canonical_json(signed.manifest_raw)?;
     let fields = array(&value, 17, "manifest shape")?;
     if fields[0].as_u64() != Some(1)
-        || string(&fields[1], "manifest domain")? != __MANIFEST_DOMAIN
-        || string(&fields[3], "channel")? != __CHANNEL
+        || string(&fields[1], "manifest domain")? != __manifest_domain
+        || string(&fields[3], "channel")? != __channel
         || string(&fields[4], "platform")? != "windows"
         || string(&fields[5], "architecture")? != "x86_64"
     {
@@ -862,7 +862,7 @@ pub fn verify_manifest(
     }
     let publisher_policy = publisher_policy(&fields[14])?;
     let created_at_s = positive_decimal(&fields[15], "creation time")?;
-    if created_at_s > policy.now_s.saturating_add(__MAX_FUTURE_SKEW_S)
+    if created_at_s > policy.now_s.saturating_add(__max_future_skew_s)
         || created_at_s < delegation.not_before_s
         || created_at_s >= delegation.expires_at_s
     {
@@ -895,7 +895,7 @@ pub fn verify_bootstrapper_manifest(
     if deployment.purpose != DeploymentPurpose::Bootstrapper {
         return Err(VerifyError::Invalid("deployment purpose"));
     }
-    size(signed.certificate_raw, __MAX_DELEGATION_BYTES)?;
+    size(signed.certificate_raw, __max_delegation_bytes)?;
     roots.verify_root(
         signed.certificate_root_kid,
         signed.certificate_raw,
@@ -905,13 +905,13 @@ pub fn verify_bootstrapper_manifest(
         signed.certificate_raw,
         deployment,
         policy,
-        __BOOTSTRAPPER_PURPOSE,
+        __bootstrapper_purpose,
     )?;
     if signed.manifest_leaf_kid != delegation.leaf_kid {
         return Err(VerifyError::DelegationScope);
     }
 
-    size(signed.manifest_raw, __MAX_MANIFEST_BYTES)?;
+    size(signed.manifest_raw, __max_manifest_bytes)?;
     verify_signature(
         &delegation.leaf_key,
         signed.manifest_raw,
@@ -926,8 +926,8 @@ pub fn verify_bootstrapper_manifest(
     let value = canonical_json(signed.manifest_raw)?;
     let fields = array(&value, 14, "bootstrapper manifest shape")?;
     if fields[0].as_u64() != Some(1)
-        || string(&fields[1], "bootstrapper manifest domain")? != __BOOTSTRAPPER_MANIFEST_DOMAIN
-        || string(&fields[3], "channel")? != __CHANNEL
+        || string(&fields[1], "bootstrapper manifest domain")? != __bootstrapper_manifest_domain
+        || string(&fields[3], "channel")? != __channel
         || string(&fields[4], "platform")? != "windows"
         || string(&fields[5], "architecture")? != "x86_64"
     {
@@ -952,7 +952,7 @@ pub fn verify_bootstrapper_manifest(
     }
     let publisher_policy = publisher_policy(&fields[11])?;
     let created_at_s = positive_decimal(&fields[12], "creation time")?;
-    if created_at_s > policy.now_s.saturating_add(__MAX_FUTURE_SKEW_S)
+    if created_at_s > policy.now_s.saturating_add(__max_future_skew_s)
         || created_at_s < delegation.not_before_s
         || created_at_s >= delegation.expires_at_s
     {
@@ -989,7 +989,7 @@ fn parse_delegation(
     let value = canonical_json(raw)?;
     let fields = array(&value, 14, "delegation shape")?;
     if fields[0].as_u64() != Some(1)
-        || string(&fields[1], "delegation domain")? != __DELEGATION_DOMAIN
+        || string(&fields[1], "delegation domain")? != __delegation_domain
     {
         return Err(VerifyError::Invalid("delegation identity"));
     }
@@ -1001,10 +1001,10 @@ fn parse_delegation(
     }
     let leaf_key = VerifyingKey::from_public_key_der(&leaf_spki)
         .map_err(|_| VerifyError::Invalid("leaf SPKI"))?;
-    if string(&fields[4], "repository")? != __REPO
-        || string(&fields[5], "workflow")? != __WORKFLOW
-        || string(&fields[6], "ref")? != __REF_NAME
-        || string(&fields[7], "delegation channel")? != __CHANNEL
+    if string(&fields[4], "repository")? != __repo
+        || string(&fields[5], "workflow")? != __workflow
+        || string(&fields[6], "ref")? != __ref_name
+        || string(&fields[7], "delegation channel")? != __channel
         || string(&fields[8], "delegation purpose")? != expected_purpose
     {
         return Err(VerifyError::DelegationScope);
@@ -1022,7 +1022,7 @@ fn parse_delegation(
     let expires_at_s = positive_decimal(&fields[13], "delegation expiry")?;
     if not_before_s < issued_at_s
         || expires_at_s <= not_before_s
-        || expires_at_s.saturating_sub(issued_at_s) > __MAX_DELEGATION_LIFETIME_S
+        || expires_at_s.saturating_sub(issued_at_s) > __max_delegation_lifetime_s
         || policy.now_s < not_before_s
         || policy.now_s >= expires_at_s
     {
@@ -1046,7 +1046,7 @@ fn parse_bootstrapper_artifact(
         return Err(VerifyError::Invalid("artifact role"));
     }
     let size = positive_decimal(&fields[2], "artifact size")?;
-    if !(__MIN_BOOTSTRAPPER_BYTES..=__MAX_BOOTSTRAPPER_BYTES).contains(&size) {
+    if !(__min_bootstrapper_bytes..=__max_bootstrapper_bytes).contains(&size) {
         return Err(VerifyError::Invalid("bootstrapper artifact"));
     }
     let sha256 = digest(&fields[3], "artifact hash")?;
@@ -1114,7 +1114,7 @@ fn parse_artifact(
     let signer = string(&fields[4], "artifact signer")?;
     let (signer_spki_sha256, relative_path) = match role {
         ArtifactRole::AppExe => {
-            if size > __MAX_APP_BYTES {
+            if size > __max_app_bytes {
                 return Err(VerifyError::Invalid("app artifact"));
             }
             let signer = match publisher_policy {
@@ -1127,7 +1127,7 @@ fn parse_artifact(
             (signer, PathBuf::from("A7OMIC.exe"))
         }
         ArtifactRole::AppCore => {
-            if size > __MAX_CORE_BYTES || !signer.is_empty() {
+            if size > __max_core_bytes || !signer.is_empty() {
                 return Err(VerifyError::Invalid("core artifact"));
             }
             let mut path = PathBuf::from("assets");
@@ -1285,7 +1285,7 @@ fn version(value: &Value, field: &'static str) -> Result<Version, VerifyError> {
 fn build_id(value: &Value, field: &'static str) -> Result<String, VerifyError> {
     let value = string(value, field)?;
     if value.is_empty()
-        || value.len() > __MAX_BUILD_ID_BYTES
+        || value.len() > __max_build_id_bytes
         || value.ends_with(['.', ' '])
         || matches!(value, "." | "..")
         || !value
@@ -1320,7 +1320,7 @@ fn validate_bootstrapper_build_id(value: &str, source_commit: &str) -> Result<()
 fn label(value: &Value) -> Result<String, VerifyError> {
     let value = string(value, "version label")?;
     if value.is_empty()
-        || value.len() > __MAX_LABEL_BYTES
+        || value.len() > __max_label_bytes
         || !value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
     {
         return Err(VerifyError::Invalid("version label"));

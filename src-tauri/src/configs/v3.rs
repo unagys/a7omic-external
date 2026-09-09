@@ -8,19 +8,20 @@ use serde::{Deserialize, Serialize};
 use super::{
     AppSettings, ConfigEntryDto, GameProfile, ScopedConfigFile, config_directory, validate_name,
 };
-use crate::settings::{ApplicationSettings, UniversalSettings};
+use crate::settings::{ApplicationSettings, UniversalSettings, ViolenceDistrictSettings};
 use crate::shared::atomic_file::write_atomic;
 use crate::shared::time::unix_ms;
 
-const __FORMAT: &str = "a7omic_config";
-const __VERSION: u8 = 3;
-const __MAX_IMPORT_BYTES: usize = 8 * 1024 * 1024;
+const __format: &str = "a7omic_config";
+const __version: u8 = 3;
+const __max_import_bytes: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigScope {
     Settings,
     Universal,
+    ViolenceDistrict,
     Bundle,
 }
 
@@ -29,6 +30,7 @@ impl ConfigScope {
         match self {
             Self::Settings => "settings",
             Self::Universal => "universal",
+            Self::ViolenceDistrict => "violence_district",
             Self::Bundle => "bundle",
         }
     }
@@ -36,6 +38,7 @@ impl ConfigScope {
     fn profile(self) -> Option<GameProfile> {
         match self {
             Self::Universal => Some(GameProfile::Universal),
+            Self::ViolenceDistrict => Some(GameProfile::ViolenceDistrict),
             Self::Settings | Self::Bundle => None,
         }
     }
@@ -45,6 +48,7 @@ impl ConfigScope {
 #[serde(default)]
 struct ConfigProfiles {
     universal: Option<UniversalSettings>,
+    violence_district: Option<ViolenceDistrictSettings>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -88,6 +92,7 @@ pub fn list_v3() -> Result<Vec<ConfigEntryDto>, String> {
     for scope in [
         ConfigScope::Settings,
         ConfigScope::Universal,
+        ConfigScope::ViolenceDistrict,
         ConfigScope::Bundle,
     ] {
         let directory = scope_directory(scope)?;
@@ -121,7 +126,7 @@ pub fn list_v3() -> Result<Vec<ConfigEntryDto>, String> {
                 profile: scope.profile(),
                 modified_at_ms,
                 size: metadata.len(),
-                version: __VERSION,
+                version: __version,
                 auto_load: meta.auto_load.get(&scope).map(String::as_str) == Some(name),
             });
         }
@@ -182,12 +187,12 @@ pub fn delete_v3(name: &str, scope: ConfigScope) -> Result<(), String> {
     if !path.is_file() {
         return Err("config does not exist for this scope".to_string());
     }
-    fs::remove_file(path).map_err(|error| error.to_string())?;
     let mut meta = read_meta()?.unwrap_or_default();
     if meta.auto_load.get(&scope).map(String::as_str) == Some(name) {
         meta.auto_load.remove(&scope);
         write_meta(&meta)?;
     }
+    fs::remove_file(path).map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -196,7 +201,8 @@ pub fn set_auto_load_v3(name: Option<&str>, scope: ConfigScope) -> Result<(), St
         return Err("bundle auto-load is disabled by default".to_string());
     }
     if let Some(name) = name {
-        read_envelope(&config_path(name, scope)?)?;
+        let envelope = read_envelope(&config_path(name, scope)?)?;
+        validate_envelope(&envelope)?;
     }
     let mut meta = read_meta()?.unwrap_or_default();
     if let Some(name) = name {
@@ -213,7 +219,7 @@ pub fn export_v3(name: &str, scope: ConfigScope) -> Result<String, String> {
 }
 
 pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, String> {
-    if content.len() > __MAX_IMPORT_BYTES {
+    if content.len() > __max_import_bytes {
         return Err("config import exceeds the 8 MB limit".to_string());
     }
     let (envelope, migrated) = decode_import(content.as_bytes())?;
@@ -223,8 +229,22 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
     if existed && !replace {
         return Err("a config with this name and scope already exists".to_string());
     }
-    write_envelope(&envelope)?;
-    let entry = entry_for(&path, &envelope)?;
+    let meta = read_meta()?.unwrap_or_default();
+    let bytes = serde_json::to_vec_pretty(&envelope).map_err(|error| error.to_string())?;
+    let entry = ConfigEntryDto {
+        id: format!("{}:{}", envelope.scope.directory(), envelope.name),
+        name: envelope.name.clone(),
+        scope: envelope.scope,
+        profile: envelope.scope.profile(),
+        modified_at_ms: unix_ms(),
+        size: bytes.len() as u64,
+        version: __version,
+        auto_load: meta.auto_load.get(&envelope.scope) == Some(&envelope.name),
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    write_atomic(&path, &bytes)?;
     Ok(ConfigImportResultDto {
         entry,
         migrated,
@@ -234,12 +254,18 @@ pub fn import_v3(content: &str, replace: bool) -> Result<ConfigImportResultDto, 
 
 pub(super) fn load_v3_auto(settings: &mut AppSettings) -> Result<(), String> {
     let meta = read_meta()?.unwrap_or_default();
-    for scope in [ConfigScope::Settings, ConfigScope::Universal] {
+    let mut next = settings.clone();
+    for scope in [
+        ConfigScope::Settings,
+        ConfigScope::Universal,
+        ConfigScope::ViolenceDistrict,
+    ] {
         let Some(name) = meta.auto_load.get(&scope) else {
             continue;
         };
-        *settings = load_v3(name, scope, settings)?;
+        next = load_v3(name, scope, &next)?;
     }
+    *settings = next;
     Ok(())
 }
 
@@ -256,7 +282,7 @@ mod tests {
         let settings = AppSettings::default();
         let value = envelope("bundle", ConfigScope::Bundle, &settings);
         validate_envelope(&value).expect("valid bundle");
-        assert_eq!(affected_scopes(&value).len(), 2);
+        assert_eq!(affected_scopes(&value).len(), 3);
         let mut applied = AppSettings::default();
         apply_envelope(value, &mut applied);
         assert_eq!(applied, settings);

@@ -26,15 +26,15 @@ use windows::core::{PCWSTR, PWSTR};
 use crate::install::{BootstrapperPointer, ExecutableVerifier, InstallStore};
 use crate::trust::AuthenticodeVerifier;
 
-const __CANONICAL: &str = "A7omicBootstrapper.exe";
-const __NEXT: &str = "A7omicBootstrapper.next.exe";
-const __SWAP: &str = "A7omicBootstrapper.swap.exe";
-const __PREVIOUS: &str = "A7omicBootstrapper.previous.exe";
-const __SWAP_ARG: &str = "--a7omic-bootstrap-swap=";
+const __canonical: &str = "A7omicBootstrapper.exe";
+const __next: &str = "A7omicBootstrapper.next.exe";
+const __swap: &str = "A7omicBootstrapper.swap.exe";
+const __previous: &str = "A7omicBootstrapper.previous.exe";
+const __swap_arg: &str = "--a7omic-bootstrap-swap=";
 
 pub fn handle_swap_mode() -> Result<bool, String> {
     let args = std::env::args().collect::<Vec<_>>();
-    let Some(raw_pid) = args.get(1).and_then(|arg| arg.strip_prefix(__SWAP_ARG)) else {
+    let Some(raw_pid) = args.get(1).and_then(|arg| arg.strip_prefix(__swap_arg)) else {
         return Ok(false);
     };
     if args.len() != 2
@@ -51,15 +51,15 @@ pub fn handle_swap_mode() -> Result<bool, String> {
         .ok_or_else(|| "self-update parent PID is invalid".to_string())?;
     let current = std::env::current_exe()
         .map_err(|error| format!("self-update executable path failed: {error}"))?;
-    if current.file_name().and_then(|name| name.to_str()) != Some(__SWAP) {
+    if current.file_name().and_then(|name| name.to_str()) != Some(__swap) {
         return Err("self-update helper path is invalid".to_string());
     }
     let root = current
         .parent()
         .ok_or_else(|| "self-update directory is invalid".to_string())?;
-    let next = root.join(__NEXT);
-    let canonical = root.join(__CANONICAL);
-    let previous = root.join(__PREVIOUS);
+    let next = root.join(__next);
+    let canonical = root.join(__canonical);
+    let previous = root.join(__previous);
     let store = InstallStore::for_current_user()
         .map_err(|_| "self-update state is unavailable".to_string())?;
     if store.bootstrapper_root() != root {
@@ -136,7 +136,7 @@ pub fn ensure_canonical() -> Result<bool, String> {
     let store = InstallStore::for_current_user()
         .map_err(|_| "bootstrapper install root is unavailable".to_string())?;
     let bootstrapper_root = store.bootstrapper_root();
-    let canonical = bootstrapper_root.join(__CANONICAL);
+    let canonical = bootstrapper_root.join(__canonical);
     store
         .check_bootstrapper_path(&canonical, true)
         .map_err(|_| "canonical bootstrapper path is unsafe".to_string())?;
@@ -145,7 +145,7 @@ pub fn ensure_canonical() -> Result<bool, String> {
         ensure_shortcut(&canonical)?;
         return Ok(false);
     }
-    if current.file_name().and_then(|name| name.to_str()) == Some(__SWAP) {
+    if current.file_name().and_then(|name| name.to_str()) == Some(__swap) {
         return Err("self-update helper was started without its swap context".to_string());
     }
     if canonical.exists() {
@@ -186,7 +186,7 @@ pub fn begin_swap(
     next: &Path,
 ) -> Result<(), String> {
     let root = store.bootstrapper_root();
-    if next != root.join(__NEXT) {
+    if next != root.join(__next) {
         return Err("self-update staged path is invalid".to_string());
     }
     store
@@ -195,7 +195,7 @@ pub fn begin_swap(
     store
         .verify_bootstrapper_file(next, pointer, plan, &AuthenticodeVerifier)
         .map_err(|_| "self-update staged executable is invalid".to_string())?;
-    let swap = root.join(__SWAP);
+    let swap = root.join(__swap);
     store
         .check_bootstrapper_path(&swap, true)
         .map_err(|_| "self-update helper path is unsafe".to_string())?;
@@ -208,16 +208,16 @@ pub fn begin_swap(
     store
         .verify_bootstrapper_file(&swap, pointer, plan, &AuthenticodeVerifier)
         .map_err(|_| "self-update helper copy is invalid".to_string())?;
-    spawn(&swap, Some(&format!("{__SWAP_ARG}{}", std::process::id())))?;
+    spawn(&swap, Some(&format!("{__swap_arg}{}", std::process::id())))?;
     Ok(())
 }
 
 pub fn next_path(store: &InstallStore) -> PathBuf {
-    store.bootstrapper_root().join(__NEXT)
+    store.bootstrapper_root().join(__next)
 }
 
 pub fn finish_healthy(store: &InstallStore) -> Result<(), String> {
-    let previous = store.bootstrapper_root().join(__PREVIOUS);
+    let previous = store.bootstrapper_root().join(__previous);
     store
         .check_bootstrapper_path(&previous, true)
         .map_err(|_| "self-update previous path is unsafe".to_string())?;
@@ -328,7 +328,7 @@ fn wait_for_health(
 }
 
 fn cleanup_swap(store: &InstallStore) {
-    let swap = store.bootstrapper_root().join(__SWAP);
+    let swap = store.bootstrapper_root().join(__swap);
     for _ in 0..20 {
         if store.remove_bootstrapper_file(&swap).is_ok() {
             break;

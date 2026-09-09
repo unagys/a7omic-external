@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::validate::{set, set_color};
+use super::core_services::{set, set_color};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]

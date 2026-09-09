@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use thiserror::Error;
 use uuid::{Uuid, Variant, Version as UuidVersion};
 
-const __MAX_CONTROL_BYTES: usize = 256 * 1024;
-const __MAX_POLL_AFTER_S: u64 = 3_600;
+const __max_control_bytes: usize = 256 * 1024;
+const __max_poll_after_s: u64 = 3_600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatePurpose {
@@ -336,7 +336,7 @@ fn encode(value: Value) -> Result<Vec<u8>, UpdateError> {
 }
 
 fn canonical(raw: &[u8]) -> Result<Value, UpdateError> {
-    if raw.is_empty() || raw.len() > __MAX_CONTROL_BYTES {
+    if raw.is_empty() || raw.len() > __max_control_bytes {
         return Err(UpdateError::TooLarge);
     }
     let value: Value = serde_json::from_slice(raw).map_err(|_| UpdateError::Invalid("JSON"))?;
@@ -360,7 +360,7 @@ fn positive_decimal(value: &Value, field: &'static str) -> Result<u64, UpdateErr
 
 fn poll_after(value: &Value) -> Result<u64, UpdateError> {
     let interval = positive_decimal(value, "poll interval")?;
-    if interval > __MAX_POLL_AFTER_S {
+    if interval > __max_poll_after_s {
         return Err(UpdateError::Invalid("poll interval"));
     }
     Ok(interval)

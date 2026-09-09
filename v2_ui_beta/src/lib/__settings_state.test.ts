@@ -12,6 +12,8 @@ function state(
   stream_proof = false,
   state_epoch = "epoch-a",
   state_revision = revision,
+  requested_jump: app_state["player_mods_state"]["requested_jump"] = "disabled",
+  jump_applied = false,
 ): app_state {
 
   return {
@@ -21,6 +23,25 @@ function state(
     connection: "searching",
     error: null,
     menu_open: true,
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fall_guard_ready: false,
+      fly_applied: false,
+      foreground: jump_applied,
+      jump_applied,
+      jump_power_applied: requested_jump === "power" && jump_applied,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump,
+      spinbot_applied: false,
+      status: jump_applied ? "applied" : "idle",
+      stun_applied: false,
+      updated_at_ms: state_revision,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
@@ -89,16 +110,23 @@ describe("settings state", () => {
     const saving = store.update({ application: { security: { stream_proof: true } } });
 
     expect(store.get_snapshot().save_state).toBe("saving");
-    result.resolve(state(2, true));
+    result.resolve(state(2, true, "epoch-a", 2, "height", true));
     await saving;
-    listener.current?.(state(1, false));
+    listener.current?.(state(1, false, "epoch-a", 1, "power", false));
 
     expect(store.get_snapshot().state?.settings.application.security.stream_proof).toBe(true);
+    expect(store.get_snapshot().state?.player_mods_state).toMatchObject({
+
+      jump_applied: true,
+      requested_jump: "height",
+
+    });
     expect(store.get_snapshot().revision).toBe(2);
 
     listener.current?.(state(0, false, "epoch-b", 0));
 
     expect(store.get_snapshot().state?.state_epoch).toBe("epoch-b");
+    expect(store.get_snapshot().state?.player_mods_state.requested_jump).toBe("disabled");
     expect(store.get_snapshot().revision).toBe(0);
 
     listener.current?.(state(3, true, "epoch-a", 3));

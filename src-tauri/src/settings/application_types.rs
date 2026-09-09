@@ -3,6 +3,8 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct InterfaceSettings {
+    pub always_on_top: bool,
+    pub menu_opacity: u8,
     pub scale: f32,
     pub motion: bool,
     pub background_dimming: bool,
@@ -15,6 +17,8 @@ pub struct InterfaceSettings {
 impl Default for InterfaceSettings {
     fn default() -> Self {
         Self {
+            always_on_top: true,
+            menu_opacity: 100,
             scale: 1.0,
             motion: true,
             background_dimming: true,
@@ -29,6 +33,7 @@ impl Default for InterfaceSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BehaviorSettings {
+    pub start_minimized: bool,
     pub fast_loading: bool,
     pub auto_reconnect: bool,
     pub auto_detect_roblox: bool,
@@ -41,6 +46,7 @@ pub struct BehaviorSettings {
 impl Default for BehaviorSettings {
     fn default() -> Self {
         Self {
+            start_minimized: false,
             fast_loading: true,
             auto_reconnect: false,
             auto_detect_roblox: true,
@@ -82,7 +88,7 @@ impl Default for KeybindSettings {
             apply_active_config: 0,
             quick_launch: 0,
             menu_key_enabled: true,
-            menu_keybind: 45,
+            menu_keybind: 0xBA,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
             panic_key_enabled: true,
@@ -119,7 +125,7 @@ pub struct SecuritySettings {
 impl Default for SecuritySettings {
     fn default() -> Self {
         Self {
-            stream_proof: true,
+            stream_proof: false,
             stealth_mode: false,
             streamer_mode: false,
             hide_account_details: false,
@@ -261,6 +267,8 @@ pub struct ApplicationSettings {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
+    pub always_on_top: Option<bool>,
+    pub menu_opacity: Option<u8>,
     pub scale: Option<f32>,
     pub motion: Option<bool>,
     pub background_dimming: Option<bool>,
@@ -272,6 +280,7 @@ pub struct InterfacePatch {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BehaviorPatch {
+    pub start_minimized: Option<bool>,
     pub fast_loading: Option<bool>,
     pub auto_reconnect: Option<bool>,
     pub auto_detect_roblox: Option<bool>,

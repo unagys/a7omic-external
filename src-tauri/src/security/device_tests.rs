@@ -21,8 +21,8 @@ mod tests {
         let blob = sec1_to_blob(&sec1, BCRYPT_ECDSA_PUBLIC_P256_MAGIC).unwrap();
         let spki = blob_to_spki(&blob, BCRYPT_ECDSA_PUBLIC_P256_MAGIC).unwrap();
 
-        assert_eq!(&spki[..__P256_SPKI_PREFIX.len()], &__P256_SPKI_PREFIX);
-        assert_eq!(&spki[__P256_SPKI_PREFIX.len()..], sec1);
+        assert_eq!(&spki[..__p256_spki_prefix.len()], &__p256_spki_prefix);
+        assert_eq!(&spki[__p256_spki_prefix.len()..], sec1);
     }
 
     #[test]
@@ -74,10 +74,10 @@ mod tests {
     #[test]
     fn hardware_id_is_stable_and_bound_to_the_ek_kind() {
         let ek_public = b"fixture-tpm-endorsement-public-key";
-        let first = hardware_id_from_ek(__EK_KIND_RSA, ek_public).unwrap();
-        let second = hardware_id_from_ek(__EK_KIND_RSA, ek_public).unwrap();
-        let another_key = hardware_id_from_ek(__EK_KIND_RSA, b"another-ek").unwrap();
-        let another_kind = hardware_id_from_ek(__EK_KIND_ECC, ek_public).unwrap();
+        let first = hardware_id_from_ek(__ek_kind_rsa, ek_public).unwrap();
+        let second = hardware_id_from_ek(__ek_kind_rsa, ek_public).unwrap();
+        let another_key = hardware_id_from_ek(__ek_kind_rsa, b"another-ek").unwrap();
+        let another_kind = hardware_id_from_ek(__ek_kind_ecc, ek_public).unwrap();
 
         assert_eq!(first, second);
         assert_eq!(
@@ -90,7 +90,7 @@ mod tests {
         );
         assert_ne!(first, another_key);
         assert_ne!(first, another_kind);
-        assert!(hardware_id_from_ek(__EK_KIND_RSA, &[]).is_err());
+        assert!(hardware_id_from_ek(__ek_kind_rsa, &[]).is_err());
     }
 
     #[test]

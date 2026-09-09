@@ -105,6 +105,40 @@ describe("live metrics", () => {
 
   });
 
+  it("uses one native snapshot and events without duplicate polling", async () => {
+
+    vi.useFakeTimers();
+    render(<__LiveMetrics />);
+    await act(async () => Promise.resolve());
+    expect(__invoke_backend).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(__invoke_backend).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("144")).toBeTruthy();
+
+  });
+
+  it("releases a native listener that finishes registering after unmount", async () => {
+
+    const __stop = vi.fn();
+    let __resolve: (stop: () => void) => void = () => undefined;
+    __listen.mockReturnValue(new Promise((resolve) => { __resolve = resolve; }));
+    const __view = render(<__LiveMetrics />);
+    __view.unmount();
+    await act(async () => { __resolve(__stop); });
+    expect(__stop).toHaveBeenCalledTimes(1);
+
+  });
+
+  it("does not request hidden metrics when both displays are disabled", async () => {
+
+    render(<__LiveMetrics display_fps={false} display_ping={false} />);
+    await act(async () => Promise.resolve());
+    expect(__invoke_backend).not.toHaveBeenCalled();
+    expect(__listen).not.toHaveBeenCalled();
+    expect(screen.getByText("Time")).toBeTruthy();
+
+  });
+
   it("updates the displayed local time every minute", () => {
 
     vi.useFakeTimers();

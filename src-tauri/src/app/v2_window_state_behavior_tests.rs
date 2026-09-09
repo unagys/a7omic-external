@@ -120,6 +120,27 @@ fn returning_to_compact_mode_resets_the_dock_lifecycle() {
 }
 
 #[test]
+fn login_window_stays_locked_and_topmost_until_auth_moves_on() {
+    let state = V2DockState::default();
+
+    state.set_compact(V2WindowMode::Login);
+
+    assert!(state.locks_login_window());
+    assert!(should_topmost_v2_window(true, false, false));
+
+    state.set_compact(V2WindowMode::Bootstrap);
+
+    assert!(!state.locks_login_window());
+    assert!(!should_topmost_v2_window(false, false, true));
+
+    state.set_docked();
+
+    assert!(!state.locks_login_window());
+    assert!(should_topmost_v2_window(false, true, true));
+    assert!(!should_topmost_v2_window(false, true, false));
+}
+
+#[test]
 fn initial_visibility_is_always_reconciled() {
     assert!(should_sync_visibility(None, true));
     assert!(should_sync_visibility(None, false));
@@ -132,20 +153,137 @@ fn insert_toggles_the_v2_shell_once_per_press() {
     let mut key_was_down = false;
 
     assert_eq!(
-        next_v2_shell_state(true, true, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            true,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         Some(false)
     );
     assert_eq!(
-        next_v2_shell_state(false, true, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         None
     );
     assert_eq!(
-        next_v2_shell_state(false, false, false, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            false,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         None
     );
     assert_eq!(
-        next_v2_shell_state(false, false, true, true, &mut key_was_down),
+        next_v2_shell_state(
+            false,
+            false,
+            true,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
         Some(true)
+    );
+}
+
+#[test]
+fn menu_press_while_input_is_captured_is_consumed() {
+    let mut key_was_down = false;
+
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            false,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            false,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Toggle,
+            true,
+            &mut key_was_down,
+        ),
+        Some(true)
+    );
+}
+
+#[test]
+fn hold_menu_opens_on_a_fresh_press_and_closes_on_release() {
+    let mut key_was_down = false;
+
+    assert_eq!(
+        next_v2_shell_state(
+            false,
+            true,
+            false,
+            FeatureMode::Hold,
+            true,
+            &mut key_was_down,
+        ),
+        Some(true)
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            true,
+            true,
+            false,
+            FeatureMode::Hold,
+            true,
+            &mut key_was_down,
+        ),
+        None
+    );
+    assert_eq!(
+        next_v2_shell_state(
+            true,
+            false,
+            false,
+            FeatureMode::Hold,
+            false,
+            &mut key_was_down,
+        ),
+        Some(false)
     );
 }
 

@@ -91,3 +91,24 @@ export async function invoke_backend<T>(command: string, args: Record<string, un
   return (__text ? JSON.parse(__text) : undefined) as T;
 
 }
+
+/**begin invoke raw backend response */
+export async function invoke_backend_buffer(command: string, args: Record<string, unknown> = {}): Promise<ArrayBuffer> {
+
+  const mode = get_runtime_mode();
+  if (mode === "native") return invoke_tauri<ArrayBuffer>(command, args);
+  if (mode === "template") throw new Error("The template route has no backend connection.");
+  const token = await get_token();
+  const response = await fetch(`/api/invoke/${encodeURIComponent(command)}`, {
+
+    body: JSON.stringify(args),
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json", "x-a7omic-bridge-token": token },
+    method: "POST",
+
+  });
+  if (!response.ok) throw new Error(await response.text() || `Backend command failed (${response.status}).`);
+  return response.arrayBuffer();
+
+}

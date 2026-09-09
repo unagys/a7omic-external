@@ -37,7 +37,7 @@ fn universal_config_only_replaces_universal_settings() {
 #[test]
 fn scoped_config_round_trip_keeps_universal_payload() {
     let file = ScopedConfigFile {
-        version: __CONFIG_VERSION,
+        version: __config_version,
         profile: GameProfile::Universal,
         payload: ConfigPayload::Universal(Box::default()),
     };

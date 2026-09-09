@@ -1,13 +1,14 @@
 use crate::shared::frame::{DrawCommand, TextFont, TextSegment};
 use crate::shared::shared_math::Vec2;
 
-pub(crate) fn push_text(
+pub(crate) fn push_text_with_outline(
     commands: &mut Vec<DrawCommand>,
     position: Vec2,
     text: String,
     color: [u8; 4],
     centered: bool,
     size: f32,
+    outline: bool,
 ) {
     commands.push(DrawCommand::TextLine {
         position,
@@ -15,5 +16,6 @@ pub(crate) fn push_text(
         size,
         font: TextFont::InterMedium,
         centered,
+        outline,
     });
 }
