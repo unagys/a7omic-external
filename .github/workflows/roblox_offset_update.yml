@@ -54,7 +54,7 @@ jobs:
 
       - name: Sync the latest compatible snapshot
         id: offsets
-        shell: pwsh
+        shell: powershell
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
           VERIFIED_FRAME_COUNTER: ${{ inputs.verified_frame_counter }}
@@ -67,8 +67,8 @@ jobs:
           $params = @{ Version = $version }
           if (-not [string]::IsNullOrWhiteSpace($env:VERIFIED_FRAME_COUNTER)) {
             [long]$frame_counter = 0
-            if (-not [long]::TryParse($env:VERIFIED_FRAME_COUNTER, [ref]$frame_counter) -or $frame_counter -lt 0) {
-              throw 'verified_frame_counter must be a non-negative integer'
+            if (-not [long]::TryParse($env:VERIFIED_FRAME_COUNTER, [ref]$frame_counter) -or $frame_counter -le 0 -or $frame_counter -gt 0xffff) {
+              throw 'verified_frame_counter must be a positive 16-bit integer'
             }
             $params.VerifiedFrameCounter = $frame_counter
           }
@@ -94,8 +94,9 @@ jobs:
             throw "git diff failed with exit code $LASTEXITCODE"
           }
 
-          "changed=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "roblox_version=$roblox_version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "changed=$changed`n", $utf8)
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "roblox_version=$roblox_version`n", $utf8)
 
       - name: Set up Rust 1.97.1
         if: steps.offsets.outputs.changed == 'true'
@@ -148,15 +149,17 @@ jobs:
           }
 
           if ($previous.Count -eq 0) {
+            $code = [char]96
             $body = @"
-          Automated vendored offset update for `$env:ROBLOX_VERSION`.
+          Automated vendored offset update for $($code)$($env:ROBLOX_VERSION)$($code).
 
           Validation completed by this workflow:
 
+          - matched the official WindowsPlayer build id
           - resolved a version-specific snapshot from production metadata
           - verified the upstream JSON SHA-256
           - required matching offset and FastFlag build ids
-          - compiled the generated Rust offset surface with `cargo check`
+          - compiled the generated Rust offset surface with $($code)cargo check$($code)
 
           The application remains fail-closed when the attached build id does not match this snapshot. This PR intentionally requires review and is not auto-merged.
           "@
