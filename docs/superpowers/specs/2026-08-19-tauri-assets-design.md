@@ -2,7 +2,7 @@
 
 ## Goal
 
-Restore the existing Fatomic interface exactly as designed by ensuring every icon and the Inter Variable font load in the packaged Tauri application. This change must not alter feature logic, layout, colors, spacing, or copy.
+Restore the existing A7OMIC interface exactly as designed by ensuring every icon and the Inter Variable font load in the packaged Tauri application. This change must not alter feature logic, layout, colors, spacing, or copy.
 
 ## Diagnosis
 

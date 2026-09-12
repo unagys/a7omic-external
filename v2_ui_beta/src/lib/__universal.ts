@@ -1,3 +1,5 @@
+import { __radar_defaults, type vd_radar_settings } from "./__vd_radar";
+
 export type feature_mode = "hold" | "toggle";
 export type aim_part = "closest_part" | "head" | "humanoid_root_part" | "left_foot" | "left_hand" | "left_lower_arm" | "left_lower_leg" | "left_upper_arm" | "left_upper_leg" | "lower_torso" | "random" | "right_foot" | "right_hand" | "right_lower_arm" | "right_lower_leg" | "right_upper_arm" | "right_upper_leg" | "upper_torso";
 
@@ -148,7 +150,9 @@ export type universal_fov_settings = {
   glow: boolean;
   glow_color: string;
   glow_thickness: number;
+  opacity: number;
   radius: number;
+  thickness: number;
   unit: fov_unit;
 
 };
@@ -205,6 +209,7 @@ export type universal_targeting_settings = {
   fov: universal_fov_settings;
   health_check: boolean;
   hit_part_mode: hit_part_mode;
+  ignore_friends: boolean;
   motion: universal_motion_settings;
   occlusion_break_ms: number;
   prediction: universal_prediction_settings;
@@ -405,25 +410,166 @@ export type universal_trigger_settings = {
 
 export type universal_esp_settings = {
 
+  arrow_distance: number;
+  arrow_opacity: number;
+  arrow_size: number;
   box_enabled: boolean;
+  box_fill_opacity: number;
+  box_filled: boolean;
+  box_outline: boolean;
+  box_thickness: number;
+  box_type: "corner" | "full";
+  chams_enabled: boolean;
+  chams_fill: boolean;
+  chams_fill_opacity: number;
+  chams_hidden_fill_color: string;
+  chams_outline: boolean;
+  chams_outline_opacity: number;
+  chams_target_fill_color: string;
+  chams_team_fill_color: string;
+  chams_through_walls: boolean;
   display_name: boolean;
   distance: boolean;
+  direction_length: number;
+  enemy_esp: boolean;
   enabled: boolean;
+  fade_distance: number;
+  font: "inter" | "inter_medium";
+  font_size: number;
+  head_dot: boolean;
   health_bar: boolean;
   health_bar_color: string;
   health_text: boolean;
+  ignore_friends: boolean;
   indicator: boolean;
+  joint_dots: boolean;
+  look_direction: boolean;
   max_distance: number;
   name: boolean;
   not_visible_color: string;
+  offscreen_style: "avatar_chip" | "minimal_chevron" | "segmented_arc";
+  prediction_dot: boolean;
   render_bots: boolean;
   skeleton: boolean;
+  skeleton_thickness: number;
+  snapline: boolean;
+  target_color: string;
+  target_highlight: boolean;
+  target_line: boolean;
+  target_part_dot: boolean;
   team_check: boolean;
+  team_color: string;
+  team_esp: boolean;
+  team_label: boolean;
   text_color: string;
+  text_outline: boolean;
+  text_shadow: boolean;
+  tracer_origin: "bottom" | "center" | "mouse";
+  tracer_thickness: number;
   tracers: boolean;
   visible_color: string;
   wallcheck: boolean;
   weapons: boolean;
+
+};
+
+export type universal_crosshair_settings = {
+
+  color: string;
+  dot: boolean;
+  enabled: boolean;
+  gap: number;
+  lines: boolean;
+  opacity: number;
+  outline: boolean;
+  outline_color: string;
+  rotation: number;
+  size: number;
+  target_color: string;
+  target_color_enabled: boolean;
+  thickness: number;
+
+};
+
+export type universal_utilities_settings = {
+
+  anti_afk: { binding: bound_feature_settings; idle_seconds: number; key: number };
+  auto_clicker: { binding: bound_feature_settings; clicks_per_second: number };
+  crosshair: universal_crosshair_settings;
+  target_hud_enabled: boolean;
+  freecam: { binding: bound_feature_settings; speed: number; sensitivity: number };
+
+};
+
+export type universal_fastflag_settings = {
+
+  continuously_set_fastflags: boolean;
+  custom_values: Record<string, unknown>;
+  disable_shadows: boolean;
+  disable_shadows_value: number;
+  display_roblox_fps: boolean;
+  excluded_flags: string[];
+  force_region: boolean;
+  fps_boost: boolean;
+  fps_ping_boost_streamable: boolean;
+  gray_sky: boolean;
+  lag_ball: boolean;
+  low_quality: boolean;
+  low_quality_value: number;
+  ping_boost: boolean;
+
+};
+
+export type fastflag_preset_state = {
+
+  applied: boolean;
+  enabled: boolean;
+  error: string | null;
+  file: string;
+  key: string;
+  name: string;
+  preset: string;
+
+};
+
+export type fastflag_action = {
+
+  action: string;
+  error: string | null;
+  preset: string | null;
+  success: boolean;
+
+};
+
+export type fastflag_state = {
+
+  actions: fastflag_action[];
+  assets_ready: boolean;
+  last_error: string | null;
+  live_supported: boolean;
+  presets: fastflag_preset_state[];
+  rollback_status: string;
+  status: string;
+  target_version: string;
+  updated_at_ms: number;
+
+};
+
+export type universal_modifier_settings = {
+
+  binding: bound_feature_settings;
+  value: number;
+
+};
+
+export type universal_player_mods_settings = {
+
+  camera_fov: universal_modifier_settings;
+  fly: universal_modifier_settings;
+  jump_power: universal_modifier_settings;
+  noclip: bound_feature_settings;
+  spinbot: universal_modifier_settings;
+  walkspeed: universal_modifier_settings;
 
 };
 
@@ -432,26 +578,85 @@ export type universal_settings = {
   aimbot: universal_aimbot_settings;
   combat_v2: universal_combat_v2_settings;
   esp: universal_esp_settings;
+  radar: vd_radar_settings;
+  fastflags: universal_fastflag_settings;
+  player_mods: universal_player_mods_settings;
   silent_aim: universal_silent_settings;
   triggerbot: universal_trigger_settings;
+  utilities: universal_utilities_settings;
+  world: {
+
+    ambient: { color: string; enabled: boolean };
+    brightness: { enabled: boolean; value: number };
+    fog: { enabled: boolean; end: number; start: number };
+    time: { enabled: boolean; value: number };
+
+  };
+
+};
+
+export type macro_state = {
+
+  status: "empty" | "armed_record" | "recording" | "armed_play" | "playing" | "ready" | "failed";
+  events: number;
+  duration_ms: number;
+  submitted: number;
+  error: string | null;
+
+};
+
+export type freecam_teleport = {
+
+  ticket: string;
+  position: { x: number; y: number; z: number };
+  applied: boolean;
 
 };
 
 export type universal_state = {
+  mouse_free?: { released: boolean; visible: boolean; camera_blocked: boolean; error: string | null };
 
   active: boolean;
   combat_v2_capabilities: combat_capabilities;
   combat_v2_dispatch: combat_dispatch_receipt | null;
   combat_v2_drop_reason: combat_drop_reason | null;
   combat_v2_mode: combat_runtime_mode;
+  requested_combat_mode?: combat_runtime_mode;
+  applied_combat_mode?: combat_runtime_mode | null;
+  combat_mode_transition_pending?: boolean;
+  combat_mode_transition_error?: string | null;
   combat_v2_shadow: combat_shadow_diff | null;
   combat_v2_telemetry: targeting_telemetry | null;
   input_allowed: boolean;
+  input_block_reason?: string | null;
+  session_tools?: { anti_afk: session_tool_state; auto_clicker: session_tool_state; macro_recorder?: macro_state };
+  freecam?: { active: boolean; cleanup_pending: boolean; position: freecam_teleport["position"] | null; revision: number; error: string | null };
+  updated_at_ms?: number;
   silent_aim_restore_error: string | null;
   silent_aim_status: string;
+  spear_passive?: boolean | null;
+  district_aim?: {
+
+    weapon: string | null;
+    status: string;
+    reason: string | null;
+    target_player_address: number | null;
+    target_generation: number | null;
+    prediction_at_ms: number | null;
+
+  } | null;
   triggerbot_status: string;
   visibility_capability: "overflow" | "ready" | "scanning" | "stale" | "unsupported";
   wallcheck_supported: boolean;
+
+};
+
+export type session_tool_state = {
+
+  error: string | null;
+  sequence: number | null;
+  status: "disabled" | "failed" | "paused" | "submitted" | "waiting";
+  submitted: number;
 
 };
 
@@ -501,12 +706,15 @@ function targeting_defaults(radius = 150): universal_targeting_settings {
       glow: false,
       glow_color: "#4E8CFF",
       glow_thickness: 2,
+      opacity: 1,
       radius,
+      thickness: 1,
       unit: "pixels",
 
     },
     health_check: true,
     hit_part_mode: "fixed",
+    ignore_friends: false,
     motion: {
 
       acceleration_confidence: 0.85,
@@ -713,25 +921,95 @@ export const __universal_defaults: universal_settings = {
   },
   esp: {
 
+    arrow_distance: 18,
+    arrow_opacity: 1,
+    arrow_size: 12,
     box_enabled: true,
+    box_fill_opacity: 0.12,
+    box_filled: false,
+    box_outline: true,
+    box_thickness: 1.2,
+    box_type: "full",
+    chams_enabled: false,
+    chams_fill: true,
+    chams_fill_opacity: 0.82,
+    chams_hidden_fill_color: "#FF4D5A",
+    chams_outline: false,
+    chams_outline_opacity: 1,
+    chams_target_fill_color: "#FFD166",
+    chams_team_fill_color: "#4E8CFF",
+    chams_through_walls: true,
     display_name: false,
     distance: true,
+    direction_length: 24,
+    enemy_esp: true,
     enabled: false,
+    fade_distance: 800,
+    font: "inter_medium",
+    font_size: 10,
+    head_dot: false,
     health_bar: true,
     health_bar_color: "#38D477",
     health_text: false,
+    ignore_friends: true,
     indicator: false,
+    joint_dots: false,
+    look_direction: false,
     max_distance: 1000,
     name: true,
     not_visible_color: "#FF4D5A",
+    offscreen_style: "minimal_chevron",
+    prediction_dot: false,
     render_bots: true,
     skeleton: false,
+    skeleton_thickness: 1,
+    snapline: false,
+    target_color: "#FFD166",
+    target_highlight: false,
+    target_line: false,
+    target_part_dot: false,
     team_check: true,
+    team_color: "#4E8CFF",
+    team_esp: false,
+    team_label: false,
     text_color: "#FFFFFF",
+    text_outline: false,
+    text_shadow: false,
+    tracer_origin: "bottom",
+    tracer_thickness: 1,
     tracers: false,
     visible_color: "#FFFFFF",
     wallcheck: false,
     weapons: false,
+
+  },
+  radar: __radar_defaults,
+  fastflags: {
+
+    continuously_set_fastflags: true,
+    custom_values: {},
+    disable_shadows: false,
+    disable_shadows_value: 1,
+    display_roblox_fps: false,
+    excluded_flags: [],
+    force_region: false,
+    fps_boost: false,
+    fps_ping_boost_streamable: false,
+    gray_sky: false,
+    lag_ball: false,
+    low_quality: false,
+    low_quality_value: 44,
+    ping_boost: false,
+
+  },
+  player_mods: {
+
+    camera_fov: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 70 },
+    fly: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+    jump_power: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+    noclip: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+    spinbot: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 1 },
+    walkspeed: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 32 },
 
   },
   silent_aim: {
@@ -790,6 +1068,40 @@ export const __universal_defaults: universal_settings = {
     team_check: true,
     threshold: 12,
     wallcheck: false,
+
+  },
+  utilities: {
+
+    target_hud_enabled: false,
+    anti_afk: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, idle_seconds: 600, key: 32 },
+    freecam: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, speed: 30, sensitivity: 0.2 },
+    auto_clicker: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, clicks_per_second: 10 },
+    crosshair: {
+
+      color: "#FFFFFF",
+      dot: false,
+      enabled: false,
+      gap: 0,
+      lines: true,
+      opacity: 1,
+      outline: false,
+      outline_color: "#000000",
+      rotation: 0,
+      size: 4,
+      target_color: "#FF4D5A",
+      target_color_enabled: false,
+      thickness: 1,
+
+    },
+
+  },
+
+  world: {
+
+    ambient: { color: "#808080", enabled: false },
+    brightness: { enabled: false, value: 2 },
+    fog: { enabled: false, end: 1000, start: 0 },
+    time: { enabled: false, value: 12 },
 
   },
 

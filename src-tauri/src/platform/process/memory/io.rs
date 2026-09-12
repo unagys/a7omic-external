@@ -12,6 +12,11 @@ impl ProcessIo for CleanupProcess<'_> {
 
 impl ProcessWrite for CleanupProcess<'_> {
     fn write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
+        if !self.process.identity_current() {
+            return Err(ProcessError::Identity(
+                "target identity changed before cleanup write".into(),
+            ));
+        }
         self.process.raw_write_bytes(address, buffer)
     }
 }

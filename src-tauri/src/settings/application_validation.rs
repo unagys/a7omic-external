@@ -6,6 +6,14 @@ impl ApplicationSettings {
 
         if let Some(value) = patch.preferences {
             if let Some(value) = value.interface {
+                set(
+                    &mut next.preferences.interface.always_on_top,
+                    value.always_on_top,
+                );
+                set(
+                    &mut next.preferences.interface.menu_opacity,
+                    value.menu_opacity,
+                );
                 set(&mut next.preferences.interface.scale, value.scale);
                 set(&mut next.preferences.interface.motion, value.motion);
                 set(
@@ -29,6 +37,10 @@ impl ApplicationSettings {
                 }
             }
             if let Some(value) = value.behavior {
+                set(
+                    &mut next.preferences.behavior.start_minimized,
+                    value.start_minimized,
+                );
                 set(
                     &mut next.preferences.behavior.fast_loading,
                     value.fast_loading,
@@ -59,54 +71,7 @@ impl ApplicationSettings {
                 );
             }
             if let Some(value) = value.keybinds {
-                set(
-                    &mut next.preferences.keybinds.open_external,
-                    value.open_external,
-                );
-                set(
-                    &mut next.preferences.keybinds.toggle_home,
-                    value.toggle_home,
-                );
-                set(
-                    &mut next.preferences.keybinds.streamer_mode,
-                    value.streamer_mode,
-                );
-                set(
-                    &mut next.preferences.keybinds.rescan_roblox,
-                    value.rescan_roblox,
-                );
-                set(
-                    &mut next.preferences.keybinds.apply_active_config,
-                    value.apply_active_config,
-                );
-                set(
-                    &mut next.preferences.keybinds.quick_launch,
-                    value.quick_launch,
-                );
-                set(
-                    &mut next.preferences.keybinds.menu_key_enabled,
-                    value.menu_key_enabled,
-                );
-                set(
-                    &mut next.preferences.keybinds.menu_keybind,
-                    value.menu_keybind,
-                );
-                set(
-                    &mut next.preferences.keybinds.menu_key_mode,
-                    value.menu_key_mode,
-                );
-                set(
-                    &mut next.preferences.keybinds.menu_key_notify,
-                    value.menu_key_notify,
-                );
-                set(
-                    &mut next.preferences.keybinds.allow_while_typing,
-                    value.allow_while_typing,
-                );
-                set(
-                    &mut next.preferences.keybinds.global_shortcuts,
-                    value.global_shortcuts,
-                );
+                next.preferences.keybinds.apply_patch(value)?;
             }
         }
 
@@ -246,6 +211,12 @@ impl ApplicationSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if !(20..=100).contains(&self.preferences.interface.menu_opacity) {
+            return Err(
+                "application.preferences.interface.menu_opacity must be between 20 and 100"
+                    .to_string(),
+            );
+        }
         if !(0.75..=1.5).contains(&self.preferences.interface.scale) {
             return Err(
                 "application.preferences.interface.scale must be between 0.75 and 1.5".to_string(),
@@ -307,7 +278,7 @@ impl ApplicationSettings {
             self.performance.present_warning_ratio,
             self.performance.present_critical_ratio,
         )?;
-        validate_keybinds(&self.preferences.keybinds)
+        self.preferences.keybinds.validate()
     }
 }
 
@@ -341,41 +312,6 @@ fn validate_ratio_pair(path: &str, warning: f32, critical: f32) -> Result<(), St
         return Err(format!(
             "{path} critical ratio must be lower than warning within 0.1..=1.0"
         ));
-    }
-    Ok(())
-}
-
-fn validate_keybinds(settings: &KeybindSettings) -> Result<(), String> {
-    let keys = [
-        ("open_external", settings.open_external),
-        ("toggle_home", settings.toggle_home),
-        ("streamer_mode", settings.streamer_mode),
-        ("rescan_roblox", settings.rescan_roblox),
-        ("apply_active_config", settings.apply_active_config),
-        ("quick_launch", settings.quick_launch),
-        (
-            "menu_keybind",
-            if settings.menu_key_enabled {
-                settings.menu_keybind
-            } else {
-                0
-            },
-        ),
-    ];
-
-    for (index, (left_name, left_key)) in keys.iter().enumerate() {
-        validate_optional_key(left_name, *left_key)?;
-        if *left_key == 0 {
-            continue;
-        }
-        if let Some((right_name, _)) = keys[index + 1..]
-            .iter()
-            .find(|(_, right_key)| right_key == left_key)
-        {
-            return Err(format!(
-                "application.preferences.keybinds.{left_name} conflicts with {right_name}"
-            ));
-        }
     }
     Ok(())
 }

@@ -1,0 +1,12 @@
+{
+  "captured_at_ms": 1788617955771,
+  "model": {
+    "id": "killer",
+    "parts": 19,
+    "source_name": "killer",
+    "triangles": 56989,
+    "unresolved_parts": 0,
+    "vertices": 22501
+  },
+  "surface": "untextured native and cached mesh geometry"
+}

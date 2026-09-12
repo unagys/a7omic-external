@@ -67,7 +67,7 @@ The timing policy has no process reads, Windows calls, heap allocation, or mutab
 - stationary-contact envelope;
 - a fixed reason enum for telemetry and replay assertions.
 
-The policy should live in a focused `features/auto_parry/timing.rs` module. `mod.rs` remains the orchestrator, while `physics.rs` remains responsible for geometry and trajectory prediction. This prevents further timing constants from becoming entangled with pass state and input delivery.
+The policy should live in a focused auto-parry timing module. The retired module entry remains the orchestrator, while `physics.rs` remains responsible for geometry and trajectory prediction. This prevents further timing constants from becoming entangled with pass state and input delivery.
 
 ## Adaptive Timing Model
 

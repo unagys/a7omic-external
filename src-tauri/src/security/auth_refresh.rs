@@ -131,29 +131,40 @@ impl AuthFlow {
         let service = self.clone();
         thread::spawn(move || {
             let mut epoch = active_epoch;
-            let mut wait = __REFRESH_INTERVAL;
+            let mut wait = __refresh_interval;
             loop {
                 if !service.wait_active_generation(generation, epoch, wait) {
-                    if service.worker_generation.load(Ordering::Acquire) == generation
-                        && service.auth.snapshot().status == AuthStatus::Expired
-                    {
-                        service.clear_session();
-                        emit_auth(&app, &service.auth);
+                    if service.worker_generation.load(Ordering::Acquire) == generation {
+                        let snapshot = service.auth.snapshot();
+                        if matches!(
+                            snapshot.status,
+                            AuthStatus::Expired | AuthStatus::Unavailable
+                        ) {
+                            service.clear_session();
+                            emit_auth(&app, &service.auth);
+                        }
                     }
                     return;
                 }
                 match service.refresh_once(generation, epoch) {
                     Ok(next_epoch) => {
                         epoch = next_epoch;
-                        wait = __REFRESH_INTERVAL;
+                        wait = __refresh_interval;
                         emit_auth(&app, &service.auth);
                     }
-                    Err(FlowError::Retry(code)) if service.auth.is_active() => {
+                    Err(FlowError::Retry(code)) => {
+                        if service.worker_generation.load(Ordering::Acquire) != generation {
+                            return;
+                        }
                         service.auth.temporary_failure(code);
-                        wait = __RETRY_INTERVAL;
                         emit_auth(&app, &service.auth);
+                        if !service.auth.is_active() {
+                            service.clear_session();
+                            return;
+                        }
+                        wait = __retry_interval;
                     }
-                    Err(FlowError::Retry(code)) | Err(FlowError::Terminal(code)) => {
+                    Err(FlowError::Terminal(code)) => {
                         if service.worker_generation.load(Ordering::Acquire) == generation {
                             if should_forget_saved_login(&code) {
                                 let _ = saved_license::clear();

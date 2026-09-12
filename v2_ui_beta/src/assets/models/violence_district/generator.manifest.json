@@ -1,0 +1,383 @@
+{
+  "format": 2,
+  "asset": {
+    "bounds": {
+      "maximum": [
+        4.093549728393555,
+        5.425735950469971,
+        2.93845796585083
+      ],
+      "minimum": [
+        -4.093549728393555,
+        0.0,
+        -2.93845796585083
+      ]
+    },
+    "bytes": 9877657,
+    "mesh_count": 11,
+    "scene_sha256": "b5d0fb39388259317e88fe91160ced5115dc4907ad19d00f1c0b1827e78e25c0",
+    "texture_count": 12,
+    "triangle_count": 10676,
+    "vertex_count": 15400
+  },
+  "geometry": [
+    {
+      "asset_id": "71398207572334",
+      "cache_key": null,
+      "faces_sha256": "9fcd9d0dfe5f5999f03c09a7392c1e52574ffa6a9dd77c83fac590c250844a36",
+      "geometry_asset_id": "71398207572334",
+      "name": "Cables",
+      "path": "Generator/Cables",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "71398207572334.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "431503d3de5368ed4b85dccffa7f04ecd2d779a67b5062deaf3a0e2a83c75fbe",
+      "source_bytes": {
+        "faces": 32544,
+        "vertices": 257720
+      },
+      "triangle_count": 2712,
+      "vertex_count": 6443,
+      "vertices_sha256": "8156468fe6cfb04d2688397584c4d2c474fc7619db7c168ea3dc385707395bb3"
+    },
+    {
+      "asset_id": "117658541226226",
+      "cache_key": null,
+      "faces_sha256": "1e224103740b031905accd4f4796fcb7c4440e65791a2cd0e51b0997dd1f9521",
+      "geometry_asset_id": "117658541226226",
+      "name": "CrankShaft.001",
+      "path": "Generator/CrankShaft.001",
+      "proof": "typed resident MeshContentProvider asset-id match",
+      "source_file": "https://assetdelivery.roblox.com/v1/asset?id=117658541226226",
+      "source_kind": "typed_resident_mesh_cache",
+      "source_sha256": null,
+      "source_bytes": {
+        "faces": 11376,
+        "vertices": 50880
+      },
+      "triangle_count": 948,
+      "vertex_count": 1272,
+      "vertices_sha256": "3dff3fb5a54aaf4e2863a7d90a4d239d99ec85250cb927985b3752a9d7a99740"
+    },
+    {
+      "asset_id": "116171774308061",
+      "cache_key": null,
+      "faces_sha256": "07c39cf54d979bab622fafb16f6b36ea7a4354e2321658b132d775908cc33783",
+      "geometry_asset_id": "116171774308061",
+      "name": "GeneratorBody",
+      "path": "Generator/GeneratorBody",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "116171774308061.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "2ce9eae505dbea8c0e1cc22901e3986821f7adb9260753b3cbc7e93a95d663da",
+      "source_bytes": {
+        "faces": 48720,
+        "vertices": 156440
+      },
+      "triangle_count": 4060,
+      "vertex_count": 3911,
+      "vertices_sha256": "b8d6c16039f5cafa286f397c25a6165099f10543ab430b2a60eee162abde8251"
+    },
+    {
+      "asset_id": "77818227707016",
+      "cache_key": "f5202203dd9c2a0cdcdb007cb9620060",
+      "faces_sha256": "0db5fdfa5b568551a7b6d0fe1615744d183761b42ea1d10f3eb68b537a953d63",
+      "geometry_asset_id": "77818227707016",
+      "name": "Machines",
+      "path": "Generator/Machines",
+      "proof": "same-batch Roblox rbx-storage mesh with exact live bounds; first LOD selected",
+      "source_file": "f5202203dd9c2a0cdcdb007cb9620060",
+      "source_kind": "roblox_rbx_storage",
+      "source_sha256": "269e7aef3c0084db5175a6d616a494a9976b95db44456fab1cea5263fe486ebb",
+      "source_bytes": {
+        "faces": 10608,
+        "vertices": 48960
+      },
+      "lod_offsets": [
+        0,
+        884,
+        1238,
+        1356,
+        1408,
+        1436
+      ],
+      "total_triangle_count": 1436,
+      "triangle_count": 884,
+      "vertex_count": 1224,
+      "vertices_sha256": "e287b665fd6e4dc8c2249b6eb3394c5d1fe22de477fef1e36c987d2ef02d94ad"
+    },
+    {
+      "asset_id": "121634718080705",
+      "cache_key": "52735777292c513d54a7a289b8140ac8",
+      "faces_sha256": "4990f1c9486f3fe439abe430f9125b97f06bf93839789b16f4822c126460e599",
+      "geometry_asset_id": "121634718080705",
+      "name": "Machines.001",
+      "path": "Generator/Machines.001",
+      "proof": "same-batch Roblox rbx-storage mesh with exact live bounds; first LOD selected",
+      "source_file": "52735777292c513d54a7a289b8140ac8",
+      "source_kind": "roblox_rbx_storage",
+      "source_sha256": "36ea336bb03bfbf25c757508131d7a3b0f7a428ac6539e41cf729291096a76d8",
+      "source_bytes": {
+        "faces": 17664,
+        "vertices": 76800
+      },
+      "lod_offsets": [
+        0,
+        1472,
+        2208,
+        2572,
+        2716,
+        2786
+      ],
+      "total_triangle_count": 2786,
+      "triangle_count": 1472,
+      "vertex_count": 1920,
+      "vertices_sha256": "a8e07a6e95bb04ff1fc242ec45ad72315707cacd205287582b62a20a45d42fc7"
+    },
+    {
+      "asset_id": "95483860197599",
+      "cache_key": null,
+      "faces_sha256": "a2144a9b3dcfe2f7c3b815f68d22f586a5b55ca8ca93b5c5a66df5982dccabb3",
+      "geometry_asset_id": "95483860197599",
+      "name": "PistonOutside",
+      "path": "Generator/PistonOutside",
+      "proof": "typed resident MeshContentProvider asset-id match",
+      "source_file": "https://assetdelivery.roblox.com/v1/asset?id=95483860197599",
+      "source_kind": "typed_resident_mesh_cache",
+      "source_sha256": null,
+      "source_bytes": {
+        "faces": 1104,
+        "vertices": 4080
+      },
+      "triangle_count": 92,
+      "vertex_count": 102,
+      "vertices_sha256": "190316c6a03c7bf22cf6d77388e31099b93eda98bcd6b21114b9394fdbbc9ac4"
+    },
+    {
+      "asset_id": "87188912849677",
+      "cache_key": null,
+      "faces_sha256": "a2144a9b3dcfe2f7c3b815f68d22f586a5b55ca8ca93b5c5a66df5982dccabb3",
+      "geometry_asset_id": "87188912849677",
+      "name": "PistonOutside.001",
+      "path": "Generator/PistonOutside.001",
+      "proof": "typed resident MeshContentProvider asset-id match",
+      "source_file": "https://assetdelivery.roblox.com/v1/asset?id=87188912849677",
+      "source_kind": "typed_resident_mesh_cache",
+      "source_sha256": null,
+      "source_bytes": {
+        "faces": 1104,
+        "vertices": 4080
+      },
+      "triangle_count": 92,
+      "vertex_count": 102,
+      "vertices_sha256": "6fe0d78ce6765fe253a753d44ce71db8f11171146e9c0e660f6a907966ccea74"
+    },
+    {
+      "asset_id": "124661836336852",
+      "cache_key": null,
+      "faces_sha256": "5630005dca17422a56b9ef077611e84900a2ab17bc38da68bf9217d78a1b9ae9",
+      "geometry_asset_id": "124661836336852",
+      "name": "PistonOutside.002",
+      "path": "Generator/PistonOutside.002",
+      "proof": "typed resident MeshContentProvider asset-id match",
+      "source_file": "https://assetdelivery.roblox.com/v1/asset?id=124661836336852",
+      "source_kind": "typed_resident_mesh_cache",
+      "source_sha256": null,
+      "source_bytes": {
+        "faces": 1104,
+        "vertices": 4080
+      },
+      "triangle_count": 92,
+      "vertex_count": 102,
+      "vertices_sha256": "d6f01f52c9f73c7f25a0f45bc50f02c9ea34e58278f38e2cfe396c8b7d384f95"
+    },
+    {
+      "asset_id": "119995797591579",
+      "cache_key": null,
+      "faces_sha256": "d2f5581458797292990fa84d2f50994bf515072e611680527b7d15bc5b010126",
+      "geometry_asset_id": "119995797591579",
+      "name": "Lamp1",
+      "path": "Generator/Lamp1",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "119995797591579.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "9fc6e7f4edcd7c9819b17a86df4d7000cb67dbc33f97c025466718d532dbbcf0",
+      "source_bytes": {
+        "faces": 1296,
+        "vertices": 4320
+      },
+      "triangle_count": 108,
+      "vertex_count": 108,
+      "vertices_sha256": "4924297067157870b22b954b13ea3af650175493a2f54c735a14d01ea6ec013f"
+    },
+    {
+      "asset_id": "128964505011551",
+      "cache_key": null,
+      "faces_sha256": "d2f5581458797292990fa84d2f50994bf515072e611680527b7d15bc5b010126",
+      "geometry_asset_id": "119995797591579",
+      "name": "Lamp2",
+      "path": "Generator/Lamp2",
+      "proof": "identical official thumbnail geometry and live dimensions reuse Lamp1 asset-id mesh",
+      "source_file": "119995797591579.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "9fc6e7f4edcd7c9819b17a86df4d7000cb67dbc33f97c025466718d532dbbcf0",
+      "source_bytes": {
+        "faces": 1296,
+        "vertices": 4320
+      },
+      "triangle_count": 108,
+      "vertex_count": 108,
+      "vertices_sha256": "4924297067157870b22b954b13ea3af650175493a2f54c735a14d01ea6ec013f"
+    },
+    {
+      "asset_id": "135167452031955",
+      "cache_key": null,
+      "faces_sha256": "d2f5581458797292990fa84d2f50994bf515072e611680527b7d15bc5b010126",
+      "geometry_asset_id": "119995797591579",
+      "name": "Lamp3",
+      "path": "Generator/Lamp3",
+      "proof": "identical official thumbnail geometry and live dimensions reuse Lamp1 asset-id mesh",
+      "source_file": "119995797591579.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "9fc6e7f4edcd7c9819b17a86df4d7000cb67dbc33f97c025466718d532dbbcf0",
+      "source_bytes": {
+        "faces": 1296,
+        "vertices": 4320
+      },
+      "triangle_count": 108,
+      "vertex_count": 108,
+      "vertices_sha256": "4924297067157870b22b954b13ea3af650175493a2f54c735a14d01ea6ec013f"
+    }
+  ],
+  "source": {
+    "captured_at_utc": "2026-09-11T13:44:55.825236+00:00",
+    "game_id": 6739698191,
+    "job_id": "435bcdb7-f815-4726-b2f5-0dabc5aa65bb",
+    "place_id": 93978595733734,
+    "source_path": "Workspace/Map/newGenerators/Generator",
+    "user_id": 8131952550,
+    "username": "x28bian"
+  },
+  "textures": [
+    {
+      "asset_id": "77014893446982",
+      "bytes": 145112,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "46a1cd27eee18d63bf865c1bab3940f2c24f60b3dd5e2bec860a24d59dfd0034",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-1978fa04bb5cb5ad948b0e35389215db/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "85047430293212",
+      "bytes": 424824,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "4f7eacf7bc70d844867e1a20b8c83f0bbef270ad28602fff13595144ea94ea37",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-1376d4a300ebff7603a35f9d13e89ace/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "87852749824845",
+      "bytes": 16046,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "4b1ea55bab31081435c41d91509d851ee03f2da74fbfd15915a4c6a2d8531c4b",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-f3e10ca1fd47b26736a43fdabe017339/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "93594504196005",
+      "bytes": 917532,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "8cbee0165d2910f1c73ea1bafea4f24a0fb28df4d72344d924cd50125ae17143",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-dd365b8b13239ba917982625add43823/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "94289802882634",
+      "bytes": 798,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "0d86ac1cde4179afa9e23012f16ac00512f941e50f2e0fdabccffbc7399c3329",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-8e399114afb46ca6ffece1857d63eff8/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "96608230360917",
+      "bytes": 444805,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "89e36f13e01b7fc92af5aaa46e96671745cec771f2ac6197b2bd819e0a3d5f07",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-62ebeff880841da31eb1cb6fa70fd3a9/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "97300591650082",
+      "bytes": 13069,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "949eb25ae4af1f598f16ce895e2f6e2c0823e5de690df6b1947f1ada8ed3ed80",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-7ffa0f57e447c78d78dd404972f8ec84/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "98045436054824",
+      "bytes": 1324867,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "f08df5da384e99a0adf2d4a4c3329b15ed436542af8c97dbe89ddda7c11aa058",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-a1741cec12dc593d1ccedbd34c0163fe/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "103047007767406",
+      "bytes": 1401741,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "ac8a5cc9f7ca2206f377e7c23a218996734a25229f69370f0917dcd5745a7bc6",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-eda61f3beb0d4530fc32d2cf7ab917e2/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "106592185007491",
+      "bytes": 858986,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "0195e4295dc21bdf8b3d54dacc202b86056d3ce62b7bf26a0286da7469ae7d7a",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-a234c39cc6a3ddb790342aba4764ee2f/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "121174450712324",
+      "bytes": 490172,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "f0c646283d3802b93f87b2019e5d3cfbd45b677b0cc47221e8023b0b48edf2af",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-bf7d6ff080838065e67e80771cf83387/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    },
+    {
+      "asset_id": "138264446792969",
+      "bytes": 745987,
+      "height": 1024,
+      "requested_size": 1024,
+      "sha256": "482f8ffcec447e5d4528f6692032c3fab5bb3b5f6330bef6c74908021ac1da0e",
+      "source": "official Roblox CDN noFilter asset image",
+      "source_url": "https://tr.rbxcdn.com/180DAY-ef2d14ee67b41a4f77f6d93b96d84390/1024/1024/Image/Png/noFilter",
+      "width": 1024
+    }
+  ]
+}

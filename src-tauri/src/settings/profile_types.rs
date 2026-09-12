@@ -27,6 +27,8 @@ impl Default for UniversalModifierSettings {
 pub struct UniversalPlayerModsSettings {
     pub walkspeed: UniversalModifierSettings,
     pub jump_power: UniversalModifierSettings,
+    pub infinite_jump: BoundFeatureSettings,
+    pub anti_fling: BoundFeatureSettings,
     pub camera_fov: UniversalModifierSettings,
     pub noclip: BoundFeatureSettings,
     pub fly: UniversalModifierSettings,
@@ -38,6 +40,8 @@ impl Default for UniversalPlayerModsSettings {
         Self {
             walkspeed: UniversalModifierSettings::with_value(32.0),
             jump_power: UniversalModifierSettings::with_value(50.0),
+            infinite_jump: BoundFeatureSettings::default(),
+            anti_fling: BoundFeatureSettings::default(),
             camera_fov: UniversalModifierSettings::with_value(70.0),
             noclip: BoundFeatureSettings::default(),
             fly: UniversalModifierSettings::with_value(50.0),
@@ -51,8 +55,16 @@ impl UniversalPlayerModsSettings {
         PlayerModsSettings {
             walkspeed_enabled: self.walkspeed.binding.enabled,
             walkspeed: self.walkspeed.value,
-            jump_power_enabled: self.jump_power.binding.enabled,
-            jump_power: self.jump_power.value,
+            walkspeed_floor: false,
+            jump: if self.jump_power.binding.enabled {
+                PlayerJump::Power(self.jump_power.value)
+            } else {
+                PlayerJump::Disabled
+            },
+            infinite_jump_enabled: self.infinite_jump.enabled,
+            anti_fling_enabled: self.anti_fling.enabled,
+            clear_stun: false,
+            fall_guard_enabled: false,
             camera_fov_enabled: self.camera_fov.binding.enabled,
             camera_fov_degrees: self.camera_fov.value,
             noclip_enabled: self.noclip.enabled,
@@ -64,10 +76,216 @@ impl UniversalPlayerModsSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldValueSettings {
+    pub enabled: bool,
+    pub value: f32,
+}
+
+impl Default for UniversalWorldValueSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            value: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldColorSettings {
+    pub enabled: bool,
+    pub color: String,
+}
+
+impl Default for UniversalWorldColorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#808080".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFogSettings {
+    pub enabled: bool,
+    pub start: f32,
+    pub end: f32,
+    pub color: String,
+}
+
+impl Default for UniversalFogSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            start: 0.0,
+            end: 1_000.0,
+            color: "#C0C0C0".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalWorldSettings {
+    pub time: UniversalWorldValueSettings,
+    pub brightness: UniversalWorldValueSettings,
+    pub ambient: UniversalWorldColorSettings,
+    pub fog: UniversalFogSettings,
+    pub exposure: UniversalWorldValueSettings,
+}
+
+impl Default for UniversalWorldSettings {
+    fn default() -> Self {
+        Self {
+            time: UniversalWorldValueSettings {
+                value: 12.0,
+                ..Default::default()
+            },
+            brightness: UniversalWorldValueSettings {
+                value: 2.0,
+                ..Default::default()
+            },
+            ambient: UniversalWorldColorSettings::default(),
+            fog: UniversalFogSettings::default(),
+            exposure: UniversalWorldValueSettings::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalCrosshairSettings {
+    pub enabled: bool,
+    pub color: String,
+    pub dot: bool,
+    pub size: f32,
+    pub gap: f32,
+    pub lines: bool,
+    pub opacity: f32,
+    pub outline: bool,
+    pub outline_color: String,
+    pub rotation: f32,
+    pub target_color: String,
+    pub target_color_enabled: bool,
+    pub thickness: f32,
+}
+
+impl Default for UniversalCrosshairSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color: "#FFFFFF".to_string(),
+            dot: false,
+            size: 4.0,
+            gap: 0.0,
+            lines: true,
+            opacity: 1.0,
+            outline: false,
+            outline_color: "#000000".to_string(),
+            rotation: 0.0,
+            target_color: "#FF4D5A".to_string(),
+            target_color_enabled: false,
+            thickness: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalUtilitiesSettings {
+    pub crosshair: UniversalCrosshairSettings,
+    pub target_hud_enabled: bool,
+    pub anti_afk: UniversalAntiAfkSettings,
+    pub auto_clicker: UniversalAutoClickerSettings,
+    pub freecam: UniversalFreecamSettings,
+    pub waypoints: Vec<UniversalWaypointSettings>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalWaypointSettings {
+    pub id: String,
+    pub name: String,
+    pub place_id: u64,
+    pub position: crate::shared::shared_math::Vec3,
+    pub created_at_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalCustomTeamMemberSettings {
+    pub user_id: Option<u64>,
+    pub name: String,
+    pub bot: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalCustomTeamSettings {
+    pub id: String,
+    pub name: String,
+    pub allied: bool,
+    pub members: Vec<UniversalCustomTeamMemberSettings>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalFreecamSettings {
+    pub binding: BoundFeatureSettings,
+    pub speed: f32,
+    pub sensitivity: f32,
+}
+
+impl Default for UniversalFreecamSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            speed: 30.0,
+            sensitivity: 0.2,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAntiAfkSettings {
+    pub binding: BoundFeatureSettings,
+    pub idle_seconds: u32,
+    pub key: u16,
+}
+
+impl Default for UniversalAntiAfkSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            idle_seconds: 600,
+            key: 0x20,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalAutoClickerSettings {
+    pub binding: BoundFeatureSettings,
+    pub clicks_per_second: u16,
+}
+
+impl Default for UniversalAutoClickerSettings {
+    fn default() -> Self {
+        Self {
+            binding: BoundFeatureSettings::default(),
+            clicks_per_second: 10,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct UniversalFastFlagSettings {
     pub continuously_set_fastflags: bool,
+    pub custom_values: serde_json::Map<String, serde_json::Value>,
     pub fps_boost: bool,
     pub gray_sky: bool,
     pub force_region: bool,
@@ -78,6 +296,7 @@ pub struct UniversalFastFlagSettings {
     pub low_quality: bool,
     pub low_quality_value: i32,
     pub display_roblox_fps: bool,
+    pub excluded_flags: Vec<String>,
     pub fps_ping_boost_streamable: bool,
 }
 
@@ -85,6 +304,7 @@ impl Default for UniversalFastFlagSettings {
     fn default() -> Self {
         Self {
             continuously_set_fastflags: true,
+            custom_values: serde_json::Map::new(),
             fps_boost: false,
             gray_sky: false,
             force_region: false,
@@ -95,6 +315,7 @@ impl Default for UniversalFastFlagSettings {
             low_quality: false,
             low_quality_value: 44,
             display_roblox_fps: false,
+            excluded_flags: Vec::new(),
             fps_ping_boost_streamable: false,
         }
     }
@@ -104,6 +325,7 @@ impl UniversalFastFlagSettings {
     pub fn as_fastflags(&self) -> FastFlagSettings {
         FastFlagSettings {
             continuously_set_fastflags: self.continuously_set_fastflags,
+            custom_values: self.custom_values.clone(),
             fps_boost: self.fps_boost,
             gray_sky: self.gray_sky,
             force_region: self.force_region,
@@ -115,6 +337,7 @@ impl UniversalFastFlagSettings {
             low_quality: self.low_quality,
             low_quality_value: self.low_quality_value,
             display_roblox_fps: self.display_roblox_fps,
+            excluded_flags: self.excluded_flags.clone(),
             fps_ping_boost_streamable: self.fps_ping_boost_streamable,
         }
     }
@@ -128,83 +351,10 @@ pub struct UniversalSettings {
     pub silent_aim: UniversalSilentAimSettings,
     pub triggerbot: UniversalTriggerbotSettings,
     pub esp: UniversalEspSettings,
+    pub radar: ViolenceDistrictRadarSettings,
     pub player_mods: UniversalPlayerModsSettings,
+    pub world: UniversalWorldSettings,
+    pub utilities: UniversalUtilitiesSettings,
+    pub custom_teams: Vec<UniversalCustomTeamSettings>,
     pub fastflags: UniversalFastFlagSettings,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct RankedTrackerSettings {
-    pub enabled: bool,
-    pub webhook_url: String,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct BallStatsSettings {
-    pub targeting: bool,
-    pub targeting_color: String,
-    pub speed: bool,
-    pub speed_color: String,
-    pub peak_speed: bool,
-    pub peak_speed_color: String,
-    pub distance: bool,
-    pub distance_color: String,
-    pub dot: bool,
-    pub dot_color: String,
-    pub curve_check: bool,
-    pub curve_check_color: String,
-}
-
-impl Default for BallStatsSettings {
-    fn default() -> Self {
-        Self {
-            targeting: false,
-            targeting_color: "#FFFFFF".to_string(),
-            speed: false,
-            speed_color: "#00F1FF".to_string(),
-            peak_speed: false,
-            peak_speed_color: "#00FFFF".to_string(),
-            distance: false,
-            distance_color: "#FFFFFF".to_string(),
-            dot: false,
-            dot_color: "#FFFFFF".to_string(),
-            curve_check: false,
-            curve_check_color: "#FFFFFF".to_string(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct MiscSettings {
-    pub display_fps: bool,
-    pub display_ping: bool,
-    pub stream_proof: bool,
-    pub stealth_mode: bool,
-    pub fast_loading: bool,
-    pub auto_select_game: bool,
-    pub menu_key_enabled: bool,
-    pub menu_keybind: u16,
-    pub menu_key_mode: FeatureMode,
-    pub menu_key_notify: bool,
-    pub staff_detection: bool,
-}
-
-impl Default for MiscSettings {
-    fn default() -> Self {
-        Self {
-            display_fps: false,
-            display_ping: false,
-            stream_proof: true,
-            stealth_mode: false,
-            fast_loading: true,
-            auto_select_game: false,
-            menu_key_enabled: true,
-            menu_keybind: 45,
-            menu_key_mode: FeatureMode::Toggle,
-            menu_key_notify: false,
-            staff_detection: false,
-        }
-    }
 }

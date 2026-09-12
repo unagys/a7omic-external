@@ -31,6 +31,8 @@ pub struct UniversalFovSettings {
     pub glow: bool,
     pub glow_color: String,
     pub glow_thickness: f32,
+    pub thickness: f32,
+    pub opacity: f32,
     pub break_scale: f32,
 }
 
@@ -47,6 +49,8 @@ impl Default for UniversalFovSettings {
             glow: false,
             glow_color: "#4E8CFF".to_string(),
             glow_thickness: 2.0,
+            thickness: 1.0,
+            opacity: 1.0,
             break_scale: 1.25,
         }
     }
@@ -154,6 +158,7 @@ pub struct UniversalTargetingSettings {
     pub air_part_enabled: bool,
     pub air_part: UniversalAimPart,
     pub team_check: bool,
+    pub ignore_friends: bool,
     pub wallcheck: bool,
     pub health_check: bool,
     pub forcefield_check: bool,
@@ -180,6 +185,7 @@ impl Default for UniversalTargetingSettings {
             air_part_enabled: true,
             air_part: UniversalAimPart::UpperTorso,
             team_check: true,
+            ignore_friends: false,
             wallcheck: false,
             health_check: true,
             forcefield_check: false,

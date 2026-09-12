@@ -2,11 +2,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 
-import __clock_icon from "../assets/icons/central-icons-fill/clock.svg";
-import __speed_icon from "../assets/icons/central-icons-fill/speed-high.svg";
-import __ping_icon from "../assets/icons/central-icons-fill/wifi-full.svg";
 import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { __Icon } from "./__icon";
+
+const __clock_icon = get_icon("clock");
+const __speed_icon = get_icon("speed-high");
+const __ping_icon  = get_icon("wifi-full");
 
 type runtime_metrics = {
 
@@ -38,11 +40,12 @@ const __enter = {
 } as const;
 
 const __metric_interval_ms = 100;
+const __time_format = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 
 /**begin live metrics */
 export function __LiveMetrics({ display_fps = true, display_ping = true }: live_metrics_props) {
 
-  const [clock, set_clock] = useState(() => new Date());
+  const [clock, set_clock] = useState(() => format_time(new Date()));
   const [fps, set_fps]     = useState<number | null>(null);
   const [ping, set_ping]   = useState<number | null>(null);
   const __reduced_motion   = useReducedMotion();
@@ -50,7 +53,7 @@ export function __LiveMetrics({ display_fps = true, display_ping = true }: live_
 
   useEffect(() => {
 
-    const __timer = window.setInterval(() => set_clock(new Date()), 1000);
+    const __timer = window.setInterval(() => set_clock(format_time(new Date())), 1000);
 
     return () => window.clearInterval(__timer);
 
@@ -58,21 +61,23 @@ export function __LiveMetrics({ display_fps = true, display_ping = true }: live_
 
   useEffect(() => {
 
-    if (!has_backend()) return;
+    if (!has_backend() || (!display_fps && !display_ping)) return;
     let __active = true;
     let __syncing = false;
     const __unlisten: UnlistenFn[] = [];
+    let __timer: number | undefined;
 
     function apply_metrics(metrics: runtime_metrics) {
 
-      set_ping(valid_metric(metrics.ping_ms));
-      set_fps(valid_metric(metrics.roblox_fps));
+      if (!__active || document.hidden) return;
+      set_ping(display_ping ? rounded_metric(metrics.ping_ms) : null);
+      set_fps(display_fps ? rounded_metric(metrics.roblox_fps) : null);
 
     }
 
     async function sync_metrics() {
 
-      if (__syncing) return;
+      if (__syncing || document.hidden) return;
       __syncing = true;
       try {
 
@@ -91,23 +96,41 @@ export function __LiveMetrics({ display_fps = true, display_ping = true }: live_
 
     }
 
-    void sync_metrics();
-    if (get_runtime_mode() === "native") {
+    function start_polling() {
 
-      void listen<runtime_metrics>("app://runtime-performance", ({ payload }) => apply_metrics(payload)).then((stop) => __unlisten.push(stop));
+      if (__active && __timer === undefined) __timer = window.setInterval(sync_metrics, __metric_interval_ms);
 
     }
-    const __timer = window.setInterval(sync_metrics, __metric_interval_ms);
+
+    function restore_metrics() {
+
+      if (!document.hidden) void sync_metrics();
+
+    }
+
+    if (get_runtime_mode() === "native") {
+
+      void listen<runtime_metrics>("app://runtime-performance", ({ payload }) => apply_metrics(payload)).then((stop) => {
+
+        if (__active) __unlisten.push(stop);
+        else stop();
+
+      }).catch(start_polling);
+
+    } else start_polling();
+    void sync_metrics();
+    document.addEventListener("visibilitychange", restore_metrics);
 
     return () => {
 
       __active = false;
-      window.clearInterval(__timer);
+      if (__timer !== undefined) window.clearInterval(__timer);
+      document.removeEventListener("visibilitychange", restore_metrics);
       __unlisten.forEach((stop) => stop());
 
     };
 
-  }, []);
+  }, [display_fps, display_ping]);
 
   return (
 
@@ -118,7 +141,7 @@ export function __LiveMetrics({ display_fps = true, display_ping = true }: live_
       initial={{ filter: "blur(4px)", opacity: 0, x: -10 }}
       transition={{ ...__motion, delay: __reduced_motion ? 0 : 0.06 }}
     >
-      <__Metric icon={__clock_icon} label="Time" value={format_time(clock)} />
+      <__Metric icon={__clock_icon} label="Time" value={clock} />
       {display_ping && <__Metric icon={__ping_icon} label="Ping" value={ping === null ? "-- ms" : `${Math.round(ping)} ms`} />}
       {display_fps && <__Metric icon={__speed_icon} label="FPS" value={fps === null ? "--" : String(Math.round(fps))} />}
     </motion.section>
@@ -147,17 +170,12 @@ function __Metric({ icon, label, value }: metric_props) {
 /**begin format time */
 function format_time(date: Date) {
 
-  return new Intl.DateTimeFormat("en-US", {
-
-    hour: "numeric",
-    minute: "2-digit",
-
-  }).format(date);
+  return __time_format.format(date);
 
 }
 
-function valid_metric(value: number | null) {
+function rounded_metric(value: number | null) {
 
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
 
 }

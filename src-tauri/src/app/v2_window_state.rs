@@ -6,7 +6,9 @@ use serde::Deserialize;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 
-const __V2_HIT_REGION_LIMIT: usize = 64;
+use crate::settings::FeatureMode;
+
+const __v2_hit_region_limit: usize = 64;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub(crate) struct V2HitRegion {
@@ -55,6 +57,10 @@ impl V2WindowMode {
     fn is_compact(self) -> bool {
         self != Self::Docked
     }
+
+    fn locks_login_window(self) -> bool {
+        self == Self::Login
+    }
 }
 
 #[derive(Default)]
@@ -76,6 +82,13 @@ impl V2DockState {
         self.layout
             .lock()
             .map(|layout| layout.mode.is_compact())
+            .unwrap_or(true)
+    }
+
+    pub(super) fn locks_login_window(&self) -> bool {
+        self.layout
+            .lock()
+            .map(|layout| layout.mode.locks_login_window())
             .unwrap_or(true)
     }
 
@@ -105,9 +118,9 @@ impl V2DockState {
     }
 
     pub(super) fn set_hit_regions(&self, regions: Vec<V2HitRegion>) -> Result<(), String> {
-        if regions.len() > __V2_HIT_REGION_LIMIT {
+        if regions.len() > __v2_hit_region_limit {
             return Err(format!(
-                "v2 hit region count exceeds {__V2_HIT_REGION_LIMIT}"
+                "v2 hit region count exceeds {__v2_hit_region_limit}"
             ));
         }
         if regions.iter().any(|region| !region.is_valid()) {
@@ -131,6 +144,14 @@ impl V2DockState {
             .map(|regions| regions.iter().any(|region| region.contains(x, y)))
             .unwrap_or(false)
     }
+}
+
+pub(super) fn should_topmost_v2_window(
+    login_locked: bool,
+    boot_complete: bool,
+    always_on_top: bool,
+) -> bool {
+    login_locked || (boot_complete && always_on_top)
 }
 
 pub(super) fn work_area_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
@@ -235,13 +256,18 @@ pub(super) fn next_v2_shell_state(
     open: bool,
     key_down: bool,
     key_pressed: bool,
+    mode: FeatureMode,
     allowed: bool,
     key_was_down: &mut bool,
 ) -> Option<bool> {
     let pressed = key_pressed || (key_down && !*key_was_down);
 
     *key_was_down = key_down;
-    (allowed && pressed).then_some(!open)
+    match mode {
+        FeatureMode::Toggle => (allowed && pressed).then_some(!open),
+        FeatureMode::Hold if open && !key_down => Some(false),
+        FeatureMode::Hold => (allowed && !open && pressed).then_some(true),
+    }
 }
 
 #[cfg(test)]

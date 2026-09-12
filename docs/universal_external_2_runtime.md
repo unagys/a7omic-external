@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document is the readable implementation map for the Universal profile migrated from `Roblox_External (2).exe`. It records what was statically recovered, how the behavior maps into Fatomic, and where runtime truth is reported.
+This document is the readable implementation map for the Universal profile migrated from `Roblox_External (2).exe`. It records what was statically recovered, how the behavior maps into A7OMIC, and where runtime truth is reported.
 
 The legacy executable was not launched. Static evidence came from the unpacked PE, extracted strings, readable reconstruction, and targeted Ghidra decompilation. The executable SHA-256 used for the reconstruction is:
 
@@ -14,7 +14,7 @@ This is a behavioral reconstruction. It is not the original source tree and does
 
 ## Runtime ownership
 
-Fatomic keeps one target attachment, player cache, overlay renderer, input path, settings store, player-modifier engine, and FastFlag rollback engine. The Universal profile does not create a second process scanner or overlay.
+A7OMIC keeps one target attachment, player cache, overlay renderer, input path, settings store, player-modifier engine, and FastFlag rollback engine. The Universal profile does not create a second process scanner or overlay.
 
 The active route is:
 
@@ -219,7 +219,7 @@ The Universal binding surface maps into the existing process-write engine:
 | Fly | normalized camera-relative velocity; idle `(0, 2.6, 0)` | stop applying velocity |
 | Spinbot | rotate cached initial root basis by elapsed time and speed | stop applying transform |
 
-Every modifier has enabled, keybind, Hold/Toggle mode, and notification state. Writes require Universal profile, authorization, Roblox foreground ownership, and a closed Fatomic menu. Profile switch, eject, target loss, logout, and shutdown use the shared restoration path.
+Every modifier has enabled, keybind, Hold/Toggle mode, and notification state. Writes require Universal profile, authorization, Roblox foreground ownership, and a closed A7OMIC menu. Profile switch, eject, target loss, logout, and shutdown use the shared restoration path.
 
 ## Universal FastFlags
 
@@ -243,18 +243,18 @@ The FastFlag engine requires the exact supported Roblox version, captures origin
 
 | Concern | Main implementation |
 | --- | --- |
-| profile state and DTO | `src-tauri/src/state.rs` |
+| profile state and DTO | `src-tauri/src/app/app_state.rs` |
 | transition and profile gates | `src-tauri/src/runtime.rs` |
 | settings, patches, validation | `src-tauri/src/settings.rs` |
-| player cache | `src-tauri/src/features/player_cache/mod.rs` |
-| Universal Aimbot, Triggerbot, ESP | `src-tauri/src/features/universal/mod.rs` |
-| player writes and rollback | `src-tauri/src/features/player_mods/mod.rs` |
-| FastFlag writes and rollback | `src-tauri/src/features/fastflags/mod.rs` |
-| render command contract | `src-tauri/src/frame.rs` |
+| player cache | `src-tauri/src/runtime/session/player_cache.rs` |
+| Universal Aimbot, Triggerbot, ESP | `src-tauri/src/games/universal/engine.rs` |
+| player writes and rollback | `src-tauri/src/services/player_mods.rs` |
+| FastFlag writes and rollback | `src-tauri/src/services/fastflags.rs` |
+| render command contract | `src-tauri/src/shared/frame.rs` |
 | profile-specific configs | `src-tauri/src/configs.rs` |
-| frontend types and API | `src/lib/__types.ts`, `src/lib/__api.ts` |
-| profile navigation | `src/lib/__navigation.ts` |
-| selector and panels | `src/landing/__game_selector_panel.tsx`, `src/landing/__universal_panels.tsx` |
+| frontend types and API | `v2_ui_beta/src/lib/__universal.ts`, `v2_ui_beta/src/lib/__bridge.ts` |
+| profile navigation | `v2_ui_beta/src/lib/__navigation.ts` |
+| selector and panels | `v2_ui_beta/src/landing/__features.tsx`, `v2_ui_beta/src/landing/__universal_combat.tsx`, `v2_ui_beta/src/landing/__universal_visuals.tsx` |
 
 ## Truth boundary
 

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Inter Variable", "Inter", sans-serif;
   --color-settings-full: #121212;
   --color-settings-secondary: lab(7.78201% -0.0000149012 0);
   --color-settings-secondary-hover: lab(15.204% 0 -0.00000596046);
@@ -20,6 +21,7 @@
 
 :root {
   color-scheme: dark;
+  font-family: "Inter Variable", "Inter", sans-serif;
 }
 
 html,
@@ -45,7 +47,14 @@ html[data-host="web"] #root {
   box-sizing: border-box;
 }
 
-button {
+:where([class~="rounded"], [class*="rounded-"]):not([class*="rounded-full"]) {
+  corner-shape: superellipse(1.35);
+}
+
+button,
+input,
+select,
+textarea {
   font: inherit;
   -webkit-tap-highlight-color: transparent;
 }

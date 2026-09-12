@@ -43,7 +43,7 @@ describe("v2 feature profile wiring", () => {
         return Promise.resolve({ game_name: null, thumbnail_url: null });
 
       }
-      if (command === "select_game_profile") return Promise.resolve({});
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
       return Promise.reject(new Error("not needed for this test"));
 
@@ -53,79 +53,178 @@ describe("v2 feature profile wiring", () => {
 
   afterEach(cleanup);
 
-  it("activates Universal when its default Combat page opens", async () => {
+  it("waits for Run before activating the detected profile", async () => {
 
-    render(<__Features on_close={vi.fn()} />);
+    __bridge.invoke_backend.mockImplementation((command: string) => {
 
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
 
-      profile: "universal",
-
-    }));
-
-  });
-
-  it("activates Universal through the local browser bridge too", async () => {
-
-    __bridge.get_runtime_mode.mockReturnValue("app");
-
-    render(<__Features on_close={vi.fn()} />);
-
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
-
-      profile: "universal",
-
-    }));
-
-  });
-
-  it("persists the Blade Ball ability ESP toggle through native settings", async () => {
-
-    const __state = {
-
-      settings: {
-
-        esp: {
-
-          ability_esp: false,
-          ability_esp_color: "#FFFFFF",
-          enabled: true,
-          names: true,
-          names_color: "#FFFFFF",
-
-        },
-
-      },
-
-    };
-
-    __bridge.invoke_backend.mockImplementation(async (command: string, payload?: unknown) => {
-
-      if (command === "get_v2_home_state") return { game_name: "Blade Ball", thumbnail_url: null };
-      if (command === "select_game_profile") return {};
-      if (command === "get_app_state") return structuredClone(__state);
-      if (command === "update_settings") {
-
-        const __ability = (payload as { patch: { esp: { ability_esp: boolean } } }).patch.esp.ability_esp;
-
-        __state.settings.esp.ability_esp = __ability;
-        return structuredClone(__state);
-
-      }
-
-      throw new Error(`unexpected command ${command}`);
+      return Promise.reject(new Error("not needed for this test"));
 
     });
 
     render(<__Features on_close={vi.fn()} />);
 
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_home_state"));
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "universal",
+
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Run" }));
-    fireEvent.click(screen.getByRole("button", { name: "Visuals" }));
-    fireEvent.click(await screen.findByRole("switch", { name: "Blade Ball ability" }));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
 
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("update_settings", {
+      profile: "universal",
 
-      patch: { esp: { ability_esp: true } },
+    }));
+
+  });
+
+  it("applies the same gate through the local browser bridge", async () => {
+
+    __bridge.get_runtime_mode.mockReturnValue("app");
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+
+    render(<__Features on_close={vi.fn()} />);
+
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_home_state"));
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "universal",
+
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "universal",
+
+    }));
+
+  });
+
+  it("keeps Blade Ball Ability ESP on the shared V2 runtime", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    expect(await screen.findByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ability ESP" }));
+
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "universal",
+
+    }));
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "blade_ball",
+
+    });
+
+  });
+
+  it("keeps the prompt over controls when the selected profile is not confirmed", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "violence_district" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("did not confirm"));
+    expect(screen.getByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
+
+  });
+
+  it("opens Universal controls from a detected game without selecting its specific profile", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Violence District", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "universal" });
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run Universal" }));
+    await screen.findByRole("navigation", { name: "Universal feature sections" });
+    expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", { profile: "universal" });
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("select_game_profile", { profile: "violence_district" });
+
+  });
+
+  it("selects the separate Hypershot profile with Universal controls", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "🔥Hypershot", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "hypershot" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    expect(await screen.findByRole("complementary", { name: "Hypershot supported game" })).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await screen.findByRole("navigation", { name: "Hypershot feature sections" });
+
+    expect(screen.getByRole("button", { name: "Aimbot" })).not.toBeNull();
+    expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", { profile: "hypershot" });
+
+  });
+
+  it("selects Violence District when a VD tab opens", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Violence District", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "violence_district" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    expect(await screen.findByRole("complementary", { name: "Violence District supported game" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    for (const __tab of ["Combat", "Visuals", "World", "Player", "Misc", "Settings"]) {
+
+      expect(await screen.findByRole("button", { name: `Violence District ${__tab}` })).not.toBeNull();
+
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Violence District Combat" }));
+
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", {
+
+      profile: "violence_district",
 
     }));
 

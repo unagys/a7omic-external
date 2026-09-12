@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 
-import __discord from "../assets/icons/central-icons-fill/discord.svg";
 import __logo from "../assets/__logo.svg";
 import { __LoaderPanel } from "../components/__loader_panel";
 import {
@@ -15,12 +14,14 @@ import {
   type auth_state,
 } from "../lib/__auth";
 import { get_runtime_mode, has_backend } from "../lib/__bridge";
+import { get_icon } from "../lib/__icon_services";
 import { report_launch_ready } from "../lib/__launch";
 import { use_auto_size, use_frame_fit, use_hit_regions } from "../lib/__window";
 import { __Login } from "./__login";
 
 const __App = lazy(() => import("./__app").then((module) => ({ default: module.__App })));
-const __EspPreview = lazy(() => import("./__esp_preview").then((module) => ({ default: module.__EspPreview })));
+const __NotificationPage = lazy(() => import("./__notification_page").then((module) => ({ default: module.__NotificationPage })));
+const __discord = get_icon("discord");
 const __loader_height = 320;
 const __loader_width  = 600;
 const __restore_retry_delay_ms = 2_000;
@@ -83,7 +84,7 @@ function __Checking() {
     >
       <div data-v2-frame="checking" ref={__panel_ref} style={{ height: __fit.height, width: __fit.width }}>
         <__LoaderPanel
-          brand="A7omic Bootstrapper"
+          brand="A7OMIC Bootstrapper"
           discord_icon={__discord}
           fit_scale={__fit.scale}
           logo={__logo}
@@ -118,15 +119,14 @@ export function __Root() {
 
   use_hit_regions();
 
-  const __notification_view                   = new URLSearchParams(window.location.search).get("view") === "notifications";
-  const __esp_preview_view                    = new URLSearchParams(window.location.search).get("view") === "esp-preview";
+  const __notification_view                  = new URLSearchParams(window.location.search).get("view") === "notifications";
   const [auth, set_auth]                     = useState<auth_state | null>(null);
   const [auth_error, set_auth_error]         = useState<string | null>(null);
   const [bootstrapped, set_bootstrapped]     = useState(false);
 
   useEffect(() => {
 
-    if (__notification_view || __esp_preview_view) return;
+    if (__notification_view) return;
 
     let __disposed = false;
     let __stop: (() => void) | undefined;
@@ -224,7 +224,7 @@ export function __Root() {
 
     };
 
-  }, [__esp_preview_view, __notification_view]);
+  }, [__notification_view]);
 
   async function handle_login(license: string) {
 
@@ -259,13 +259,9 @@ export function __Root() {
   return (
 
     <div className="size-full" data-context-menu-guard onContextMenu={block_context_menu}>
-      {__esp_preview_view ? (
+      {__notification_view ? (
         <Suspense fallback={null}>
-          <__EspPreview />
-        </Suspense>
-      ) : __notification_view ? (
-        <Suspense fallback={null}>
-          <__App />
+          <__NotificationPage />
         </Suspense>
       ) : <AnimatePresence initial={false} mode="wait">
         {!bootstrapped || !auth || (auth.status === "unavailable" && auth.retryable) ? (

@@ -1,6 +1,6 @@
 use super::PropertySpec;
 
-pub(super) const __HUMANOID_PROPERTIES: &[PropertySpec] = &[
+pub(super) const __humanoid_properties: &[PropertySpec] = &[
     property!("Health", "Health", "Humanoid", "Health", Direct, F32),
     property!("Health", "MaxHealth", "Humanoid", "MaxHealth", Direct, F32),
     property!(
@@ -216,7 +216,7 @@ pub(super) const __HUMANOID_PROPERTIES: &[PropertySpec] = &[
     ),
 ];
 
-pub(super) const __PLAYER_PROPERTIES: &[PropertySpec] = &[
+pub(super) const __player_properties: &[PropertySpec] = &[
     property!("Identity", "UserId", "Player", "UserId", Direct, U64),
     property!(
         "Identity",

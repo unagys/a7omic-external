@@ -3,6 +3,8 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct InterfaceSettings {
+    pub always_on_top: bool,
+    pub menu_opacity: u8,
     pub scale: f32,
     pub motion: bool,
     pub background_dimming: bool,
@@ -15,6 +17,8 @@ pub struct InterfaceSettings {
 impl Default for InterfaceSettings {
     fn default() -> Self {
         Self {
+            always_on_top: true,
+            menu_opacity: 100,
             scale: 1.0,
             motion: true,
             background_dimming: true,
@@ -29,6 +33,7 @@ impl Default for InterfaceSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BehaviorSettings {
+    pub start_minimized: bool,
     pub fast_loading: bool,
     pub auto_reconnect: bool,
     pub auto_detect_roblox: bool,
@@ -41,11 +46,12 @@ pub struct BehaviorSettings {
 impl Default for BehaviorSettings {
     fn default() -> Self {
         Self {
+            start_minimized: false,
             fast_loading: true,
             auto_reconnect: false,
             auto_detect_roblox: true,
-            display_fps: false,
-            display_ping: false,
+            display_fps: true,
+            display_ping: true,
             staff_detection: false,
             hotkey_overlay_visible: true,
         }
@@ -65,6 +71,9 @@ pub struct KeybindSettings {
     pub menu_keybind: u16,
     pub menu_key_mode: FeatureMode,
     pub menu_key_notify: bool,
+    pub panic_key_enabled: bool,
+    pub panic_keybind: u16,
+    pub panic_key_notify: bool,
     pub allow_while_typing: bool,
     pub global_shortcuts: bool,
 }
@@ -79,9 +88,12 @@ impl Default for KeybindSettings {
             apply_active_config: 0,
             quick_launch: 0,
             menu_key_enabled: true,
-            menu_keybind: 45,
+            menu_keybind: 0xBA,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
+            panic_key_enabled: true,
+            panic_keybind: 0x7B,
+            panic_key_notify: true,
             allow_while_typing: false,
             global_shortcuts: true,
         }
@@ -113,7 +125,7 @@ pub struct SecuritySettings {
 impl Default for SecuritySettings {
     fn default() -> Self {
         Self {
-            stream_proof: true,
+            stream_proof: false,
             stealth_mode: false,
             streamer_mode: false,
             hide_account_details: false,
@@ -253,26 +265,10 @@ pub struct ApplicationSettings {
     pub performance: PerformanceSettings,
 }
 
-impl ApplicationSettings {
-    pub(crate) fn from_legacy(value: MiscSettings) -> Self {
-        let mut settings = Self::default();
-        settings.preferences.behavior.display_fps = value.display_fps;
-        settings.preferences.behavior.display_ping = value.display_ping;
-        settings.preferences.behavior.fast_loading = value.fast_loading;
-        settings.preferences.behavior.auto_reconnect = value.auto_select_game;
-        settings.preferences.behavior.staff_detection = value.staff_detection;
-        settings.preferences.keybinds.menu_key_enabled = value.menu_key_enabled;
-        settings.preferences.keybinds.menu_keybind = value.menu_keybind;
-        settings.preferences.keybinds.menu_key_mode = value.menu_key_mode;
-        settings.preferences.keybinds.menu_key_notify = value.menu_key_notify;
-        settings.security.stream_proof = value.stream_proof;
-        settings.security.stealth_mode = value.stealth_mode;
-        settings
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
+    pub always_on_top: Option<bool>,
+    pub menu_opacity: Option<u8>,
     pub scale: Option<f32>,
     pub motion: Option<bool>,
     pub background_dimming: Option<bool>,
@@ -284,6 +280,7 @@ pub struct InterfacePatch {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BehaviorPatch {
+    pub start_minimized: Option<bool>,
     pub fast_loading: Option<bool>,
     pub auto_reconnect: Option<bool>,
     pub auto_detect_roblox: Option<bool>,
@@ -305,6 +302,9 @@ pub struct KeybindsPatch {
     pub menu_keybind: Option<u16>,
     pub menu_key_mode: Option<FeatureMode>,
     pub menu_key_notify: Option<bool>,
+    pub panic_key_enabled: Option<bool>,
+    pub panic_keybind: Option<u16>,
+    pub panic_key_notify: Option<bool>,
     pub allow_while_typing: Option<bool>,
     pub global_shortcuts: Option<bool>,
 }

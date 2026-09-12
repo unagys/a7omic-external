@@ -1,9 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use super::alerts::{AlertLevel, PerformanceAlertDto};
@@ -11,72 +10,15 @@ use super::system_telemetry::SystemTelemetryDto;
 use super::{
     PresentationWorker, RuntimeCadence, RuntimeOptions, UniversalStateDto, ViewportAnchorMode,
 };
-use crate::games::universal::engine::{CombatDropReason, CombatShadowReason};
-use crate::settings::UniversalCombatRuntimeMode;
+use crate::shared::frame::RenderFrame;
+use crate::shared::time::unix_ms;
 use crate::state::SharedState;
 
-const __SAMPLE_CAPACITY: usize = 512;
-const __TRACE_CAPACITY: usize = 512;
+const __sample_capacity: usize = 512;
+const __trace_capacity: usize = 512;
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimeLaneDto {
-    pub samples: usize,
-    pub p50_us: u64,
-    pub p95_us: u64,
-    pub p99_us: u64,
-    pub deadline_misses: u64,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimePerfDto {
-    pub refresh_hz: f32,
-    pub roblox_fps: Option<f32>,
-    pub ping_ms: Option<f32>,
-    pub control: RuntimeLaneDto,
-    pub render: RuntimeLaneDto,
-    pub maintenance: RuntimeLaneDto,
-    pub present_interval: RuntimeLaneDto,
-    pub present_fps: f32,
-    pub dropped_frames: u64,
-    pub coalesced_events: u64,
-    pub viewport_anchor_mode: String,
-    pub viewport_generation: u64,
-    pub viewport_age_ms: Option<u64>,
-    pub world_generation: u64,
-    pub world_age_ms: Option<u64>,
-    pub output_intent_age_ms: Option<u64>,
-    pub trace_enabled: bool,
-    pub trace_events_buffered: usize,
-    pub updated_at_ms: u64,
-    #[serde(flatten)]
-    pub system: SystemTelemetryDto,
-    pub alerts: Vec<PerformanceAlertDto>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimeTraceEventDto {
-    pub sequence: u64,
-    pub lane: String,
-    pub generation: u64,
-    pub elapsed_us: u64,
-    pub deadline_us: u64,
-    pub viewport_generation: u64,
-    pub viewport_age_ms: Option<u64>,
-    pub world_generation: u64,
-    pub world_age_ms: Option<u64>,
-    pub anchor_mode: Option<String>,
-    pub target_locked: Option<bool>,
-    pub target_bone: Option<String>,
-    pub aim_error_px: Option<f32>,
-    pub intent_age_ms: Option<u64>,
-    pub dropped: u64,
-    pub coalesced: u64,
-    pub combat_v2_mode: Option<UniversalCombatRuntimeMode>,
-    pub combat_v2_drop_reason: Option<CombatDropReason>,
-    pub shadow_aimbot: Option<CombatShadowReason>,
-    pub shadow_trigger: Option<CombatShadowReason>,
-    pub shadow_silent: Option<CombatShadowReason>,
-}
+mod __types;
+pub use __types::{RuntimeLaneDto, RuntimePerfDto, RuntimeTraceEventDto};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum RuntimeLane {
@@ -127,10 +69,17 @@ impl SampleWindow {
 #[derive(Debug)]
 struct RuntimeMetricsState {
     control: SampleWindow,
-    render: SampleWindow,
     maintenance: SampleWindow,
-    present_interval: SampleWindow,
-    last_presented_at: Option<Instant>,
+    frame_commands: usize,
+    frame_exact_scene: bool,
+    frame_world_scene: bool,
+    frame_world_depth_meshes: usize,
+    frame_world_depth_triangles: usize,
+    frame_world_batches: usize,
+    frame_world_instances: usize,
+    frame_width: u32,
+    frame_height: u32,
+    frame_updated_at_ms: u64,
     trace_enabled: bool,
     trace_capacity: usize,
     trace_sequence: u64,
@@ -140,11 +89,18 @@ struct RuntimeMetricsState {
 impl RuntimeMetricsState {
     fn new(trace_enabled: bool, trace_capacity: usize) -> Self {
         Self {
-            control: SampleWindow::new(__SAMPLE_CAPACITY),
-            render: SampleWindow::new(__SAMPLE_CAPACITY),
-            maintenance: SampleWindow::new(__SAMPLE_CAPACITY),
-            present_interval: SampleWindow::new(__SAMPLE_CAPACITY),
-            last_presented_at: None,
+            control: SampleWindow::new(__sample_capacity),
+            maintenance: SampleWindow::new(__sample_capacity),
+            frame_commands: 0,
+            frame_exact_scene: false,
+            frame_world_scene: false,
+            frame_world_depth_meshes: 0,
+            frame_world_depth_triangles: 0,
+            frame_world_batches: 0,
+            frame_world_instances: 0,
+            frame_width: 0,
+            frame_height: 0,
+            frame_updated_at_ms: 0,
             trace_enabled,
             trace_capacity,
             trace_sequence: 0,
@@ -214,9 +170,34 @@ impl RuntimeMetricsState {
     }
 }
 
+#[derive(Debug)]
+struct PresentationMetricsState {
+    render: SampleWindow,
+    present_interval: SampleWindow,
+    last_presented_at: Option<Instant>,
+    frame_world_drawn: bool,
+    world_renderer_ready: bool,
+    world_renderer_error: Option<String>,
+}
+
+impl PresentationMetricsState {
+    fn new() -> Self {
+        Self {
+            render: SampleWindow::new(__sample_capacity),
+            present_interval: SampleWindow::new(__sample_capacity),
+            last_presented_at: None,
+            frame_world_drawn: false,
+            world_renderer_ready: false,
+            world_renderer_error: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct RuntimeMetrics {
     state: Arc<Mutex<RuntimeMetricsState>>,
+    presentation: Arc<Mutex<PresentationMetricsState>>,
+    trace_enabled: bool,
 }
 
 impl Default for RuntimeMetrics {
@@ -227,11 +208,14 @@ impl Default for RuntimeMetrics {
 
 impl RuntimeMetrics {
     pub(super) fn new() -> Self {
+        let trace_enabled = std::env::var_os("A7OMIC_TRACE_RUNTIME").is_some();
         Self {
             state: Arc::new(Mutex::new(RuntimeMetricsState::new(
-                std::env::var_os("FATOMIC_TRACE_RUNTIME").is_some(),
-                __TRACE_CAPACITY,
+                trace_enabled,
+                __trace_capacity,
             ))),
+            presentation: Arc::new(Mutex::new(PresentationMetricsState::new())),
+            trace_enabled,
         }
     }
 
@@ -242,36 +226,103 @@ impl RuntimeMetrics {
                 trace_enabled,
                 trace_capacity,
             ))),
+            presentation: Arc::new(Mutex::new(PresentationMetricsState::new())),
+            trace_enabled,
         }
     }
 
     pub(super) fn record_lane(&self, lane: RuntimeLane, elapsed: Duration, deadline: Duration) {
-        let mut state = self.state.lock();
-        match lane {
-            RuntimeLane::Control => state.control.record(elapsed, Some(deadline)),
-            RuntimeLane::Render => state.render.record(elapsed, Some(deadline)),
-            RuntimeLane::Maintenance => state.maintenance.record(elapsed, Some(deadline)),
-        }
-        state.record_trace(
+        if matches!(lane, RuntimeLane::Render) {
+            self.presentation
+                .lock()
+                .render
+                .record(elapsed, Some(deadline));
+        } else {
+            let mut state = self.state.lock();
             match lane {
-                RuntimeLane::Control => "control",
-                RuntimeLane::Render => "render",
-                RuntimeLane::Maintenance => "maintenance",
-            },
-            0,
-            duration_us(elapsed),
-            duration_us(deadline),
-        );
+                RuntimeLane::Control => state.control.record(elapsed, Some(deadline)),
+                RuntimeLane::Maintenance => state.maintenance.record(elapsed, Some(deadline)),
+                RuntimeLane::Render => unreachable!(),
+            }
+        }
+        if self.trace_enabled {
+            self.state.lock().record_trace(
+                match lane {
+                    RuntimeLane::Control => "control",
+                    RuntimeLane::Render => "render",
+                    RuntimeLane::Maintenance => "maintenance",
+                },
+                0,
+                duration_us(elapsed),
+                duration_us(deadline),
+            );
+        }
+    }
+
+    pub(super) fn pause_present(&self) {
+        let mut presentation = self.presentation.lock();
+        presentation.last_presented_at = None;
+        presentation.present_interval.values.clear();
+        presentation.render.values.clear();
+        presentation.frame_world_drawn = false;
     }
 
     pub(super) fn record_present(&self, generation: u64, presented_at: Instant) {
-        let mut state = self.state.lock();
-        if let Some(previous) = state.last_presented_at {
+        let mut presentation = self.presentation.lock();
+        if let Some(previous) = presentation.last_presented_at {
             let elapsed = presented_at.saturating_duration_since(previous);
-            state.present_interval.record(elapsed, None);
-            state.record_trace("presentation", generation, duration_us(elapsed), 0);
+            presentation.present_interval.record(elapsed, None);
+            presentation.last_presented_at = Some(presented_at);
+            drop(presentation);
+            if self.trace_enabled {
+                self.state
+                    .lock()
+                    .record_trace("presentation", generation, duration_us(elapsed), 0);
+            }
+            return;
         }
-        state.last_presented_at = Some(presented_at);
+        presentation.last_presented_at = Some(presented_at);
+    }
+
+    pub(super) fn record_frame(&self, frame: &RenderFrame) {
+        let mut state = self.state.lock();
+        state.frame_commands = frame.commands.len();
+        state.frame_exact_scene = frame.exact_scene.is_some();
+        state.frame_world_scene = frame.world_scene.is_some();
+        state.frame_world_depth_meshes = frame
+            .world_scene
+            .as_ref()
+            .map_or(0, |scene| scene.depth_meshes.len());
+        state.frame_world_depth_triangles = frame.world_scene.as_ref().map_or(0, |scene| {
+            scene
+                .depth_meshes
+                .iter()
+                .map(|mesh| mesh.indices.len() / 3)
+                .sum()
+        });
+        state.frame_world_batches = frame
+            .world_scene
+            .as_ref()
+            .map_or(0, |scene| scene.batches.len());
+        state.frame_world_instances = frame.world_scene.as_ref().map_or(0, |scene| {
+            scene
+                .batches
+                .iter()
+                .map(|batch| batch.instances.len())
+                .sum()
+        });
+        state.frame_width = frame.width;
+        state.frame_height = frame.height;
+        state.frame_updated_at_ms = unix_ms();
+    }
+
+    pub(super) fn record_world_renderer(&self, ready: bool, drawn: bool, error: Option<&str>) {
+        let mut presentation = self.presentation.lock();
+        presentation.world_renderer_ready = ready;
+        presentation.frame_world_drawn = drawn;
+        if presentation.world_renderer_error.as_deref() != error {
+            presentation.world_renderer_error = error.map(str::to_string);
+        }
     }
 
     #[cfg(test)]
@@ -312,9 +363,11 @@ impl RuntimeMetrics {
         output_intent_age_ms: Option<u64>,
     ) -> RuntimePerfDto {
         let state = self.state.lock();
-        let present_interval = state.present_interval.dto();
-        let present_fps = if present_interval.p50_us > 0 {
-            1_000_000.0 / present_interval.p50_us as f32
+        let presentation = self.presentation.lock();
+        let present_interval = presentation.present_interval.dto();
+        let elapsed_us: u64 = presentation.present_interval.values.iter().sum();
+        let present_fps = if elapsed_us > 0 {
+            presentation.present_interval.values.len() as f32 * 1_000_000.0 / elapsed_us as f32
         } else {
             0.0
         };
@@ -323,10 +376,23 @@ impl RuntimeMetrics {
             roblox_fps: None,
             ping_ms: None,
             control: state.control.dto(),
-            render: state.render.dto(),
+            render: presentation.render.dto(),
             maintenance: state.maintenance.dto(),
             present_interval,
             present_fps,
+            frame_commands: state.frame_commands,
+            frame_exact_scene: state.frame_exact_scene,
+            frame_world_scene: state.frame_world_scene,
+            frame_world_drawn: presentation.frame_world_drawn,
+            frame_world_depth_meshes: state.frame_world_depth_meshes,
+            frame_world_depth_triangles: state.frame_world_depth_triangles,
+            frame_world_batches: state.frame_world_batches,
+            frame_world_instances: state.frame_world_instances,
+            world_renderer_ready: presentation.world_renderer_ready,
+            world_renderer_error: presentation.world_renderer_error.clone(),
+            frame_width: state.frame_width,
+            frame_height: state.frame_height,
+            frame_updated_at_ms: state.frame_updated_at_ms,
             dropped_frames,
             coalesced_events,
             viewport_anchor_mode: anchor_mode.to_string(),
@@ -349,7 +415,7 @@ impl RuntimeMetrics {
 }
 
 mod publish;
-use publish::{anchor_mode, duration_us, percentile, unix_ms};
+use publish::{anchor_mode, duration_us, percentile};
 pub(super) use publish::{publish_runtime_performance, record_maintenance};
 
 #[cfg(test)]

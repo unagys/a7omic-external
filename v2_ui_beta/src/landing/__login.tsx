@@ -113,14 +113,14 @@ export function __Login({ auth_error, on_login }: login_props) {
           </Suspense>
         </div>
 
-        <div aria-label="A7omic" className={__styles.__brand} data-tauri-drag-region>
+        <div aria-label="A7OMIC" className={__styles.__brand} data-tauri-drag-region>
           <img alt="" aria-hidden="true" className="size-6 object-contain" draggable={false} src={__logo} />
-          <span>A7omic</span>
+          <span>A7OMIC</span>
         </div>
 
         <div className={__styles.__content}>
           <h1 className={__styles.__heading} id="login-title">Welcome back.</h1>
-          <p className={__styles.__subtitle} id="login-description">Use your A7omic license to authenticate this device.</p>
+          <p className={__styles.__subtitle} id="login-description">Use your A7OMIC license to authenticate this device.</p>
 
           <form aria-describedby="login-description login-notice" className={__styles.__form} onSubmit={handle_submit}>
             <div className="relative min-w-0">

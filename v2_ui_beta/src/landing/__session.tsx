@@ -1,13 +1,15 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 
-import __home_icon from "../assets/icons/home.svg";
-import __session_icon from "../assets/icons/central-icons-fill/shield-keyhole.svg";
 import __logo from "../assets/__logo.svg";
 import { __Icon } from "../components/__icon";
 import { __LaserEffect } from "../components/__laser_effect";
 import { __WindowControls } from "../components/__window_controls";
 import type { auth_state } from "../lib/__auth";
+import { get_app_icon, get_icon } from "../lib/__icon_services";
+
+const __home_icon    = get_app_icon("home");
+const __session_icon = get_icon("shield-keyhole");
 
 type session_props = {
 
@@ -185,7 +187,7 @@ export function __Session({ auth, on_sign_out }: session_props) {
     >
       <motion.section
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        aria-label="A7omic V2 foundation"
+        aria-label="A7OMIC V2 foundation"
         className="relative flex h-[min(650px,calc(100dvh-40px))] w-[min(460px,calc(100vw-40px))] overflow-hidden rounded-[32px] bg-[#121212] shadow-[0_1px_2px_rgba(0,0,0,0.22)] max-[500px]:h-[calc(100dvh-24px)] max-[500px]:w-[calc(100vw-24px)]"
         data-v2-frame="session"
         initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : 8 }}
@@ -198,7 +200,7 @@ export function __Session({ auth, on_sign_out }: session_props) {
 
         <header className="absolute inset-x-0 top-[30px] z-20 flex items-center justify-center gap-2.5 text-[18px] leading-none font-medium tracking-[-0.025em] text-white/92" data-tauri-drag-region>
           <img alt="" aria-hidden="true" className="size-6 object-contain" draggable={false} src={__logo} />
-          <span>A7omic</span>
+          <span>A7OMIC</span>
         </header>
 
         <div className="relative z-10 flex min-h-0 w-full flex-col px-9 pt-[94px] pb-6 max-[500px]:px-7">

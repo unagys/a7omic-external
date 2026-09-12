@@ -40,6 +40,14 @@ const __fonts = {
 
 } as const;
 
+const __offscreen_styles = {
+
+  minimal_chevron: "Minimal Chevron",
+  avatar_chip: "Avatar Chip",
+  segmented_arc: "Segmented Arc",
+
+} as const;
+
 /**begin universal player esp */
 export function __UniversalPlayerEsp({ save, settings }: props) {
 
@@ -52,8 +60,8 @@ export function __UniversalPlayerEsp({ save, settings }: props) {
           <__SettingRow label="Max Distance"><__Slider label="ESP maximum distance" max={20000} min={1} on_change={(max_distance) => save({ fade_distance: Math.min(settings.fade_distance, max_distance), max_distance }, true)} step={25} suffix=" studs" value={settings.max_distance} /></__SettingRow>
           <__SettingRow label="Fade Distance"><__Slider label="ESP fade distance" max={settings.max_distance} min={0} on_change={(fade_distance) => save({ fade_distance }, true)} step={25} suffix=" studs" value={Math.min(settings.fade_distance, settings.max_distance)} /></__SettingRow>
           <__SettingRow label="Enemy ESP"><__Toggle checked={settings.enemy_esp} label="Enemy ESP" on_change={(enemy_esp) => save({ enemy_esp })} /></__SettingRow>
-          <__SettingRow label="Team ESP"><__Toggle checked={settings.team_esp} label="Team ESP" on_change={(team_esp) => save({ team_check: !team_esp, team_esp })} /></__SettingRow>
-          <__SettingRow description="Roblox friend relations are not exposed by the current player snapshot." label="Friend ESP"><__Toggle checked={false} disabled label="Friend ESP unavailable" on_change={() => undefined} /></__SettingRow>
+          <__SettingRow description="Hide teammates from player ESP while keeping Hypershot enemies and bots visible." label="Ignore Team"><__Toggle checked={!settings.team_esp} label="ESP ignore team" on_change={(ignore_team) => save({ team_check: ignore_team, team_esp: !ignore_team })} /></__SettingRow>
+          <__SettingRow description="Hide Roblox friends from player ESP, including matching Hypershot bot identities." label="Ignore Friends"><__Toggle checked={settings.ignore_friends} label="ESP ignore friends" on_change={(ignore_friends) => save({ ignore_friends })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
@@ -108,6 +116,7 @@ export function __UniversalPlayerEsp({ save, settings }: props) {
       <__SettingsGroup label="Offscreen">
         <__Card>
           <__SettingRow label="Offscreen Arrow"><__Toggle checked={settings.indicator} label="ESP offscreen arrow" on_change={(indicator) => save({ indicator })} /></__SettingRow>
+          <__SettingRow label="Design"><__Select label="ESP offscreen style" on_change={(value) => save({ offscreen_style: value === "Avatar Chip" ? "avatar_chip" : value === "Segmented Arc" ? "segmented_arc" : "minimal_chevron" })} options={Object.values(__offscreen_styles)} value={__offscreen_styles[settings.offscreen_style]} /></__SettingRow>
           <__SettingRow label="Arrow Size"><__Slider label="ESP arrow size" max={32} min={6} on_change={(arrow_size) => save({ arrow_size }, true)} step={1} suffix=" px" value={settings.arrow_size} /></__SettingRow>
           <__SettingRow label="Arrow Distance"><__Slider label="ESP arrow distance" max={120} min={12} on_change={(arrow_distance) => save({ arrow_distance }, true)} step={1} suffix=" px" value={settings.arrow_distance} /></__SettingRow>
           <__SettingRow label="Arrow Opacity"><__Slider label="ESP arrow opacity" max={1} min={0.05} on_change={(arrow_opacity) => save({ arrow_opacity }, true)} step={0.01} value={settings.arrow_opacity} /></__SettingRow>
@@ -116,10 +125,10 @@ export function __UniversalPlayerEsp({ save, settings }: props) {
 
       <__SettingsGroup label="Target">
         <__Card>
-          <__SettingRow label="Target Highlight"><__Toggle checked={settings.target_highlight} label="ESP target highlight" on_change={(target_highlight) => save({ target_highlight })} /></__SettingRow>
-          <__SettingRow label="Target Line"><__Toggle checked={settings.target_line} label="ESP target line" on_change={(target_line) => save({ target_line })} /></__SettingRow>
-          <__SettingRow label="Target Part Dot"><__Toggle checked={settings.target_part_dot} label="ESP target part dot" on_change={(target_part_dot) => save({ target_part_dot })} /></__SettingRow>
-          <__SettingRow label="Prediction Dot"><__Toggle checked={settings.prediction_dot} label="ESP prediction dot" on_change={(prediction_dot) => save({ prediction_dot })} /></__SettingRow>
+          <__SettingRow description="Available while the V2 combat runtime publishes a current target." label="Target Highlight"><__Toggle checked={settings.target_highlight} label="ESP target highlight" on_change={(target_highlight) => save({ target_highlight })} /></__SettingRow>
+          <__SettingRow description="Available while the V2 combat runtime publishes a current target." label="Target Line"><__Toggle checked={settings.target_line} label="ESP target line" on_change={(target_line) => save({ target_line })} /></__SettingRow>
+          <__SettingRow description="Available while the V2 combat runtime publishes a current target point." label="Target Part Dot"><__Toggle checked={settings.target_part_dot} label="ESP target part dot" on_change={(target_part_dot) => save({ target_part_dot })} /></__SettingRow>
+          <__SettingRow description="Available while the V2 combat runtime publishes a predicted target point." label="Prediction Dot"><__Toggle checked={settings.prediction_dot} label="ESP prediction dot" on_change={(prediction_dot) => save({ prediction_dot })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 
@@ -128,7 +137,6 @@ export function __UniversalPlayerEsp({ save, settings }: props) {
           <__SettingRow label="Visible Color"><__ColorPicker label="ESP visible color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
           <__SettingRow label="Hidden Color"><__ColorPicker label="ESP hidden color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
           <__SettingRow label="Team Color"><__ColorPicker label="ESP team color" on_change={(team_color) => save({ team_color })} value={settings.team_color} /></__SettingRow>
-          <__SettingRow description="Roblox friend relations are not exposed by the current player snapshot." label="Friend Color"><__ColorPicker disabled label="ESP friend color unavailable" on_change={() => undefined} value="#35D7B3" /></__SettingRow>
           <__SettingRow label="Target Color"><__ColorPicker label="ESP target color" on_change={(target_color) => save({ target_color })} value={settings.target_color} /></__SettingRow>
           <__SettingRow label="Font"><__Select label="ESP font" on_change={(value) => save({ font: value === "Inter" ? "inter" : "inter_medium" })} options={Object.values(__fonts)} value={__fonts[settings.font]} /></__SettingRow>
           <__SettingRow label="Font Size"><__Slider label="ESP font size" max={24} min={8} on_change={(font_size) => save({ font_size }, true)} step={1} suffix=" px" value={settings.font_size} /></__SettingRow>

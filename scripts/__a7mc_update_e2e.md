@@ -1,6 +1,6 @@
 # A7MC update E2E
 
-Run the complete credential-free release rehearsal from the Fatomic repository root:
+Run the complete credential-free release rehearsal from the A7OMIC repository root:
 
 ```powershell
 bun run release:e2e

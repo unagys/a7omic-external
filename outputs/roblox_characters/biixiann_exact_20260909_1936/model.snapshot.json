@@ -1,0 +1,5218 @@
+{
+  "capture": {
+    "captured_at_utc": "2026-09-09T12:09:11.158022+00:00",
+    "pid": 70036,
+    "module_base": 140698512195584,
+    "place_id": 111471342435471,
+    "selector": "biixiann",
+    "index": 0,
+    "candidate_count": 1
+  },
+  "candidate_paths": [
+    "Workspace/biixiann"
+  ],
+  "model": {
+    "address": 1965623390080,
+    "source_name": "biixiann",
+    "source_class": "Model",
+    "source_path": "Workspace/biixiann",
+    "part_count": 19,
+    "instance_count": 319,
+    "class_counts": {
+      "Accessory": 3,
+      "AccessoryDescription": 3,
+      "Animation": 27,
+      "AnimationConstraint": 15,
+      "Animator": 1,
+      "Attachment": 56,
+      "BallSocketConstraint": 14,
+      "BindableFunction": 1,
+      "BodyColors": 1,
+      "BodyPartDescription": 6,
+      "FaceControls": 1,
+      "Humanoid": 1,
+      "HumanoidDescription": 1,
+      "LocalScript": 1,
+      "MeshPart": 18,
+      "Model": 1,
+      "NoCollisionConstraint": 19,
+      "NumberValue": 18,
+      "Pants": 1,
+      "Part": 1,
+      "RigidConstraint": 3,
+      "Script": 1,
+      "Shirt": 1,
+      "Sound": 9,
+      "Status": 1,
+      "StringValue": 24,
+      "SurfaceAppearance": 1,
+      "Vector3Value": 75,
+      "WrapTarget": 15
+    },
+    "asset_reference_count": 59,
+    "asset_references": [
+      {
+        "path": "biixiann/Shirt",
+        "class": "Shirt",
+        "property": "template",
+        "value": "http://www.roblox.com/asset/?id=17013631000",
+        "asset_id": "17013631000"
+      },
+      {
+        "path": "biixiann/Animate/cheer/CheerAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507770677",
+        "asset_id": "507770677"
+      },
+      {
+        "path": "biixiann/Animate/climb/ClimbAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507765644",
+        "asset_id": "507765644"
+      },
+      {
+        "path": "biixiann/Animate/dance/Animation1",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507771019",
+        "asset_id": "507771019"
+      },
+      {
+        "path": "biixiann/Animate/dance/Animation2",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507771955",
+        "asset_id": "507771955"
+      },
+      {
+        "path": "biixiann/Animate/dance/Animation3",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507772104",
+        "asset_id": "507772104"
+      },
+      {
+        "path": "biixiann/Animate/dance2/Animation1",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507776043",
+        "asset_id": "507776043"
+      },
+      {
+        "path": "biixiann/Animate/dance2/Animation2",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507776720",
+        "asset_id": "507776720"
+      },
+      {
+        "path": "biixiann/Animate/dance2/Animation3",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507776879",
+        "asset_id": "507776879"
+      },
+      {
+        "path": "biixiann/Animate/dance3/Animation1",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507777268",
+        "asset_id": "507777268"
+      },
+      {
+        "path": "biixiann/Animate/dance3/Animation2",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507777451",
+        "asset_id": "507777451"
+      },
+      {
+        "path": "biixiann/Animate/dance3/Animation3",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507777623",
+        "asset_id": "507777623"
+      },
+      {
+        "path": "biixiann/Animate/fall/FallAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507767968",
+        "asset_id": "507767968"
+      },
+      {
+        "path": "biixiann/Animate/idle/Animation1",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507766388",
+        "asset_id": "507766388"
+      },
+      {
+        "path": "biixiann/Animate/idle/Animation2",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507766666",
+        "asset_id": "507766666"
+      },
+      {
+        "path": "biixiann/Animate/jump/JumpAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507765000",
+        "asset_id": "507765000"
+      },
+      {
+        "path": "biixiann/Animate/laugh/LaughAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507770818",
+        "asset_id": "507770818"
+      },
+      {
+        "path": "biixiann/Animate/point/PointAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507770453",
+        "asset_id": "507770453"
+      },
+      {
+        "path": "biixiann/Animate/sit/SitAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=2506281703",
+        "asset_id": "2506281703"
+      },
+      {
+        "path": "biixiann/Animate/toollunge/ToolLungeAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=522638767",
+        "asset_id": "522638767"
+      },
+      {
+        "path": "biixiann/Animate/toolnone/ToolNoneAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507768375",
+        "asset_id": "507768375"
+      },
+      {
+        "path": "biixiann/Animate/toolslash/ToolSlashAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=522635514",
+        "asset_id": "522635514"
+      },
+      {
+        "path": "biixiann/Animate/wave/WaveAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=507770239",
+        "asset_id": "507770239"
+      },
+      {
+        "path": "biixiann/Animate/run/RunAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=913376220",
+        "asset_id": "913376220"
+      },
+      {
+        "path": "biixiann/Animate/swim/Swim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=913384386",
+        "asset_id": "913384386"
+      },
+      {
+        "path": "biixiann/Animate/swimidle/SwimIdle",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=913389285",
+        "asset_id": "913389285"
+      },
+      {
+        "path": "biixiann/Animate/walk/WalkAnim",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "http://www.roblox.com/asset/?id=913402848",
+        "asset_id": "913402848"
+      },
+      {
+        "path": "biixiann/Animate/mood/Animation1",
+        "class": "Animation",
+        "property": "animation_id",
+        "value": "rbxassetid://14618196485",
+        "asset_id": "14618196485"
+      },
+      {
+        "path": "biixiann/RoundGlasses/Handle",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "rbxassetid://14307177709",
+        "asset_id": "14307177709"
+      },
+      {
+        "path": "biixiann/RoundGlasses/Handle",
+        "class": "MeshPart",
+        "property": "texture_id",
+        "value": "rbxassetid://14309098873",
+        "asset_id": "14309098873"
+      },
+      {
+        "path": "biixiann/Accessory (cat)/Handle",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "rbxassetid://17717451124",
+        "asset_id": "17717451124"
+      },
+      {
+        "path": "biixiann/Accessory (cat)/Handle",
+        "class": "MeshPart",
+        "property": "texture_id",
+        "value": "http://www.roblox.com/asset/?id=17717470414",
+        "asset_id": "17717470414"
+      },
+      {
+        "path": "biixiann/Messy Curly Hair/Handle",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "rbxassetid://13433172589",
+        "asset_id": "13433172589"
+      },
+      {
+        "path": "biixiann/Messy Curly Hair/Handle",
+        "class": "MeshPart",
+        "property": "texture_id",
+        "value": "http://www.roblox.com/asset/?id=12824499088",
+        "asset_id": "12824499088"
+      },
+      {
+        "path": "biixiann/LeftUpperArm",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+        "asset_id": "7430071044"
+      },
+      {
+        "path": "biixiann/LeftHand",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+        "asset_id": "7430070991"
+      },
+      {
+        "path": "biixiann/Head",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "rbxassetid://99768533974565",
+        "asset_id": "99768533974565"
+      },
+      {
+        "path": "biixiann/Head/SurfaceAppearance",
+        "class": "SurfaceAppearance",
+        "property": "color_map",
+        "value": "rbxassetid://78443815752991",
+        "asset_id": "78443815752991"
+      },
+      {
+        "path": "biixiann/LeftUpperLeg",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+        "asset_id": "7430071065"
+      },
+      {
+        "path": "biixiann/RightLowerArm",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+        "asset_id": "7430071013"
+      },
+      {
+        "path": "biixiann/RightFoot",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+        "asset_id": "7430071082"
+      },
+      {
+        "path": "biixiann/LeftLowerLeg",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+        "asset_id": "7430071049"
+      },
+      {
+        "path": "biixiann/RightHand",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+        "asset_id": "7430070997"
+      },
+      {
+        "path": "biixiann/UpperTorso",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+        "asset_id": "7430071038"
+      },
+      {
+        "path": "biixiann/LeftLowerArm",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+        "asset_id": "7430071005"
+      },
+      {
+        "path": "biixiann/RightUpperArm",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+        "asset_id": "7430071041"
+      },
+      {
+        "path": "biixiann/RightUpperLeg",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+        "asset_id": "7430071119"
+      },
+      {
+        "path": "biixiann/LeftFoot",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+        "asset_id": "7430071039"
+      },
+      {
+        "path": "biixiann/LowerTorso",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+        "asset_id": "7430071109"
+      },
+      {
+        "path": "biixiann/RightLowerLeg",
+        "class": "MeshPart",
+        "property": "mesh_id",
+        "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+        "asset_id": "7430071105"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Climbing",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_footsteps_plastic.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Died",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/uuhhh.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/GettingUp",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_get_up.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Swimming",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_swim.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Jumping",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_jump.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Landing",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_jump_land.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Splash",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/impact_water.mp3",
+        "asset_id": "3"
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/FreeFalling",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_falling.ogg",
+        "asset_id": null
+      },
+      {
+        "path": "biixiann/HumanoidRootPart/Running",
+        "class": "Sound",
+        "property": "sound_id",
+        "value": "rbxasset://sounds/action_footsteps_plastic.mp3",
+        "asset_id": "3"
+      }
+    ],
+    "instances": [
+      {
+        "address": 1965623390080,
+        "name": "biixiann",
+        "class": "Model",
+        "path": "biixiann",
+        "parent_path": null,
+        "properties": {}
+      },
+      {
+        "address": 1965136285312,
+        "name": "Humanoid",
+        "class": "Humanoid",
+        "path": "biixiann/Humanoid",
+        "parent_path": "biixiann",
+        "properties": {
+          "display_name": "bryann",
+          "rig_type": 1,
+          "hip_height": 2.3021645545959473
+        }
+      },
+      {
+        "address": 1965206395264,
+        "name": "Status",
+        "class": "Status",
+        "path": "biixiann/Humanoid/Status",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {}
+      },
+      {
+        "address": 1965136321152,
+        "name": "Animator",
+        "class": "Animator",
+        "path": "biixiann/Humanoid/Animator",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {}
+      },
+      {
+        "address": 1974018743136,
+        "name": "BodyTypeScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/BodyTypeScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 0.6600000262260437
+        }
+      },
+      {
+        "address": 1974018754784,
+        "name": "BodyProportionScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/BodyProportionScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 1.0
+        }
+      },
+      {
+        "address": 1965050077344,
+        "name": "BodyWidthScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/BodyWidthScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 0.800000011920929
+        }
+      },
+      {
+        "address": 1965050066144,
+        "name": "BodyHeightScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/BodyHeightScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 0.949999988079071
+        }
+      },
+      {
+        "address": 1965050087872,
+        "name": "BodyDepthScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/BodyDepthScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 0.8999999761581421
+        }
+      },
+      {
+        "address": 1965050077568,
+        "name": "HeadScale",
+        "class": "NumberValue",
+        "path": "biixiann/Humanoid/HeadScale",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {
+          "value": 1.0
+        }
+      },
+      {
+        "address": 1965383395456,
+        "name": "HumanoidDescription",
+        "class": "HumanoidDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription",
+        "parent_path": "biixiann/Humanoid",
+        "properties": {}
+      },
+      {
+        "address": 1965710188288,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965710204672,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965710203648,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965710218752,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965710192896,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965710214656,
+        "name": "BodyPartDescription",
+        "class": "BodyPartDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/BodyPartDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965176556032,
+        "name": "AccessoryDescription",
+        "class": "AccessoryDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/AccessoryDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965176522752,
+        "name": "AccessoryDescription",
+        "class": "AccessoryDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/AccessoryDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965208667392,
+        "name": "AccessoryDescription",
+        "class": "AccessoryDescription",
+        "path": "biixiann/Humanoid/HumanoidDescription/AccessoryDescription",
+        "parent_path": "biixiann/Humanoid/HumanoidDescription",
+        "properties": {}
+      },
+      {
+        "address": 1965138375744,
+        "name": "Shirt",
+        "class": "Shirt",
+        "path": "biixiann/Shirt",
+        "parent_path": "biixiann",
+        "properties": {
+          "template": "http://www.roblox.com/asset/?id=17013631000",
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1965206314496,
+        "name": "Health",
+        "class": "Script",
+        "path": "biixiann/Health",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1965206312448,
+        "name": "Animate",
+        "class": "LocalScript",
+        "path": "biixiann/Animate",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1973544897792,
+        "name": "cheer",
+        "class": "StringValue",
+        "path": "biixiann/Animate/cheer",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965898452736,
+        "name": "CheerAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/cheer/CheerAnim",
+        "parent_path": "biixiann/Animate/cheer",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507770677"
+        }
+      },
+      {
+        "address": 1973544900608,
+        "name": "climb",
+        "class": "StringValue",
+        "path": "biixiann/Animate/climb",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965834062592,
+        "name": "ClimbAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/climb/ClimbAnim",
+        "parent_path": "biixiann/Animate/climb",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507765644"
+        }
+      },
+      {
+        "address": 1973544941568,
+        "name": "dance",
+        "class": "StringValue",
+        "path": "biixiann/Animate/dance",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965275549696,
+        "name": "Animation1",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance/Animation1",
+        "parent_path": "biixiann/Animate/dance",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507771019"
+        }
+      },
+      {
+        "address": 1965056100384,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance/Animation1/Weight",
+        "parent_path": "biixiann/Animate/dance/Animation1",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965275572480,
+        "name": "Animation2",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance/Animation2",
+        "parent_path": "biixiann/Animate/dance",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507771955"
+        }
+      },
+      {
+        "address": 1965056074624,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance/Animation2/Weight",
+        "parent_path": "biixiann/Animate/dance/Animation2",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965275569920,
+        "name": "Animation3",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance/Animation3",
+        "parent_path": "biixiann/Animate/dance",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507772104"
+        }
+      },
+      {
+        "address": 1965056076416,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance/Animation3/Weight",
+        "parent_path": "biixiann/Animate/dance/Animation3",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965232868608,
+        "name": "dance2",
+        "class": "StringValue",
+        "path": "biixiann/Animate/dance2",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965279368960,
+        "name": "Animation1",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance2/Animation1",
+        "parent_path": "biixiann/Animate/dance2",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507776043"
+        }
+      },
+      {
+        "address": 1965056092320,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance2/Animation1/Weight",
+        "parent_path": "biixiann/Animate/dance2/Animation1",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965279365120,
+        "name": "Animation2",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance2/Animation2",
+        "parent_path": "biixiann/Animate/dance2",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507776720"
+        }
+      },
+      {
+        "address": 1965056086720,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance2/Animation2/Weight",
+        "parent_path": "biixiann/Animate/dance2/Animation2",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965279365632,
+        "name": "Animation3",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance2/Animation3",
+        "parent_path": "biixiann/Animate/dance2",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507776879"
+        }
+      },
+      {
+        "address": 1965056075520,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance2/Animation3/Weight",
+        "parent_path": "biixiann/Animate/dance2/Animation3",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965239366144,
+        "name": "dance3",
+        "class": "StringValue",
+        "path": "biixiann/Animate/dance3",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965268545792,
+        "name": "Animation1",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance3/Animation1",
+        "parent_path": "biixiann/Animate/dance3",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507777268"
+        }
+      },
+      {
+        "address": 1965056129280,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance3/Animation1/Weight",
+        "parent_path": "biixiann/Animate/dance3/Animation1",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965314294272,
+        "name": "Animation2",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance3/Animation2",
+        "parent_path": "biixiann/Animate/dance3",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507777451"
+        }
+      },
+      {
+        "address": 1965056066784,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance3/Animation2/Weight",
+        "parent_path": "biixiann/Animate/dance3/Animation2",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965279366656,
+        "name": "Animation3",
+        "class": "Animation",
+        "path": "biixiann/Animate/dance3/Animation3",
+        "parent_path": "biixiann/Animate/dance3",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507777623"
+        }
+      },
+      {
+        "address": 1974051386336,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/dance3/Animation3/Weight",
+        "parent_path": "biixiann/Animate/dance3/Animation3",
+        "properties": {
+          "value": 10.0
+        }
+      },
+      {
+        "address": 1965239364096,
+        "name": "fall",
+        "class": "StringValue",
+        "path": "biixiann/Animate/fall",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965941417728,
+        "name": "FallAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/fall/FallAnim",
+        "parent_path": "biixiann/Animate/fall",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507767968"
+        }
+      },
+      {
+        "address": 1973120206336,
+        "name": "idle",
+        "class": "StringValue",
+        "path": "biixiann/Animate/idle",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965941417984,
+        "name": "Animation1",
+        "class": "Animation",
+        "path": "biixiann/Animate/idle/Animation1",
+        "parent_path": "biixiann/Animate/idle",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507766388"
+        }
+      },
+      {
+        "address": 1974051340864,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/idle/Animation1/Weight",
+        "parent_path": "biixiann/Animate/idle/Animation1",
+        "properties": {
+          "value": 9.0
+        }
+      },
+      {
+        "address": 1965941426944,
+        "name": "Animation2",
+        "class": "Animation",
+        "path": "biixiann/Animate/idle/Animation2",
+        "parent_path": "biixiann/Animate/idle",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507766666"
+        }
+      },
+      {
+        "address": 1973338123328,
+        "name": "Weight",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/idle/Animation2/Weight",
+        "parent_path": "biixiann/Animate/idle/Animation2",
+        "properties": {
+          "value": 1.0
+        }
+      },
+      {
+        "address": 1973120253440,
+        "name": "jump",
+        "class": "StringValue",
+        "path": "biixiann/Animate/jump",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965941430016,
+        "name": "JumpAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/jump/JumpAnim",
+        "parent_path": "biixiann/Animate/jump",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507765000"
+        }
+      },
+      {
+        "address": 1973120262144,
+        "name": "laugh",
+        "class": "StringValue",
+        "path": "biixiann/Animate/laugh",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965941396480,
+        "name": "LaughAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/laugh/LaughAnim",
+        "parent_path": "biixiann/Animate/laugh",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507770818"
+        }
+      },
+      {
+        "address": 1973120216832,
+        "name": "point",
+        "class": "StringValue",
+        "path": "biixiann/Animate/point",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833971968,
+        "name": "PointAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/point/PointAnim",
+        "parent_path": "biixiann/Animate/point",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507770453"
+        }
+      },
+      {
+        "address": 1973120258304,
+        "name": "sit",
+        "class": "StringValue",
+        "path": "biixiann/Animate/sit",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833925120,
+        "name": "SitAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/sit/SitAnim",
+        "parent_path": "biixiann/Animate/sit",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=2506281703"
+        }
+      },
+      {
+        "address": 1973120210944,
+        "name": "toollunge",
+        "class": "StringValue",
+        "path": "biixiann/Animate/toollunge",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833960960,
+        "name": "ToolLungeAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/toollunge/ToolLungeAnim",
+        "parent_path": "biixiann/Animate/toollunge",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=522638767"
+        }
+      },
+      {
+        "address": 1973120215808,
+        "name": "toolnone",
+        "class": "StringValue",
+        "path": "biixiann/Animate/toolnone",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833957376,
+        "name": "ToolNoneAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/toolnone/ToolNoneAnim",
+        "parent_path": "biixiann/Animate/toolnone",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507768375"
+        }
+      },
+      {
+        "address": 1973120266496,
+        "name": "toolslash",
+        "class": "StringValue",
+        "path": "biixiann/Animate/toolslash",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833954304,
+        "name": "ToolSlashAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/toolslash/ToolSlashAnim",
+        "parent_path": "biixiann/Animate/toolslash",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=522635514"
+        }
+      },
+      {
+        "address": 1973120211456,
+        "name": "wave",
+        "class": "StringValue",
+        "path": "biixiann/Animate/wave",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965833976832,
+        "name": "WaveAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/wave/WaveAnim",
+        "parent_path": "biixiann/Animate/wave",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=507770239"
+        }
+      },
+      {
+        "address": 1973338147520,
+        "name": "ScaleDampeningPercent",
+        "class": "NumberValue",
+        "path": "biixiann/Animate/ScaleDampeningPercent",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": 1.0
+        }
+      },
+      {
+        "address": 1973120268544,
+        "name": "run",
+        "class": "StringValue",
+        "path": "biixiann/Animate/run",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965269294848,
+        "name": "RunAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/run/RunAnim",
+        "parent_path": "biixiann/Animate/run",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=913376220"
+        }
+      },
+      {
+        "address": 1973120265472,
+        "name": "swim",
+        "class": "StringValue",
+        "path": "biixiann/Animate/swim",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965269283840,
+        "name": "Swim",
+        "class": "Animation",
+        "path": "biixiann/Animate/swim/Swim",
+        "parent_path": "biixiann/Animate/swim",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=913384386"
+        }
+      },
+      {
+        "address": 1973120262912,
+        "name": "swimidle",
+        "class": "StringValue",
+        "path": "biixiann/Animate/swimidle",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965548790016,
+        "name": "SwimIdle",
+        "class": "Animation",
+        "path": "biixiann/Animate/swimidle/SwimIdle",
+        "parent_path": "biixiann/Animate/swimidle",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=913389285"
+        }
+      },
+      {
+        "address": 1973120221696,
+        "name": "walk",
+        "class": "StringValue",
+        "path": "biixiann/Animate/walk",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965548777728,
+        "name": "WalkAnim",
+        "class": "Animation",
+        "path": "biixiann/Animate/walk/WalkAnim",
+        "parent_path": "biixiann/Animate/walk",
+        "properties": {
+          "animation_id": "http://www.roblox.com/asset/?id=913402848"
+        }
+      },
+      {
+        "address": 1965660725760,
+        "name": "PlayEmote",
+        "class": "BindableFunction",
+        "path": "biixiann/Animate/PlayEmote",
+        "parent_path": "biixiann/Animate",
+        "properties": {}
+      },
+      {
+        "address": 1973120213760,
+        "name": "mood",
+        "class": "StringValue",
+        "path": "biixiann/Animate/mood",
+        "parent_path": "biixiann/Animate",
+        "properties": {
+          "value": ""
+        }
+      },
+      {
+        "address": 1965548817920,
+        "name": "Animation1",
+        "class": "Animation",
+        "path": "biixiann/Animate/mood/Animation1",
+        "parent_path": "biixiann/Animate/mood",
+        "properties": {
+          "animation_id": "rbxassetid://14618196485"
+        }
+      },
+      {
+        "address": 1965660715520,
+        "name": "Body Colors",
+        "class": "BodyColors",
+        "path": "biixiann/Body Colors",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1965660702080,
+        "name": "Pants",
+        "class": "Pants",
+        "path": "biixiann/Pants",
+        "parent_path": "biixiann",
+        "properties": {
+          "template": "",
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1965147801152,
+        "name": "RoundGlasses",
+        "class": "Accessory",
+        "path": "biixiann/RoundGlasses",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1973320123392,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/RoundGlasses/Handle",
+        "parent_path": "biixiann/RoundGlasses",
+        "properties": {
+          "position": [
+            163.48277282714844,
+            16.703426361083984,
+            96.05611419677734
+          ],
+          "rotation": [
+            0.641234278678894,
+            0.01623619720339775,
+            0.7671734690666199,
+            -2.1117230062372983e-06,
+            0.9997762441635132,
+            -0.021157117560505867,
+            -0.7673451900482178,
+            0.013565047644078732,
+            0.6410906910896301
+          ],
+          "size": [
+            1.2059630155563354,
+            0.44976457953453064,
+            0.7689409255981445
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "rbxassetid://14307177709",
+          "texture_id": "rbxassetid://14309098873",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965859843744,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RoundGlasses/Handle/OriginalSize",
+        "parent_path": "biixiann/RoundGlasses/Handle",
+        "properties": {
+          "value": [
+            1.294575572013855,
+            0.4676668643951416,
+            0.8254417181015015
+          ]
+        }
+      },
+      {
+        "address": 1965500387968,
+        "name": "FaceFrontAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RoundGlasses/Handle/FaceFrontAttachment",
+        "parent_path": "biixiann/RoundGlasses/Handle",
+        "properties": {
+          "position": [
+            0.00012792904453817755,
+            3.4393787018416333e-07,
+            -0.3525703251361847
+          ]
+        }
+      },
+      {
+        "address": 1974051361024,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RoundGlasses/Handle/FaceFrontAttachment/OriginalPosition",
+        "parent_path": "biixiann/RoundGlasses/Handle/FaceFrontAttachment",
+        "properties": {
+          "value": [
+            0.0001373291015625,
+            3.5762786865234375e-07,
+            -0.37847673892974854
+          ]
+        }
+      },
+      {
+        "address": 1973120261120,
+        "name": "AvatarPartScaleType",
+        "class": "StringValue",
+        "path": "biixiann/RoundGlasses/Handle/AvatarPartScaleType",
+        "parent_path": "biixiann/RoundGlasses/Handle",
+        "properties": {
+          "value": "Classic"
+        }
+      },
+      {
+        "address": 1974019874816,
+        "name": "AccessoryRigidConstraint",
+        "class": "RigidConstraint",
+        "path": "biixiann/RoundGlasses/Handle/AccessoryRigidConstraint",
+        "parent_path": "biixiann/RoundGlasses/Handle",
+        "properties": {}
+      },
+      {
+        "address": 1965147770688,
+        "name": "Accessory (cat)",
+        "class": "Accessory",
+        "path": "biixiann/Accessory (cat)",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1973320117248,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/Accessory (cat)/Handle",
+        "parent_path": "biixiann/Accessory (cat)",
+        "properties": {
+          "position": [
+            163.6883087158203,
+            17.938800811767578,
+            96.18250274658203
+          ],
+          "rotation": [
+            0.641234278678894,
+            0.01623619720339775,
+            0.7671734690666199,
+            -2.1117230062372983e-06,
+            0.9997762441635132,
+            -0.021157117560505867,
+            -0.7673451900482178,
+            0.013565047644078732,
+            0.6410906910896301
+          ],
+          "size": [
+            0.8490108251571655,
+            1.1201778650283813,
+            1.2882212400436401
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "rbxassetid://17717451124",
+          "texture_id": "http://www.roblox.com/asset/?id=17717470414",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965860266880,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/Accessory (cat)/Handle/OriginalSize",
+        "parent_path": "biixiann/Accessory (cat)/Handle",
+        "properties": {
+          "value": [
+            0.9113950133323669,
+            1.1647651195526123,
+            1.382878065109253
+          ]
+        }
+      },
+      {
+        "address": 1965500341376,
+        "name": "HatAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Accessory (cat)/Handle/HatAttachment",
+        "parent_path": "biixiann/Accessory (cat)/Handle",
+        "properties": {
+          "position": [
+            -0.034689199179410934,
+            -0.6631172299385071,
+            -0.00621166592463851
+          ]
+        }
+      },
+      {
+        "address": 1974051362816,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Accessory (cat)/Handle/HatAttachment/OriginalPosition",
+        "parent_path": "biixiann/Accessory (cat)/Handle/HatAttachment",
+        "properties": {
+          "value": [
+            -0.037238121032714844,
+            -0.689511775970459,
+            -0.0066680908203125
+          ]
+        }
+      },
+      {
+        "address": 1973120242944,
+        "name": "AvatarPartScaleType",
+        "class": "StringValue",
+        "path": "biixiann/Accessory (cat)/Handle/AvatarPartScaleType",
+        "parent_path": "biixiann/Accessory (cat)/Handle",
+        "properties": {
+          "value": "Classic"
+        }
+      },
+      {
+        "address": 1974019823360,
+        "name": "AccessoryRigidConstraint",
+        "class": "RigidConstraint",
+        "path": "biixiann/Accessory (cat)/Handle/AccessoryRigidConstraint",
+        "parent_path": "biixiann/Accessory (cat)/Handle",
+        "properties": {}
+      },
+      {
+        "address": 1965147800704,
+        "name": "Messy Curly Hair",
+        "class": "Accessory",
+        "path": "biixiann/Messy Curly Hair",
+        "parent_path": "biixiann",
+        "properties": {}
+      },
+      {
+        "address": 1973320128512,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/Messy Curly Hair/Handle",
+        "parent_path": "biixiann/Messy Curly Hair",
+        "properties": {
+          "position": [
+            163.5821990966797,
+            16.89384651184082,
+            96.13639831542969
+          ],
+          "rotation": [
+            0.6405625343322754,
+            0.01618010364472866,
+            0.767735481262207,
+            -3.0543487810064107e-06,
+            0.9997779130935669,
+            -0.021067915484309196,
+            -0.7679058909416199,
+            0.013492971658706665,
+            0.6404204368591309
+          ],
+          "size": [
+            1.9324883222579956,
+            1.7939085960388184,
+            1.7116855382919312
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "rbxassetid://13433172589",
+          "texture_id": "http://www.roblox.com/asset/?id=12824499088",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973120231680,
+        "name": "AvatarPartScaleType",
+        "class": "StringValue",
+        "path": "biixiann/Messy Curly Hair/Handle/AvatarPartScaleType",
+        "parent_path": "biixiann/Messy Curly Hair/Handle",
+        "properties": {
+          "value": "Classic"
+        }
+      },
+      {
+        "address": 1974019833344,
+        "name": "AccessoryRigidConstraint",
+        "class": "RigidConstraint",
+        "path": "biixiann/Messy Curly Hair/Handle/AccessoryRigidConstraint",
+        "parent_path": "biixiann/Messy Curly Hair/Handle",
+        "properties": {}
+      },
+      {
+        "address": 1965490840448,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/Messy Curly Hair/Handle/OriginalSize",
+        "parent_path": "biixiann/Messy Curly Hair/Handle",
+        "properties": {
+          "value": [
+            2.0744850635528564,
+            1.8653128147125244,
+            1.8374578952789307
+          ]
+        }
+      },
+      {
+        "address": 1965500337792,
+        "name": "HairAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Messy Curly Hair/Handle/HairAttachment",
+        "parent_path": "biixiann/Messy Curly Hair/Handle",
+        "properties": {
+          "position": [
+            -0.002220101887360215,
+            0.38394150137901306,
+            0.08230457454919815
+          ]
+        }
+      },
+      {
+        "address": 1974051361920,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Messy Curly Hair/Handle/HairAttachment/OriginalPosition",
+        "parent_path": "biixiann/Messy Curly Hair/Handle/HairAttachment",
+        "properties": {
+          "value": [
+            -0.0023832321166992188,
+            0.39922380447387695,
+            0.08835220336914062
+          ]
+        }
+      },
+      {
+        "address": 1973320134656,
+        "name": "LeftUpperArm",
+        "class": "MeshPart",
+        "path": "biixiann/LeftUpperArm",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.68441772460938,
+            15.64623737335205,
+            97.42839050292969
+          ],
+          "rotation": [
+            -0.022884804755449295,
+            -0.053472355008125305,
+            0.9983070492744446,
+            -0.28525495529174805,
+            0.9574066996574402,
+            0.04474250599741936,
+            -0.9581784009933472,
+            -0.2837481200695038,
+            -0.03716333210468292
+          ],
+          "size": [
+            0.8018773198127747,
+            1.2626233100891113,
+            0.9036959409713745
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500357504,
+        "name": "LeftShoulderBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftUpperArm/LeftShoulderBallSocket",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1974019429536,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperArm/OriginalSize",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {
+          "value": [
+            1.0,
+            1.1686992645263672,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973133905408,
+        "name": "LeftShoulder",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftUpperArm/LeftShoulder",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1965702078016,
+        "name": "LeftHandNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LeftUpperArm/LeftHandNoCollision",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1973165029760,
+        "name": "LeftUpperArm",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftUpperArm/LeftUpperArm",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1965500374080,
+        "name": "LeftShoulderRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {
+          "position": [
+            0.4009389579296112,
+            0.42601731419563293,
+            8.079671687255541e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500396480,
+        "name": "JointRotation",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment/JointRotation",
+        "parent_path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment",
+        "properties": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1965047623616,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment/JointRotation/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment/JointRotation",
+        "properties": {
+          "value": [
+            0.5000003576278687,
+            0.39432668685913086,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1974011786912,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperArm/LeftShoulderRigAttachment",
+        "properties": {
+          "value": [
+            0.5000003576278687,
+            0.39432668685913086,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500361536,
+        "name": "LeftElbowRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperArm/LeftElbowRigAttachment",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {
+          "position": [
+            0.00038427673280239105,
+            -0.360903263092041,
+            8.079671687255541e-08
+          ]
+        }
+      },
+      {
+        "address": 1965638723712,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperArm/LeftElbowRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperArm/LeftElbowRigAttachment",
+        "properties": {
+          "value": [
+            0.0004792213439941406,
+            -0.33405637741088867,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500349440,
+        "name": "LeftShoulderAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperArm/LeftShoulderAttachment",
+        "parent_path": "biixiann/LeftUpperArm",
+        "properties": {
+          "position": [
+            1.9118245120353095e-07,
+            0.6312867999076843,
+            -2.448729574666686e-08
+          ]
+        }
+      },
+      {
+        "address": 1974011760480,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperArm/LeftShoulderAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperArm/LeftShoulderAttachment",
+        "properties": {
+          "value": [
+            2.384185791015625e-07,
+            0.5843266248703003,
+            -2.7096831445305725e-08
+          ]
+        }
+      },
+      {
+        "address": 1973320115200,
+        "name": "LeftHand",
+        "class": "MeshPart",
+        "path": "biixiann/LeftHand",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.2949981689453,
+            14.47814655303955,
+            97.78524017333984
+          ],
+          "rotation": [
+            0.0038909055292606354,
+            0.42882925271987915,
+            0.903377115726471,
+            -0.2968887984752655,
+            0.8631469011306763,
+            -0.40845346450805664,
+            -0.9549040794372559,
+            -0.26661330461502075,
+            0.13067300617694855
+          ],
+          "size": [
+            0.7723093032836914,
+            0.31783565878868103,
+            0.955967903137207
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1974018762400,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftHand/OriginalSize",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {
+          "value": [
+            1.0,
+            0.30010032653808594,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973164993664,
+        "name": "LeftHand",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftHand/LeftHand",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {}
+      },
+      {
+        "address": 1965500367808,
+        "name": "LeftWristBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftHand/LeftWristBallSocket",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {}
+      },
+      {
+        "address": 1973165384192,
+        "name": "LeftWrist",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftHand/LeftWrist",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {}
+      },
+      {
+        "address": 1965500364224,
+        "name": "LeftWristRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftHand/LeftWristRigAttachment",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {
+          "position": [
+            0.0003699229855556041,
+            0.13243533670902252,
+            5.698012728316826e-08
+          ]
+        }
+      },
+      {
+        "address": 1965859821568,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftHand/LeftWristRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftHand/LeftWristRigAttachment",
+        "properties": {
+          "value": [
+            0.00047898292541503906,
+            0.12504540383815765,
+            5.960464477539063e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500394240,
+        "name": "LeftGripAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftHand/LeftGripAttachment",
+        "parent_path": "biixiann/LeftHand",
+        "properties": {
+          "position": [
+            0.0,
+            -0.15881653130054474,
+            -1.398639568606086e-07
+          ]
+        }
+      },
+      {
+        "address": 1974011760704,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftHand/LeftGripAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftHand/LeftGripAttachment",
+        "properties": {
+          "value": [
+            0.0,
+            -0.14995451271533966,
+            -1.4630612099608697e-07
+          ]
+        }
+      },
+      {
+        "address": 1973320119296,
+        "name": "Head",
+        "class": "MeshPart",
+        "path": "biixiann/Head",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.6410369873047,
+            16.699060440063477,
+            96.18836975097656
+          ],
+          "rotation": [
+            0.6405625343322754,
+            0.01618010364472866,
+            0.767735481262207,
+            -3.0543487810064107e-06,
+            0.9997779130935669,
+            -0.021067915484309196,
+            -0.7679058909416199,
+            0.013492971658706665,
+            0.6404204368591309
+          ],
+          "size": [
+            1.1132175922393799,
+            1.1494771242141724,
+            1.1165136098861694
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "rbxassetid://99768533974565",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500379456,
+        "name": "FaceFrontAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Head/FaceFrontAttachment",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "position": [
+            3.666294157156358e-09,
+            0.0,
+            -0.559184193611145
+          ]
+        }
+      },
+      {
+        "address": 1974019426848,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/FaceFrontAttachment/OriginalPosition",
+        "parent_path": "biixiann/Head/FaceFrontAttachment",
+        "properties": {
+          "value": [
+            3.9356886638586275e-09,
+            0.0,
+            -0.6002722978591919
+          ]
+        }
+      },
+      {
+        "address": 1965500338688,
+        "name": "NeckBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/Head/NeckBallSocket",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1965660714560,
+        "name": "RightUpperArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/Head/RightUpperArmNoCollision",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1974000029568,
+        "name": "SurfaceAppearance",
+        "class": "SurfaceAppearance",
+        "path": "biixiann/Head/SurfaceAppearance",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "alpha_mode": 0,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color_map": "rbxassetid://78443815752991",
+          "metalness_map": "",
+          "normal_map": "",
+          "roughness_map": "",
+          "emissive_mask": "",
+          "emissive_strength": 1.0,
+          "emissive_tint": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973120239104,
+        "name": "AvatarPartScaleType",
+        "class": "StringValue",
+        "path": "biixiann/Head/AvatarPartScaleType",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "value": "Classic"
+        }
+      },
+      {
+        "address": 1965859826720,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/OriginalSize",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "value": [
+            1.19501531124115,
+            1.1952306032180786,
+            1.1985535621643066
+          ]
+        }
+      },
+      {
+        "address": 1965702075456,
+        "name": "HumanoidRootPartNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/Head/HumanoidRootPartNoCollision",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1965702063936,
+        "name": "LeftUpperArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/Head/LeftUpperArmNoCollision",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1974000026368,
+        "name": "FaceControls",
+        "class": "FaceControls",
+        "path": "biixiann/Head/FaceControls",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1965500375424,
+        "name": "HairAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Head/HairAttachment",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "position": [
+            8.065845769067437e-09,
+            0.5770319104194641,
+            -0.00025360932340845466
+          ]
+        }
+      },
+      {
+        "address": 1965638713856,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/HairAttachment/OriginalPosition",
+        "parent_path": "biixiann/Head/HairAttachment",
+        "properties": {
+          "value": [
+            8.658513905857035e-09,
+            0.5999999046325684,
+            -0.0002722442150115967
+          ]
+        }
+      },
+      {
+        "address": 1965500372736,
+        "name": "FaceCenterAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Head/FaceCenterAttachment",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "position": [
+            3.935688219769418e-09,
+            0.0,
+            -0.0002722442150115967
+          ]
+        }
+      },
+      {
+        "address": 1965804650336,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/FaceCenterAttachment/OriginalPosition",
+        "parent_path": "biixiann/Head/FaceCenterAttachment",
+        "properties": {
+          "value": [
+            3.935688219769418e-09,
+            0.0,
+            -0.0002722442150115967
+          ]
+        }
+      },
+      {
+        "address": 1973165409792,
+        "name": "Neck",
+        "class": "AnimationConstraint",
+        "path": "biixiann/Head/Neck",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1965500369600,
+        "name": "NeckRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Head/NeckRigAttachment",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "position": [
+            -0.0,
+            -0.4808601140975952,
+            -0.00025360932340845466
+          ]
+        }
+      },
+      {
+        "address": 1965859835456,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/NeckRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/Head/NeckRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            -0.5000001192092896,
+            -0.0002722442150115967
+          ]
+        }
+      },
+      {
+        "address": 1973145268096,
+        "name": "HeadWrapTarget",
+        "class": "WrapTarget",
+        "path": "biixiann/Head/HeadWrapTarget",
+        "parent_path": "biixiann/Head",
+        "properties": {}
+      },
+      {
+        "address": 1965500393792,
+        "name": "HatAttachment",
+        "class": "Attachment",
+        "path": "biixiann/Head/HatAttachment",
+        "parent_path": "biixiann/Head",
+        "properties": {
+          "position": [
+            8.065845769067437e-09,
+            0.5770319104194641,
+            -0.00025360932340845466
+          ]
+        }
+      },
+      {
+        "address": 1965859828064,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/Head/HatAttachment/OriginalPosition",
+        "parent_path": "biixiann/Head/HatAttachment",
+        "properties": {
+          "value": [
+            8.658513905857035e-09,
+            0.5999999046325684,
+            -0.0002722442150115967
+          ]
+        }
+      },
+      {
+        "address": 1973320120320,
+        "name": "LeftUpperLeg",
+        "class": "MeshPart",
+        "path": "biixiann/LeftUpperLeg",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.46160888671875,
+            13.684587478637695,
+            96.63786315917969
+          ],
+          "rotation": [
+            -0.1282970905303955,
+            0.41983357071876526,
+            0.8984874486923218,
+            -0.15166346728801727,
+            0.8870121240615845,
+            -0.4361279308795929,
+            -0.9800704717636108,
+            -0.19222167134284973,
+            -0.05012767016887665
+          ],
+          "size": [
+            0.7874045968055725,
+            1.4616032838821411,
+            0.8460584282875061
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973164987520,
+        "name": "LeftUpperLeg",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftUpperLeg/LeftUpperLeg",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1964988988480,
+        "name": "LeftFootNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LeftUpperLeg/LeftFootNoCollision",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1973133906432,
+        "name": "LeftHip",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftUpperLeg/LeftHip",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965702063616,
+        "name": "RightUpperLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LeftUpperLeg/RightUpperLegNoCollision",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500334208,
+        "name": "LeftKneeRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperLeg/LeftKneeRigAttachment",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {
+          "position": [
+            7.039945870701558e-08,
+            -0.4818776547908783,
+            -3.63064742714414e-07
+          ]
+        }
+      },
+      {
+        "address": 1974018707744,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperLeg/LeftKneeRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperLeg/LeftKneeRigAttachment",
+        "properties": {
+          "value": [
+            8.940696716308594e-08,
+            -0.40110236406326294,
+            -4.290814956675604e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500382592,
+        "name": "LeftHipRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftUpperLeg/LeftHipRigAttachment",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {
+          "position": [
+            4.693297128710583e-08,
+            0.5055205821990967,
+            -1.3869382087250415e-07
+          ]
+        }
+      },
+      {
+        "address": 1965859829632,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperLeg/LeftHipRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftUpperLeg/LeftHipRigAttachment",
+        "properties": {
+          "value": [
+            5.960464477539063e-08,
+            0.4207821488380432,
+            -1.6391277313232422e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500391104,
+        "name": "LeftHipBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftUpperLeg/LeftHipBallSocket",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965804661760,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftUpperLeg/OriginalSize",
+        "parent_path": "biixiann/LeftUpperLeg",
+        "properties": {
+          "value": [
+            1.0,
+            1.2166004180908203,
+            0.9998989105224609
+          ]
+        }
+      },
+      {
+        "address": 1973320121344,
+        "name": "RightLowerArm",
+        "class": "MeshPart",
+        "path": "biixiann/RightLowerArm",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.98712158203125,
+            15.156758308410645,
+            94.78752136230469
+          ],
+          "rotation": [
+            0.00877777487039566,
+            0.04523015022277832,
+            0.9989379644393921,
+            0.2644801735877991,
+            0.9632961750030518,
+            -0.04594045877456665,
+            -0.9643511176109314,
+            0.26460254192352295,
+            -0.003506891429424286
+          ],
+          "size": [
+            0.8018773198127747,
+            1.1364362239837646,
+            0.9036959409713745
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973165010560,
+        "name": "RightLowerArm",
+        "class": "WrapTarget",
+        "path": "biixiann/RightLowerArm/RightLowerArm",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1965500336896,
+        "name": "RightWristRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightLowerArm/RightWristRigAttachment",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {
+          "position": [
+            9.559122560176547e-08,
+            -0.541186511516571,
+            -6.2015661989830796e-18
+          ]
+        }
+      },
+      {
+        "address": 1965860269568,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerArm/RightWristRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightLowerArm/RightWristRigAttachment",
+        "properties": {
+          "value": [
+            1.1920928955078125e-07,
+            -0.5009286999702454,
+            -6.862447526056303e-18
+          ]
+        }
+      },
+      {
+        "address": 1965500392448,
+        "name": "RightElbowRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightLowerArm/RightElbowRigAttachment",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {
+          "position": [
+            9.559122560176547e-08,
+            0.2793605923652649,
+            6.908416666882259e-20
+          ]
+        }
+      },
+      {
+        "address": 1965859831424,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerArm/RightElbowRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightLowerArm/RightElbowRigAttachment",
+        "properties": {
+          "value": [
+            1.1920928955078125e-07,
+            0.2585794925689697,
+            7.644625506630354e-20
+          ]
+        }
+      },
+      {
+        "address": 1965500395136,
+        "name": "RightElbowBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightLowerArm/RightElbowBallSocket",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1974011784000,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerArm/OriginalSize",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {
+          "value": [
+            1.0,
+            1.0518989562988281,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973165382144,
+        "name": "RightElbow",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightLowerArm/RightElbow",
+        "parent_path": "biixiann/RightLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1973320122368,
+        "name": "RightFoot",
+        "class": "MeshPart",
+        "path": "biixiann/RightFoot",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.0901336669922,
+            12.178520202636719,
+            95.49932098388672
+          ],
+          "rotation": [
+            -0.10135279595851898,
+            -1.1622905731201172e-05,
+            0.9948505163192749,
+            6.712507456541061e-06,
+            1.0,
+            1.2367963790893555e-05,
+            -0.9948506355285645,
+            7.902272045612335e-06,
+            -0.10135281085968018
+          ],
+          "size": [
+            0.8156183362007141,
+            0.3100679814815521,
+            0.9021119475364685
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973164974464,
+        "name": "RightFoot",
+        "class": "WrapTarget",
+        "path": "biixiann/RightFoot/RightFoot",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {}
+      },
+      {
+        "address": 1965500384384,
+        "name": "RightAnkleBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightFoot/RightAnkleBallSocket",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {}
+      },
+      {
+        "address": 1973165411328,
+        "name": "RightAnkle",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightFoot/RightAnkle",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {}
+      },
+      {
+        "address": 1965500385728,
+        "name": "RightFootAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightFoot/RightFootAttachment",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {
+          "position": [
+            -0.014907412230968475,
+            -0.1586107760667801,
+            -0.04534363001585007
+          ]
+        }
+      },
+      {
+        "address": 1965804649664,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightFoot/RightFootAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightFoot/RightFootAttachment",
+        "properties": {
+          "value": [
+            -0.01827743649482727,
+            -0.15346026420593262,
+            -0.05026386305689812
+          ]
+        }
+      },
+      {
+        "address": 1965500357952,
+        "name": "RightAnkleRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightFoot/RightAnkleRigAttachment",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {
+          "position": [
+            -0.0,
+            0.10536091029644012,
+            6.896447303006425e-05
+          ]
+        }
+      },
+      {
+        "address": 1965206086528,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightFoot/RightAnkleRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightFoot/RightAnkleRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            0.10193955898284912,
+            7.644779543625191e-05
+          ]
+        }
+      },
+      {
+        "address": 1965804642944,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightFoot/OriginalSize",
+        "parent_path": "biixiann/RightFoot",
+        "properties": {
+          "value": [
+            1.0,
+            0.2999992370605469,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973320124416,
+        "name": "LeftLowerLeg",
+        "class": "MeshPart",
+        "path": "biixiann/LeftLowerLeg",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.38668823242188,
+            12.847561836242676,
+            96.7771987915039
+          ],
+          "rotation": [
+            -0.1282968521118164,
+            -0.2952466905117035,
+            0.9467678070068359,
+            -0.15166343748569489,
+            0.9492690563201904,
+            0.2754747271537781,
+            -0.9800704717636108,
+            -0.10824751853942871,
+            -0.166566401720047
+          ],
+          "size": [
+            0.7874045968055725,
+            1.3582546710968018,
+            0.8461440205574036
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500335104,
+        "name": "LeftKneeRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftLowerLeg/LeftKneeRigAttachment",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {
+          "position": [
+            2.3466485643552915e-08,
+            0.4314839839935303,
+            -1.3611122540169163e-07
+          ]
+        }
+      },
+      {
+        "address": 1965859827168,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerLeg/LeftKneeRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftLowerLeg/LeftKneeRigAttachment",
+        "properties": {
+          "value": [
+            2.9802322387695312e-08,
+            0.3790184259414673,
+            -1.6086059417830256e-07
+          ]
+        }
+      },
+      {
+        "address": 1965047672672,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerLeg/OriginalSize",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {
+          "value": [
+            1.0,
+            1.1930999755859375,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973133907456,
+        "name": "LeftKnee",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftLowerLeg/LeftKnee",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500385280,
+        "name": "LeftAnkleRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftLowerLeg/LeftAnkleRigAttachment",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {
+          "position": [
+            -9.386594257421166e-08,
+            -0.6228972673416138,
+            -1.8733763909040135e-06
+          ]
+        }
+      },
+      {
+        "address": 1965859807680,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerLeg/LeftAnkleRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftLowerLeg/LeftAnkleRigAttachment",
+        "properties": {
+          "value": [
+            -1.1920928955078125e-07,
+            -0.5471571683883667,
+            -2.2140159217087785e-06
+          ]
+        }
+      },
+      {
+        "address": 1965500340480,
+        "name": "LeftKneeBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftLowerLeg/LeftKneeBallSocket",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1973164995200,
+        "name": "LeftLowerLeg",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftLowerLeg/LeftLowerLeg",
+        "parent_path": "biixiann/LeftLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1973320125440,
+        "name": "RightHand",
+        "class": "MeshPart",
+        "path": "biixiann/RightHand",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.95346069335938,
+            14.5067777633667,
+            94.61038208007812
+          ],
+          "rotation": [
+            0.008067013695836067,
+            0.04691535234451294,
+            0.9988662004470825,
+            0.2634068727493286,
+            0.9635204076766968,
+            -0.04738256335258484,
+            -0.9646510481834412,
+            0.2634905278682709,
+            -0.004585132002830505
+          ],
+          "size": [
+            0.7723093032836914,
+            0.31783565878868103,
+            0.955967903137207
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500341824,
+        "name": "RightWristRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightHand/RightWristRigAttachment",
+        "parent_path": "biixiann/RightHand",
+        "properties": {
+          "position": [
+            2.761993300737231e-07,
+            0.13243533670902252,
+            5.698012728316826e-08
+          ]
+        }
+      },
+      {
+        "address": 1974051354752,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightHand/RightWristRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightHand/RightWristRigAttachment",
+        "properties": {
+          "value": [
+            3.5762786865234375e-07,
+            0.12504540383815765,
+            5.960464477539063e-08
+          ]
+        }
+      },
+      {
+        "address": 1973165003648,
+        "name": "RightHand",
+        "class": "WrapTarget",
+        "path": "biixiann/RightHand/RightHand",
+        "parent_path": "biixiann/RightHand",
+        "properties": {}
+      },
+      {
+        "address": 1965859823360,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightHand/OriginalSize",
+        "parent_path": "biixiann/RightHand",
+        "properties": {
+          "value": [
+            1.0,
+            0.30010032653808594,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973165412352,
+        "name": "RightWrist",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightHand/RightWrist",
+        "parent_path": "biixiann/RightHand",
+        "properties": {}
+      },
+      {
+        "address": 1965500342720,
+        "name": "RightGripAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightHand/RightGripAttachment",
+        "parent_path": "biixiann/RightHand",
+        "properties": {
+          "position": [
+            0.0,
+            -0.15881653130054474,
+            -1.398639568606086e-07
+          ]
+        }
+      },
+      {
+        "address": 1965804618304,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightHand/RightGripAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightHand/RightGripAttachment",
+        "properties": {
+          "value": [
+            0.0,
+            -0.14995451271533966,
+            -1.4630612099608697e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500382144,
+        "name": "RightWristBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightHand/RightWristBallSocket",
+        "parent_path": "biixiann/RightHand",
+        "properties": {}
+      },
+      {
+        "address": 1973320126464,
+        "name": "UpperTorso",
+        "class": "MeshPart",
+        "path": "biixiann/UpperTorso",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.632080078125,
+            15.35627269744873,
+            96.15496826171875
+          ],
+          "rotation": [
+            -0.02621293067932129,
+            0.0002921221312135458,
+            0.9996562600135803,
+            0.030817506834864616,
+            0.9995248317718506,
+            0.0005159879219718277,
+            -0.9991812109947205,
+            0.0308204498142004,
+            -0.02620948851108551
+          ],
+          "size": [
+            1.500045657157898,
+            1.7248858213424683,
+            0.9079200029373169
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973133908480,
+        "name": "Waist",
+        "class": "AnimationConstraint",
+        "path": "biixiann/UpperTorso/Waist",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500389312,
+        "name": "WaistRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/WaistRigAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -4.470484427088195e-08,
+            -0.862427294254303,
+            1.0823249851910077e-07
+          ]
+        }
+      },
+      {
+        "address": 1965804664224,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/WaistRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/WaistRigAttachment",
+        "properties": {
+          "value": [
+            -5.960464477539063e-08,
+            -0.7999857068061829,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1964988986560,
+        "name": "RightUpperLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/RightUpperLegNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500364672,
+        "name": "NeckRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/NeckRigAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -4.470484427088195e-08,
+            0.8624611496925354,
+            1.0823249851910077e-07
+          ]
+        }
+      },
+      {
+        "address": 1965859814400,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/NeckRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/NeckRigAttachment",
+        "properties": {
+          "value": [
+            -5.960464477539063e-08,
+            0.8000171184539795,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1965702117696,
+        "name": "HumanoidRootPartNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/HumanoidRootPartNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500334656,
+        "name": "LeftShoulderRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/LeftShoulderRigAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -0.750022828578949,
+            0.6069625020027161,
+            1.0823249851910077e-07
+          ]
+        }
+      },
+      {
+        "address": 1974018705504,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/LeftShoulderRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/LeftShoulderRigAttachment",
+        "properties": {
+          "value": [
+            -1.0,
+            0.5630171298980713,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500347648,
+        "name": "JointRotation",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/LeftShoulderRigAttachment/JointRotation",
+        "parent_path": "biixiann/UpperTorso/LeftShoulderRigAttachment",
+        "properties": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1974018724768,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/LeftShoulderRigAttachment/JointRotation/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/LeftShoulderRigAttachment/JointRotation",
+        "properties": {
+          "value": [
+            -1.0,
+            0.5630171298980713,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1965702086016,
+        "name": "LeftUpperLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/LeftUpperLegNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500346752,
+        "name": "RightShoulderRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/RightShoulderRigAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            0.7500227689743042,
+            0.6069625020027161,
+            1.0823249851910077e-07
+          ]
+        }
+      },
+      {
+        "address": 1965860267776,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/RightShoulderRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/RightShoulderRigAttachment",
+        "properties": {
+          "value": [
+            0.9999999403953552,
+            0.5630171298980713,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500396032,
+        "name": "JointRotation",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/RightShoulderRigAttachment/JointRotation",
+        "parent_path": "biixiann/UpperTorso/RightShoulderRigAttachment",
+        "properties": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1965859828512,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/RightShoulderRigAttachment/JointRotation/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/RightShoulderRigAttachment/JointRotation",
+        "properties": {
+          "value": [
+            0.9999999403953552,
+            0.5630171298980713,
+            1.1920928955078125e-07
+          ]
+        }
+      },
+      {
+        "address": 1965500387520,
+        "name": "BodyBackAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/BodyBackAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -4.470484427088195e-08,
+            -0.21559524536132812,
+            0.45396000146865845
+          ]
+        }
+      },
+      {
+        "address": 1965638732000,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/BodyBackAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/BodyBackAttachment",
+        "properties": {
+          "value": [
+            -5.960464477539063e-08,
+            -0.19998568296432495,
+            0.5
+          ]
+        }
+      },
+      {
+        "address": 1965500387072,
+        "name": "BodyFrontAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/BodyFrontAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -4.470484427088195e-08,
+            -0.21559524536132812,
+            -0.4539598822593689
+          ]
+        }
+      },
+      {
+        "address": 1965860270240,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/BodyFrontAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/BodyFrontAttachment",
+        "properties": {
+          "value": [
+            -5.960464477539063e-08,
+            -0.19998568296432495,
+            -0.49999988079071045
+          ]
+        }
+      },
+      {
+        "address": 1965500377664,
+        "name": "LeftCollarAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/LeftCollarAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -0.7500227093696594,
+            0.8624610304832458,
+            -6.604186353342811e-08
+          ]
+        }
+      },
+      {
+        "address": 1965638684512,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/LeftCollarAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/LeftCollarAttachment",
+        "properties": {
+          "value": [
+            -0.9999998807907104,
+            0.8000169992446899,
+            -7.273973778865184e-08
+          ]
+        }
+      },
+      {
+        "address": 1965702077056,
+        "name": "LeftLowerLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/LeftLowerLegNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500379008,
+        "name": "RightCollarAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/RightCollarAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            0.7500227689743042,
+            0.8624607920646667,
+            4.188198587939951e-08
+          ]
+        }
+      },
+      {
+        "address": 1965804622784,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/RightCollarAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/RightCollarAttachment",
+        "properties": {
+          "value": [
+            0.9999999403953552,
+            0.8000167608261108,
+            4.612959969563235e-08
+          ]
+        }
+      },
+      {
+        "address": 1965702111296,
+        "name": "RightLowerLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/RightLowerLegNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500337344,
+        "name": "NeckAttachment",
+        "class": "Attachment",
+        "path": "biixiann/UpperTorso/NeckAttachment",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "position": [
+            -3.794061598227927e-08,
+            0.8624611496925354,
+            6.456876633365027e-08
+          ]
+        }
+      },
+      {
+        "address": 1974018707072,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/NeckAttachment/OriginalPosition",
+        "parent_path": "biixiann/UpperTorso/NeckAttachment",
+        "properties": {
+          "value": [
+            -5.058594965134944e-08,
+            0.8000171184539795,
+            7.111724187325308e-08
+          ]
+        }
+      },
+      {
+        "address": 1965702113216,
+        "name": "RightLowerArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/RightLowerArmNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965702071936,
+        "name": "LeftLowerArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/UpperTorso/LeftLowerArmNoCollision",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965859825152,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/UpperTorso/OriginalSize",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {
+          "value": [
+            2.0,
+            1.6000003814697266,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1965500340032,
+        "name": "WaistBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/UpperTorso/WaistBallSocket",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1973145294976,
+        "name": "UpperTorso",
+        "class": "WrapTarget",
+        "path": "biixiann/UpperTorso/UpperTorso",
+        "parent_path": "biixiann/UpperTorso",
+        "properties": {}
+      },
+      {
+        "address": 1973320127488,
+        "name": "LeftLowerArm",
+        "class": "MeshPart",
+        "path": "biixiann/LeftLowerArm",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.58787536621094,
+            15.058611869812012,
+            97.60486602783203
+          ],
+          "rotation": [
+            0.0020948443561792374,
+            0.4241386651992798,
+            0.9055947661399841,
+            -0.2956295311450958,
+            0.8653814792633057,
+            -0.40462082624435425,
+            -0.9553004503250122,
+            -0.26687294244766235,
+            0.12720076739788055
+          ],
+          "size": [
+            0.8018773198127747,
+            1.1364362239837646,
+            0.9036959409713745
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500335552,
+        "name": "LeftElbowRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftLowerArm/LeftElbowRigAttachment",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {
+          "position": [
+            0.0003837987605948001,
+            0.2794780433177948,
+            6.908416666882259e-20
+          ]
+        }
+      },
+      {
+        "address": 1965490838432,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerArm/LeftElbowRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftLowerArm/LeftElbowRigAttachment",
+        "properties": {
+          "value": [
+            0.0004786252975463867,
+            0.25868821144104004,
+            7.644625506630354e-20
+          ]
+        }
+      },
+      {
+        "address": 1965500368704,
+        "name": "LeftElbowBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftLowerArm/LeftElbowBallSocket",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1973164966016,
+        "name": "LeftLowerArm",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftLowerArm/LeftLowerArm",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1973133903360,
+        "name": "LeftElbow",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftLowerArm/LeftElbow",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {}
+      },
+      {
+        "address": 1965500344512,
+        "name": "LeftWristRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftLowerArm/LeftWristRigAttachment",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {
+          "position": [
+            0.0003837987605948001,
+            -0.541186511516571,
+            6.908416666882259e-20
+          ]
+        }
+      },
+      {
+        "address": 1965804667360,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerArm/LeftWristRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftLowerArm/LeftWristRigAttachment",
+        "properties": {
+          "value": [
+            0.0004786252975463867,
+            -0.5009286999702454,
+            7.644625506630354e-20
+          ]
+        }
+      },
+      {
+        "address": 1974051371552,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftLowerArm/OriginalSize",
+        "parent_path": "biixiann/LeftLowerArm",
+        "properties": {
+          "value": [
+            1.0,
+            1.0518989562988281,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973320129536,
+        "name": "RightUpperArm",
+        "class": "MeshPart",
+        "path": "biixiann/RightUpperArm",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.817626953125,
+            15.727270126342773,
+            94.9413070678711
+          ],
+          "rotation": [
+            -0.019964780658483505,
+            -0.5000796318054199,
+            0.8657491207122803,
+            0.24416954815387726,
+            0.8372631669044495,
+            0.4892560839653015,
+            -0.969527006149292,
+            0.22115753591060638,
+            0.10538844764232635
+          ],
+          "size": [
+            0.8018773198127747,
+            1.2626233100891113,
+            0.9036959409713745
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1964989017280,
+        "name": "RightHandNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/RightUpperArm/RightHandNoCollision",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1965490847840,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperArm/OriginalSize",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {
+          "value": [
+            1.0,
+            1.1686992645263672,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973165410816,
+        "name": "RightShoulder",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightUpperArm/RightShoulder",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1965500370496,
+        "name": "RightShoulderBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightUpperArm/RightShoulderBallSocket",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1973165028992,
+        "name": "RightUpperArm",
+        "class": "WrapTarget",
+        "path": "biixiann/RightUpperArm/RightUpperArm",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {}
+      },
+      {
+        "address": 1965500336000,
+        "name": "RightShoulderRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperArm/RightShoulderRigAttachment",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {
+          "position": [
+            -0.4009392261505127,
+            0.42601731419563293,
+            8.079671687255541e-08
+          ]
+        }
+      },
+      {
+        "address": 1965638713408,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperArm/RightShoulderRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightUpperArm/RightShoulderRigAttachment",
+        "properties": {
+          "value": [
+            -0.5000007152557373,
+            0.39432668685913086,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500379904,
+        "name": "JointRotation",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperArm/RightShoulderRigAttachment/JointRotation",
+        "parent_path": "biixiann/RightUpperArm/RightShoulderRigAttachment",
+        "properties": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1965490834624,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperArm/RightShoulderRigAttachment/JointRotation/OriginalPosition",
+        "parent_path": "biixiann/RightUpperArm/RightShoulderRigAttachment/JointRotation",
+        "properties": {
+          "value": [
+            -0.5000007152557373,
+            0.39432668685913086,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500394688,
+        "name": "RightElbowRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperArm/RightElbowRigAttachment",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {
+          "position": [
+            -4.779561209034e-07,
+            -0.3610207438468933,
+            8.079671687255541e-08
+          ]
+        }
+      },
+      {
+        "address": 1974019438944,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperArm/RightElbowRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightUpperArm/RightElbowRigAttachment",
+        "properties": {
+          "value": [
+            -5.960464477539062e-07,
+            -0.334165096282959,
+            8.940696716308594e-08
+          ]
+        }
+      },
+      {
+        "address": 1965500347200,
+        "name": "RightShoulderAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperArm/RightShoulderAttachment",
+        "parent_path": "biixiann/RightUpperArm",
+        "properties": {
+          "position": [
+            -6.691386147394951e-07,
+            0.6312867999076843,
+            -2.448729574666686e-08
+          ]
+        }
+      },
+      {
+        "address": 1974019481728,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperArm/RightShoulderAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightUpperArm/RightShoulderAttachment",
+        "properties": {
+          "value": [
+            -8.344650268554688e-07,
+            0.5843266248703003,
+            -2.7096831445305725e-08
+          ]
+        }
+      },
+      {
+        "address": 1973320130560,
+        "name": "RightUpperLeg",
+        "class": "MeshPart",
+        "path": "biixiann/RightUpperLeg",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.28309631347656,
+            13.697669982910156,
+            95.70899963378906
+          ],
+          "rotation": [
+            -0.055858731269836426,
+            0.6143038272857666,
+            0.7870900630950928,
+            0.1539323329925537,
+            0.7841941714286804,
+            -0.6011192798614502,
+            -0.9865012168884277,
+            0.0875808596611023,
+            -0.13836529850959778
+          ],
+          "size": [
+            0.7874045968055725,
+            1.4616032838821411,
+            0.8460584282875061
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965638739168,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperLeg/OriginalSize",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {
+          "value": [
+            1.0,
+            1.2166004180908203,
+            0.9998989105224609
+          ]
+        }
+      },
+      {
+        "address": 1965500350336,
+        "name": "RightHipRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperLeg/RightHipRigAttachment",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {
+          "position": [
+            -0.0,
+            0.5055207014083862,
+            -5.646324279950932e-05
+          ]
+        }
+      },
+      {
+        "address": 1974019482176,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperLeg/RightHipRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightUpperLeg/RightHipRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            0.42078226804733276,
+            -6.67300628265366e-05
+          ]
+        }
+      },
+      {
+        "address": 1965702088576,
+        "name": "RightFootNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/RightUpperLeg/RightFootNoCollision",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1973133904384,
+        "name": "RightHip",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightUpperLeg/RightHip",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500380800,
+        "name": "RightHipBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightUpperLeg/RightHipBallSocket",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1973164971392,
+        "name": "RightUpperLeg",
+        "class": "WrapTarget",
+        "path": "biixiann/RightUpperLeg/RightUpperLeg",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500373184,
+        "name": "RightKneeRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightUpperLeg/RightKneeRigAttachment",
+        "parent_path": "biixiann/RightUpperLeg",
+        "properties": {
+          "position": [
+            -0.0,
+            -0.4816904067993164,
+            -1.8510912923375145e-05
+          ]
+        }
+      },
+      {
+        "address": 1965638721472,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightUpperLeg/RightKneeRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightUpperLeg/RightKneeRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            -0.4009464979171753,
+            -2.1876789105590433e-05
+          ]
+        }
+      },
+      {
+        "address": 1973320131584,
+        "name": "LeftFoot",
+        "class": "MeshPart",
+        "path": "biixiann/LeftFoot",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.57061767578125,
+            12.15090274810791,
+            96.8446273803711
+          ],
+          "rotation": [
+            -0.10137757658958435,
+            -3.0219554901123047e-05,
+            0.9948480129241943,
+            -2.348795533180237e-06,
+            1.0,
+            3.0100345611572266e-05,
+            -0.9948480129241943,
+            7.227063179016113e-07,
+            -0.10137757658958435
+          ],
+          "size": [
+            0.8156183362007141,
+            0.3100679814815521,
+            0.9021119475364685
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500380352,
+        "name": "LeftAnkleBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/LeftFoot/LeftAnkleBallSocket",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {}
+      },
+      {
+        "address": 1973133902336,
+        "name": "LeftAnkle",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LeftFoot/LeftAnkle",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {}
+      },
+      {
+        "address": 1965859827616,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftFoot/OriginalSize",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {
+          "value": [
+            1.0,
+            0.2999992370605469,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973164978304,
+        "name": "LeftFoot",
+        "class": "WrapTarget",
+        "path": "biixiann/LeftFoot/LeftFoot",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {}
+      },
+      {
+        "address": 1965500340928,
+        "name": "LeftFootAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftFoot/LeftFootAttachment",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {
+          "position": [
+            0.014907412230968475,
+            -0.1586107760667801,
+            -0.04534363001585007
+          ]
+        }
+      },
+      {
+        "address": 1965490837312,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftFoot/LeftFootAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftFoot/LeftFootAttachment",
+        "properties": {
+          "value": [
+            0.01827743649482727,
+            -0.15346026420593262,
+            -0.05026386305689812
+          ]
+        }
+      },
+      {
+        "address": 1965500398720,
+        "name": "LeftAnkleRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LeftFoot/LeftAnkleRigAttachment",
+        "parent_path": "biixiann/LeftFoot",
+        "properties": {
+          "position": [
+            -1.4584392715732974e-07,
+            0.10536103695631027,
+            -1.5536871842414257e-06
+          ]
+        }
+      },
+      {
+        "address": 1974018726560,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LeftFoot/LeftAnkleRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LeftFoot/LeftAnkleRigAttachment",
+        "properties": {
+          "value": [
+            -1.7881393432617188e-07,
+            0.10193967819213867,
+            -1.7222776023118058e-06
+          ]
+        }
+      },
+      {
+        "address": 1973320132608,
+        "name": "LowerTorso",
+        "class": "MeshPart",
+        "path": "biixiann/LowerTorso",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.63278198242188,
+            14.303886413574219,
+            96.13768768310547
+          ],
+          "rotation": [
+            -0.10125211626291275,
+            -0.004971534479409456,
+            0.994848370552063,
+            -0.04904119670391083,
+            0.9987967610359192,
+            2.7639229571718715e-08,
+            -0.9936513304710388,
+            -0.04878855124115944,
+            -0.10137409716844559
+          ],
+          "size": [
+            1.5848854780197144,
+            0.3812508285045624,
+            0.9079200029373169
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965500353472,
+        "name": "LeftHipRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/LeftHipRigAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -0.39622148871421814,
+            -0.1905509978532791,
+            -0.0
+          ]
+        }
+      },
+      {
+        "address": 1974011783328,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/LeftHipRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/LeftHipRigAttachment",
+        "properties": {
+          "value": [
+            -0.5000001192092896,
+            -0.1999722570180893,
+            -0.0
+          ]
+        }
+      },
+      {
+        "address": 1965500374528,
+        "name": "WaistRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/WaistRigAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -9.446653592704024e-08,
+            0.1906011700630188,
+            6.940708376279652e-20
+          ]
+        }
+      },
+      {
+        "address": 1974051362368,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/WaistRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/WaistRigAttachment",
+        "properties": {
+          "value": [
+            -1.1920928955078125e-07,
+            0.20002491772174835,
+            7.644625506630354e-20
+          ]
+        }
+      },
+      {
+        "address": 1965500342272,
+        "name": "WaistBackAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/WaistBackAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -1.1602408989119795e-07,
+            -0.1905509978532791,
+            0.4539600610733032
+          ]
+        }
+      },
+      {
+        "address": 1974051359680,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/WaistBackAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/WaistBackAttachment",
+        "properties": {
+          "value": [
+            -1.4641321399722074e-07,
+            -0.1999722570180893,
+            0.5000000596046448
+          ]
+        }
+      },
+      {
+        "address": 1965500345408,
+        "name": "RightHipRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/RightHipRigAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            0.3962212800979614,
+            -0.1905509978532791,
+            -1.736020749376621e-05
+          ]
+        }
+      },
+      {
+        "address": 1965859819776,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/RightHipRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/RightHipRigAttachment",
+        "properties": {
+          "value": [
+            0.49999988079071045,
+            -0.1999722570180893,
+            -1.912085645017214e-05
+          ]
+        }
+      },
+      {
+        "address": 1964989002240,
+        "name": "LeftUpperArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LowerTorso/LeftUpperArmNoCollision",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1964988966080,
+        "name": "RightUpperArmNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LowerTorso/RightUpperArmNoCollision",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500388416,
+        "name": "WaistCenterAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/WaistCenterAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -3.344115384606994e-07,
+            -0.1905509978532791,
+            -1.502027648357673e-24
+          ]
+        }
+      },
+      {
+        "address": 1974011784224,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/WaistCenterAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/WaistCenterAttachment",
+        "properties": {
+          "value": [
+            -4.220008804622921e-07,
+            -0.1999722570180893,
+            -1.6543612251060553e-24
+          ]
+        }
+      },
+      {
+        "address": 1965500351680,
+        "name": "WaistFrontAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/WaistFrontAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -1.0477668155317588e-07,
+            -0.1905509978532791,
+            -0.4539600610733032
+          ]
+        }
+      },
+      {
+        "address": 1974019472544,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/WaistFrontAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/WaistFrontAttachment",
+        "properties": {
+          "value": [
+            -1.3221986705502786e-07,
+            -0.1999722570180893,
+            -0.5000000596046448
+          ]
+        }
+      },
+      {
+        "address": 1973164979072,
+        "name": "LowerTorso",
+        "class": "WrapTarget",
+        "path": "biixiann/LowerTorso/LowerTorso",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1974019481952,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/OriginalSize",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "value": [
+            2.0,
+            0.4001007080078125,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1965702054016,
+        "name": "RightLowerLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LowerTorso/RightLowerLegNoCollision",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965702103616,
+        "name": "LeftLowerLegNoCollision",
+        "class": "NoCollisionConstraint",
+        "path": "biixiann/LowerTorso/LeftLowerLegNoCollision",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1973165414400,
+        "name": "Root",
+        "class": "AnimationConstraint",
+        "path": "biixiann/LowerTorso/Root",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {}
+      },
+      {
+        "address": 1965500368256,
+        "name": "RootRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/LowerTorso/RootRigAttachment",
+        "parent_path": "biixiann/LowerTorso",
+        "properties": {
+          "position": [
+            -9.446653592704024e-08,
+            -0.1905509978532791,
+            -0.0
+          ]
+        }
+      },
+      {
+        "address": 1974051362592,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/LowerTorso/RootRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/LowerTorso/RootRigAttachment",
+        "properties": {
+          "value": [
+            -1.1920928955078125e-07,
+            -0.1999722570180893,
+            -0.0
+          ]
+        }
+      },
+      {
+        "address": 1973320133632,
+        "name": "RightLowerLeg",
+        "class": "MeshPart",
+        "path": "biixiann/RightLowerLeg",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.02931213378906,
+            12.895848274230957,
+            95.59825134277344
+          ],
+          "rotation": [
+            -0.05585910379886627,
+            -0.0976477861404419,
+            0.9936521649360657,
+            0.1539321392774582,
+            0.9824649095535278,
+            0.10520181059837341,
+            -0.9865012168884277,
+            0.15883150696754456,
+            -0.03984849154949188
+          ],
+          "size": [
+            0.7874045968055725,
+            1.3582546710968018,
+            0.8461440205574036
+          ],
+          "transparency": 0.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1973164975232,
+        "name": "RightLowerLeg",
+        "class": "WrapTarget",
+        "path": "biixiann/RightLowerLeg/RightLowerLeg",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500393344,
+        "name": "RightKneeBallSocket",
+        "class": "BallSocketConstraint",
+        "path": "biixiann/RightLowerLeg/RightKneeBallSocket",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1974051372224,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerLeg/OriginalSize",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {
+          "value": [
+            1.0,
+            1.1930999755859375,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1973165415424,
+        "name": "RightKnee",
+        "class": "AnimationConstraint",
+        "path": "biixiann/RightLowerLeg/RightKnee",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {}
+      },
+      {
+        "address": 1965500363328,
+        "name": "RightKneeRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightLowerLeg/RightKneeRigAttachment",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {
+          "position": [
+            -0.0,
+            0.4316614270210266,
+            2.162203236366622e-05
+          ]
+        }
+      },
+      {
+        "address": 1974051362144,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerLeg/RightKneeRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightLowerLeg/RightKneeRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            0.37917429208755493,
+            2.5553606974426657e-05
+          ]
+        }
+      },
+      {
+        "address": 1965500358400,
+        "name": "RightAnkleRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/RightLowerLeg/RightAnkleRigAttachment",
+        "parent_path": "biixiann/RightLowerLeg",
+        "properties": {
+          "position": [
+            -0.0,
+            -0.6228972673416138,
+            6.453454261645675e-05
+          ]
+        }
+      },
+      {
+        "address": 1974051361696,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/RightLowerLeg/RightAnkleRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/RightLowerLeg/RightAnkleRigAttachment",
+        "properties": {
+          "value": [
+            -0.0,
+            -0.5471571683883667,
+            7.626898150192574e-05
+          ]
+        }
+      },
+      {
+        "address": 1973165399040,
+        "name": "HumanoidRootPart",
+        "class": "Part",
+        "path": "biixiann/HumanoidRootPart",
+        "parent_path": "biixiann",
+        "properties": {
+          "position": [
+            163.5580291748047,
+            15.252163887023926,
+            96.15470123291016
+          ],
+          "rotation": [
+            -0.10137409716844559,
+            -2.966194045939119e-08,
+            0.994848370552063,
+            -2.1357513091402325e-08,
+            1.0,
+            2.7639229571718715e-08,
+            -0.994848370552063,
+            -1.8445584615278676e-08,
+            -0.10137409716844559
+          ],
+          "size": [
+            1.600000023841858,
+            1.899999976158142,
+            0.8999999761581421
+          ],
+          "transparency": 1.0,
+          "reflectance": 0.0,
+          "color": null,
+          "shape": 1,
+          "mesh_id": "",
+          "texture_id": "",
+          "special_mesh_scale": null
+        }
+      },
+      {
+        "address": 1965136960768,
+        "name": "Climbing",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Climbing",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_footsteps_plastic.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136958208,
+        "name": "Died",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Died",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/uuhhh.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136971008,
+        "name": "GettingUp",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/GettingUp",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_get_up.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136969088,
+        "name": "Swimming",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Swimming",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_swim.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.600000023841858
+        }
+      },
+      {
+        "address": 1965136969728,
+        "name": "Jumping",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Jumping",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_jump.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136970368,
+        "name": "Landing",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Landing",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_jump_land.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136972288,
+        "name": "Splash",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Splash",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/impact_water.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136963328,
+        "name": "FreeFalling",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/FreeFalling",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_falling.ogg",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.0
+        }
+      },
+      {
+        "address": 1965136964608,
+        "name": "Running",
+        "class": "Sound",
+        "path": "biixiann/HumanoidRootPart/Running",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "sound_id": "rbxasset://sounds/action_footsteps_plastic.mp3",
+          "volume": 0.6499999761581421,
+          "playback_speed": 1.850000023841858
+        }
+      },
+      {
+        "address": 1965859799392,
+        "name": "OriginalSize",
+        "class": "Vector3Value",
+        "path": "biixiann/HumanoidRootPart/OriginalSize",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "value": [
+            2.0,
+            2.0,
+            1.0
+          ]
+        }
+      },
+      {
+        "address": 1965500343616,
+        "name": "RootAttachment",
+        "class": "Attachment",
+        "path": "biixiann/HumanoidRootPart/RootAttachment",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1965859808128,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/HumanoidRootPart/RootAttachment/OriginalPosition",
+        "parent_path": "biixiann/HumanoidRootPart/RootAttachment",
+        "properties": {
+          "value": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1965500354816,
+        "name": "RootRigAttachment",
+        "class": "Attachment",
+        "path": "biixiann/HumanoidRootPart/RootRigAttachment",
+        "parent_path": "biixiann/HumanoidRootPart",
+        "properties": {
+          "position": [
+            0.0,
+            -0.949999988079071,
+            0.0
+          ]
+        }
+      },
+      {
+        "address": 1974018725216,
+        "name": "OriginalPosition",
+        "class": "Vector3Value",
+        "path": "biixiann/HumanoidRootPart/RootRigAttachment/OriginalPosition",
+        "parent_path": "biixiann/HumanoidRootPart/RootRigAttachment",
+        "properties": {
+          "value": [
+            0.0,
+            -0.3499999940395355,
+            0.0
+          ]
+        }
+      }
+    ],
+    "parts": [
+      {
+        "address": 1973320123392,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/RoundGlasses/Handle",
+        "position": [
+          163.48277282714844,
+          16.703426361083984,
+          96.05611419677734
+        ],
+        "rotation": [
+          0.641234278678894,
+          0.01623619720339775,
+          0.7671734690666199,
+          -2.1117230062372983e-06,
+          0.9997762441635132,
+          -0.021157117560505867,
+          -0.7673451900482178,
+          0.013565047644078732,
+          0.6410906910896301
+        ],
+        "size": [
+          1.2059630155563354,
+          0.44976457953453064,
+          0.7689409255981445
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "rbxassetid://14307177709",
+        "texture_id": "rbxassetid://14309098873",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320117248,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/Accessory (cat)/Handle",
+        "position": [
+          163.6883087158203,
+          17.938800811767578,
+          96.18250274658203
+        ],
+        "rotation": [
+          0.641234278678894,
+          0.01623619720339775,
+          0.7671734690666199,
+          -2.1117230062372983e-06,
+          0.9997762441635132,
+          -0.021157117560505867,
+          -0.7673451900482178,
+          0.013565047644078732,
+          0.6410906910896301
+        ],
+        "size": [
+          0.8490108251571655,
+          1.1201778650283813,
+          1.2882212400436401
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "rbxassetid://17717451124",
+        "texture_id": "http://www.roblox.com/asset/?id=17717470414",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320128512,
+        "name": "Handle",
+        "class": "MeshPart",
+        "path": "biixiann/Messy Curly Hair/Handle",
+        "position": [
+          163.5821990966797,
+          16.89384651184082,
+          96.13639831542969
+        ],
+        "rotation": [
+          0.6405625343322754,
+          0.01618010364472866,
+          0.767735481262207,
+          -3.0543487810064107e-06,
+          0.9997779130935669,
+          -0.021067915484309196,
+          -0.7679058909416199,
+          0.013492971658706665,
+          0.6404204368591309
+        ],
+        "size": [
+          1.9324883222579956,
+          1.7939085960388184,
+          1.7116855382919312
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "rbxassetid://13433172589",
+        "texture_id": "http://www.roblox.com/asset/?id=12824499088",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320134656,
+        "name": "LeftUpperArm",
+        "class": "MeshPart",
+        "path": "biixiann/LeftUpperArm",
+        "position": [
+          163.68441772460938,
+          15.64623737335205,
+          97.42839050292969
+        ],
+        "rotation": [
+          -0.022884804755449295,
+          -0.053472355008125305,
+          0.9983070492744446,
+          -0.28525495529174805,
+          0.9574066996574402,
+          0.04474250599741936,
+          -0.9581784009933472,
+          -0.2837481200695038,
+          -0.03716333210468292
+        ],
+        "size": [
+          0.8018773198127747,
+          1.2626233100891113,
+          0.9036959409713745
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320115200,
+        "name": "LeftHand",
+        "class": "MeshPart",
+        "path": "biixiann/LeftHand",
+        "position": [
+          163.2949981689453,
+          14.47814655303955,
+          97.78524017333984
+        ],
+        "rotation": [
+          0.0038909055292606354,
+          0.42882925271987915,
+          0.903377115726471,
+          -0.2968887984752655,
+          0.8631469011306763,
+          -0.40845346450805664,
+          -0.9549040794372559,
+          -0.26661330461502075,
+          0.13067300617694855
+        ],
+        "size": [
+          0.7723093032836914,
+          0.31783565878868103,
+          0.955967903137207
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320119296,
+        "name": "Head",
+        "class": "MeshPart",
+        "path": "biixiann/Head",
+        "position": [
+          163.6410369873047,
+          16.699060440063477,
+          96.18836975097656
+        ],
+        "rotation": [
+          0.6405625343322754,
+          0.01618010364472866,
+          0.767735481262207,
+          -3.0543487810064107e-06,
+          0.9997779130935669,
+          -0.021067915484309196,
+          -0.7679058909416199,
+          0.013492971658706665,
+          0.6404204368591309
+        ],
+        "size": [
+          1.1132175922393799,
+          1.1494771242141724,
+          1.1165136098861694
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "rbxassetid://99768533974565",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320120320,
+        "name": "LeftUpperLeg",
+        "class": "MeshPart",
+        "path": "biixiann/LeftUpperLeg",
+        "position": [
+          163.46160888671875,
+          13.684587478637695,
+          96.63786315917969
+        ],
+        "rotation": [
+          -0.1282970905303955,
+          0.41983357071876526,
+          0.8984874486923218,
+          -0.15166346728801727,
+          0.8870121240615845,
+          -0.4361279308795929,
+          -0.9800704717636108,
+          -0.19222167134284973,
+          -0.05012767016887665
+        ],
+        "size": [
+          0.7874045968055725,
+          1.4616032838821411,
+          0.8460584282875061
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320121344,
+        "name": "RightLowerArm",
+        "class": "MeshPart",
+        "path": "biixiann/RightLowerArm",
+        "position": [
+          163.98712158203125,
+          15.156758308410645,
+          94.78752136230469
+        ],
+        "rotation": [
+          0.00877777487039566,
+          0.04523015022277832,
+          0.9989379644393921,
+          0.2644801735877991,
+          0.9632961750030518,
+          -0.04594045877456665,
+          -0.9643511176109314,
+          0.26460254192352295,
+          -0.003506891429424286
+        ],
+        "size": [
+          0.8018773198127747,
+          1.1364362239837646,
+          0.9036959409713745
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320122368,
+        "name": "RightFoot",
+        "class": "MeshPart",
+        "path": "biixiann/RightFoot",
+        "position": [
+          163.0901336669922,
+          12.178520202636719,
+          95.49932098388672
+        ],
+        "rotation": [
+          -0.10135279595851898,
+          -1.1622905731201172e-05,
+          0.9948505163192749,
+          6.712507456541061e-06,
+          1.0,
+          1.2367963790893555e-05,
+          -0.9948506355285645,
+          7.902272045612335e-06,
+          -0.10135281085968018
+        ],
+        "size": [
+          0.8156183362007141,
+          0.3100679814815521,
+          0.9021119475364685
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320124416,
+        "name": "LeftLowerLeg",
+        "class": "MeshPart",
+        "path": "biixiann/LeftLowerLeg",
+        "position": [
+          163.38668823242188,
+          12.847561836242676,
+          96.7771987915039
+        ],
+        "rotation": [
+          -0.1282968521118164,
+          -0.2952466905117035,
+          0.9467678070068359,
+          -0.15166343748569489,
+          0.9492690563201904,
+          0.2754747271537781,
+          -0.9800704717636108,
+          -0.10824751853942871,
+          -0.166566401720047
+        ],
+        "size": [
+          0.7874045968055725,
+          1.3582546710968018,
+          0.8461440205574036
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320125440,
+        "name": "RightHand",
+        "class": "MeshPart",
+        "path": "biixiann/RightHand",
+        "position": [
+          163.95346069335938,
+          14.5067777633667,
+          94.61038208007812
+        ],
+        "rotation": [
+          0.008067013695836067,
+          0.04691535234451294,
+          0.9988662004470825,
+          0.2634068727493286,
+          0.9635204076766968,
+          -0.04738256335258484,
+          -0.9646510481834412,
+          0.2634905278682709,
+          -0.004585132002830505
+        ],
+        "size": [
+          0.7723093032836914,
+          0.31783565878868103,
+          0.955967903137207
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320126464,
+        "name": "UpperTorso",
+        "class": "MeshPart",
+        "path": "biixiann/UpperTorso",
+        "position": [
+          163.632080078125,
+          15.35627269744873,
+          96.15496826171875
+        ],
+        "rotation": [
+          -0.02621293067932129,
+          0.0002921221312135458,
+          0.9996562600135803,
+          0.030817506834864616,
+          0.9995248317718506,
+          0.0005159879219718277,
+          -0.9991812109947205,
+          0.0308204498142004,
+          -0.02620948851108551
+        ],
+        "size": [
+          1.500045657157898,
+          1.7248858213424683,
+          0.9079200029373169
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320127488,
+        "name": "LeftLowerArm",
+        "class": "MeshPart",
+        "path": "biixiann/LeftLowerArm",
+        "position": [
+          163.58787536621094,
+          15.058611869812012,
+          97.60486602783203
+        ],
+        "rotation": [
+          0.0020948443561792374,
+          0.4241386651992798,
+          0.9055947661399841,
+          -0.2956295311450958,
+          0.8653814792633057,
+          -0.40462082624435425,
+          -0.9553004503250122,
+          -0.26687294244766235,
+          0.12720076739788055
+        ],
+        "size": [
+          0.8018773198127747,
+          1.1364362239837646,
+          0.9036959409713745
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320129536,
+        "name": "RightUpperArm",
+        "class": "MeshPart",
+        "path": "biixiann/RightUpperArm",
+        "position": [
+          163.817626953125,
+          15.727270126342773,
+          94.9413070678711
+        ],
+        "rotation": [
+          -0.019964780658483505,
+          -0.5000796318054199,
+          0.8657491207122803,
+          0.24416954815387726,
+          0.8372631669044495,
+          0.4892560839653015,
+          -0.969527006149292,
+          0.22115753591060638,
+          0.10538844764232635
+        ],
+        "size": [
+          0.8018773198127747,
+          1.2626233100891113,
+          0.9036959409713745
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320130560,
+        "name": "RightUpperLeg",
+        "class": "MeshPart",
+        "path": "biixiann/RightUpperLeg",
+        "position": [
+          163.28309631347656,
+          13.697669982910156,
+          95.70899963378906
+        ],
+        "rotation": [
+          -0.055858731269836426,
+          0.6143038272857666,
+          0.7870900630950928,
+          0.1539323329925537,
+          0.7841941714286804,
+          -0.6011192798614502,
+          -0.9865012168884277,
+          0.0875808596611023,
+          -0.13836529850959778
+        ],
+        "size": [
+          0.7874045968055725,
+          1.4616032838821411,
+          0.8460584282875061
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320131584,
+        "name": "LeftFoot",
+        "class": "MeshPart",
+        "path": "biixiann/LeftFoot",
+        "position": [
+          163.57061767578125,
+          12.15090274810791,
+          96.8446273803711
+        ],
+        "rotation": [
+          -0.10137757658958435,
+          -3.0219554901123047e-05,
+          0.9948480129241943,
+          -2.348795533180237e-06,
+          1.0,
+          3.0100345611572266e-05,
+          -0.9948480129241943,
+          7.227063179016113e-07,
+          -0.10137757658958435
+        ],
+        "size": [
+          0.8156183362007141,
+          0.3100679814815521,
+          0.9021119475364685
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320132608,
+        "name": "LowerTorso",
+        "class": "MeshPart",
+        "path": "biixiann/LowerTorso",
+        "position": [
+          163.63278198242188,
+          14.303886413574219,
+          96.13768768310547
+        ],
+        "rotation": [
+          -0.10125211626291275,
+          -0.004971534479409456,
+          0.994848370552063,
+          -0.04904119670391083,
+          0.9987967610359192,
+          2.7639229571718715e-08,
+          -0.9936513304710388,
+          -0.04878855124115944,
+          -0.10137409716844559
+        ],
+        "size": [
+          1.5848854780197144,
+          0.3812508285045624,
+          0.9079200029373169
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973320133632,
+        "name": "RightLowerLeg",
+        "class": "MeshPart",
+        "path": "biixiann/RightLowerLeg",
+        "position": [
+          163.02931213378906,
+          12.895848274230957,
+          95.59825134277344
+        ],
+        "rotation": [
+          -0.05585910379886627,
+          -0.0976477861404419,
+          0.9936521649360657,
+          0.1539321392774582,
+          0.9824649095535278,
+          0.10520181059837341,
+          -0.9865012168884277,
+          0.15883150696754456,
+          -0.03984849154949188
+        ],
+        "size": [
+          0.7874045968055725,
+          1.3582546710968018,
+          0.8461440205574036
+        ],
+        "transparency": 0.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+        "texture_id": "",
+        "special_mesh_scale": null
+      },
+      {
+        "address": 1973165399040,
+        "name": "HumanoidRootPart",
+        "class": "Part",
+        "path": "biixiann/HumanoidRootPart",
+        "position": [
+          163.5580291748047,
+          15.252163887023926,
+          96.15470123291016
+        ],
+        "rotation": [
+          -0.10137409716844559,
+          -2.966194045939119e-08,
+          0.994848370552063,
+          -2.1357513091402325e-08,
+          1.0,
+          2.7639229571718715e-08,
+          -0.994848370552063,
+          -1.8445584615278676e-08,
+          -0.10137409716844559
+        ],
+        "size": [
+          1.600000023841858,
+          1.899999976158142,
+          0.8999999761581421
+        ],
+        "transparency": 1.0,
+        "reflectance": 0.0,
+        "color": null,
+        "shape": 1,
+        "mesh_id": "",
+        "texture_id": "",
+        "special_mesh_scale": null
+      }
+    ]
+  }
+}

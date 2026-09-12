@@ -289,7 +289,7 @@ function new_http_client {
   )
   $client = [System.Net.Http.HttpClient]::new($handler, $true)
   $client.Timeout = [TimeSpan]::FromMinutes(10)
-  [void]$client.DefaultRequestHeaders.UserAgent.ParseAdd('fatomic-a7mc-release/3')
+  [void]$client.DefaultRequestHeaders.UserAgent.ParseAdd('a7omic-a7mc-release/3')
 
   return $client
 }
@@ -899,7 +899,7 @@ function assert_finalize {
       }
 
       $expected_artifacts = @(
-        [ordered]@{ kind = 'app_exe'; record = $Submission.files_by_name['Fatomic.exe'] },
+        [ordered]@{ kind = 'app_exe'; record = $Submission.files_by_name['A7OMIC.exe'] },
         [ordered]@{ kind = 'app_core'; record = $Submission.files_by_name['core.bin'] }
       )
 
@@ -1193,9 +1193,9 @@ if (
   throw 'submission manifest display and build identities are invalid'
 }
 
-$allowed_names = @('Fatomic.exe', 'core.bin', 'A7omicBootstrapper.exe')
+$allowed_names = @('A7OMIC.exe', 'core.bin', 'A7omicBootstrapper.exe')
 $expected_roles = @{
-  'Fatomic.exe'            = 'app'
+  'A7OMIC.exe'            = 'app'
   'core.bin'               = 'encrypted_core'
   'A7omicBootstrapper.exe' = 'bootstrapper'
 }
@@ -1244,8 +1244,8 @@ foreach ($record in @($manifest_data.files)) {
   $manifest_files.Add($name, $record)
 }
 
-if (-not $manifest_files.ContainsKey('Fatomic.exe') -or -not $manifest_files.ContainsKey('core.bin')) {
-  throw 'submission manifest is missing Fatomic.exe or core.bin'
+if (-not $manifest_files.ContainsKey('A7OMIC.exe') -or -not $manifest_files.ContainsKey('core.bin')) {
+  throw 'submission manifest is missing A7OMIC.exe or core.bin'
 }
 
 $has_bootstrapper = $manifest_files.ContainsKey('A7omicBootstrapper.exe')
@@ -1379,7 +1379,7 @@ try {
   $app_grants = @()
 
   foreach ($upload in @(
-    [ordered]@{ name = 'Fatomic.exe'; kind = 'app_exe' },
+    [ordered]@{ name = 'A7OMIC.exe'; kind = 'app_exe' },
     [ordered]@{ name = 'core.bin'; kind = 'app_core' }
   )) {
     $grant_params = @{

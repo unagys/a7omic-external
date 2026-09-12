@@ -1,0 +1,337 @@
+{
+  "format": 1,
+  "identity": {
+    "display_name": "7IAN",
+    "user_id": 8131952550,
+    "username": "x28bian"
+  },
+  "source": {
+    "captured_at_utc": "2026-09-11T08:13:39.750110+00:00",
+    "game_id": 6739698191,
+    "job_id": "e65d257d-f694-4129-ae3b-bbcd9d334b9b",
+    "place_id": 93978595733734,
+    "pose": "static captured rig pose",
+    "resident_geometry": "typed MeshContentProvider exact asset-id match"
+  },
+  "orientation": {
+    "body_front_degrees": 0,
+    "head_to_body_degrees": 0,
+    "mask_source_correction_degrees": 0
+  },
+  "asset": {
+    "bounds": {
+      "minimum": [
+        -1.78370201587677,
+        0.0,
+        -2.3585824966430664
+      ],
+      "maximum": [
+        1.78370201587677,
+        5.6909074783325195,
+        2.3585824966430664
+      ]
+    },
+    "bytes": 11337562,
+    "dynamic_animation_tracks": 0,
+    "frozen_effects": 3,
+    "mesh_count": 16,
+    "resident_requested": 14,
+    "resident_unresolved": 0,
+    "sha256": "a8954e858484c50f320153247fdfe243702be50d26db957929c18bd3acfcd205",
+    "texture_count": 20,
+    "triangles": 42123,
+    "vertices": 43117
+  },
+  "surfaces": [
+    {
+      "asset_id": null,
+      "bytes": 408430,
+      "height": 512,
+      "key": "x28bian_body_atlas",
+      "sha256": "8939288d9446167f0ba7f96760c7c209c69a808f273281cfd8c0675f5ace8ab2",
+      "source": "captured_r6_composite",
+      "transparent": false,
+      "width": 1024
+    },
+    {
+      "asset_id": "4863252129",
+      "bytes": 34447,
+      "height": 256,
+      "key": "4863252129",
+      "sha256": "7d132abbf9aa6b5ee38f5ec914208b57724c1c2eb2b257bb7671154a25090da6",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 256,
+      "cache_key": "31bd2b24c8727b97e32fe517575595cd",
+      "content_hash": "e5d26b814700e2999f24720381b0eb36",
+      "correlation": 0.999889075756073,
+      "decoded_normal_map": false,
+      "mse": 1.1465504940133542e-05
+    },
+    {
+      "asset_id": "7895605209",
+      "bytes": 21652,
+      "height": 256,
+      "key": "7895605209",
+      "sha256": "c126d8b29ae474ba48a9d078d3aa70cf82108edb95db2fac3c0e844a7595399b",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": true,
+      "width": 256,
+      "cache_key": "a05039b8d3d98e9d12ff96e8d8c93334",
+      "content_hash": "a9e7a77cd51154f96ec5dbc9c1ae7814",
+      "correlation": 0.9998785853385925,
+      "decoded_normal_map": false,
+      "mse": 1.0413286872790195e-05
+    },
+    {
+      "asset_id": "10013773298",
+      "bytes": 15245,
+      "height": 256,
+      "key": "10013773298",
+      "sha256": "f1757bae970e8248f852c26cc4551c0934d22144bf2b1b92eca4b1957a93c0fe",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 256,
+      "cache_key": "22444eb2643ebc30da4f87be7065a533",
+      "content_hash": "9ee42a67f1cc049e3deb1c212c30043d",
+      "correlation": 0.9999425411224365,
+      "decoded_normal_map": false,
+      "mse": 1.1052502486563753e-05
+    },
+    {
+      "asset_id": "12390081661",
+      "bytes": 31994,
+      "height": 420,
+      "key": "12390081661",
+      "sha256": "b584e6dba6d191513b709cb5cda2d22c6b125527cd43880536dc5e782bc775ca",
+      "source": "roblox_asset_thumbnail",
+      "transparent": true,
+      "width": 420
+    },
+    {
+      "asset_id": "13489308112",
+      "bytes": 278457,
+      "height": 512,
+      "key": "13489308112",
+      "sha256": "d0586a6e9667a607e4c97e8d16a6c962ecbc651a2a5752cf89f7d86c7ba9d660",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 512,
+      "cache_key": "babacad74ec69f884934c5e2331fcf8f",
+      "content_hash": "e25f025057aa8a212a2ed707a65106c0",
+      "correlation": 0.9999375939369202,
+      "decoded_normal_map": false,
+      "mse": 6.649336228292668e-06
+    },
+    {
+      "asset_id": "15839033211",
+      "bytes": 1310492,
+      "height": 1024,
+      "key": "15839033211",
+      "sha256": "c49336a9cf4dd332cc65c3fa0eed119633ddcdf0be17ac017de69d68feb4ce3f",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "c589f5f767e6aaebdf81d209c8247f4b",
+      "content_hash": "eb0c1763a7f84eb538d4de9b6dfc11b3",
+      "correlation": 0.9999083280563354,
+      "decoded_normal_map": false,
+      "mse": 3.683229124362697e-06
+    },
+    {
+      "asset_id": "16525819328",
+      "bytes": 22442,
+      "height": 250,
+      "key": "16525819328",
+      "sha256": "046eee75855371eb4ac993d7f0438f349d1a6df54115222a46361a41ad265993",
+      "source": "roblox_asset_thumbnail",
+      "transparent": true,
+      "width": 420
+    },
+    {
+      "asset_id": "72083845806160",
+      "bytes": 956110,
+      "height": 1024,
+      "key": "72083845806160",
+      "sha256": "57af34d49a93eb77435687bcbe3a524c7798cda561a6f0beb051a9bde350cb6e",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "a314d87c7309017691053745313a2241",
+      "content_hash": "b8e051f6c60e93b340f30535042a9fb6",
+      "correlation": 0.9969338774681091,
+      "decoded_normal_map": true,
+      "mse": 9.188363037537783e-06
+    },
+    {
+      "asset_id": "73033570475367",
+      "bytes": 2348860,
+      "height": 1408,
+      "key": "73033570475367",
+      "sha256": "6a43adfe45a83997a7ff53d13ee325830cd9610062c5465d80a041426df3b588",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1408,
+      "cache_key": "7b60b2a98edf9a9a3d1f19c7b38c7f2a",
+      "content_hash": "d2fb761827a4ecfe18cc3996edfe2e1c",
+      "correlation": 0.9999798536300659,
+      "decoded_normal_map": false,
+      "mse": 2.787764969980344e-06
+    },
+    {
+      "asset_id": "73413234940414",
+      "bytes": 42424,
+      "height": 512,
+      "key": "73413234940414",
+      "sha256": "eae8868ed938cdedfc26609e1d7b1a9812046f52a274a92f8d3a7840b6bebd69",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 512,
+      "cache_key": "b0f82e213ef9b3a822f46e1dcf125fb0",
+      "content_hash": "14dde98f441b6ad5b91fff3cb0890df0",
+      "correlation": 0.9965913891792297,
+      "decoded_normal_map": false,
+      "mse": 5.610258995147888e-06
+    },
+    {
+      "asset_id": "84873952966205",
+      "bytes": 363564,
+      "height": 1024,
+      "key": "84873952966205",
+      "sha256": "1cc9a86ae2932a263e3905b72aaec4e282a45aa60daf61d09b14639661feeab9",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "d94a735d332f15ad79dad87f5ff6c2ea",
+      "content_hash": "cc37e14f53598cbc80a696e06ab3b4e2",
+      "correlation": 0.9971027970314026,
+      "decoded_normal_map": true,
+      "mse": 4.030526724818628e-06
+    },
+    {
+      "asset_id": "86538703034761",
+      "bytes": 631,
+      "height": 420,
+      "key": "86538703034761",
+      "sha256": "d31885668c010af538e852a35511cdcc28dad4646f67130512e474be41817efa",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "88154230671991",
+      "bytes": 10452,
+      "height": 420,
+      "key": "88154230671991",
+      "sha256": "93a040112d7b271566e2890181a2a26512db5855b81719631caa3067205de4e7",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "105007406913032",
+      "bytes": 106266,
+      "height": 1024,
+      "key": "105007406913032",
+      "sha256": "b6a287f34381090e3d5d6f2bac745e1bf6046a0ae9894acf280a35f7757fc9fd",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "9a7e6f2e1d7ceac3270116803c08c6f3",
+      "content_hash": "3f795e090ea39131df3628f194db1a1e",
+      "correlation": 0.9982424974441528,
+      "decoded_normal_map": false,
+      "mse": 0.0005196300335228443
+    },
+    {
+      "asset_id": "114898190028803",
+      "bytes": 523096,
+      "height": 1024,
+      "key": "114898190028803",
+      "sha256": "349320998deacf89574cdf689100feb959de06068fa5b39b8560485d5fd1f063",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "c0a01fe815c383df443c68d44ea06014",
+      "content_hash": null,
+      "correlation": 0.9990947842597961,
+      "decoded_normal_map": false,
+      "mse": 0.00042765086982399225
+    },
+    {
+      "asset_id": "122876183282828",
+      "bytes": 55953,
+      "height": 420,
+      "key": "122876183282828",
+      "sha256": "1549c1c220a509ad2ad9935751e7d2aabcb53169bce8342b119bb62e3f78aa98",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "124483078970073",
+      "bytes": 64121,
+      "height": 420,
+      "key": "124483078970073",
+      "sha256": "a38efa5208e04d01a44257a56ba9886def2156a6413069816accdc5ff3b55e7c",
+      "source": "roblox_asset_thumbnail",
+      "transparent": true,
+      "width": 420
+    },
+    {
+      "asset_id": null,
+      "bytes": 95,
+      "height": 16,
+      "key": "x28bian_head_skin",
+      "sha256": "acc6e2967405c4339d87adda947fc99606311ffec38777e4b4367add5944a18d",
+      "source": "captured_head_color",
+      "transparent": false,
+      "width": 16
+    },
+    {
+      "asset_id": null,
+      "bytes": 18600,
+      "height": 168,
+      "key": "x28bian_face_bake",
+      "sha256": "91e5dcde3af8f5b130dfe7cc7bd7a346cd54414f927943af8b355317c6822f49",
+      "source": "roblox_current_avatar_thumbnail_face_bake",
+      "transparent": true,
+      "width": 244
+    }
+  ],
+  "catalog": {
+    "avatar_type": "R6",
+    "body_atlas": {
+      "height": 512,
+      "source": "roblox_r6_compositor",
+      "width": 1024
+    },
+    "face": {
+      "crop": [
+        178,
+        92,
+        239,
+        134
+      ],
+      "dynamic_head_asset_id": 12936972483,
+      "height": 168,
+      "source": "roblox_current_avatar_thumbnail_static_bake",
+      "source_thumbnail_sha256": "95daafbdfab0689a35ba0be21e4e3b0015ab06536865316ab1319a6a3141ac4f",
+      "width": 244
+    },
+    "pants": {
+      "asset_id": 12998392129,
+      "height": 401,
+      "source": "template_rendition",
+      "template_asset_id": 12998392093,
+      "width": 420
+    },
+    "shirt": {
+      "asset_id": 140122730891869,
+      "height": 401,
+      "source": "template_rendition",
+      "template_asset_id": 133971891639052,
+      "width": 420
+    }
+  }
+}

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::process::{ProcessIo, read_value};
 use crate::sdk::{Instance, read_string};
-use crate::shared::math::{Mat3, Vec2, Vec3};
+use crate::shared::shared_math::{Mat3, Vec2, Vec3};
 
 use super::{PropertyKind, PropertySource, PropertySpec};
 use crate::diagnostics::explorer::ExplorerPropertyDto;
@@ -151,8 +151,8 @@ pub(super) fn unreadable_property(
 }
 
 pub(super) fn property_offset(group: &str, key: &str) -> Option<usize> {
-    static __OFFSETS: OnceLock<Value> = OnceLock::new();
-    let offsets = __OFFSETS.get_or_init(|| {
+    static __offsets: OnceLock<Value> = OnceLock::new();
+    let offsets = __offsets.get_or_init(|| {
         serde_json::from_str(include_str!("../../../../offsets/__offsets.json"))
             .expect("embedded offsets JSON must be valid")
     });

@@ -1,46 +1,9 @@
-import {
-  RiArrowDownSLine,
-  RiArrowRightSLine,
-  RiBox3Line,
-  RiCameraLine,
-  RiChat3Line,
-  RiCloseLine,
-  RiCodeBoxLine,
-  RiCodeSSlashLine,
-  RiDatabase2Line,
-  RiEarthLine,
-  RiBriefcaseLine,
-  RiContractUpDownLine,
-  RiExpandUpDownLine,
-  RiFileCopy2Line,
-  RiFileCopyLine,
-  RiFolderLine,
-  RiGroupLine,
-  RiHardDrive2Line,
-  RiLandscapeLine,
-  RiLayoutGridLine,
-  RiLightbulbFlashLine,
-  RiMapPinLine,
-  RiMore2Line,
-  RiNetworkLine,
-  RiPaletteLine,
-  RiRouteLine,
-  RiSearchLine,
-  RiServerLine,
-  RiShareForwardLine,
-  RiShapeLine,
-  RiTeamLine,
-  RiText,
-  RiUser3Line,
-  RiUserSettingsLine,
-  RiVolumeUpLine,
-  RiWindowLine,
-  type RemixiconComponentType,
-} from "@remixicon/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event, type ReactNode as react_node, type RefObject as react_ref_object } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event } from "react";
 import { createPortal } from "react-dom";
 
+import { __CentralIcon } from "../components/__central_icon";
+import { __SettingsSelect } from "../components/__settings_controls";
 import { has_backend, invoke_backend } from "../lib/__bridge";
 import {
   __explorer_nodes,
@@ -84,29 +47,6 @@ type context_point = {
 type context_menu_state = context_point & {
 
   node: explorer_node;
-  submenu_side: "left" | "right";
-
-};
-
-type context_menu_props = {
-
-  expanded: boolean;
-  menu: context_menu_state;
-  menu_ref: react_ref_object<HTMLDivElement | null>;
-  on_close: () => void;
-  on_copy: (value: string) => void;
-  on_toggle: (id: string) => void;
-  path: string;
-
-};
-
-type context_item_props = {
-
-  children?: react_node;
-  icon: RemixiconComponentType;
-  label: string;
-  on_click: () => void;
-  shortcut?: string;
 
 };
 
@@ -138,10 +78,8 @@ const __frame_padding        = 16;
 const __properties_default   = 210;
 const __properties_min       = 130;
 const __properties_offset    = 258;
-const __context_width        = 210;
-const __context_height       = 136;
-const __context_submenu      = 210;
-const __context_gap          = 6;
+const __context_width        = 218;
+const __context_height       = 160;
 const __context_padding      = 12;
 
 const __indent = [
@@ -154,16 +92,16 @@ const __indent = [
 
 ] as const;
 
-const __kind_icons: Record<explorer_kind, RemixiconComponentType> = {
+const __kind_icons: Record<explorer_kind, string> = {
 
-  camera: RiCameraLine,
-  folder: RiFolderLine,
-  model: RiBox3Line,
-  part: RiShapeLine,
-  player: RiUser3Line,
-  script: RiCodeBoxLine,
-  service: RiServerLine,
-  terrain: RiLandscapeLine,
+  camera: "camera-1",
+  folder: "folder-2",
+  model: "3d-package",
+  part: "3d-box-top",
+  player: "user",
+  script: "code",
+  service: "server",
+  terrain: "world",
 
 };
 
@@ -180,33 +118,33 @@ const __kind_tones: Record<explorer_kind, string> = {
 
 };
 
-const __class_icons: Partial<Record<string, RemixiconComponentType>> = {
+const __class_icons: Partial<Record<string, string>> = {
 
-  Camera: RiCameraLine,
-  Folder: RiFolderLine,
-  Frame: RiLayoutGridLine,
-  Lighting: RiLightbulbFlashLine,
-  MaterialService: RiPaletteLine,
-  Model: RiBox3Line,
-  NetworkClient: RiNetworkLine,
-  Part: RiShapeLine,
-  Player: RiUser3Line,
-  Players: RiGroupLine,
-  ReplicatedFirst: RiShareForwardLine,
-  ReplicatedStorage: RiDatabase2Line,
-  ScreenGui: RiWindowLine,
-  Script: RiCodeBoxLine,
-  ServerScriptService: RiCodeSSlashLine,
-  ServerStorage: RiHardDrive2Line,
-  SoundService: RiVolumeUpLine,
-  SpawnLocation: RiMapPinLine,
-  StarterGui: RiWindowLine,
-  StarterPack: RiBriefcaseLine,
-  StarterPlayer: RiUserSettingsLine,
-  Teams: RiTeamLine,
-  Terrain: RiLandscapeLine,
-  TextChatService: RiChat3Line,
-  Workspace: RiEarthLine,
+  Camera: "camera-1",
+  Folder: "folder-2",
+  Frame: "window",
+  Lighting: "light-bulb",
+  MaterialService: "color-palette",
+  Model: "3d-package",
+  NetworkClient: "agent-network",
+  Part: "3d-box-top",
+  Player: "user",
+  Players: "people-group-2",
+  ReplicatedFirst: "arrow-share-right",
+  ReplicatedStorage: "storage",
+  ScreenGui: "window",
+  Script: "code",
+  ServerScriptService: "script",
+  ServerStorage: "storage",
+  SoundService: "volume-up",
+  SpawnLocation: "map-pin",
+  StarterGui: "window",
+  StarterPack: "suitcase",
+  StarterPlayer: "user-settings",
+  Teams: "team",
+  Terrain: "world",
+  TextChatService: "chat-bubble-7",
+  Workspace: "earth",
 
 };
 
@@ -298,11 +236,9 @@ function get_context_position(point: context_point): Omit<context_menu_state, "n
 
   const __x = clamp(point.x, __context_padding, window.innerWidth - __context_width - __context_padding);
   const __y = clamp(point.y, __context_padding, window.innerHeight - __context_height - __context_padding);
-  const __submenu_right = __x + __context_width + __context_gap + __context_submenu <= window.innerWidth - __context_padding;
 
   return {
 
-    submenu_side: __submenu_right ? "right" : "left",
     x: __x,
     y: __y,
 
@@ -351,7 +287,6 @@ export function __Explorer({ on_close }: explorer_props) {
   const __property_groups                           = useMemo(() => group_properties(__shown_properties), [__shown_properties]);
   const __reduced_motion                            = useReducedMotion();
   const __search_ref                                = useRef<HTMLInputElement>(null);
-  const __menu_ref                                  = useRef<HTMLDivElement>(null);
   const __interaction_ref                           = useRef<frame_interaction | null>(null);
   const __frame_motion                              = interaction_kind !== null || __reduced_motion ? { duration: 0 } : { duration: 0.22, ease: __ease };
   const __properties_motion                         = interaction_kind === "panels" || __reduced_motion ? { duration: 0 } : { duration: 0.18, ease: __ease };
@@ -460,38 +395,6 @@ export function __Explorer({ on_close }: explorer_props) {
     return () => window.removeEventListener("keydown", handle_context_key);
 
   }, [context_menu, on_close]);
-
-  useEffect(() => {
-
-    if (!context_menu) return;
-
-    function close_context_menu(event: PointerEvent) {
-
-      if (__menu_ref.current?.contains(event.target as Node)) return;
-
-      set_context_menu(null);
-
-    }
-
-    function close_context_menu_on_layout() {
-
-      set_context_menu(null);
-
-    }
-
-    document.addEventListener("pointerdown", close_context_menu);
-    document.addEventListener("scroll", close_context_menu_on_layout, true);
-    window.addEventListener("resize", close_context_menu_on_layout);
-
-    return () => {
-
-      document.removeEventListener("pointerdown", close_context_menu);
-      document.removeEventListener("scroll", close_context_menu_on_layout, true);
-      window.removeEventListener("resize", close_context_menu_on_layout);
-
-    };
-
-  }, [context_menu]);
 
   useEffect(() => {
 
@@ -700,21 +603,21 @@ export function __Explorer({ on_close }: explorer_props) {
           onPointerDown={(event) => start_interaction("drag", event)}
         >
           <span className="flex items-center gap-2.5">
-            <RiEarthLine aria-hidden="true" className="size-[19px] text-[#78a4fb]" />
+            <__CentralIcon class_name="size-[19px] text-[#78a4fb]" icon_name="earth" tint />
             <span className="text-[18px] leading-[22px] font-medium tracking-[-0.01em]">Explorer</span>
           </span>
           <span className="flex items-center">
-            <motion.button aria-label="Close explorer" className="grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}><RiCloseLine aria-hidden="true" className="size-5" /></motion.button>
+            <motion.button aria-label="Close explorer" className="grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}><__CentralIcon class_name="size-5" icon_name="cross-small" icon_style="reversed" tint /></motion.button>
           </span>
         </header>
         <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">
           <label className="relative min-w-0 flex-1">
-            <RiSearchLine aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2 text-settings-text-tertiary" />
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-settings-text-tertiary"><__CentralIcon class_name="size-[18px]" icon_name="magnifying-glass" icon_style="reversed" tint /></span>
             <input aria-label="Search explorer" className="h-9 w-full rounded-full border border-settings-border bg-settings-tertiary pl-9 text-[14px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-[#5790f7] focus:ring-2 focus:ring-[#478af7]/30" onChange={(event) => set_query(event.target.value)} placeholder="Search instances" ref={__search_ref} value={query} />
           </label>
           <motion.button
             aria-label="Explorer actions"
-            className="grid size-9 cursor-pointer place-items-center rounded-full border border-settings-border bg-settings-tertiary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+            className="grid size-9 cursor-pointer place-items-center text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
             disabled={__backend && nodes.length === 0}
             onClick={(event) => {
 
@@ -724,10 +627,10 @@ export function __Explorer({ on_close }: explorer_props) {
 
             }}
             type="button"
-            whileHover={{ backgroundColor: "lab(31% 0 0)", color: "lab(98.26% 0 0)" }}
+            whileHover={{ color: "lab(98.26% 0 0)" }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}
           >
-            <RiMore2Line aria-hidden="true" className="size-[18px]" />
+            <__CentralIcon class_name="size-[18px]" icon_name="dot-grid-1x3-vertical-tight" icon_style="reversed" tint />
           </motion.button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col p-2.5 pt-1.5">
@@ -789,7 +692,7 @@ export function __Explorer({ on_close }: explorer_props) {
                       type="button"
                       whileTap={{ scale: __reduced_motion ? 1 : 0.995 }}
                     >
-                      <motion.span animate={{ rotate: __open ? 0 : -90 }} aria-hidden="true" className="grid size-4 place-items-center" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: __ease }}><RiArrowDownSLine className="size-4" /></motion.span>
+                      <motion.span animate={{ rotate: __open ? 0 : -90 }} aria-hidden="true" className="grid size-4 place-items-center text-settings-text-secondary" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: __ease }}><__CentralIcon class_name="size-4" icon_name="chevron-down-small" icon_style="reversed" tint /></motion.span>
                       {group.category}
                     </motion.button>
                     <AnimatePresence initial={false}>
@@ -826,15 +729,45 @@ export function __Explorer({ on_close }: explorer_props) {
         <AnimatePresence>
           {context_menu ? (
 
-            <__ExplorerContextMenu
-              expanded={expanded.has(context_menu.node.id)}
+            <__SettingsSelect
+              context_position={{ x: context_menu.x, y: context_menu.y }}
               key={`${context_menu.node.id}-${context_menu.x}-${context_menu.y}`}
-              menu={context_menu}
-              menu_ref={__menu_ref}
+              label={`${context_menu.node.name} context menu`}
+              on_change={(action) => {
+
+                if (action === "Copy" || action === "Copy Name") copy_context_value(context_menu.node.name);
+                else if (action === "Copy Path") copy_context_value(__context_path);
+                else if (action === "Copy Class Name") copy_context_value(context_menu.node.class_name);
+                else if (action === "Expand" || action === "Collapse") {
+
+                  toggle_node(context_menu.node.id);
+                  set_context_menu(null);
+
+                }
+
+              }}
               on_close={() => set_context_menu(null)}
-              on_copy={copy_context_value}
-              on_toggle={toggle_node}
-              path={__context_path}
+              option_icon_style="reversed"
+              option_icons={{
+
+                Collapse: "arrows-hide",
+                Copy: "clipboard-2",
+                "Copy Class Name": "code",
+                "Copy Name": "text-1",
+                "Copy Path": "arrow-path-right",
+                Expand: "expand-simple",
+
+              }}
+              options={[
+
+                "Copy",
+                "Copy Name",
+                "Copy Path",
+                "Copy Class Name",
+                ...((context_menu.node.child_count ?? context_menu.node.children?.length ?? 0) > 0 ? [expanded.has(context_menu.node.id) ? "Collapse" : "Expand"] : []),
+
+              ]}
+              value="Actions"
             />
 
           ) : null}
@@ -851,7 +784,7 @@ export function __Explorer({ on_close }: explorer_props) {
 function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_select, on_toggle, selected_id }: tree_node_props) {
 
   const __kind           = node.kind ?? get_explorer_kind(node.class_name);
-  const __Icon           = __class_icons[node.class_name] ?? __kind_icons[__kind];
+  const __icon_name      = __class_icons[node.class_name] ?? __kind_icons[__kind];
   const __icon_tone      = __class_tones[node.class_name] ?? __kind_tones[__kind];
   const __children       = node.children ?? [];
   const __child_count    = node.child_count ?? __children.length;
@@ -906,9 +839,9 @@ function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_sel
 
           }}
         >
-          {__open ? <RiArrowDownSLine className="size-4" /> : <RiArrowRightSLine className="size-4" />}
+          {__has_children ? <__CentralIcon class_name="size-4" icon_name={__open ? "chevron-down-small" : "chevron-right-small"} icon_style="reversed" tint /> : null}
         </span>
-        <__Icon aria-hidden="true" className={`size-[18px] shrink-0 ${__icon_tone}`} />
+        <__CentralIcon class_name={`size-[18px] ${__icon_tone}`} icon_name={__icon_name} tint />
         <span className="min-w-0 flex-1 truncate">{node.name}</span>
         {__has_children && <span className="text-[12px] tabular-nums text-settings-text-tertiary">{__child_count}</span>}
       </motion.button>
@@ -936,126 +869,6 @@ function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_sel
         ) : null}
       </AnimatePresence>
     </div>
-
-  );
-
-}
-
-function __ExplorerContextMenu({ expanded, menu, menu_ref, on_close, on_copy, on_toggle, path }: context_menu_props) {
-
-  const [copy_as_open, set_copy_as_open] = useState(false);
-  const __reduced_motion                 = useReducedMotion();
-  const __has_children                  = (menu.node.child_count ?? menu.node.children?.length ?? 0) > 0;
-  const __submenu_position              = menu.submenu_side === "right" ? "left-[calc(100%+6px)]" : "right-[calc(100%+6px)]";
-  const __submenu_origin                = menu.submenu_side === "right" ? "origin-top-left" : "origin-top-right";
-
-  useEffect(() => {
-
-    menu_ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
-
-  }, [menu_ref]);
-
-  return (
-
-    <motion.div
-      animate={{ filter: "blur(0px)", opacity: 1, scale: 1, x: menu.x, y: menu.y }}
-      aria-label={`${menu.node.name} context menu`}
-      className="fixed top-0 left-0 z-[140] w-[210px] origin-top-left rounded-[18px] border border-white/10 bg-[#17181c] p-1.5 text-white shadow-[0_1px_1px_rgba(0,0,0,0.22),0_12px_32px_rgba(0,0,0,0.46)]"
-      data-v2-frame="explorer-menu"
-      exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.99, x: menu.x, y: menu.y }}
-      initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.97, x: menu.x, y: menu.y }}
-      onContextMenu={(event) => event.preventDefault()}
-      onPointerDown={(event) => event.stopPropagation()}
-      ref={menu_ref}
-      role="menu"
-      transition={{ duration: __reduced_motion ? 0 : 0.18, ease: __ease }}
-    >
-      <div className="flex flex-col gap-0.5">
-        <__ContextItem icon={RiFileCopyLine} label="Copy" on_click={() => on_copy(menu.node.name)} shortcut="⌘ C" />
-        <div className="relative" onMouseEnter={() => set_copy_as_open(true)} onMouseLeave={() => set_copy_as_open(false)}>
-          <motion.button
-            aria-expanded={copy_as_open}
-            className="flex h-9 w-full cursor-pointer items-center justify-between rounded-[12px] border-0 bg-transparent px-3 text-left text-[14px] leading-5 font-medium tracking-[-0.01em] text-white outline-none focus-visible:bg-[#30323a]"
-            onClick={() => set_copy_as_open((current) => !current)}
-            onFocus={() => set_copy_as_open(true)}
-            role="menuitem"
-            type="button"
-            whileHover={{ backgroundColor: "rgba(48,50,58,1)" }}
-          >
-            <span className="flex min-w-0 items-center gap-3">
-              <RiFileCopy2Line aria-hidden="true" className="size-[17px] shrink-0 text-[#a7a8b3]" />
-              <span className="truncate">Copy As</span>
-            </span>
-            <RiArrowRightSLine aria-hidden="true" className="size-4 shrink-0 text-[#a7a8b3]" />
-          </motion.button>
-          <AnimatePresence>
-            {copy_as_open ? (
-
-              <motion.div
-                animate={{ filter: "blur(0px)", opacity: 1, scale: 1, x: 0 }}
-                aria-label="Copy options"
-                className={`absolute top-0 z-[141] w-[210px] rounded-[18px] border border-white/10 bg-[#17181c] p-1.5 shadow-[0_1px_1px_rgba(0,0,0,0.22),0_12px_32px_rgba(0,0,0,0.46)] ${__submenu_position} ${__submenu_origin}`}
-                data-v2-frame="explorer-submenu"
-                exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.99, x: menu.submenu_side === "right" ? -2 : 2 }}
-                initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, scale: __reduced_motion ? 1 : 0.97, x: menu.submenu_side === "right" ? -2 : 2 }}
-                role="menu"
-                transition={{ duration: __reduced_motion ? 0 : 0.15, ease: __ease }}
-              >
-                <div className="flex flex-col gap-0.5">
-                  <__ContextItem icon={RiText} label="Copy Name" on_click={() => on_copy(menu.node.name)} />
-                  <__ContextItem icon={RiRouteLine} label="Copy Path" on_click={() => on_copy(path)} />
-                  <__ContextItem icon={RiCodeBoxLine} label="Copy Class Name" on_click={() => on_copy(menu.node.class_name)} />
-                </div>
-              </motion.div>
-
-            ) : null}
-          </AnimatePresence>
-        </div>
-        {__has_children ? (
-
-          <>
-            <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-white/8" />
-            <__ContextItem
-              icon={expanded ? RiContractUpDownLine : RiExpandUpDownLine}
-              label={expanded ? "Collapse" : "Expand"}
-              on_click={() => {
-
-                on_toggle(menu.node.id);
-                on_close();
-
-              }}
-            />
-          </>
-
-        ) : null}
-      </div>
-    </motion.div>
-
-  );
-
-}
-
-function __ContextItem({ children, icon: __Icon, label, on_click, shortcut }: context_item_props) {
-
-  const __reduced_motion = useReducedMotion();
-
-  return (
-
-    <motion.button
-      className="flex h-9 w-full cursor-pointer items-center justify-between rounded-[12px] border-0 bg-transparent px-3 text-left text-[14px] leading-5 font-medium tracking-[-0.01em] text-white outline-none focus-visible:bg-[#30323a]"
-      onClick={on_click}
-      role="menuitem"
-      transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
-      type="button"
-      whileHover={{ backgroundColor: "rgba(48,50,58,1)" }}
-      whileTap={{ scale: __reduced_motion ? 1 : 0.99 }}
-    >
-      <span className="flex min-w-0 items-center gap-3">
-        <__Icon aria-hidden="true" className="size-[17px] shrink-0 text-[#a7a8b3]" />
-        <span className="truncate">{label}</span>
-      </span>
-      {children ?? (shortcut ? <span className="shrink-0 text-[15px] leading-5 font-medium tracking-[0.02em] text-[#a7a8b3]">{shortcut}</span> : null)}
-    </motion.button>
 
   );
 

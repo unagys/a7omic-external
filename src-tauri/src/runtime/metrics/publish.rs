@@ -7,7 +7,6 @@ pub(crate) fn publish_runtime_performance(
     renderer: &Option<PresentationWorker>,
     cadence: RuntimeCadence,
     universal: &UniversalStateDto,
-    recorder_drops: u64,
     roblox_fps: Option<f32>,
     ping_ms: Option<f32>,
 ) {
@@ -15,8 +14,11 @@ pub(crate) fn publish_runtime_performance(
         .as_ref()
         .map(PresentationWorker::dropped_frames)
         .unwrap_or_default();
+    let coalesced_events = renderer
+        .as_ref()
+        .map(PresentationWorker::coalesced_frames)
+        .unwrap_or_default();
     let anchor_mode = anchor_mode(universal.viewport_anchor_mode);
-    let coalesced_events = dropped_frames.saturating_add(recorder_drops);
     options
         .runtime_metrics
         .record_runtime_state(universal, dropped_frames, coalesced_events);
@@ -70,6 +72,22 @@ pub(crate) fn publish_runtime_performance(
                             event.threshold,
                             event.timestamp_ms
                         ),
+                        kind: if event.recovery {
+                            crate::app::notifications::NotificationKind::Success
+                        } else {
+                            match event.level {
+                                AlertLevel::Critical => {
+                                    crate::app::notifications::NotificationKind::Critical
+                                }
+                                AlertLevel::Warning => {
+                                    crate::app::notifications::NotificationKind::Warning
+                                }
+                                AlertLevel::Normal => {
+                                    crate::app::notifications::NotificationKind::Info
+                                }
+                            }
+                        },
+                        duration_ms: None,
                     },
                 );
             }
@@ -93,7 +111,7 @@ fn alert_title(event: &PerformanceAlertDto) -> String {
 fn alert_label(metric: &str) -> &str {
     match metric {
         "system_cpu" => "System CPU",
-        "process_cpu" => "A7omic CPU",
+        "process_cpu" => "A7OMIC CPU",
         "gpu" => "GPU",
         "ram" => "RAM",
         "ping" => "Ping",
@@ -133,12 +151,4 @@ pub(super) fn percentile(values: &[u64], percentile: usize) -> u64 {
     }
     let rank = (values.len() * percentile).div_ceil(100).saturating_sub(1);
     values[rank.min(values.len() - 1)]
-}
-
-pub(super) fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u64::MAX as u128) as u64
 }

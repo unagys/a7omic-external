@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::session::HomeSnapshot;
+use crate::services::players::PlayerLifeState;
 use crate::shared::avatar_cache;
 
 #[derive(Serialize)]
@@ -19,10 +20,44 @@ pub(super) struct V2PlayerDto {
 
 #[derive(Serialize)]
 pub(super) struct V2ServerPlayerDto {
+    player_generation: String,
     user_id: Option<u64>,
     name: String,
     display_name: String,
     avatar_url: Option<String>,
+    health: Option<f32>,
+    max_health: Option<f32>,
+    distance: Option<f32>,
+    team_name: Option<String>,
+    teammate: bool,
+    friend: bool,
+    priority: bool,
+    ignored: bool,
+    custom_team_id: Option<String>,
+    custom_team_name: Option<String>,
+    custom_ally: bool,
+    life_state: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct V2PublicServerDto {
+    id: String,
+    playing: u32,
+    max_players: u32,
+    fps: Option<f32>,
+    ping_ms: Option<u32>,
+    current: bool,
+    joinable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct V2ServerListDto {
+    target_generation: String,
+    place_id: String,
+    current_job_id: Option<String>,
+    previous_page_cursor: Option<String>,
+    next_page_cursor: Option<String>,
+    servers: Vec<V2PublicServerDto>,
 }
 
 #[derive(Deserialize)]
@@ -88,6 +123,26 @@ struct RobloxPresenceResponse {
 struct RobloxPresence {
     user_presence_type: u8,
     universe_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RobloxServersResponse {
+    previous_page_cursor: Option<String>,
+    next_page_cursor: Option<String>,
+    data: Vec<RobloxServer>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RobloxServer {
+    id: String,
+    max_players: u32,
+    playing: u32,
+    #[serde(default)]
+    fps: Option<f32>,
+    #[serde(default)]
+    ping: Option<u32>,
 }
 
 pub(super) async fn game_details(
@@ -184,16 +239,18 @@ pub(super) async fn player_details(
     })
 }
 
-pub(super) async fn server_player_details(
+pub(super) async fn server_player_avatars(
     client: &reqwest::Client,
     runtime: Option<&HomeSnapshot>,
-) -> Vec<V2ServerPlayerDto> {
+) -> HashMap<u64, String> {
     let Some(runtime) = runtime else {
-        return Vec::new();
+        return HashMap::new();
     };
     let ids = runtime
-        .server_players
+        .player_roster
+        .players
         .iter()
+        .filter(|player| !player.bot)
         .filter_map(|player| player.user_id)
         .collect::<Vec<_>>();
     let mut avatars = HashMap::new();
@@ -216,18 +273,124 @@ pub(super) async fn server_player_details(
             }
         }
     }
+    avatars
+}
+
+pub(super) fn server_player_details(
+    runtime: Option<&HomeSnapshot>,
+    avatars: &HashMap<u64, String>,
+) -> Vec<V2ServerPlayerDto> {
+    let Some(runtime) = runtime else {
+        return Vec::new();
+    };
     runtime
-        .server_players
+        .player_roster
+        .players
         .iter()
+        .filter(|player| !player.bot)
         .map(|player| V2ServerPlayerDto {
+            player_generation: player.key.generation.to_string(),
             user_id: player.user_id,
             name: player.name.clone(),
             display_name: player.display_name.clone(),
             avatar_url: player
                 .user_id
                 .and_then(|user_id| avatars.get(&user_id).cloned()),
+            health: player.health.is_finite().then_some(player.health),
+            max_health: player.max_health.is_finite().then_some(player.max_health),
+            distance: player.distance.is_finite().then_some(player.distance),
+            team_name: player.team_name.clone(),
+            teammate: player.filtered_teammate(),
+            friend: player.control.friend,
+            priority: player.control.priority,
+            ignored: player.control.ignored,
+            custom_team_id: player.control.custom_team_id.clone(),
+            custom_team_name: player.control.custom_team_name.clone(),
+            custom_ally: player.control.custom_ally,
+            life_state: life_state_label(player.life_state),
         })
         .collect()
+}
+
+pub(super) fn life_state_label(state: PlayerLifeState) -> &'static str {
+    match state {
+        PlayerLifeState::Alive => "alive",
+        PlayerLifeState::Injured => "injured",
+        PlayerLifeState::Downed => "downed",
+        PlayerLifeState::Carried => "carried",
+        PlayerLifeState::Hooked => "hooked",
+        PlayerLifeState::Unknown => "unknown",
+    }
+}
+
+pub(super) async fn public_servers(
+    client: &reqwest::Client,
+    target_generation: String,
+    place_id: u64,
+    current_job_id: Option<String>,
+    cursor: Option<String>,
+    sort_order: &'static str,
+    exclude_full_games: bool,
+) -> Result<V2ServerListDto, String> {
+    let url = format!("https://games.roblox.com/v1/games/{place_id}/servers/Public");
+    let exclude_full_games = exclude_full_games.to_string();
+    let mut request = client.get(url).query(&[
+        ("sortOrder", sort_order),
+        ("excludeFullGames", exclude_full_games.as_str()),
+        ("limit", "50"),
+    ]);
+    if let Some(cursor) = cursor.as_deref() {
+        request = request.query(&[("cursor", cursor)]);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| format!("Roblox server list request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("Roblox server list returned {status}"));
+    }
+    let response = response
+        .json::<RobloxServersResponse>()
+        .await
+        .map_err(|error| format!("Roblox server list was invalid: {error}"))?;
+    let servers = response
+        .data
+        .into_iter()
+        .filter_map(|server| normalize_server(server, current_job_id.as_deref()))
+        .collect();
+
+    Ok(V2ServerListDto {
+        target_generation,
+        place_id: place_id.to_string(),
+        current_job_id,
+        previous_page_cursor: response.previous_page_cursor,
+        next_page_cursor: response.next_page_cursor,
+        servers,
+    })
+}
+
+fn normalize_server(
+    server: RobloxServer,
+    current_job_id: Option<&str>,
+) -> Option<V2PublicServerDto> {
+    let id = uuid::Uuid::parse_str(server.id.trim())
+        .ok()?
+        .hyphenated()
+        .to_string();
+    if server.max_players == 0 || server.playing > server.max_players {
+        return None;
+    }
+
+    Some(V2PublicServerDto {
+        current: current_job_id.is_some_and(|current| current.eq_ignore_ascii_case(&id)),
+        joinable: server.playing < server.max_players,
+        id,
+        playing: server.playing,
+        max_players: server.max_players,
+        fps: server.fps.filter(|value| value.is_finite() && *value > 0.0),
+        ping_ms: server.ping,
+    })
 }
 
 fn cache_avatar(client: &reqwest::Client, user_id: u64, url: String) {
@@ -261,4 +424,52 @@ async fn response<T: serde::de::DeserializeOwned>(
     url: String,
 ) -> Option<T> {
     client.get(url).send().await.ok()?.json().await.ok()
+}
+
+#[cfg(test)]
+mod server_tests {
+    use super::*;
+
+    #[test]
+    fn public_server_normalization_rejects_bad_identity_and_capacity() {
+        let server = RobloxServer {
+            id: "ABCDEF12-3456-4789-ABCD-EF1234567890".to_string(),
+            max_players: 16,
+            playing: 4,
+            fps: Some(59.9),
+            ping: Some(80),
+        };
+        let normalized =
+            normalize_server(server, Some("abcdef12-3456-4789-abcd-ef1234567890")).unwrap();
+
+        assert_eq!(normalized.id, "abcdef12-3456-4789-abcd-ef1234567890");
+        assert!(normalized.current);
+        assert!(normalized.joinable);
+        assert!(
+            normalize_server(
+                RobloxServer {
+                    id: "bad".to_string(),
+                    max_players: 16,
+                    playing: 4,
+                    fps: Some(60.0),
+                    ping: Some(20),
+                },
+                None,
+            )
+            .is_none()
+        );
+        assert!(
+            normalize_server(
+                RobloxServer {
+                    id: "abcdef12-3456-4789-abcd-ef1234567890".to_string(),
+                    max_players: 4,
+                    playing: 5,
+                    fps: Some(60.0),
+                    ping: Some(20),
+                },
+                None,
+            )
+            .is_none()
+        );
+    }
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core permissions for the Fatomic control panel",
+  "description": "Core permissions for the A7OMIC control panel",
   "windows": ["main", "notifications"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

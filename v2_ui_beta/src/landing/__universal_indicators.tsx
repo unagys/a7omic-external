@@ -27,7 +27,6 @@ export function __UniversalIndicators({ save, settings }: props) {
           <__SettingRow label="Target Line"><__Toggle checked={settings.target_line} label="Target line indicator" on_change={(target_line) => save({ target_line })} /></__SettingRow>
           <__SettingRow label="Target Part Indicator"><__Toggle checked={settings.target_part_dot} label="Target part indicator" on_change={(target_part_dot) => save({ target_part_dot })} /></__SettingRow>
           <__SettingRow label="Distance Indicator"><__Toggle checked={settings.distance} label="Distance indicator" on_change={(distance) => save({ distance })} /></__SettingRow>
-          <__SettingRow description="Player snapshots do not retain frame-to-frame trail history yet." label="Player Trails"><__Toggle checked={false} disabled label="Player trails unavailable" on_change={() => undefined} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
     </div>

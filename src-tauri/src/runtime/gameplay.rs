@@ -4,35 +4,79 @@ pub(super) fn tick_active_game(
     active_game: &mut Option<Box<dyn GameRuntime>>,
     state: &SharedState,
     settings: &AppSettings,
+    writes_allowed: bool,
     now: Instant,
     last_maintenance: &mut Instant,
-) -> GameDemand {
+) -> Result<GameDemand, String> {
+    if !default_profile_allowed(state) {
+        return Ok(GameDemand::default());
+    }
     let Some(game) = active_game.as_mut() else {
-        return GameDemand::default();
+        return Ok(GameDemand::default());
     };
     let demand = game.demand(settings);
-    let result = game.control(settings, now).and_then(|output| {
-        let _ = output.wake_after;
+    if !writes_allowed {
+        return Ok(demand);
+    }
+    let result = game.control(settings, now).and_then(|()| {
         if now.saturating_duration_since(*last_maintenance) >= demand.maintenance_interval {
             *last_maintenance = now;
             game.maintenance(settings, now)?;
         }
         Ok(())
     });
-    if let Err(error) = result {
-        state.update(|current| {
-            current.profile_status = ProfileStatus::Error;
-            current.profile_error = Some(error);
-        });
+    match result {
+        Ok(()) => Ok(demand),
+        Err(error) => {
+            let error = fail_game_runtime(active_game, error);
+            state.update(|current| {
+                current.selected_game = None;
+                current.profile_status = ProfileStatus::Error;
+                current.profile_error = Some(error.clone());
+            });
+            Err(error)
+        }
     }
-    demand
+}
+
+pub(super) fn fail_game_runtime(
+    active_game: &mut Option<Box<dyn GameRuntime>>,
+    error: String,
+) -> String {
+    match active_game.as_mut().map(|game| game.quiesce_input()) {
+        Some(Err(cleanup_error)) => format!("{error}; input release failed: {cleanup_error}"),
+        _ => error,
+    }
+}
+
+fn runtime_input_allowed(
+    auth_active: bool,
+    target_focused: bool,
+    menu_focused: bool,
+    menu_open: bool,
+) -> bool {
+    auth_active && target_focused && !menu_focused && !menu_open
+}
+
+fn mouse_free_shortcuts_allowed(
+    input_ready: bool,
+    auth_active: bool,
+    target_focused: bool,
+    menu_focused: bool,
+    menu_open: bool,
+    input_captured: bool,
+    macro_busy: bool,
+) -> bool {
+    input_ready
+        && auth_active
+        && (target_focused || menu_focused || menu_open)
+        && !input_captured
+        && !macro_busy
 }
 
 pub(super) struct GameplayFrame {
-    pub(super) ability_esp_active: bool,
     pub(super) universal_player_mods: PlayerModsSettings,
-    pub(super) combat_settings: Arc<AppSettings>,
-    pub(super) auto_parry_settings: AutoParrySettings,
+    pub(super) settings: Arc<AppSettings>,
     pub(super) next_tick: Duration,
 }
 
@@ -41,24 +85,15 @@ pub(super) struct GameplayContext<'a> {
     pub(super) state: &'a SharedState,
     pub(super) auth: &'a AuthControl,
     pub(super) active: &'a mut EngineSession,
-    pub(super) capabilities: GameCapabilities,
     pub(super) target_focused: bool,
     pub(super) menu_focused: bool,
+    pub(super) input_ready: bool,
     pub(super) bounds: WindowBounds,
-    pub(super) recorder: &'a GameplayRecorder,
     pub(super) feature_keys: &'a mut FeatureKeys,
     pub(super) now: Instant,
-    pub(super) last_combat_update: &'a mut Instant,
-    pub(super) last_telemetry: &'a mut BallTelemetryDto,
-    pub(super) last_combat: &'a mut CombatStateDto,
-    pub(super) auto_parry_trace: &'a mut AutoParryTrace,
     pub(super) last_universal_update: &'a mut Instant,
     pub(super) last_universal: &'a mut UniversalStateDto,
     pub(super) last_universal_emit: &'a mut Instant,
-    pub(super) last_combat_emit: &'a mut Instant,
-    pub(super) emitted_combat_error: &'a mut Option<String>,
-    pub(super) emitted_combat_owner: &'a mut CombatOwner,
-    pub(super) ball_pos_heartbeat: &'a mut BallPosHeartbeat,
     pub(super) cadence: RuntimeCadence,
     pub(super) game_demand: GameDemand,
 }
@@ -69,255 +104,402 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         state,
         auth,
         active,
-        capabilities,
         target_focused,
         menu_focused,
+        input_ready,
         bounds,
-        recorder,
         feature_keys,
         now,
-        last_combat_update,
-        last_telemetry,
-        last_combat,
-        auto_parry_trace,
         last_universal_update,
         last_universal,
         last_universal_emit,
-        last_combat_emit,
-        emitted_combat_error,
-        emitted_combat_owner,
-        ball_pos_heartbeat,
         cadence,
         game_demand,
     } = context;
-    if game_demand.dynamic_world {
-        active.refresh_core_positions();
+    let previous_mouse_free = last_universal.mouse_free.clone();
+    if game_demand.dynamic_world || game_demand.full_skeleton {
+        active.refresh_player_motion(game_demand.full_skeleton);
     }
-    let (requested_activity, combat_guards, ability_esp_active, combat_settings) =
-        if capabilities.combat {
-            update_feature_keys(app, state, feature_keys)
-        } else {
-            (
-                CombatActivity::default(),
-                CombatGuards::default(),
-                false,
-                cached_settings(state, feature_keys),
-            )
-        };
-    let (universal_activity, universal_player_mods, universal_settings) =
-        if capabilities.universal_tools {
-            if capabilities.violence_district {
-                update_violence_district_keys(app, state, feature_keys)
-            } else {
-                update_universal_keys(app, state, feature_keys)
-            }
-        } else {
-            (
-                UniversalActivity::default(),
-                PlayerModsSettings::default(),
-                cached_settings(state, feature_keys),
-            )
-        };
-    let (activity, recording_input) = if capabilities.combat {
-        recording_activity(requested_activity, recorder.is_recording())
-    } else {
-        (CombatActivity::default(), false)
-    };
-    let auto_parry_settings = combat_settings.auto_parry.clone();
-    let combat_requested = activity.auto_parry
-        || activity.triggerbot
-        || activity.ability_triggerbot
-        || activity.auto_spam
-        || activity.manual_spam;
-    let combat_active = combat_requested && target_focused && !menu_focused;
-    let combat_interval = combat_poll_interval(
-        cadence,
-        combat_active,
-        last_telemetry.real_ball,
-        last_telemetry.local_target,
-        last_telemetry.conservative_tti_ms,
+    let menu_open = state.read(|current| current.menu_open);
+    let input_allowed = input_ready
+        && runtime_input_allowed(auth.is_active(), target_focused, menu_focused, menu_open)
+        && !state.input_captured()
+        && !active.input_captured;
+    let mouse_free_shortcuts_allowed = mouse_free_shortcuts_allowed(
+        input_ready,
+        auth.is_active(),
+        target_focused,
+        menu_focused,
+        menu_open,
+        state.input_captured() || active.input_captured,
+        active.macro_busy(),
     );
-    if capabilities.combat && now.duration_since(*last_combat_update) >= combat_interval {
-        *last_combat_update = now;
-        let input_allowed = auth.is_active()
-            && target_focused
-            && !menu_focused
-            && (!recorder.is_recording() || recording_input);
-        match active.update_combat(
-            &combat_settings,
-            activity,
-            combat_guards,
-            input_allowed,
-            combat_interval.as_secs_f32() * 1_000.0,
-            now,
-        ) {
-            Ok(update) => {
-                *last_telemetry = update.ball;
-                *last_combat = update.combat;
-            }
-            Err(error) => {
-                active.clear_combat_input();
-                last_telemetry.decision = "read_or_input_error".to_string();
-                last_telemetry.last_input_result = Some(error.clone());
-                last_telemetry.updated_at_ms = unix_ms();
-                *last_combat = CombatStateDto {
-                    activity,
-                    last_input_result: Some(error),
-                    updated_at_ms: unix_ms(),
-                    ..Default::default()
-                };
-            }
+    let (mut activity, player_mods, settings) = update_universal_keys(
+        app,
+        state,
+        feature_keys,
+        game_demand.universal_tools,
+        game_demand.silent_aim_only,
+        input_allowed && !active.macro_busy(),
+        mouse_free_shortcuts_allowed,
+        active.freecam.state.active,
+    );
+    let was_freecam = active.freecam.state.active;
+    active.mouse_free.update(
+        active.process_session.addresses.data_model,
+        game_demand.silent_aim_only && activity.mouse_free,
+        key_down(0x02),
+        input_allowed && !active.macro_busy(),
+    );
+    active.update_freecam(
+        &settings.universal.utilities.freecam,
+        game_demand.universal_tools && activity.freecam,
+        input_allowed && !game_demand.input_busy,
+        MovementKeys {
+            forward: key_down(0x57),
+            backward: key_down(0x53),
+            left: key_down(0x41),
+            right: key_down(0x44),
+            up: key_down(0x45),
+            down: key_down(0x51),
+        },
+        key_down(0x10),
+        now,
+    );
+    if was_freecam && !active.freecam.state.active {
+        let restored = active.restore_player_mods();
+        if let Some(error) = &restored.last_error {
+            active.freecam.state.error = Some(error.clone());
+            active.freecam.state.cleanup_pending = true;
         }
-        if auto_parry_trace.enabled() {
-            let trace_state = format!(
-                "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}",
-                activity.auto_parry,
-                activity.auto_spam,
-                target_focused,
-                menu_focused,
-                input_allowed,
-                last_telemetry.real_ball,
-                last_telemetry.local_target,
-                last_telemetry.local_alive,
-                last_telemetry.decision,
-                last_telemetry.pass_generation,
-                last_telemetry.action_sequence,
-                last_combat.owner,
-                last_combat.last_input_result,
-            );
-            let trace_details = format!(
-                "auto_parry active={} auto_spam_active={} focus={} menu={} input={} real_ball={} target={} alive={} decision={} would_fire={} distance={:?} speed={:?} tti_ms={:?} hard_lead_ms={:?} preferred_lead_ms={:?} cushion_ms={:?} timing_pressure={:?} timing_reason={} extra_distance={:?} generation={} phase={} sequence={:?} receipt={:?} combat_owner={:?} combat_source={:?} combat_receipt={:?} auto_spam_rps={:.1} auto_spam_armed={} closest_player={:?}",
-                activity.auto_parry,
-                activity.auto_spam,
-                target_focused,
-                menu_focused,
-                input_allowed,
-                last_telemetry.real_ball,
-                last_telemetry.local_target,
-                last_telemetry.local_alive,
-                last_telemetry.decision,
-                last_telemetry.would_fire,
-                last_telemetry.distance,
-                last_telemetry.derived_speed,
-                last_telemetry.conservative_tti_ms,
-                last_telemetry.required_lead_ms,
-                last_telemetry.preferred_lead_ms,
-                last_telemetry.context_cushion_ms,
-                last_telemetry.timing_pressure,
-                last_telemetry.timing_reason,
-                last_telemetry.preferred_extra_distance,
-                last_telemetry.pass_generation,
-                last_telemetry.pass_phase,
-                last_telemetry.action_sequence,
-                last_telemetry.last_input_result,
-                last_combat.owner,
-                last_combat.last_action_source,
-                last_combat.last_input_result,
-                last_combat.auto_spam_actual_rps,
-                last_combat.auto_spam_armed,
-                last_combat.closest_player_distance,
-            );
-            auto_parry_trace.write(&trace_state, &trace_details, now, false);
-        }
+        let _ = app.emit("app://player-mods-state", &restored);
+    } else if !was_freecam && active.freecam.state.active {
+        let generation = state.read(|current| current.target_generation.clone());
+        let _ = app.emit(
+            "app://player-actions",
+            &(generation, active.home_player_actions()),
+        );
     }
-    if !capabilities.combat {
-        *last_telemetry = BallTelemetryDto::default();
-        reset_combat_event(app, last_combat, emitted_combat_owner, emitted_combat_error);
+    if activity.freecam || active.freecam.owns_camera() {
+        activity.aimbot = false;
+        activity.silent_aim = false;
+        activity.triggerbot = false;
     }
-    let universal_interval =
-        cadence.control_interval(false, universal_activity.busy(), false, None);
-    if capabilities.universal_tools
-        && now.duration_since(*last_universal_update) >= universal_interval
+    activity.session_input_blocked =
+        game_demand.input_busy || activity.freecam || active.freecam.owns_camera();
+    activity.camera_input_blocked = game_demand.camera_busy
+        || activity.freecam
+        || active.freecam.owns_camera()
+        || active.mouse_free.state.camera_blocked;
+    let control_interval = cadence.control_interval(
+        game_demand.full_rate_control || game_demand.universal_tools || game_demand.silent_aim_only,
+        false,
+        game_demand.universal_tools && activity.busy(),
+        false,
+        None,
+    );
+    if (game_demand.universal_tools || game_demand.silent_aim_only)
+        && frame_due(now, last_universal_update, control_interval)
     {
-        *last_universal_update = now;
-        let input_allowed = auth.is_active() && target_focused && !menu_focused;
-        let update = if capabilities.violence_district {
-            active
-                .update_violence_district(
-                    &universal_settings.violence_district,
-                    universal_activity,
-                    input_allowed,
-                    bounds,
-                    Duration::ZERO,
-                    cadence.render_interval().saturating_mul(2),
-                    now,
-                )
-                .map(|(universal, _)| universal)
+        let revision = feature_keys.settings_revision.unwrap_or_default();
+        let combat_settings = if game_demand.silent_aim_only {
+            if feature_keys
+                .district_combat
+                .as_ref()
+                .is_none_or(|(cached, _)| *cached != revision)
+            {
+                feature_keys.district_combat =
+                    Some((revision, district_combat_settings(&settings)));
+            }
+            &feature_keys.district_combat.as_ref().unwrap().1
         } else {
-            active.update_universal(
-                &universal_settings.universal,
-                feature_keys.settings_revision.unwrap_or_default(),
-                universal_activity,
+            &settings.universal
+        };
+        *last_universal = active
+            .update_universal(
+                combat_settings,
+                revision,
+                activity,
                 input_allowed,
                 auth.is_active(),
                 target_focused,
-                menu_focused,
+                menu_open,
                 bounds,
                 Duration::ZERO,
                 cadence.render_interval().saturating_mul(2),
                 cadence.render_interval(),
-                universal_interval,
+                control_interval,
                 now,
             )
-        };
-        *last_universal = update.unwrap_or_else(|error| UniversalStateDto {
-            active: true,
-            input_allowed,
-            aimbot_active: universal_activity.aimbot,
-            aimbot_status: "read_error".to_string(),
-            aimbot_input_result: Some(error.clone()),
-            silent_aim_active: universal_activity.silent_aim,
-            silent_aim_status: "read_error".to_string(),
-            silent_aim_restore_error: Some(error.clone()),
-            triggerbot_active: universal_activity.triggerbot,
-            triggerbot_status: "read_error".to_string(),
-            triggerbot_input_result: Some(error),
-            updated_at_ms: unix_ms(),
-            ..Default::default()
-        });
-    } else if !capabilities.universal_tools && *last_universal != UniversalStateDto::default() {
+            .unwrap_or_else(|error| UniversalStateDto {
+                active: true,
+                input_allowed,
+                aimbot_active: activity.aimbot,
+                aimbot_status: "read_error".to_string(),
+                aimbot_input_result: Some(error.clone()),
+                silent_aim_active: activity.silent_aim,
+                silent_aim_status: "read_error".to_string(),
+                silent_aim_restore_error: Some(error.clone()),
+                triggerbot_active: activity.triggerbot,
+                triggerbot_status: "read_error".to_string(),
+                triggerbot_input_result: Some(error),
+                updated_at_ms: unix_ms(),
+                ..Default::default()
+            });
+    } else if !game_demand.universal_tools && !game_demand.silent_aim_only {
         *last_universal = UniversalStateDto::default();
-        let _ = app.emit("app://universal-state", &last_universal);
     }
-    if capabilities.universal_tools
-        && now.duration_since(*last_universal_emit) >= Duration::from_millis(50)
+    last_universal.freecam = active.freecam.state.clone();
+    last_universal.mouse_free = active.mouse_free.state.clone();
+    last_universal.input_block_reason = if !auth.is_active() {
+        Some("Authentication is inactive".to_string())
+    } else if !target_focused {
+        Some("Roblox is not focused".to_string())
+    } else if menu_focused || menu_open {
+        Some("A7OMIC menu is active".to_string())
+    } else if active.input_captured {
+        Some(
+            active
+                .input_capture_reason
+                .clone()
+                .unwrap_or_else(|| "Roblox input is captured".to_string()),
+        )
+    } else if state.input_captured() {
+        Some("A7OMIC input capture is active".to_string())
+    } else if !input_ready {
+        Some("Input cleanup is pending".to_string())
+    } else {
+        last_universal.input_block_reason.take()
+    };
+    if previous_mouse_free != last_universal.mouse_free
+        || now.duration_since(*last_universal_emit) >= Duration::from_millis(50)
     {
         *last_universal_emit = now;
         let _ = app.emit("app://universal-state", &last_universal);
-        if capabilities.violence_district {
-            let _ = app.emit(
-                "app://violence-district-state",
-                active.violence_district_state(),
-            );
-        }
-    }
-    let combat_error = combat_error_key(last_combat.last_input_result.as_deref());
-    let combat_error_changed = combat_error != *emitted_combat_error;
-    let combat_owner_changed = last_combat.owner != *emitted_combat_owner;
-    if capabilities.combat
-        && (combat_error_changed
-            || combat_owner_changed
-            || now.duration_since(*last_combat_emit) >= Duration::from_millis(100))
-    {
-        *last_combat_emit = now;
-        *emitted_combat_owner = last_combat.owner;
-        *emitted_combat_error = combat_error;
-        let _ = app.emit("app://combat-state", &last_combat);
-    }
-    if capabilities.combat && ball_pos_heartbeat.due(now) {
-        let _ = app.emit("app://ball-state", &last_telemetry);
     }
     GameplayFrame {
-        ability_esp_active,
-        universal_player_mods,
-        combat_settings,
-        auto_parry_settings,
-        next_tick: runtime_sleep_interval(
-            cadence,
-            combat_active,
-            universal_activity.busy(),
-            recorder.is_recording(),
-            last_telemetry.conservative_tti_ms,
-        ),
+        universal_player_mods: player_mods,
+        settings,
+        next_tick: control_interval.min(cadence.render_interval()),
+    }
+}
+
+fn district_combat_settings(settings: &AppSettings) -> crate::settings::UniversalSettings {
+    let mut scoped = crate::settings::UniversalSettings::default();
+    scoped.combat_v2.runtime_mode = crate::settings::UniversalCombatRuntimeMode::V2;
+    scoped.combat_v2.silent = settings.violence_district.silent_aim.clone();
+    scoped.combat_v2.aimbot =
+        crate::games::violence_district::__aim::preset(settings.violence_district.aim);
+    scoped.combat_v2.trigger.binding.enabled = false;
+    scoped.utilities.anti_afk = settings.universal.utilities.anti_afk.clone();
+    scoped.esp.enabled = false;
+    scoped
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::games::game_runtime::GameCapabilities;
+
+    struct FailingControl {
+        controls: Arc<AtomicUsize>,
+        restores: Arc<AtomicUsize>,
+    }
+
+    impl GameRuntime for FailingControl {
+        fn profile(&self) -> GameProfile {
+            crate::games::list_profiles()[0].profile
+        }
+
+        fn capabilities(&self) -> GameCapabilities {
+            GameCapabilities::default()
+        }
+
+        fn fastflags(&self, _settings: &AppSettings) -> FastFlagSettings {
+            FastFlagSettings::default()
+        }
+
+        fn control(&mut self, _settings: &AppSettings, _now: Instant) -> Result<(), String> {
+            self.controls.fetch_add(1, Ordering::Relaxed);
+            Err("control failed".to_string())
+        }
+
+        fn restore(&mut self) -> Result<(), String> {
+            self.restores.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn control_error_retains_the_runtime_without_another_write() {
+        let controls = Arc::new(AtomicUsize::new(0));
+        let restores = Arc::new(AtomicUsize::new(0));
+        let mut active_game: Option<Box<dyn GameRuntime>> = Some(Box::new(FailingControl {
+            controls: controls.clone(),
+            restores: restores.clone(),
+        }));
+        let state = SharedState::default();
+        state.update(|current| {
+            current.selected_game = Some(crate::games::list_profiles()[0].profile);
+            current.profile_status = ProfileStatus::Active;
+        });
+        let now = Instant::now();
+        let mut last_maintenance = now - Duration::from_secs(1);
+
+        let error = tick_active_game(
+            &mut active_game,
+            &state,
+            &AppSettings::default(),
+            true,
+            now,
+            &mut last_maintenance,
+        )
+        .unwrap_err();
+        tick_active_game(
+            &mut active_game,
+            &state,
+            &AppSettings::default(),
+            true,
+            now,
+            &mut last_maintenance,
+        )
+        .unwrap();
+
+        assert_eq!(error, "control failed");
+        assert!(active_game.is_some());
+        assert_eq!(controls.load(Ordering::Relaxed), 1);
+        assert_eq!(restores.load(Ordering::Relaxed), 0);
+        assert_eq!(state.snapshot().selected_game, None);
+        assert_eq!(state.snapshot().profile_status, ProfileStatus::Error);
+        crate::games::game_runtime::deactivate(&mut active_game).unwrap();
+        assert!(active_game.is_none());
+        assert_eq!(restores.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn open_menu_blocks_control_before_it_can_write() {
+        let controls = Arc::new(AtomicUsize::new(0));
+        let restores = Arc::new(AtomicUsize::new(0));
+        let mut active_game: Option<Box<dyn GameRuntime>> = Some(Box::new(FailingControl {
+            controls: controls.clone(),
+            restores: restores.clone(),
+        }));
+        let now = Instant::now();
+        let mut last_maintenance = now - Duration::from_secs(1);
+
+        let result = tick_active_game(
+            &mut active_game,
+            &SharedState::default(),
+            &AppSettings::default(),
+            false,
+            now,
+            &mut last_maintenance,
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(controls.load(Ordering::Relaxed), 0);
+        assert_eq!(restores.load(Ordering::Relaxed), 0);
+        assert!(active_game.is_some());
+    }
+
+    #[test]
+    fn authoritative_open_menu_blocks_input_before_focus_arrives() {
+        assert!(!runtime_input_allowed(true, true, false, true));
+        assert!(runtime_input_allowed(true, true, false, false));
+    }
+
+    #[test]
+    fn mouse_free_shortcut_works_in_the_game_and_a7omic_menu_only() {
+        assert!(mouse_free_shortcuts_allowed(
+            true, true, true, false, false, false, false,
+        ));
+        assert!(mouse_free_shortcuts_allowed(
+            true, true, false, true, true, false, false,
+        ));
+        assert!(!mouse_free_shortcuts_allowed(
+            true, true, false, false, false, false, false,
+        ));
+        assert!(!mouse_free_shortcuts_allowed(
+            true, true, true, false, false, true, false,
+        ));
+    }
+
+    #[test]
+    fn district_silent_settings_do_not_enable_universal_channels() {
+        let mut settings = AppSettings::default();
+        settings.universal.combat_v2.aimbot.binding.enabled = true;
+        settings.universal.combat_v2.trigger.binding.enabled = true;
+        settings.universal.combat_v2.silent.targeting.range = 999.0;
+        settings.violence_district.silent_aim.binding.enabled = true;
+        settings.violence_district.silent_aim.targeting.range = 75.0;
+        let scoped = district_combat_settings(&settings);
+        assert!(scoped.combat_v2.silent.binding.enabled);
+        assert_eq!(
+            scoped.combat_v2.silent.targeting,
+            settings.violence_district.silent_aim.targeting
+        );
+        assert!(settings.violence_district.silent_aim.binding.enabled);
+        assert_eq!(
+            scoped.combat_v2.runtime_mode,
+            crate::settings::UniversalCombatRuntimeMode::V2
+        );
+        assert!(!scoped.combat_v2.aimbot.binding.enabled);
+        assert!(!scoped.combat_v2.trigger.binding.enabled);
+        assert!(!scoped.esp.enabled);
+        assert_eq!(settings.universal.combat_v2.silent.targeting.range, 999.0);
+    }
+
+    #[test]
+    fn district_preserves_anti_afk_without_enabling_other_session_tools() {
+        let mut settings = AppSettings::default();
+        settings.universal.utilities.anti_afk.binding.enabled = true;
+        settings.universal.utilities.anti_afk.idle_seconds = 120;
+        settings.universal.utilities.anti_afk.key = 0x41;
+        settings.universal.utilities.auto_clicker.binding.enabled = true;
+        settings.universal.utilities.freecam.binding.enabled = true;
+        let scoped = district_combat_settings(&settings);
+        assert_eq!(
+            scoped.utilities.anti_afk,
+            settings.universal.utilities.anti_afk
+        );
+        assert!(!scoped.utilities.auto_clicker.binding.enabled);
+        assert!(!scoped.utilities.freecam.binding.enabled);
+    }
+
+    #[test]
+    fn district_silent_patch_validates_and_round_trips() {
+        let mut settings = crate::settings::ViolenceDistrictSettings::default();
+        let old: crate::settings::ViolenceDistrictSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.silent_aim, settings.silent_aim);
+        assert_eq!(settings.silent_aim.binding.keybind, 0);
+        settings
+            .apply(
+                serde_json::from_value(serde_json::json!({
+                    "silent_aim": { "binding": { "enabled": true }, "targeting": { "range": 75.0 } }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(settings.silent_aim.binding.enabled);
+        assert_eq!(settings.silent_aim.targeting.range, 75.0);
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_str::<crate::settings::ViolenceDistrictSettings>(&saved).unwrap(),
+            settings
+        );
+        assert!(
+            settings
+                .apply(
+                    serde_json::from_value(serde_json::json!({
+                        "silent_aim": { "targeting": { "range": -1.0 } }
+                    }))
+                    .unwrap()
+                )
+                .is_err()
+        );
+        assert_eq!(settings.silent_aim.targeting.range, 75.0);
     }
 }

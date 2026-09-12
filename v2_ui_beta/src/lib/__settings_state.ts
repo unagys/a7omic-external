@@ -1,7 +1,13 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { get_runtime_mode, invoke_backend } from "./__bridge";
-import type { feature_mode } from "./__universal";
+import { __vd_binding_defaults, type vd_bindings } from "./__vd_bindings";
+import {
+  __universal_defaults,
+  type feature_mode,
+  type bound_feature_settings,
+  type universal_settings,
+} from "./__universal";
 
 type deep_partial<value> = {
 
@@ -19,6 +25,39 @@ export type affinity_status = {
   applied: boolean;
   error: string | null;
   requested: boolean;
+
+};
+
+export type notification_receipt = {
+
+  focused: boolean;
+  notification_id: number | null;
+  observed_at_ms: number | null;
+  reason: "busy" | "cancelled" | "disabled" | "invalid_payload" | "render_unavailable" | "stale_token" | "window_unavailable" | "wrong_token" | null;
+  source_key: string | null;
+  source_sequence: number | null;
+  status: "error" | "idle" | "presented" | "submitted" | "unavailable";
+  visible: boolean;
+
+};
+
+export type player_mods_state = {
+
+  camera_fov_applied: boolean;
+  fly_applied: boolean;
+  foreground: boolean;
+  fall_guard_ready: boolean;
+  jump_applied: boolean;
+  jump_power_applied: boolean;
+  last_error: string | null;
+  noclip_applied: boolean;
+  requested_jump: "disabled" | "height" | "power";
+  spinbot_applied: boolean;
+  status: string;
+  stun_applied: boolean;
+  updated_at_ms: number;
+  walkspeed_applied: boolean;
+  writes: number;
 
 };
 
@@ -77,6 +116,7 @@ export type application_settings = {
   preferences: {
 
     behavior: {
+      start_minimized: boolean;
 
       auto_detect_roblox: boolean;
       auto_reconnect: boolean;
@@ -88,7 +128,9 @@ export type application_settings = {
 
     };
     interface: {
+      always_on_top: boolean;
 
+      menu_opacity: number;
       accent_color: string | null;
       background_dimming: boolean;
       compact_dock: boolean;
@@ -107,6 +149,9 @@ export type application_settings = {
       menu_key_mode: feature_mode;
       menu_key_notify: boolean;
       menu_keybind: number;
+      panic_key_enabled: boolean;
+      panic_key_notify: boolean;
+      panic_keybind: number;
       open_external: number;
       quick_launch: number;
       rescan_roblox: number;
@@ -132,17 +177,213 @@ export type application_settings = {
 
 };
 
+export type violence_district_settings = {
+
+  mouse_free: bound_feature_settings;
+
+  aim: {
+
+    mode: "off" | "assist" | "aimbot";
+    style: "legit" | "blatant";
+    activation: "weapon_aim" | "weapon_aim_keybind";
+    keybind: number;
+    show_prediction: boolean;
+
+  };
+  silent_aim: universal_settings["combat_v2"]["silent"];
+  bindings: vd_bindings;
+
+  alerts: {
+
+    exit_gates_powered: boolean;
+
+    killer_nearby: boolean;
+    killer_nearby_range: number;
+    killer_nearby_rearm_range: number;
+    generator_completed: boolean;
+    survivor_downed: boolean;
+
+  };
+  combat: {
+
+    flashlight_assist: boolean;
+    flashlight_key: number;
+    lunge_assist: boolean;
+    lunge_distance: number;
+    auto_carry: boolean;
+    auto_hook: boolean;
+    auto_kick: boolean;
+    auto_break: boolean;
+
+    auto_attack: boolean;
+    attack_range: number;
+    attack_range_indicator: boolean;
+    attack_interval_ms: number;
+    auto_parry: boolean;
+    parry_cooldown_ms: number;
+    parry_distance: number;
+    parry_key: number;
+    parry_mode: "aggressive" | "legit" | "normal";
+    prediction: boolean;
+    prediction_strength: number;
+    reaction_delay_ms: number;
+    require_facing: boolean;
+    target_mode: "nearest" | "closest_to_crosshair";
+    target_max_distance: number;
+    target_fov: number;
+    ignore_downed: boolean;
+    target_indicator: boolean;
+
+  };
+
+  external: {
+
+    round_status: boolean;
+    ability_hazard_esp: boolean;
+    scp_esp: boolean;
+    chase_assist: boolean;
+    cure_predictor: boolean;
+    hidden_assist: boolean;
+    hidden_key: number;
+    stalker_assist: boolean;
+    stalker_key: number;
+
+  };
+
+  player: {
+
+    auto_crouch: boolean;
+    crouch_distance: number;
+    crouch_key: number;
+    auto_sprint: boolean;
+    sprint_key: number;
+    auto_wiggle: boolean;
+    fov: number;
+    fov_override: boolean;
+    jump_height: number;
+    jump_mode: "disabled" | "height" | "power";
+    jump_power: number;
+    no_camera_shake: boolean;
+    no_fall_damage: boolean;
+    no_slow: boolean;
+    no_stun: boolean;
+    speed: number;
+    third_person: boolean;
+    walk_speed: boolean;
+
+  };
+
+  visuals: {
+
+    box_enabled: boolean;
+    box_mode: "corner" | "full";
+    box_thickness: number;
+    downed_indicator: boolean;
+    equipped_item: boolean;
+    item_readiness: boolean;
+    downed_survivor_color: string;
+    esp: boolean;
+    esp_opacity: number;
+    esp_preset: "minimal" | "contextual" | "focus" | "detailed";
+    exit_gate_color: string;
+    exit_gates: boolean;
+    facing_direction: boolean;
+    full_bright: boolean;
+    generator_color: string;
+    generator_progress: boolean;
+    generators: boolean;
+    hatch: boolean;
+    hatch_color: string;
+    health_bar: boolean;
+    hook_color: string;
+    hooks: boolean;
+    killer_color: string;
+    killer_esp: boolean;
+    silent_target_esp: boolean;
+    silent_target_color: string;
+    killer_avatar: boolean;
+    killer_display_name: boolean;
+    name: boolean;
+    no_blur: boolean;
+    no_fog: boolean;
+    pallet_color: string;
+    pallets: boolean;
+    player_distance: boolean;
+    player_max_distance: number;
+    distance_culling: number;
+    fade_by_distance: boolean;
+    character_wallcheck: boolean;
+    fade_during_interactions: boolean;
+    role: boolean;
+    skeleton: boolean;
+    skeleton_thickness: number;
+    survivor_color: string;
+    survivor_esp: boolean;
+    survivor_avatar: boolean;
+    survivor_display_name: boolean;
+    text_outline: boolean;
+    text_size: number;
+    tracer: boolean;
+    tracer_thickness: number;
+    window_color: string;
+    windows: boolean;
+    world_distance: boolean;
+
+    };
+    world: {
+
+      auto_generator: boolean;
+      auto_heal_skill_check: boolean;
+      auto_heal_teammates: boolean;
+      auto_open_exit_gate: boolean;
+      auto_pallet: boolean;
+      auto_self_heal: boolean;
+      auto_self_unhook: boolean;
+      auto_skill_check: boolean;
+      auto_unhook: boolean;
+      auto_vault: boolean;
+      exit_gate_range: number;
+      generator_range: number;
+      heal_range: number;
+      pallet_range: number;
+      perfect_skill_check: boolean;
+      skill_check_mode: "perfect" | "legit" | "randomize" | null;
+      skill_check_delay_ms: number;
+      unhook_range: number;
+      vault_range: number;
+
+    };
+
+};
+
 export type app_state = {
 
+  state_epoch: string;
+  state_revision: number;
   connection: "attached" | "error" | "searching" | "stopped";
   error: string | null;
   menu_open: boolean;
+  notification_receipt: notification_receipt;
+  player_mods_state: player_mods_state;
   profile_error: string | null;
+  profile_note?: string | null;
+  panic_stopped?: boolean;
+  cleanup_receipt?: {
+
+    sequence: number;
+    reason: string;
+    status: "idle" | "pending" | "succeeded" | "failed";
+    pending: string[];
+    errors: string[];
+
+  };
   profile_status: "active" | "error" | "idle" | "switching";
-  selected_game: "blade_ball" | "hypershoot" | "universal" | "violence_district" | null;
+  selected_game: "hypershot" | "universal" | "violence_district" | null;
   settings: {
 
     application: application_settings;
+    universal: universal_settings & Record<string, unknown>;
+    violence_district: violence_district_settings;
     [key: string]: unknown;
 
   };
@@ -155,6 +396,7 @@ export type app_state = {
 
   };
   target_pid: number | null;
+  target_generation?: string | null;
   target_path?: string | null;
   target_identity_verified?: boolean;
   target_place_id: number | null;
@@ -214,18 +456,21 @@ export const __application_defaults: application_settings = {
   preferences: {
 
     behavior: {
+      start_minimized: false,
 
       auto_detect_roblox: true,
       auto_reconnect: false,
-      display_fps: false,
-      display_ping: false,
+      display_fps: true,
+      display_ping: true,
       fast_loading: true,
       hotkey_overlay_visible: true,
       staff_detection: false,
 
     },
     interface: {
+      always_on_top: true,
 
+      menu_opacity: 100,
       accent_color: null,
       background_dimming: true,
       compact_dock: false,
@@ -243,7 +488,10 @@ export const __application_defaults: application_settings = {
       menu_key_enabled: true,
       menu_key_mode: "toggle",
       menu_key_notify: false,
-      menu_keybind: 45,
+      menu_keybind: 186,
+      panic_key_enabled: true,
+      panic_key_notify: true,
+      panic_keybind: 123,
       open_external: 0,
       quick_launch: 0,
       rescan_roblox: 0,
@@ -262,8 +510,192 @@ export const __application_defaults: application_settings = {
     redact_diagnostics: true,
     sensitive_notification_previews: false,
     stealth_mode: false,
-    stream_proof: true,
+    stream_proof: false,
     streamer_mode: false,
+
+  },
+
+};
+
+export const __violence_district_defaults: violence_district_settings = {
+
+  mouse_free: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+
+  aim: { mode: "off", style: "legit", activation: "weapon_aim", keybind: 0, show_prediction: false },
+  silent_aim: {
+
+    ...__universal_defaults.combat_v2.silent,
+    binding: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+    targeting: {
+
+      ...__universal_defaults.combat_v2.silent.targeting,
+      air_part_enabled: false,
+      render_bots: false,
+      fov: { ...__universal_defaults.combat_v2.silent.targeting.fov, circle_visible: false },
+
+    },
+
+  },
+  bindings: __vd_binding_defaults,
+
+  alerts: {
+
+    exit_gates_powered: false,
+
+    killer_nearby: false,
+    killer_nearby_range: 50,
+    killer_nearby_rearm_range: 60,
+    generator_completed: false,
+    survivor_downed: false,
+
+  },
+  combat: {
+
+    flashlight_assist: false,
+    flashlight_key: 0x02,
+    lunge_assist: false,
+    lunge_distance: 18,
+    auto_carry: false,
+    auto_hook: false,
+    auto_kick: false,
+    auto_break: false,
+
+    auto_attack: false,
+    attack_range: 12,
+    attack_range_indicator: false,
+    attack_interval_ms: 2000,
+    auto_parry: false,
+    parry_cooldown_ms: 650,
+    parry_distance: 18,
+    parry_key: 0,
+    parry_mode: "normal",
+    prediction: true,
+    prediction_strength: 65,
+    reaction_delay_ms: 40,
+    require_facing: true,
+    target_mode: "nearest",
+    target_max_distance: 150,
+    target_fov: 120,
+    ignore_downed: true,
+    target_indicator: false,
+
+  },
+
+  external: {
+
+    ability_hazard_esp: false,
+    round_status: false,
+    scp_esp: false,
+    chase_assist: false,
+    cure_predictor: false,
+    hidden_assist: false,
+    hidden_key: 0,
+    stalker_assist: false,
+    stalker_key: 0,
+
+  },
+
+  player: {
+
+    auto_crouch: false,
+    crouch_distance: 12,
+    crouch_key: 0x43,
+    auto_sprint: false,
+    sprint_key: 0xA0,
+    auto_wiggle: false,
+    fov: 70,
+    fov_override: false,
+    jump_height: 7.2,
+    jump_mode: "disabled",
+    jump_power: 50,
+    no_camera_shake: false,
+    no_fall_damage: false,
+    no_slow: false,
+    no_stun: false,
+    speed: 32,
+    third_person: false,
+    walk_speed: false,
+
+  },
+
+  visuals: {
+
+    box_enabled: false,
+    box_mode: "full",
+    box_thickness: 1.5,
+    downed_indicator: false,
+    equipped_item: false,
+    item_readiness: false,
+    downed_survivor_color: "#E5AC55",
+    esp: false,
+    esp_opacity: 100,
+    exit_gate_color: "#478AF7",
+    exit_gates: false,
+    facing_direction: true,
+    full_bright: false,
+    generator_color: "#478AF7",
+    generator_progress: false,
+    generators: false,
+    hatch: false,
+    hatch_color: "#A77BFF",
+    health_bar: true,
+    hook_color: "#9867E8",
+    hooks: false,
+    killer_color: "#E66B61",
+    killer_esp: true,
+    silent_target_esp: true,
+    silent_target_color: "#89CFFF",
+    killer_avatar: true,
+    killer_display_name: true,
+    name: true,
+    no_blur: false,
+    no_fog: false,
+    pallet_color: "#57C786",
+    pallets: false,
+    player_distance: true,
+    player_max_distance: 1000,
+    distance_culling: 1500,
+    fade_by_distance: false,
+    character_wallcheck: false,
+    fade_during_interactions: true,
+    esp_preset: "detailed",
+    role: false,
+    skeleton: false,
+    skeleton_thickness: 1.5,
+    survivor_color: "#55E6EA",
+    survivor_esp: true,
+    survivor_avatar: true,
+    survivor_display_name: true,
+    text_outline: true,
+    text_size: 14,
+    tracer: false,
+    tracer_thickness: 1.5,
+    window_color: "#35D4FF",
+    windows: false,
+    world_distance: false,
+
+  },
+  world: {
+
+    auto_generator: false,
+    auto_heal_skill_check: false,
+    auto_heal_teammates: false,
+    auto_open_exit_gate: false,
+    auto_pallet: false,
+    auto_self_heal: false,
+    auto_self_unhook: false,
+    auto_skill_check: false,
+    auto_unhook: false,
+    auto_vault: false,
+    exit_gate_range: 15,
+    generator_range: 12,
+    heal_range: 10,
+    pallet_range: 10,
+    perfect_skill_check: false,
+    skill_check_mode: null,
+    skill_check_delay_ms: 40,
+    unhook_range: 10,
+    vault_range: 8,
 
   },
 
@@ -288,16 +720,26 @@ export type settings_snapshot = {
 
 };
 
+export type settings_receipt = {
+
+  error: string | null;
+  state: app_state | null;
+  status: "failed" | "saved" | "superseded";
+
+};
+
 export type settings_store = {
 
+  barrier?: () => Promise<settings_receipt>;
   flush_slider: () => Promise<void>;
   get_snapshot: () => settings_snapshot;
-  queue_slider: (patch: settings_patch, delay_ms?: number) => void;
+  install?: (state: app_state) => void;
+  queue_slider: (patch: settings_patch) => void;
   retry: () => Promise<void>;
   start: () => Promise<void>;
   stop: () => void;
   subscribe: (listener: () => void) => () => void;
-  update: (patch: settings_patch) => Promise<void>;
+  update: (patch: settings_patch) => Promise<settings_receipt>;
 
 };
 
@@ -342,6 +784,25 @@ function field_paths(value: Record<string, unknown>, prefix = "") {
 
 }
 
+function remove_fields(patch: settings_patch | null, newer: settings_patch | undefined): settings_patch | null {
+
+  if (!patch || !newer) return patch;
+  const remaining = { ...patch } as Record<string, unknown>;
+
+  for (const [key, value] of Object.entries(newer)) {
+
+    const current = remaining[key];
+    const child   = is_object(current) && is_object(value) ? remove_fields(current, value) : null;
+
+    if (child) remaining[key] = child;
+    else delete remaining[key];
+
+  }
+
+  return Object.keys(remaining).length ? remaining as settings_patch : null;
+
+}
+
 function error_text(error: unknown) {
 
   return error instanceof Error ? error.message : String(error);
@@ -362,118 +823,265 @@ export function create_settings_store(port: settings_port): settings_store {
     state: null,
 
   };
-  let stopped                     = false;
-  let unlisten: (() => void) | null = null;
-  let request_sequence            = 0;
+  type request = {
+
+    patch: settings_patch;
+    resolve: (receipt: settings_receipt) => void;
+
+  };
+  let stopped                          = false;
+  let lifecycle                        = 0;
+  let unlisten: (() => void) | null     = null;
+  let confirmed: app_state | null       = null;
+  let active: request | null            = null;
+  let queued: request | null            = null;
   let retry_patch: settings_patch | null = null;
   let slider_patch: settings_patch | null = null;
-  let slider_timer: number | null = null;
+  let slider_frame: number | null       = null;
+  const retired_epochs                 = new Set<string>();
+  const drain_waiters                  = new Set<() => void>();
+
+  function settle_drain() {
+
+    if (active || queued) return;
+    for (const resolve of drain_waiters) resolve();
+    drain_waiters.clear();
+
+  }
+
+  function wait_for_drain() {
+
+    if (!active && !queued) return Promise.resolve();
+    return new Promise<void>((resolve) => drain_waiters.add(resolve));
+
+  }
 
   function publish(next: Partial<settings_snapshot>) {
 
-    snapshot = { ...snapshot, ...next };
+    let settings = confirmed?.settings;
+    const patches = [active?.patch, queued?.patch, slider_patch].filter((patch): patch is settings_patch => Boolean(patch));
+
+    for (const patch of patches) {
+
+      if (settings) settings = merge(settings, patch);
+
+    }
+    snapshot = {
+
+      ...snapshot,
+      ...next,
+      pending_fields: [...new Set(patches.flatMap((patch) => field_paths(patch as Record<string, unknown>)))],
+      revision: confirmed?.settings_revision ?? snapshot.revision,
+      state: confirmed && settings ? { ...confirmed, settings } : confirmed,
+
+    };
     for (const listener of listeners) listener();
 
   }
 
-  function accept_state(state: app_state) {
+  function cancel_pending() {
 
-    if (state.settings_revision < snapshot.revision) return false;
-    publish({ revision: state.settings_revision, state });
+    const receipt: settings_receipt = { error: null, state: confirmed, status: "superseded" };
+
+    active?.resolve(receipt);
+    queued?.resolve(receipt);
+    active       = null;
+    queued       = null;
+    retry_patch  = null;
+    slider_patch = null;
+    if (slider_frame !== null) window.cancelAnimationFrame(slider_frame);
+    slider_frame = null;
+    settle_drain();
+
+  }
+
+  function state_is_current(state: app_state, allow_equal = false) {
+
+    if (!confirmed) return true;
+    if (state.state_epoch === confirmed.state_epoch) {
+
+      if (state.state_revision < confirmed.state_revision) return false;
+      if (!allow_equal && state.state_revision === confirmed.state_revision) return false;
+
+      return true;
+
+    }
+
+    return !retired_epochs.has(state.state_epoch);
+
+  }
+
+  function accept_state(state: app_state, allow_equal = false) {
+
+    if (!state_is_current(state, allow_equal)) return false;
+    if (confirmed && state.state_epoch !== confirmed.state_epoch) {
+
+      retired_epochs.add(confirmed.state_epoch);
+      cancel_pending();
+
+    }
+    const epoch_changed = confirmed !== null && state.state_epoch !== confirmed.state_epoch;
+
+    confirmed = state;
+    publish(epoch_changed ? { error: null, save_state: "idle" } : {});
     return true;
 
   }
 
   async function start() {
 
+    const generation = ++lifecycle;
+
     stopped = false;
+    unlisten?.();
+    unlisten = null;
     publish({ error: null, loading: true });
 
     try {
 
-      unlisten = await port.subscribe((state) => {
+      const stop_listening = await port.subscribe((state) => {
 
-        if (!stopped) accept_state(state);
+        if (!stopped && generation === lifecycle) accept_state(state);
 
       });
-      accept_state(await port.get_state());
+      if (stopped || generation !== lifecycle) {
+
+        stop_listening();
+        return;
+
+      }
+      unlisten = stop_listening;
+      const state = await port.get_state();
+
+      if (stopped || generation !== lifecycle) return;
+      accept_state(state, true);
       publish({ loading: false });
 
     } catch (error) {
 
-      publish({ error: error_text(error), loading: false, save_state: "failed" });
+      if (!stopped && generation === lifecycle) publish({ error: error_text(error), loading: false, save_state: "failed" });
 
     }
 
   }
 
-  async function update(patch: settings_patch) {
+  async function send(request: request) {
 
-    const sequence = ++request_sequence;
-    const previous = snapshot.state;
-    retry_patch    = patch;
-
-    publish({
-
-      error: null,
-      pending_fields: field_paths(patch as Record<string, unknown>),
-      save_state: "saving",
-      state: previous ? { ...previous, settings: merge(previous.settings, patch) } : previous,
-
-    });
+    let receipt: settings_receipt;
 
     try {
 
-      const state = await port.update_settings(patch);
+      const state = await port.update_settings(request.patch);
 
-      if (sequence !== request_sequence || stopped) return;
-      accept_state(state);
-      retry_patch = null;
-      publish({ error: null, pending_fields: [], save_state: "saved" });
+      if (active !== request || stopped) return;
+      accept_state(state, true);
+      if (active !== request) return;
+      receipt = { error: null, state, status: "saved" };
 
     } catch (error) {
 
-      if (sequence !== request_sequence || stopped) return;
+      if (active !== request || stopped) return;
       const message = error_text(error);
 
       try {
 
-        accept_state(await port.get_state());
+        const state = await port.get_state();
+
+        if (active !== request || stopped) return;
+        accept_state(state, true);
 
       } catch {
 
-        publish({ state: previous });
+        // keep the last confirmed state when the reload also fails.
 
       }
-      publish({ error: message, pending_fields: [], save_state: "failed" });
+      if (active !== request || stopped) return;
+      receipt = { error: message, state: confirmed, status: "failed" };
 
     }
 
+    request.resolve(receipt);
+    if (receipt.status === "failed") {
+
+      retry_patch = merge(retry_patch ?? {}, request.patch);
+      retry_patch = remove_fields(remove_fields(retry_patch, queued?.patch), slider_patch ?? undefined);
+
+    }
+    active = queued;
+    queued = null;
+    publish({
+
+      error: receipt.error ?? (retry_patch || active || slider_patch ? snapshot.error : null),
+      save_state: active || slider_patch ? "saving" : retry_patch || receipt.status === "failed" ? "failed" : "saved",
+
+    });
+    if (active) void send(active);
+    else settle_drain();
+
   }
 
-  function queue_slider(patch: settings_patch, delay_ms = 160) {
+  function update(patch: settings_patch): Promise<settings_receipt> {
 
+    if (stopped) return Promise.resolve({ error: null, state: confirmed, status: "superseded" });
+    if (!confirmed) return Promise.resolve({ error: "Settings are not loaded.", state: null, status: "failed" });
+    if (slider_patch) {
+
+      patch = merge(slider_patch, patch);
+      slider_patch = null;
+      if (slider_frame !== null) window.cancelAnimationFrame(slider_frame);
+      slider_frame = null;
+
+    }
+    retry_patch = remove_fields(retry_patch, patch);
+
+    return new Promise((resolve) => {
+
+      const request = { patch, resolve };
+
+      if (active) {
+
+        if (queued) {
+
+          request.patch = merge(queued.patch, patch);
+          queued.resolve({ error: null, state: confirmed, status: "superseded" });
+
+        }
+        queued = request;
+        publish({ save_state: "saving" });
+        return;
+
+      }
+      active = request;
+      publish({ save_state: "saving" });
+      void send(request);
+
+    });
+
+  }
+
+  function queue_slider(patch: settings_patch) {
+
+    if (stopped || !confirmed) return;
+    retry_patch = remove_fields(retry_patch, patch);
     slider_patch = merge(slider_patch ?? {}, patch);
-    if (slider_timer !== null) window.clearTimeout(slider_timer);
-    slider_timer = window.setTimeout(() => {
+    publish({ save_state: "saving" });
+    if (slider_frame !== null) return;
+    slider_frame = window.requestAnimationFrame(() => {
 
-      slider_timer = null;
+      slider_frame = null;
       void flush_slider();
 
-    }, delay_ms);
+    });
 
   }
 
   async function flush_slider() {
 
-    if (slider_timer !== null) {
-
-      window.clearTimeout(slider_timer);
-      slider_timer = null;
-
-    }
+    if (slider_frame !== null) window.cancelAnimationFrame(slider_frame);
+    slider_frame = null;
     if (!slider_patch) return;
     const patch  = slider_patch;
+
     slider_patch = null;
     await update(patch);
 
@@ -485,12 +1093,59 @@ export function create_settings_store(port: settings_port): settings_store {
 
   }
 
+  async function barrier(): Promise<settings_receipt> {
+
+    if (stopped) return { error: "Settings store is stopped.", state: confirmed, status: "failed" };
+    if (!confirmed) return { error: "Settings are not loaded.", state: null, status: "failed" };
+    let retried = false;
+
+    while (true) {
+
+      await flush_slider();
+      await wait_for_drain();
+      if (slider_patch || active || queued) continue;
+      if (retry_patch && !retried) {
+
+        retried = true;
+        await update(retry_patch);
+        continue;
+
+      }
+      if (retry_patch) {
+
+        return {
+
+          error: snapshot.error ?? "Settings could not be saved.",
+          state: confirmed,
+          status: "failed",
+
+        };
+
+      }
+      return { error: null, state: confirmed, status: "saved" };
+
+    }
+
+  }
+
+  function install(state: app_state) {
+
+    if (!state_is_current(state, true)) return;
+    const previous_epoch = confirmed?.state_epoch;
+
+    cancel_pending();
+    if (previous_epoch && previous_epoch !== state.state_epoch) retired_epochs.add(previous_epoch);
+    retired_epochs.delete(state.state_epoch);
+    confirmed = state;
+    publish({ error: null, loading: false, save_state: "saved" });
+
+  }
+
   function stop() {
 
     stopped = true;
-    if (slider_timer !== null) window.clearTimeout(slider_timer);
-    slider_timer = null;
-    slider_patch = null;
+    lifecycle += 1;
+    cancel_pending();
     unlisten?.();
     unlisten = null;
 
@@ -498,8 +1153,10 @@ export function create_settings_store(port: settings_port): settings_store {
 
   return {
 
+    barrier,
     flush_slider,
     get_snapshot: () => snapshot,
+    install,
     queue_slider,
     retry,
     start,
@@ -521,13 +1178,52 @@ function create_template_settings_port(): settings_port {
   const affinity = { affinity: 0, applied: false, error: null, requested: false };
   let state: app_state = {
 
+    state_epoch: "template",
+    state_revision: 1,
     connection: "searching",
     error: null,
     menu_open: true,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fall_guard_ready: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      stun_applied: false,
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "idle",
     selected_game: null,
-    settings: { application: structuredClone(__application_defaults) },
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 1,
     streamproof: {
 
@@ -556,6 +1252,7 @@ function create_template_settings_port(): settings_port {
         ...state,
         settings: merge(state.settings, patch),
         settings_revision: state.settings_revision + 1,
+        state_revision: state.state_revision + 1,
 
       };
 

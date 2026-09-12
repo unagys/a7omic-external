@@ -71,7 +71,15 @@ describe("v2 explorer", () => {
 
     render(<__Explorer on_close={() => undefined} />);
 
-    expect(await screen.findByRole("button", { name: "LivePart" })).not.toBeNull();
+    const __part = await screen.findByRole("button", { name: "LivePart" });
+
+    expect(__part.querySelector('[style*="central-icons-fill/3d-box-top.svg"]')).not.toBeNull();
+    expect(__part.querySelector('[style*="chevron-"]')).toBeNull();
+    const __actions = screen.getByRole("button", { name: "Explorer actions" });
+
+    expect(__actions.className).not.toContain("rounded-full");
+    expect(__actions.querySelector('[style*="central-icons-reversed/dot-grid-1x3-vertical-tight.svg"]')).not.toBeNull();
+    expect(screen.getByRole("textbox", { name: "Search explorer" }).parentElement?.querySelector('[style*="central-icons-reversed/magnifying-glass.svg"]')).not.toBeNull();
     expect(screen.getByText("Position")).not.toBeNull();
     expect(screen.getByText("1, 2, 3")).not.toBeNull();
     await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_explorer_state", {
@@ -86,6 +94,16 @@ describe("v2 explorer", () => {
       request: expect.objectContaining({ query: "part" }),
 
     }));
+
+    fireEvent.contextMenu(__part, { clientX: 280, clientY: 220 });
+    const __menu = screen.getByRole("menu", { name: "LivePart context menu" });
+
+    expect(__menu).toHaveClass("bg-[rgba(36,36,36,0.94)]", "backdrop-blur-xl");
+    expect(screen.getByRole("menuitem", { name: "Copy" }).querySelector('[style*="central-icons-reversed/clipboard-2.svg"]')).not.toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Copy Path" })).not.toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Copy Class Name" })).not.toBeNull();
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "LivePart context menu" })).toBeNull());
 
   });
 

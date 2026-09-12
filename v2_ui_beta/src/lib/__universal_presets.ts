@@ -29,6 +29,7 @@ export const __universal_presets = {
 
               output: {
 
+                mode: "camera_smooth",
                 sensitivity: 1,
                 smoothing: {
 
@@ -60,6 +61,89 @@ export const __universal_presets = {
       },
 
     },
+    blatant: {
+
+      description: "Instant aim, unrestricted targeting, and immediate combat response.",
+      label: "Blatant",
+      patch: {
+
+        universal: {
+
+          combat_v2: {
+
+            aimbot: {
+
+              output: {
+
+                mode: "camera_snap",
+                sensitivity: 1,
+                smoothing: {
+
+                  max_angular_acceleration_degrees_per_second_squared: 30_000,
+                  max_angular_rate_degrees_per_second: 2_880,
+                  method: "snap",
+                  response_x_ms: 1,
+                  response_y_ms: 1,
+
+                },
+
+              },
+              targeting: {
+
+                fov: { gate_enabled: false },
+                range: 10_000,
+                render_bots: true,
+                sticky: false,
+                switch_dwell_ms: 0,
+                switch_margin: 0,
+                wallcheck: false,
+
+              },
+
+            },
+            runtime_mode: "v2",
+            silent: {
+
+              targeting: {
+
+                fov: { gate_enabled: false },
+                range: 10_000,
+                render_bots: true,
+                sticky: false,
+                switch_dwell_ms: 0,
+                switch_margin: 0,
+                wallcheck: false,
+
+              },
+
+            },
+            trigger: {
+
+              cooldown_ms: 0,
+              delay_max_ms: 0,
+              delay_min_ms: 0,
+              delay_mode: "fixed",
+              fire_chance: 100,
+              release_ms: 0,
+              targeting: {
+
+                fov: { gate_enabled: false },
+                range: 10_000,
+                render_bots: true,
+                sticky: false,
+                wallcheck: false,
+
+              },
+
+            },
+
+          },
+
+        },
+
+      },
+
+    },
     smooth: {
 
       description: "Slower response with stronger target retention.",
@@ -74,6 +158,7 @@ export const __universal_presets = {
 
               output: {
 
+                mode: "camera_smooth",
                 sensitivity: 0.72,
                 smoothing: {
 

@@ -176,7 +176,7 @@ function copy_payload {
 
   [void][System.IO.Directory]::CreateDirectory($Destination)
 
-  foreach ($name in @('Fatomic.exe', 'core.bin', 'A7omicBootstrapper.exe')) {
+  foreach ($name in @('A7OMIC.exe', 'core.bin', 'A7omicBootstrapper.exe')) {
     [System.IO.File]::Copy((Join-Path $Source $name), (Join-Path $Destination $name), $false)
   }
 }
@@ -620,7 +620,7 @@ try {
   $manifest_root = Join-Path $scratch_root 'manifests'
   [void][System.IO.Directory]::CreateDirectory($payload_root)
   [void][System.IO.Directory]::CreateDirectory($manifest_root)
-  write_pe_fixture -Path (Join-Path $payload_root 'Fatomic.exe') -Identity $app_build_id
+  write_pe_fixture -Path (Join-Path $payload_root 'A7OMIC.exe') -Identity $app_build_id
   write_core_fixture -Path (Join-Path $payload_root 'core.bin')
   [System.IO.File]::Copy($bootstrapper_path, (Join-Path $payload_root 'A7omicBootstrapper.exe'), $false)
 
@@ -688,7 +688,7 @@ try {
     $negative_root = Join-Path $scratch_root 'source_marker_payload'
     copy_payload -Source $payload_root -Destination $negative_root
     $marker = [System.Text.Encoding]::ASCII.GetBytes('sourceMappingURL=fixture')
-    $stream = [System.IO.File]::Open((Join-Path $negative_root 'Fatomic.exe'), [System.IO.FileMode]::Append)
+    $stream = [System.IO.File]::Open((Join-Path $negative_root 'A7OMIC.exe'), [System.IO.FileMode]::Append)
 
     try {
       $stream.Write($marker, 0, $marker.Length)
