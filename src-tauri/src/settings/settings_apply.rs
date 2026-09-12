@@ -89,7 +89,7 @@ fn load_path(path: &PathBuf) -> Result<(AppSettings, bool), String> {
     }
     settings.universal.migrate_legacy(&raw);
     settings.validate_for_persistence()?;
-    Ok((settings, runtime_v2_required(&raw)))
+    Ok((settings, migration_required(&raw)))
 }
 
 fn migrate_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
@@ -104,7 +104,7 @@ fn migrate_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
     write_atomic(path, &bytes)
 }
 
-fn runtime_v2_required(raw: &serde_json::Value) -> bool {
+fn migration_required(raw: &serde_json::Value) -> bool {
     raw.pointer("/universal/combat_v2").is_none()
         || (raw.pointer("/universal/radar").is_none()
             && raw.pointer("/violence_district/radar").is_some())
@@ -127,6 +127,13 @@ fn runtime_v2_required(raw: &serde_json::Value) -> bool {
             })
         || raw.pointer("/universal/silent_aim").is_some_and(|silent| {
             silent.get("method").is_some() || silent.get("fov_style").is_some()
+        })
+        || raw.pointer("/universal/esp").is_some_and(|esp| {
+            esp.get("team_esp").is_none()
+                && esp
+                    .get("team_check")
+                    .and_then(serde_json::Value::as_bool)
+                    .is_some()
         })
 }
 
@@ -183,6 +190,42 @@ mod tests {
         let (_, migrated_again) = load_path(&path).unwrap();
         assert!(!migrated_again);
         assert_eq!(fs::read(&backup).unwrap(), legacy);
+
+        fs::remove_file(path).unwrap();
+        fs::remove_file(backup).unwrap();
+        fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn legacy_team_check_migrates_only_when_team_esp_is_absent() {
+        let directory = test_directory("team-esp-migration");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let backup = directory.join(__runtime_v2_backup);
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        let esp = legacy
+            .pointer_mut("/universal/esp")
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap();
+        esp.remove("team_esp");
+        esp.insert("team_check".to_string(), serde_json::Value::Bool(false));
+        fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+
+        let (settings, migrated) = load_path(&path).unwrap();
+        assert!(migrated);
+        assert!(settings.universal.esp.team_esp);
+        migrate_file(&path, &settings).unwrap();
+
+        let (settings, migrated_again) = load_path(&path).unwrap();
+        assert!(!migrated_again);
+        assert!(settings.universal.esp.team_esp);
+
+        let mut explicit = serde_json::to_value(settings).unwrap();
+        explicit["universal"]["esp"]["team_esp"] = serde_json::Value::Bool(false);
+        fs::write(&path, serde_json::to_vec_pretty(&explicit).unwrap()).unwrap();
+        let (settings, explicit_migrated) = load_path(&path).unwrap();
+        assert!(!explicit_migrated);
+        assert!(!settings.universal.esp.team_esp);
 
         fs::remove_file(path).unwrap();
         fs::remove_file(backup).unwrap();

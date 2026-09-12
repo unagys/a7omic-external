@@ -14,4 +14,6 @@ pub(crate) mod process_session;
 #[path = "platform/__raw_input.rs"]
 pub(crate) mod raw_input;
 pub(crate) mod roblox;
+#[path = "platform/__shell.rs"]
+pub(crate) mod shell;
 pub(crate) mod streamproof;

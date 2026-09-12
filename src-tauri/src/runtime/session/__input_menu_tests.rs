@@ -168,6 +168,15 @@ fn discovery_rejects_missing_duplicate_and_wrong_class_menu_nodes() {
 }
 
 #[test]
+fn discovery_ignores_a_same_name_decoy_when_one_valid_child_exists() {
+    let mut memory = fixture();
+    memory.node(0x70000, 0x10000, "CoreGui", "TextService");
+    memory.children(0x10000, &[0x70000, 0x20000]);
+
+    assert!(Mapping::find(&memory, 0x10000).is_ok());
+}
+
+#[test]
 fn menu_visibility_changing_during_read_is_not_permission_to_send_input() {
     struct Changing {
         memory: Memory,

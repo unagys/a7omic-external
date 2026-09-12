@@ -2,7 +2,8 @@ use super::*;
 
 use crate::games::universal::engine::{MacroAction, MacroStateDto};
 use crate::runtime::session::{
-    FreecamTeleportDto, HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
+    CameraTeleportDto, HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
+    WaypointPositionDto, WaypointTeleportDto,
 };
 
 #[path = "control/__requests.rs"]
@@ -29,11 +30,21 @@ pub(crate) enum RuntimeRequest {
     Rescan(Instant, Sender<Result<(), String>>),
     Eject(Instant, Sender<Result<(), String>>),
     PanicStop(Sender<Result<AppStateDto, String>>),
-    FreecamTeleport(
+    CameraTeleport(
         Option<String>,
         String,
         Instant,
-        Sender<Result<FreecamTeleportDto, String>>,
+        Sender<Result<CameraTeleportDto, String>>,
+    ),
+    WaypointPosition(String, Instant, Sender<Result<WaypointPositionDto, String>>),
+    WaypointTeleport(
+        String,
+        u64,
+        crate::shared::shared_math::Vec3,
+        Option<String>,
+        String,
+        Instant,
+        Sender<Result<WaypointTeleportDto, String>>,
     ),
     Macro(
         MacroAction,
@@ -52,6 +63,7 @@ pub(crate) enum RuntimeRequest {
     ),
     ExplorerState(ExplorerRequestDto, Sender<Result<ExplorerStateDto, String>>),
     ScanWorkspace(Sender<Result<WorkspaceScanDto, String>>),
+    ExternalLuaVmTarget(String, Sender<Result<ExternalLuaVmTarget, String>>),
     StartObserver(
         GameObserverStartDto,
         Sender<Result<GameObserverStatusDto, String>>,
@@ -77,6 +89,8 @@ pub(crate) struct FeatureKeys {
     pub(crate) universal_triggerbot_prediction: KeyState,
     pub(crate) universal_walkspeed: KeyState,
     pub(crate) universal_jump_power: KeyState,
+    pub(crate) universal_infinite_jump: KeyState,
+    pub(crate) universal_anti_fling: KeyState,
     pub(crate) universal_camera_fov: KeyState,
     pub(crate) universal_noclip: KeyState,
     pub(crate) universal_fly: KeyState,

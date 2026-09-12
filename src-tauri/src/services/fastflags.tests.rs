@@ -304,18 +304,56 @@ mod tests {
 
     #[test]
     fn configured_values_resolve_enabled_presets_and_dynamic_numbers() {
-        let settings = FastFlagSettings {
+        let mut settings = FastFlagSettings {
             fps_boost: true,
             low_quality: true,
             low_quality_value: 61,
             ..Default::default()
         };
+        settings.custom_values.insert(
+            "DFIntClientPacketMaxFrameMicroseconds".to_string(),
+            Value::from(333),
+        );
+        settings
+            .custom_values
+            .insert("DFFlagDebugImported".to_string(), Value::from(true));
+        settings
+            .excluded_flags
+            .push("FFlagDebugGraphicsPreferD3D11".to_string());
 
         let values = configured_values(&settings).unwrap();
 
-        assert_eq!(values["FFlagDebugGraphicsPreferD3D11"], true);
+        assert!(!values.contains_key("FFlagDebugGraphicsPreferD3D11"));
+        assert_eq!(values["DFIntClientPacketMaxFrameMicroseconds"], 333);
+        assert_eq!(values["DFFlagDebugImported"], true);
         assert_eq!(values["FIntDebugTextureManagerSkipMips"], 61);
         assert!(!values.contains_key("DFFlagDebugRenderForceTechnologyVoxel"));
+    }
+
+    #[test]
+    fn restores_and_reapplies_custom_values_after_an_edit() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut engine = fake_engine(calls.clone());
+        let memory = FakeMemory::default();
+        let now = Instant::now();
+        let mut settings = FastFlagSettings::default();
+
+        settings.custom_values.insert(
+            "DFIntClientPacketMaxFrameMicroseconds".to_string(),
+            Value::from(200),
+        );
+        engine.tick(&memory, &settings, now);
+        settings.custom_values.insert(
+            "DFIntClientPacketMaxFrameMicroseconds".to_string(),
+            Value::from(333),
+        );
+        engine.tick(&memory, &settings, now + Duration::from_secs(1));
+
+        assert_eq!(
+            *calls.lock().unwrap(),
+            ["apply:Custom", "restore", "apply:Custom"]
+        );
+        assert_eq!(engine.state.status, "applied");
     }
 
     #[test]

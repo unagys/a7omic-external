@@ -1068,6 +1068,7 @@ mod violence_district_tests {
             size: 4.0,
             gap: 0.0,
             thickness: 1.0,
+            ..Default::default()
         };
         let mut frame = RenderFrame::default();
 

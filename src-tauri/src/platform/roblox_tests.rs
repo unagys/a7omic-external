@@ -152,6 +152,41 @@ mod tests {
     }
 
     #[test]
+    fn typed_attribute_reads_the_requested_record_before_a_noisy_neighbor() {
+        let fake = FakeProcess::default();
+        let instance = 0x1000;
+        let map = 0x2000;
+        let slots = 0x3000;
+        let component = 0x4000;
+        let records = 0x5000;
+        let key = 0x6000;
+        let kind = 0x7000;
+        let kind_name = 0x8000;
+        fake.set(instance + __attribute_component_map, map);
+        fake.set(map, [slots, slots + 0x10]);
+        fake.set(slots, [component, 10_usize]);
+        fake.set(
+            component,
+            [0_u64, records as u64, (2_u64 << 32) | 2, 0, 0, 0],
+        );
+        fake.set(records, [key, kind, 0_usize]);
+        fake.set_bytes(key + 0x8, b"Team");
+        fake.set(key + 0x18, 4_u64);
+        fake.set(kind + 0x8, kind_name);
+        fake.set_bytes(kind_name, b"double");
+        fake.set(kind_name + 0x10, 6_u64);
+        fake.set(records + 0x18, -1.0_f64);
+        fake.set(records + 0x58, [0_usize, 0, 0]);
+
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .typed_attribute("Team")
+                .unwrap(),
+            Some(AttributeValue::Number(-1.0))
+        );
+    }
+
+    #[test]
     fn scans_attributes_past_invalid_component_counts() {
         let fake = FakeProcess::default();
         let instance = 0x1000;

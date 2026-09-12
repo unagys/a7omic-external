@@ -79,7 +79,10 @@ async fn packet(
     }
     let settings = state.read(|current| current.settings.universal.radar.clone());
     let active = state.read(|current| {
-        current.selected_game == Some(GameProfile::Universal) && !current.panic_stopped
+        current
+            .selected_game
+            .is_some_and(GameProfile::uses_universal_runtime)
+            && !current.panic_stopped
     });
     let window = app
         .try_state::<Arc<WindowState>>()
@@ -157,7 +160,9 @@ pub(crate) async fn get_vd_radar_geometry(
     auth.require_active()?;
     if !state.read(|current| {
         current.settings.universal.radar.enabled
-            && current.selected_game == Some(GameProfile::Universal)
+            && current
+                .selected_game
+                .is_some_and(GameProfile::uses_universal_runtime)
             && !current.panic_stopped
     }) {
         return Ok(None);
@@ -197,7 +202,9 @@ pub(crate) async fn avatar_bytes(
     auth.require_active()?;
     if !state.read(|current| {
         current.settings.universal.radar.enabled
-            && current.selected_game == Some(GameProfile::Universal)
+            && current
+                .selected_game
+                .is_some_and(GameProfile::uses_universal_runtime)
             && !current.panic_stopped
     }) {
         return Ok(Vec::new());
@@ -233,7 +240,9 @@ pub(crate) async fn map_bytes(
     auth.require_active()?;
     if !state.read(|current| {
         current.settings.universal.radar.enabled
-            && current.selected_game == Some(GameProfile::Universal)
+            && current
+                .selected_game
+                .is_some_and(GameProfile::uses_universal_runtime)
             && !current.panic_stopped
     }) {
         return Ok(b"null".to_vec());

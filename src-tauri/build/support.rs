@@ -356,6 +356,7 @@ fn generate_offsets() {
         &[
             ("__place_id", "DataModel", "PlaceId"),
             ("__game_id", "DataModel", "GameId"),
+            ("__job_id", "DataModel", "JobId"),
             ("__game_loaded", "DataModel", "GameLoaded"),
             ("__to_render_view_1", "DataModel", "ToRenderView1"),
             ("__to_render_view_2", "DataModel", "ToRenderView2"),
@@ -404,6 +405,42 @@ fn generate_offsets() {
     add_module(
         &mut output,
         &data,
+        "module_script",
+        &[
+            ("__byte_code", "ModuleScript", "ByteCode"),
+            ("__hash", "ModuleScript", "Hash"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "local_script",
+        &[
+            ("__byte_code", "LocalScript", "ByteCode"),
+            ("__hash", "LocalScript", "Hash"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "script",
+        &[
+            ("__byte_code", "Script", "ByteCode"),
+            ("__hash", "Script", "Hash"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "byte_code",
+        &[
+            ("__pointer", "ByteCode", "Pointer"),
+            ("__size", "ByteCode", "Size"),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
         "player",
         &[
             ("__local_player", "Player", "LocalPlayer"),
@@ -429,6 +466,7 @@ fn generate_offsets() {
         &[
             ("__primitive", "BasePart", "Primitive"),
             ("__transparency", "BasePart", "Transparency"),
+            ("__color3", "BasePart", "Color3"),
             ("__shape", "BasePart", "Shape"),
         ],
     );
@@ -436,7 +474,10 @@ fn generate_offsets() {
         &mut output,
         &data,
         "mesh_part",
-        &[("__mesh_id", "MeshPart", "MeshId")],
+        &[
+            ("__mesh_id", "MeshPart", "MeshId"),
+            ("__texture", "MeshPart", "Texture"),
+        ],
     );
     add_module(
         &mut output,
@@ -493,6 +534,11 @@ fn generate_offsets() {
             ("__rotation", "Primitive", "Rotation"),
             ("__size", "Primitive", "Size"),
             (
+                "__assembly_angular_velocity",
+                "Primitive",
+                "AssemblyAngularVelocity",
+            ),
+            (
                 "__assembly_linear_velocity",
                 "Primitive",
                 "AssemblyLinearVelocity",
@@ -511,6 +557,7 @@ fn generate_offsets() {
             ("__walkspeed_check", "Humanoid", "WalkspeedCheck"),
             ("__jump_power", "Humanoid", "JumpPower"),
             ("__jump_height", "Humanoid", "JumpHeight"),
+            ("__jump", "Humanoid", "Jump"),
             ("__use_jump_power", "Humanoid", "UseJumpPower"),
             ("__root_part", "Humanoid", "HumanoidRootPart"),
             ("__camera_offset", "Humanoid", "CameraOffset"),
@@ -628,6 +675,7 @@ fn generate_offsets() {
             ("__ambient", "Lighting", "Ambient"),
             ("__fog_start", "Lighting", "FogStart"),
             ("__fog_end", "Lighting", "FogEnd"),
+            ("__fog_color", "Lighting", "FogColor"),
             ("__global_shadows", "Lighting", "GlobalShadows"),
             ("__outdoor_ambient", "Lighting", "OutdoorAmbient"),
             (

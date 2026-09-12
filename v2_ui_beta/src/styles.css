@@ -47,6 +47,10 @@ html[data-host="web"] #root {
   box-sizing: border-box;
 }
 
+:where([class~="rounded"], [class*="rounded-"]):not([class*="rounded-full"]) {
+  corner-shape: superellipse(1.35);
+}
+
 button,
 input,
 select,

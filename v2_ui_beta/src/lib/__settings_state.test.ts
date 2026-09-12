@@ -163,4 +163,156 @@ describe("settings state", () => {
 
   });
 
+  it("flushes sliders and waits for active and superseded queued writes", async () => {
+
+    const first = deferred<app_state>();
+    const port: settings_port = {
+
+      get_state: vi.fn().mockResolvedValue(state(1)),
+      subscribe: vi.fn(async () => () => undefined),
+      update_settings: vi.fn()
+        .mockImplementationOnce(() => first.promise)
+        .mockResolvedValueOnce(state(3, true)),
+
+    };
+    const store = create_settings_store(port);
+
+    await store.start();
+    const active = store.update({ application: { security: { stream_proof: true } } });
+    const queued = store.update({ application: { preferences: { behavior: { start_minimized: true } } } });
+
+    store.queue_slider({ application: { preferences: { interface: { scale: 0.9 } } } });
+    let settled = false;
+    const barrier = store.barrier!().then((receipt) => {
+
+      settled = true;
+      return receipt;
+
+    });
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    first.resolve(state(2, true));
+    expect((await active).status).toBe("saved");
+    expect((await queued).status).toBe("superseded");
+    expect(await barrier).toMatchObject({ error: null, status: "saved" });
+    expect(port.update_settings).toHaveBeenCalledTimes(2);
+    expect(port.update_settings).toHaveBeenLastCalledWith({
+
+      application: {
+
+        preferences: {
+
+          behavior: { start_minimized: true },
+          interface: { scale: 0.9 },
+
+        },
+
+      },
+
+    });
+
+  });
+
+  it("returns the exact retry failure from the settings barrier", async () => {
+
+    const patch: settings_patch = { application: { security: { stream_proof: true } } };
+    const port: settings_port = {
+
+      get_state: vi.fn().mockResolvedValue(state(1)),
+      subscribe: vi.fn(async () => () => undefined),
+      update_settings: vi.fn()
+        .mockRejectedValueOnce(new Error("first write failed"))
+        .mockRejectedValueOnce(new Error("retry write failed")),
+
+    };
+    const store = create_settings_store(port);
+
+    await store.start();
+    expect(await store.update(patch)).toMatchObject({ error: "first write failed", status: "failed" });
+    expect(await store.barrier!()).toMatchObject({ error: "retry write failed", status: "failed" });
+    expect(port.update_settings).toHaveBeenNthCalledWith(1, patch);
+    expect(port.update_settings).toHaveBeenNthCalledWith(2, patch);
+
+  });
+
+  it("installs an authoritative config state without replaying a stale retry patch", async () => {
+
+    const patch: settings_patch = { application: { security: { stream_proof: true } } };
+    const port: settings_port = {
+
+      get_state: vi.fn().mockResolvedValue(state(1)),
+      subscribe: vi.fn(async () => () => undefined),
+      update_settings: vi.fn().mockRejectedValue(new Error("old write failed")),
+
+    };
+    const store = create_settings_store(port);
+
+    await store.start();
+    await store.update(patch);
+    const loaded = state(7, false, "epoch-a", 7);
+
+    store.install!(loaded);
+    expect(await store.barrier!()).toMatchObject({ error: null, state: loaded, status: "saved" });
+    await store.retry();
+    expect(port.update_settings).toHaveBeenCalledTimes(1);
+    expect(store.get_snapshot()).toMatchObject({ error: null, save_state: "saved", state: loaded });
+
+  });
+
+  it("rejects stale config installs without cancelling newer state or pending writes", async () => {
+
+    const listener: { current: ((value: app_state) => void) | null } = { current: null };
+    const result = deferred<app_state>();
+    const patch: settings_patch = { application: { security: { stream_proof: true } } };
+    const port: settings_port = {
+
+      get_state: vi.fn().mockResolvedValue(state(1)),
+      subscribe: vi.fn(async (next) => {
+
+        listener.current = next;
+        return () => undefined;
+
+      }),
+      update_settings: vi.fn(() => result.promise),
+
+    };
+    const store = create_settings_store(port);
+
+    await store.start();
+    const saving = store.update(patch);
+
+    listener.current?.(state(3, false, "epoch-a", 3, "height", true));
+    store.install!(state(2, false, "epoch-a", 2, "power", false));
+
+    expect(store.get_snapshot()).toMatchObject({
+
+      pending_fields: ["application.security.stream_proof"],
+      save_state: "saving",
+      state: {
+
+        state_epoch: "epoch-a",
+        state_revision: 3,
+        settings: { application: { security: { stream_proof: true } } },
+        player_mods_state: { jump_applied: true, requested_jump: "height" },
+
+      },
+
+    });
+
+    result.resolve(state(4, true, "epoch-a", 4, "height", true));
+    expect(await saving).toMatchObject({ error: null, status: "saved" });
+
+    listener.current?.(state(0, false, "epoch-b", 0));
+    store.install!(state(9, true, "epoch-a", 9, "power", true));
+    expect(store.get_snapshot().state).toMatchObject({
+
+      state_epoch: "epoch-b",
+      state_revision: 0,
+      settings: { application: { security: { stream_proof: false } } },
+
+    });
+
+  });
+
 });

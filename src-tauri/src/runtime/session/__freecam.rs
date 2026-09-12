@@ -3,14 +3,14 @@ use std::time::{Duration, Instant};
 use super::*;
 
 #[derive(Clone, serde::Serialize)]
-pub(crate) struct FreecamTeleportDto {
+pub(crate) struct CameraTeleportDto {
     pub ticket: String,
     pub position: Vec3,
     pub applied: bool,
 }
 
-pub(super) struct FreecamTeleport {
-    receipt: FreecamTeleportDto,
+pub(super) struct CameraTeleport {
+    receipt: CameraTeleportDto,
     root: usize,
     revision: u64,
     expires: Instant,
@@ -60,7 +60,7 @@ impl EngineSession {
         if let Err(error) = result {
             let cleanup = self.stop_freecam();
             self.freecam.state.position = None;
-            self.freecam_teleport = None;
+            self.camera_teleport = None;
             self.freecam.state.error = Some(match cleanup {
                 Ok(()) => error,
                 Err(cleanup) => format!("{error}; {cleanup}"),
@@ -68,14 +68,14 @@ impl EngineSession {
         }
     }
 
-    pub(crate) fn freecam_teleport(
+    pub(crate) fn camera_teleport(
         &mut self,
         ticket: Option<String>,
-    ) -> Result<FreecamTeleportDto, String> {
+    ) -> Result<CameraTeleportDto, String> {
         self.stop_freecam()?;
         if let Some(error) = &self.freecam.state.error {
-            self.freecam_teleport = None;
-            return Err(format!("Freecam destination is unavailable: {error}"));
+            self.camera_teleport = None;
+            return Err(format!("camera destination is unavailable: {error}"));
         }
         let position = self
             .freecam
@@ -91,7 +91,7 @@ impl EngineSession {
         }
         if let Some(ticket) = ticket {
             let plan = self
-                .freecam_teleport
+                .camera_teleport
                 .as_ref()
                 .filter(|plan| {
                     plan.receipt.ticket == ticket
@@ -103,17 +103,17 @@ impl EngineSession {
                     "teleport confirmation expired or the destination changed".to_string()
                 })?;
             let mut receipt = plan.receipt.clone();
-            self.freecam_teleport = None;
+            self.camera_teleport = None;
             self.teleport_to_position(receipt.position)?;
             receipt.applied = true;
             return Ok(receipt);
         }
-        let receipt = FreecamTeleportDto {
+        let receipt = CameraTeleportDto {
             ticket: uuid::Uuid::new_v4().to_string(),
             position,
             applied: false,
         };
-        self.freecam_teleport = Some(FreecamTeleport {
+        self.camera_teleport = Some(CameraTeleport {
             receipt: receipt.clone(),
             root,
             revision: self.freecam.state.revision,

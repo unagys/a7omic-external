@@ -5,6 +5,8 @@ use super::*;
 pub(crate) struct HomePlayerActions {
     pub(crate) spectate: Option<String>,
     pub(crate) track: Option<String>,
+    pub(crate) priority: std::collections::BTreeSet<String>,
+    pub(crate) ignored: std::collections::BTreeSet<String>,
     #[serde(skip)]
     pub(crate) spectate_key: Option<crate::services::players::PlayerKey>,
     #[serde(skip)]
@@ -13,6 +15,9 @@ pub(crate) struct HomePlayerActions {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HomePlayerAction {
+    Fling,
+    Ignore,
+    Priority,
     Teleport,
     Spectate,
     Track,
@@ -29,11 +34,16 @@ pub(crate) struct HomePlayerSelector {
 #[derive(Clone, Debug)]
 pub(crate) struct HomeSnapshot {
     pub(crate) universe_id: Option<u64>,
+    pub(crate) place_id: Option<u64>,
+    pub(crate) job_id: Option<String>,
+    pub(crate) session_started_at_ms: u64,
+    pub(crate) session_elapsed_ms: u64,
     pub(crate) user_id: Option<u64>,
     pub(crate) name: String,
     pub(crate) display_name: String,
     pub(crate) player_count: usize,
     pub(crate) ping_ms: Option<f32>,
+    pub(crate) local_player: Option<crate::services::players::PlayerSnapshot>,
     pub(crate) player_roster: PlayerRosterSnapshot,
     pub(crate) player_actions: HomePlayerActions,
 }
@@ -60,21 +70,28 @@ impl EngineSession {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| name.clone());
         let user_id = read_user_id(&self.process, self.addresses.local_player);
+        let local_player = self.services.players.local();
         let player_roster = self.services.players.snapshot();
         let player_count = player_roster
             .players
             .iter()
-            .filter(|player| !player.bot)
+            .filter(|player| !player.filtered_bot())
             .count()
             .saturating_add(1);
+        let (universe_id, place_id) = self.game_identity();
         HomeSnapshot {
-            universe_id: self.game_identity().0,
+            universe_id,
+            place_id,
+            job_id: self.game_job_id(),
+            session_started_at_ms: self.attached_at_ms,
+            session_elapsed_ms: self.session_elapsed_ms(),
             user_id,
             name,
             display_name,
             player_count,
             ping_ms: read_metric(&self.process, self.addresses.ping_item)
                 .and_then(normalize_ping_ms),
+            local_player,
             player_roster,
             player_actions: self.home_player_actions.clone(),
         }
@@ -88,6 +105,8 @@ impl EngineSession {
     ) -> Result<HomePlayerActions, String> {
         if !enabled {
             let current = match action {
+                HomePlayerAction::Fling => None,
+                HomePlayerAction::Ignore | HomePlayerAction::Priority => None,
                 HomePlayerAction::Track => self.home_player_actions.track.as_ref(),
                 HomePlayerAction::Spectate => self.home_player_actions.spectate.as_ref(),
                 HomePlayerAction::Teleport => None,
@@ -97,6 +116,37 @@ impl EngineSession {
             }
         }
         match action {
+            HomePlayerAction::Fling => {
+                let player = self.resolve_player(&selector)?;
+                self.fling_player(player.instance.address)?;
+            }
+            HomePlayerAction::Ignore | HomePlayerAction::Priority => {
+                let player = self.resolve_player(&selector)?;
+                let (key, identity) = (player.key, player.identity);
+                if action == HomePlayerAction::Priority {
+                    if enabled {
+                        self.home_player_actions.priority.insert(key.clone());
+                        self.home_player_actions.ignored.remove(&key);
+                    } else {
+                        self.home_player_actions.priority.remove(&key);
+                    }
+                } else if enabled {
+                    self.home_player_actions.ignored.insert(key.clone());
+                    self.home_player_actions.priority.remove(&key);
+                } else {
+                    self.home_player_actions.ignored.remove(&key);
+                }
+                let priority = self.home_player_actions.priority.contains(&key);
+                let ignored = self.home_player_actions.ignored.contains(&key);
+                if !self.services.players.set_player_status(
+                    identity,
+                    priority,
+                    ignored,
+                    crate::shared::time::unix_ms(),
+                ) {
+                    return Err("player generation changed; refresh the player list".to_string());
+                }
+            }
             HomePlayerAction::Teleport => {
                 let player = self.resolve_player(&selector)?;
                 let address = player.instance.address;
@@ -131,6 +181,8 @@ impl EngineSession {
     pub(crate) fn clear_home_player_actions(&mut self) -> Result<(), String> {
         self.home_player_actions.track = None;
         self.home_player_actions.track_key = None;
+        self.home_player_actions.priority.clear();
+        self.home_player_actions.ignored.clear();
         let camera = self.restore_spectate();
         let root = self.restore_teleport();
         let errors = camera
@@ -226,6 +278,35 @@ impl EngineSession {
             z: target_position.z,
         };
         self.teleport_to_position(destination)
+    }
+
+    fn fling_player(&self, player: usize) -> Result<(), String> {
+        let target_root = root_primitive(&self.process, player)?;
+        let local_root = root_primitive(&self.process, self.addresses.local_player)?;
+        let target_position = self
+            .process
+            .read::<Vec3>(target_root + offsets::primitive::__position)
+            .map_err(string_error)?;
+        let local_position = self
+            .process
+            .read::<Vec3>(local_root + offsets::primitive::__position)
+            .map_err(string_error)?;
+        let velocity = fling_velocity(local_position, target_position)?;
+        let velocity_field = target_root + offsets::primitive::__assembly_linear_velocity;
+
+        self.process
+            .write(velocity_field, &velocity)
+            .map_err(string_error)?;
+        let observed = self
+            .process
+            .read::<Vec3>(velocity_field)
+            .map_err(string_error)?;
+        if !velocity_matches(observed, velocity) {
+            return Err(
+                "fling impulse was rejected; the target may not be locally owned".to_string(),
+            );
+        }
+        Ok(())
     }
 
     pub(super) fn teleport_to_position(&mut self, destination: Vec3) -> Result<(), String> {
@@ -346,8 +427,41 @@ impl EngineSession {
     }
 }
 
-fn player_key(user_id: Option<u64>, name: &str) -> String {
+pub(super) fn player_key(user_id: Option<u64>, name: &str) -> String {
     user_id.map_or_else(|| name.to_string(), |value| value.to_string())
+}
+
+fn fling_velocity(local: Vec3, target: Vec3) -> Result<Vec3, String> {
+    if ![local.x, local.y, local.z, target.x, target.y, target.z]
+        .into_iter()
+        .all(f32::is_finite)
+    {
+        return Err("player position is invalid".to_string());
+    }
+    let x = target.x - local.x;
+    let z = target.z - local.z;
+    let length = x.hypot(z);
+    let [x, z] = if length > 0.001 {
+        [x / length, z / length]
+    } else {
+        [1.0, 0.0]
+    };
+
+    Ok(Vec3 {
+        x: x * 220.0,
+        y: 140.0,
+        z: z * 220.0,
+    })
+}
+
+fn velocity_matches(observed: Vec3, expected: Vec3) -> bool {
+    [
+        (observed.x - expected.x).abs(),
+        (observed.y - expected.y).abs(),
+        (observed.z - expected.z).abs(),
+    ]
+    .into_iter()
+    .all(|difference| difference <= 5.0)
 }
 
 pub(super) fn root_primitive(process: &TargetProcess, player: usize) -> Result<usize, String> {
@@ -383,5 +497,46 @@ mod tests {
     fn player_keys_prefer_stable_user_ids() {
         assert_eq!(player_key(Some(245), "nova"), "245");
         assert_eq!(player_key(None, "bot"), "bot");
+    }
+
+    #[test]
+    fn fling_velocity_pushes_away_from_the_local_player() {
+        let velocity = fling_velocity(
+            Vec3 {
+                x: 10.0,
+                y: 4.0,
+                z: 10.0,
+            },
+            Vec3 {
+                x: 13.0,
+                y: 4.0,
+                z: 14.0,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            velocity,
+            Vec3 {
+                x: 132.0,
+                y: 140.0,
+                z: 176.0
+            }
+        );
+        assert!(velocity_matches(velocity, velocity));
+    }
+
+    #[test]
+    fn fling_velocity_rejects_invalid_positions() {
+        assert!(
+            fling_velocity(
+                Vec3::default(),
+                Vec3 {
+                    x: f32::NAN,
+                    ..Vec3::default()
+                }
+            )
+            .is_err()
+        );
     }
 }

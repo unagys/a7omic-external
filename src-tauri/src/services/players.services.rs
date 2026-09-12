@@ -298,6 +298,35 @@ mod player_service {
             self.snapshot.clone()
         }
 
+        pub(crate) fn set_player_status(
+            &mut self,
+            key: PlayerKey,
+            priority: bool,
+            ignored: bool,
+            updated_at_ms: u64,
+        ) -> bool {
+            let Some(player) = self.players.get_mut(&key.player_address) else {
+                return false;
+            };
+            if player.key != key {
+                return false;
+            }
+            if player.control.priority == priority && player.control.ignored == ignored {
+                return true;
+            }
+            self.sequence = self.sequence.wrapping_add(1).max(1);
+            player.control.priority = priority;
+            player.control.ignored = ignored;
+            player.sequence = self.sequence;
+            self.publish(
+                updated_at_ms.max(self.snapshot.updated_at_ms),
+                self.snapshot.status,
+                self.snapshot.error.clone(),
+            );
+
+            true
+        }
+
         pub(crate) fn clear(&mut self, updated_at_ms: u64) {
             self.local = None;
             if self.players.is_empty() && self.snapshot.status == PlayerRosterStatus::Loading {
@@ -635,6 +664,14 @@ mod player_types {
 
     #[derive(Clone, Debug, Default, PartialEq)]
     pub(crate) struct PlayerControlState {
+        pub profile_actor: bool,
+        pub friend: bool,
+        pub priority: bool,
+        pub ignored: bool,
+        pub custom_team_id: Option<String>,
+        pub custom_team_name: Option<String>,
+        pub custom_ally: bool,
+        pub in_lobby: Option<bool>,
         pub weapon_aiming: Option<bool>,
         pub spear_passive: Option<bool>,
         pub spear_count: Option<u32>,
@@ -677,6 +714,16 @@ mod player_types {
         pub state_updated_at_ms: u64,
         pub updated_at_ms: u64,
         pub sequence: u64,
+    }
+
+    impl PlayerSnapshot {
+        pub(crate) fn filtered_bot(&self) -> bool {
+            self.bot && !self.control.profile_actor
+        }
+
+        pub(crate) fn filtered_teammate(&self) -> bool {
+            self.control.custom_ally || (self.teammate && !self.control.profile_actor)
+        }
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]

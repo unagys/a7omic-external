@@ -25,7 +25,18 @@ pub enum ConnectionStatus {
 #[serde(rename_all = "snake_case")]
 pub enum GameProfile {
     Universal,
+    Hypershot,
     ViolenceDistrict,
+}
+
+impl GameProfile {
+    pub(crate) fn uses_universal_runtime(self) -> bool {
+        matches!(self, Self::Universal | Self::Hypershot)
+    }
+
+    pub(crate) fn uses_hypershot_adapter(self) -> bool {
+        self == Self::Hypershot
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

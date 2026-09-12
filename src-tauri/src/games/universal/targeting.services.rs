@@ -257,8 +257,12 @@ mod camera {
             .iter()
             .filter(|player| {
                 player.health > 0.0
-                    && (!settings.team_check || !player.teammate)
-                    && (settings.render_bots || !player.bot)
+                    && player.control.in_lobby != Some(true)
+                    && !player.control.ignored
+                    && !(player.control.friend && settings.ignore_friends)
+                    && (!player.filtered_teammate() || settings.team_esp)
+                    && (player.filtered_teammate() || settings.enemy_esp)
+                    && (settings.render_bots || !player.filtered_bot())
                     && player.distance <= settings.max_distance
             })
             .count()
@@ -615,8 +619,15 @@ mod target_lock {
                     )
                 })
                 .min_by(|left, right| {
-                    aim_metric(left, settings.aim_logic)
-                        .total_cmp(&aim_metric(right, settings.aim_logic))
+                    right
+                        .player
+                        .control
+                        .priority
+                        .cmp(&left.player.control.priority)
+                        .then_with(|| {
+                            aim_metric(left, settings.aim_logic)
+                                .total_cmp(&aim_metric(right, settings.aim_logic))
+                        })
                         .then_with(|| left.player.address.cmp(&right.player.address))
                 });
 
@@ -640,6 +651,16 @@ mod target_lock {
             if best_id == current_id {
                 self.target_challenge = None;
                 return Some(current);
+            }
+            if best.player.control.priority != current.player.control.priority {
+                self.target_challenge = None;
+                let selected = if best.player.control.priority {
+                    best
+                } else {
+                    current
+                };
+                self.set_aim_lock(selected.player, selected.bone, now);
+                return Some(selected);
             }
             let required = 4.0_f32.max(settings.fov * 0.02);
             if current.screen_distance - best.screen_distance < required {
@@ -1246,9 +1267,11 @@ mod target_selection {
         forcefield_check: bool,
     ) -> bool {
         player.address != 0
+            && player.control.in_lobby != Some(true)
+            && !player.control.ignored
             && (!health_check || player.health > 0.0)
-            && (!team_check || !player.teammate)
-            && (render_bots || !player.bot)
+            && (!team_check || !player.filtered_teammate())
+            && (render_bots || !player.filtered_bot())
             && (!forcefield_check || !player.forcefield)
             && player
                 .parts
@@ -1636,7 +1659,6 @@ mod target_visibility {
             ) -> VisibilityStatus {
                 if workspace == 0 {
                     self.scan = None;
-                    self.refresh = None;
                     self.snapshot.clear();
                     self.published_at = None;
                     self.next_update_at = None;
@@ -1690,7 +1712,6 @@ mod target_visibility {
                 {
                     ignored_roots.insert(camera);
                 }
-                self.refresh = None;
                 self.scan = Some(VisibilityScan {
                     started_at: now,
                     query_only,
@@ -2044,6 +2065,101 @@ mod target_visibility {
             }
 
             #[test]
+            fn fresh_player_rays_do_not_expire_with_the_world_geometry() {
+                let memory = memory();
+                let now = Instant::now();
+                let mut cache = VisibilityCache::default();
+                let player = PlayerData {
+                    key: PlayerKey {
+                        player_address: 0x50000,
+                        generation: 1,
+                    },
+                    parts: HashMap::from([(
+                        "Head".into(),
+                        Vec3 {
+                            x: 10.0,
+                            y: 2.0,
+                            z: -10.0,
+                        },
+                    )]),
+                    ..Default::default()
+                };
+                cache.published_at = Some(now - Duration::from_millis(80));
+                cache.next_update_at = Some(now + Duration::from_millis(100));
+                cache.generation = 7;
+                cache.capability = VisibilityCapability::Ready;
+                let (players, status) = cache.update(
+                    &memory,
+                    __root,
+                    0,
+                    std::slice::from_ref(&player),
+                    Some(Vec3::default()),
+                    Some(player.key),
+                    Duration::from_millis(8),
+                    now,
+                );
+                assert_eq!(players[0].part_visibility.get("Head"), Some(&true));
+                assert_eq!(status.age_ms, Some(80));
+                assert_eq!(status.sampled_at, Some(now));
+                assert_ne!(status.sample_generation, 0);
+                let (stale, stale_status) = cache.update(
+                    &memory,
+                    __root,
+                    0,
+                    std::slice::from_ref(&player),
+                    Some(Vec3::default()),
+                    None,
+                    Duration::from_secs(1),
+                    now + Duration::from_millis(60),
+                );
+                assert_eq!(stale[0].visible, None);
+                assert!(stale[0].part_visibility.is_empty());
+                assert_eq!(stale_status.sampled_at, Some(now));
+                assert_eq!(stale_status.sample_generation, status.sample_generation);
+                let (_, refreshed) = cache.update(
+                    &memory,
+                    __root,
+                    0,
+                    std::slice::from_ref(&player),
+                    Some(Vec3::default()),
+                    Some(player.key),
+                    Duration::from_secs(1),
+                    now + Duration::from_millis(61),
+                );
+                assert_eq!(refreshed.sampled_at, Some(now + Duration::from_millis(61)));
+                assert!(refreshed.sample_generation > status.sample_generation);
+                assert_eq!(refreshed.generation, status.generation);
+            }
+
+            #[test]
+            fn full_visibility_scan_discovers_moved_and_replaced_walls() {
+                let memory = memory();
+                let mut cache = VisibilityCache::default();
+                let sample = |cache: &mut VisibilityCache| {
+                    scan(cache, &memory, 0, &[]);
+                };
+                sample(&mut cache);
+                memory.set(
+                    __wall + 0x3000 + offsets::primitive::__position,
+                    Vec3 {
+                        x: 15.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                );
+                sample(&mut cache);
+                assert_eq!(cache.snapshot[0].position.x, 15.0);
+                let replacement = 0x70000;
+                memory.wall(replacement, __root, -3.0);
+                memory.children(__root, &[replacement]);
+                memory.set(__wall + offsets::instance::__parent, 0_usize);
+                sample(&mut cache);
+                assert_eq!(cache.snapshot.len(), 1);
+                assert_eq!(cache.snapshot[0].address(), replacement);
+                assert_eq!(cache.snapshot[0].position.x, -3.0);
+            }
+
+            #[test]
             fn anchored_world_parts_are_reread_after_the_first_scan() {
                 let memory = memory();
                 let mut cache = VisibilityCache::default();
@@ -2384,6 +2500,8 @@ mod target_visibility {
         pub(in crate::games::universal::engine) capability: VisibilityCapability,
         pub(in crate::games::universal::engine) generation: u64,
         pub(in crate::games::universal::engine) age_ms: Option<u64>,
+        pub(in crate::games::universal::engine) sampled_at: Option<Instant>,
+        pub(in crate::games::universal::engine) sample_generation: u64,
     }
 
     struct VisibilityScan {
@@ -2405,6 +2523,8 @@ mod target_visibility {
     struct PlayerVisibility {
         visible: Option<bool>,
         parts: HashMap<String, bool>,
+        sampled_at: Instant,
+        geometry_generation: u64,
     }
 
     #[derive(Default)]
@@ -2420,6 +2540,7 @@ mod target_visibility {
         player_cursor: usize,
         last_background_check: Option<Instant>,
         last_locked_check: Option<(PlayerKey, Instant)>,
+        sample_generation: u64,
     }
 
     impl VisibilityCache {
@@ -2443,7 +2564,7 @@ mod target_visibility {
 
         pub(in crate::games::universal::engine) fn update_geometry(
             &mut self,
-            process: &TargetProcess,
+            process: &dyn crate::process::ProcessIo,
             workspace: usize,
             local_root_address: usize,
             players: &[PlayerData],
@@ -2452,6 +2573,9 @@ mod target_visibility {
             if workspace == 0 {
                 self.scan = None;
                 self.refresh = None;
+                self.snapshot.clear();
+                self.published_at = None;
+                self.next_update_at = None;
                 self.capability = VisibilityCapability::Unsupported;
                 return self.status(now);
             }
@@ -2481,7 +2605,7 @@ mod target_visibility {
         #[allow(clippy::too_many_arguments)]
         pub(in crate::games::universal::engine) fn update(
             &mut self,
-            process: &TargetProcess,
+            process: &dyn crate::process::ProcessIo,
             workspace: usize,
             local_root_address: usize,
             players: &[PlayerData],
@@ -2511,6 +2635,7 @@ mod target_visibility {
                 .collect::<HashSet<_>>();
             self.player_visibility
                 .retain(|key, _| valid_keys.contains(key));
+            let mut sampled_rays = false;
             if let Some(key) = locked {
                 let locked_due = self.last_locked_check.is_none_or(|(previous, sampled)| {
                     previous != key
@@ -2518,10 +2643,17 @@ mod target_visibility {
                 });
                 if locked_due && let Some(player) = players.iter().find(|player| player.key == key)
                 {
-                    let visibility =
-                        sample_player_visibility(&self.snapshot, &ignored, player, camera);
+                    let visibility = sample_player_visibility(
+                        &self.snapshot,
+                        &ignored,
+                        player,
+                        camera,
+                        now,
+                        self.generation,
+                    );
                     self.player_visibility.insert(key, visibility);
                     self.last_locked_check = Some((key, now));
+                    sampled_rays = true;
                 }
             } else {
                 self.last_locked_check = None;
@@ -2541,17 +2673,35 @@ mod target_visibility {
                 }
                 if let Some(index) = sampled {
                     let player = &players[index];
-                    let visibility =
-                        sample_player_visibility(&self.snapshot, &ignored, player, camera);
+                    let visibility = sample_player_visibility(
+                        &self.snapshot,
+                        &ignored,
+                        player,
+                        camera,
+                        now,
+                        self.generation,
+                    );
                     self.player_visibility.insert(player.key, visibility);
                     self.player_cursor = (index + 1) % players.len();
+                    sampled_rays = true;
                 }
+            }
+            if sampled_rays {
+                self.sample_generation = self.sample_generation.wrapping_add(1).max(1);
             }
             let players = players
                 .iter()
                 .cloned()
                 .map(|mut player| {
-                    if let Some(visibility) = self.player_visibility.get(&player.key) {
+                    if let Some(visibility) =
+                        self.player_visibility
+                            .get(&player.key)
+                            .filter(|visibility| {
+                                visibility.geometry_generation == self.generation
+                                    && now.saturating_duration_since(visibility.sampled_at)
+                                        <= Duration::from_millis(50)
+                            })
+                    {
                         player.part_visibility = visibility.parts.clone();
                         player.visible = visibility.visible;
                     } else {
@@ -2561,10 +2711,10 @@ mod target_visibility {
                     player
                 })
                 .collect();
-            (players, status)
+            (players, self.status(now))
         }
 
-        fn refresh_step(&mut self, process: &TargetProcess, now: Instant) {
+        fn refresh_step(&mut self, process: &dyn crate::process::ProcessIo, now: Instant) {
             let Some(refresh) = self.refresh.as_mut() else {
                 return;
             };
@@ -2608,6 +2758,13 @@ mod target_visibility {
                 capability: self.capability,
                 generation: self.generation,
                 age_ms,
+                sampled_at: self
+                    .player_visibility
+                    .values()
+                    .filter(|visibility| visibility.geometry_generation == self.generation)
+                    .map(|visibility| visibility.sampled_at)
+                    .max(),
+                sample_generation: self.sample_generation,
             }
         }
     }
@@ -2617,6 +2774,8 @@ mod target_visibility {
         ignored: &HashSet<usize>,
         player: &PlayerData,
         camera: Vec3,
+        sampled_at: Instant,
+        geometry_generation: u64,
     ) -> PlayerVisibility {
         let parts = player
             .parts
@@ -2633,7 +2792,12 @@ mod target_visibility {
             .get("Head")
             .or_else(|| parts.get("HumanoidRootPart"))
             .copied();
-        PlayerVisibility { visible, parts }
+        PlayerVisibility {
+            visible,
+            parts,
+            sampled_at,
+            geometry_generation,
+        }
     }
 
     pub(in crate::games::universal::engine) fn visibility_required(

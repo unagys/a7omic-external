@@ -23,6 +23,8 @@ pub struct PlayerModsPatch {
     pub walkspeed: Option<f32>,
     pub jump_power_enabled: Option<bool>,
     pub jump_power: Option<f32>,
+    pub infinite_jump_enabled: Option<bool>,
+    pub anti_fling_enabled: Option<bool>,
     pub camera_fov_enabled: Option<bool>,
     pub camera_fov_degrees: Option<f32>,
     pub noclip_enabled: Option<bool>,
@@ -76,6 +78,50 @@ pub(crate) fn validate_fastflag_values(
     if !(0..=255).contains(&low_quality_value) {
         return Err("low quality value must be between 0 and 255".to_string());
     }
+    Ok(())
+}
+
+pub(crate) fn validate_custom_fastflags(
+    values: &serde_json::Map<String, serde_json::Value>,
+    excluded: &[String],
+) -> Result<(), String> {
+    fn valid_name(name: &str) -> bool {
+        const PREFIXES: [&str; 8] = [
+            "DFString", "DFFlag", "DFInt", "DFLog", "FString", "FFlag", "FInt", "FLog",
+        ];
+
+        PREFIXES.iter().any(|prefix| {
+            name.strip_prefix(prefix).is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix
+                        .chars()
+                        .all(|character| character.is_ascii_alphanumeric() || character == '_')
+            })
+        })
+    }
+
+    for (name, value) in values {
+        if !valid_name(name) {
+            return Err(format!("invalid custom FastFlag name: {name}"));
+        }
+        let valid_integer = value
+            .as_i64()
+            .is_some_and(|value| i32::try_from(value).is_ok())
+            || value
+                .as_u64()
+                .is_some_and(|value| u32::try_from(value).is_ok());
+        if !value.is_boolean() && !valid_integer {
+            return Err(format!(
+                "custom FastFlag {name} must use a boolean or 32-bit integer value"
+            ));
+        }
+    }
+    for name in excluded {
+        if !valid_name(name) {
+            return Err(format!("invalid excluded FastFlag name: {name}"));
+        }
+    }
+
     Ok(())
 }
 

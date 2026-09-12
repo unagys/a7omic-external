@@ -11,6 +11,8 @@ pub(super) use frame_rate::FrameRateTracker;
 
 pub(crate) struct EngineSession {
     pub(crate) process_session: ProcessSession,
+    pub(crate) attached_at_ms: u64,
+    pub(crate) attached_at: Instant,
     pub(crate) services: ServiceHub,
     pub(crate) local_preview: Option<PlayerData>,
     pub(crate) local_position: Vec3,
@@ -37,9 +39,15 @@ pub(crate) struct EngineSession {
     pub(crate) universal: UniversalEngine,
     pub(crate) freecam: universal::Freecam,
     pub(crate) mouse_free: crate::games::violence_district::__mouse_free::Cursor,
-    pub(super) freecam_teleport: Option<super::freecam::FreecamTeleport>,
+    pub(super) camera_teleport: Option<super::freecam::CameraTeleport>,
+    pub(super) waypoint_teleport: Option<super::waypoints::WaypointTeleport>,
     pub(super) motion_worker: super::player_cache::MotionWorker,
     pub(super) roster_worker: super::player_cache::RosterWorker,
+    pub(super) friend_worker: super::player_cache::FriendWorker,
+    pub(super) friends: super::player_cache::FriendSnapshot,
+    pub(super) friend_scope_user_id: Option<u64>,
+    pub(super) friend_pending_user_id: Option<u64>,
+    pub(super) friend_refresh_after_ms: u64,
 }
 
 impl EngineSession {
@@ -73,6 +81,19 @@ impl EngineSession {
         (universe_id, place_id)
     }
 
+    pub(crate) fn game_job_id(&self) -> Option<String> {
+        read_string(
+            &self.process,
+            self.process_session.addresses.data_model + offsets::data_model::__job_id,
+        )
+        .ok()
+        .and_then(normalize_job_id)
+    }
+
+    pub(crate) fn session_elapsed_ms(&self) -> u64 {
+        self.attached_at.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
+
     pub fn attach(auth: AuthService) -> Result<Self, String> {
         let process = TargetProcess::attach(auth.clone()).map_err(|error| error.to_string())?;
         let addresses =
@@ -88,6 +109,7 @@ impl EngineSession {
                 .try_clone_reader()
                 .map_err(|error| error.to_string())?,
         )?;
+        let friend_worker = super::player_cache::FriendWorker::spawn()?;
         let fastflags = FastFlagEngine::new(&process);
         let input_capture = super::input_capture::Capture::spawn(
             process
@@ -95,8 +117,12 @@ impl EngineSession {
                 .map_err(|error| error.to_string())?,
         )?;
         let mouse_free = crate::games::violence_district::__mouse_free::Cursor::spawn(&process);
+        let attached_at_ms = crate::shared::time::unix_ms();
+        let attached_at = Instant::now();
         Ok(Self {
             process_session: ProcessSession { process, addresses },
+            attached_at_ms,
+            attached_at,
             services: ServiceHub::default(),
             local_preview: None,
             local_position: Vec3::default(),
@@ -123,9 +149,15 @@ impl EngineSession {
             universal: UniversalEngine::with_auth(auth),
             freecam: universal::Freecam::default(),
             mouse_free,
-            freecam_teleport: None,
+            camera_teleport: None,
+            waypoint_teleport: None,
             motion_worker,
             roster_worker,
+            friend_worker,
+            friends: Default::default(),
+            friend_scope_user_id: None,
+            friend_pending_user_id: None,
+            friend_refresh_after_ms: 0,
         })
     }
 
@@ -182,7 +214,8 @@ impl EngineSession {
         self.motion_worker.clear();
         self.universal.reset_profile();
         self.freecam = universal::Freecam::default();
-        self.freecam_teleport = None;
+        self.camera_teleport = None;
+        self.waypoint_teleport = None;
         self.services.players.clear(crate::shared::time::unix_ms());
         self.services.world.clear(crate::shared::time::unix_ms());
         self.local_preview = None;
@@ -280,10 +313,18 @@ pub(super) fn refresh_fps_state(
     }
 }
 
-fn local_position_is_fresh(updated_at_ms: u64, now_ms: u64) -> bool {
+pub(super) fn local_position_is_fresh(updated_at_ms: u64, now_ms: u64) -> bool {
     updated_at_ms != 0
         && updated_at_ms <= now_ms
         && now_ms - updated_at_ms <= __local_position_max_age_ms
+}
+
+fn normalize_job_id(value: String) -> Option<String> {
+    let value = value.trim().trim_matches(['{', '}']);
+
+    uuid::Uuid::parse_str(value)
+        .ok()
+        .map(|value| value.hyphenated().to_string())
 }
 
 #[cfg(test)]
@@ -296,6 +337,16 @@ mod freshness_tests {
         assert!(!local_position_is_fresh(999, 2_000));
         assert!(!local_position_is_fresh(0, 2_000));
         assert!(!local_position_is_fresh(2_001, 2_000));
+    }
+
+    #[test]
+    fn job_id_requires_a_uuid_and_uses_one_format() {
+        assert_eq!(
+            normalize_job_id("{ABCDEF12-3456-4789-ABCD-EF1234567890}".to_string()).as_deref(),
+            Some("abcdef12-3456-4789-abcd-ef1234567890")
+        );
+        assert_eq!(normalize_job_id("".to_string()), None);
+        assert_eq!(normalize_job_id("not-a-server-id".to_string()), None);
     }
 }
 

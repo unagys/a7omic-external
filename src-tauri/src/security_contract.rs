@@ -64,6 +64,7 @@ fn active_product_registers_only_the_current_v2_game_runtimes() {
     let tauri = include_str!("../tauri.conf.json");
 
     assert!(registry.contains("descriptor(GameProfile::Universal)"));
+    assert!(registry.contains("descriptor(GameProfile::Hypershot)"));
     assert!(registry.contains("descriptor(GameProfile::ViolenceDistrict)"));
     assert!(registry.contains("create(GameProfile::Universal)"));
     assert!(!registry.contains("BladeBall"));
@@ -74,7 +75,7 @@ fn active_product_registers_only_the_current_v2_game_runtimes() {
     assert!(settings.contains("blade_ball"));
     assert!(settings.contains("violence_district"));
     assert_eq!(
-        blade_ball.trim(),
+        blade_ball.replace("\r\n", "\n").trim(),
         "#[path = \"bladeball/ability_esp.services.rs\"]\npub(crate) mod ability_esp;\n#[path = \"bladeball/auto_parry.services.rs\"]\npub(crate) mod auto_parry;"
     );
     assert!(shared_esp.contains("pub(crate) fn project_players"));

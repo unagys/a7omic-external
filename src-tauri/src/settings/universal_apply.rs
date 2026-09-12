@@ -3,6 +3,7 @@ use super::*;
 impl UniversalSettings {
     pub(crate) fn migrate_legacy(&mut self, raw: &serde_json::Value) {
         self.migrate_legacy_aimbot(raw.pointer("/universal/aimbot"));
+        self.migrate_legacy_esp(raw.pointer("/universal/esp"));
         if raw.pointer("/universal/combat_v2").is_none() {
             self.combat_v2.migrate_legacy(
                 &self.aimbot,
@@ -15,6 +16,17 @@ impl UniversalSettings {
 
     pub(crate) fn migrate_legacy_aimbot(&mut self, aimbot: Option<&serde_json::Value>) {
         self.aimbot.migrate_legacy(aimbot);
+    }
+
+    pub(crate) fn migrate_legacy_esp(&mut self, esp: Option<&serde_json::Value>) {
+        let Some(esp) = esp else {
+            return;
+        };
+        if esp.get("team_esp").is_none()
+            && let Some(team_check) = esp.get("team_check").and_then(serde_json::Value::as_bool)
+        {
+            self.esp.team_esp = !team_check;
+        }
     }
 
     pub(crate) fn apply(&mut self, patch: UniversalPatch) -> Result<(), String> {
@@ -47,6 +59,7 @@ impl UniversalSettings {
         if let Some(value) = patch.fastflags {
             next.fastflags.apply(value)?;
         }
+        next.validate_custom_teams()?;
         *self = next;
         Ok(())
     }
@@ -343,6 +356,7 @@ impl UniversalTargetingSettings {
         set(&mut next.air_part_enabled, patch.air_part_enabled);
         set(&mut next.air_part, patch.air_part);
         set(&mut next.team_check, patch.team_check);
+        set(&mut next.ignore_friends, patch.ignore_friends);
         set(&mut next.wallcheck, patch.wallcheck);
         set(&mut next.health_check, patch.health_check);
         set(&mut next.forcefield_check, patch.forcefield_check);

@@ -20,6 +20,8 @@ pub struct PlayerModsSettings {
     pub walkspeed: f32,
     pub walkspeed_floor: bool,
     pub jump: PlayerJump,
+    pub infinite_jump_enabled: bool,
+    pub anti_fling_enabled: bool,
     pub clear_stun: bool,
     pub fall_guard_enabled: bool,
     pub camera_fov_enabled: bool,
@@ -38,6 +40,8 @@ impl Default for PlayerModsSettings {
             walkspeed: 32.0,
             walkspeed_floor: false,
             jump: PlayerJump::Disabled,
+            infinite_jump_enabled: false,
+            anti_fling_enabled: false,
             clear_stun: false,
             fall_guard_enabled: false,
             camera_fov_enabled: false,
@@ -55,6 +59,7 @@ impl Default for PlayerModsSettings {
 #[serde(default)]
 pub struct FastFlagSettings {
     pub continuously_set_fastflags: bool,
+    pub custom_values: serde_json::Map<String, serde_json::Value>,
     pub fps_boost: bool,
     pub gray_sky: bool,
     pub force_region: bool,
@@ -66,6 +71,7 @@ pub struct FastFlagSettings {
     pub low_quality: bool,
     pub low_quality_value: i32,
     pub display_roblox_fps: bool,
+    pub excluded_flags: Vec<String>,
     pub fps_ping_boost_streamable: bool,
 }
 
@@ -73,6 +79,7 @@ impl Default for FastFlagSettings {
     fn default() -> Self {
         Self {
             continuously_set_fastflags: true,
+            custom_values: serde_json::Map::new(),
             fps_boost: false,
             gray_sky: false,
             force_region: false,
@@ -84,6 +91,7 @@ impl Default for FastFlagSettings {
             low_quality: false,
             low_quality_value: 44,
             display_roblox_fps: false,
+            excluded_flags: Vec::new(),
             fps_ping_boost_streamable: false,
         }
     }

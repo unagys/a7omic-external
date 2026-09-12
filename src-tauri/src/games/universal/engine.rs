@@ -22,8 +22,7 @@ use crate::settings::{
 };
 use crate::shared::frame::{DepthMesh, DrawCommand, RenderFrame};
 use crate::shared::render::{
-    PlayerPillLabels, draw_crosshair, draw_health_bar, draw_player_pills, draw_skeleton,
-    parse_color, with_alpha,
+    PlayerPillLabels, draw_health_bar, draw_player_pills, parse_color, with_alpha,
 };
 use crate::shared::shared_math::{Mat3, Mat4, Vec2, Vec3, world_to_screen};
 use crate::shared::time::unix_ms;
@@ -58,6 +57,8 @@ const __aim_parts: [UniversalAimPart; 16] = [
 mod __world_depth;
 #[path = "combat.services.rs"]
 pub(crate) mod combat;
+#[path = "__esp_preview.rs"]
+pub(crate) mod esp_preview;
 #[path = "scene.services.rs"]
 pub(crate) mod scene;
 #[path = "session.services.rs"]
@@ -85,7 +86,7 @@ use session::{SessionTools, SessionToolsStateDto};
 pub use targeting::ViewportAnchorMode;
 use targeting::*;
 #[cfg(test)]
-use visuals::{build_frame, draw_combat_v2_overlay};
+use visuals::{build_frame, draw_combat_v2_overlay, validated_target};
 pub(crate) use visuals::{build_runtime_frame, update_runtime};
 
 /**begin profile silent aim field of view */

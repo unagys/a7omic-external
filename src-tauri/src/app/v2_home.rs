@@ -1,20 +1,28 @@
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
+#[path = "v2_home/__custom_teams.rs"]
+mod custom_teams;
+#[path = "v2_home/__overlay_data.rs"]
+mod overlay_data;
 mod roblox;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use custom_teams::*;
+pub(crate) use overlay_data::*;
+
 use roblox::{
-    V2PlayerDto, V2ServerPlayerDto, game_details, player_details, server_player_avatars,
-    server_player_details,
+    V2PlayerDto, V2ServerListDto, V2ServerPlayerDto, game_details, life_state_label,
+    player_details, public_servers, server_player_avatars, server_player_details,
 };
 
 use crate::auth_services::AuthControl;
 use crate::runtime::RuntimeControl;
 use crate::runtime::session::{
-    HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot,
+    HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot, WaypointPositionDto,
+    WaypointTeleportDto,
 };
 use crate::services::players::PlayerRosterStatus;
 use crate::settings::{
@@ -26,6 +34,10 @@ use crate::state::{GameProfile, SharedState};
 #[derive(Serialize)]
 pub(crate) struct V2HomeStateDto {
     target_generation: Option<String>,
+    place_id: Option<String>,
+    job_id: Option<String>,
+    session_started_at_ms: Option<u64>,
+    session_elapsed_ms: Option<u64>,
     game_name: Option<String>,
     thumbnail_url: Option<String>,
     roblox_version: Option<String>,
@@ -35,9 +47,12 @@ pub(crate) struct V2HomeStateDto {
     player_count: Option<usize>,
     server_capacity: Option<u32>,
     ping_ms: Option<f32>,
+    character: V2CharacterDto,
     player_mods: V2HomePlayerModsDto,
     player_roster: V2PlayerRosterDto,
     player_actions: V2PlayerActionsDto,
+    waypoints: Vec<V2WaypointDto>,
+    custom_teams: Vec<V2CustomTeamDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,6 +61,8 @@ pub(crate) struct V2HomePlayerModsDto {
     walkspeed: f32,
     jump_power_enabled: bool,
     jump_power: f32,
+    infinite_jump_enabled: bool,
+    anti_fling_enabled: bool,
     camera_fov_enabled: bool,
     camera_fov_degrees: f32,
     noclip_enabled: bool,
@@ -55,16 +72,46 @@ pub(crate) struct V2HomePlayerModsDto {
     spinbot_speed: f32,
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct V2CharacterDto {
+    rig: Option<&'static str>,
+    humanoid: bool,
+    root_part: bool,
+    health: Option<f32>,
+    max_health: Option<f32>,
+    state: &'static str,
+}
+
 #[derive(Serialize)]
 pub(crate) struct V2BootStateDto {
     roblox_running: bool,
     roblox_version: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct V2ServerLaunchDto {
+    target_generation: String,
+    place_id: String,
+    server_id: String,
+    rejoin: bool,
+    launch_requested: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct V2WaypointDto {
+    id: String,
+    name: String,
+    place_id: String,
+    position: crate::shared::shared_math::Vec3,
+    created_at_ms: u64,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct V2PlayerActionsDto {
     spectate: Option<String>,
     track: Option<String>,
+    priority: Vec<String>,
+    ignored: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +182,13 @@ pub(crate) async fn get_v2_home_state(
     let player_mods = get_home_player_mods(&latest.settings, latest.selected_game);
     Ok(V2HomeStateDto {
         target_generation: snapshot.target_generation,
+        place_id: runtime
+            .as_ref()
+            .and_then(|value| value.place_id)
+            .map(|value| value.to_string()),
+        job_id: runtime.as_ref().and_then(|value| value.job_id.clone()),
+        session_started_at_ms: runtime.as_ref().map(|value| value.session_started_at_ms),
+        session_elapsed_ms: runtime.as_ref().map(|value| value.session_elapsed_ms),
         game_name,
         thumbnail_url,
         roblox_version,
@@ -144,13 +198,375 @@ pub(crate) async fn get_v2_home_state(
         player_count: runtime.as_ref().map(|value| value.player_count),
         server_capacity,
         ping_ms: runtime.as_ref().and_then(|value| value.ping_ms),
+        character: character_dto(runtime.as_ref()),
         player_mods,
         player_roster: player_roster_dto(runtime.as_ref(), runtime_error, server_players),
         player_actions: runtime
             .as_ref()
             .map(|value| value.player_actions.clone().into())
             .unwrap_or_default(),
+        waypoints: waypoint_dtos(&latest.settings),
+        custom_teams: custom_team_dtos(&latest.settings),
     })
+}
+
+#[tauri::command]
+pub(crate) async fn get_v2_server_list(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    target_generation: String,
+    cursor: Option<String>,
+    sort_order: Option<String>,
+    exclude_full_games: Option<bool>,
+) -> Result<V2ServerListDto, String> {
+    auth.require_active()?;
+    require_target_generation(&state.snapshot(), &target_generation)?;
+    let runtime_before = runtime.home_snapshot()?;
+    let place_id = runtime_before
+        .place_id
+        .ok_or_else(|| "current Roblox Place ID is unavailable".to_string())?;
+    let cursor = normalize_server_cursor(cursor)?;
+    let sort_order = parse_server_sort(sort_order.as_deref())?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let list = public_servers(
+        &client,
+        target_generation.clone(),
+        place_id,
+        runtime_before.job_id,
+        cursor,
+        sort_order,
+        exclude_full_games.unwrap_or(false),
+    )
+    .await?;
+
+    require_target_generation(&state.snapshot(), &target_generation)?;
+    Ok(list)
+}
+
+#[tauri::command]
+pub(crate) fn launch_v2_server(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    target_generation: String,
+    server_id: Option<String>,
+) -> Result<V2ServerLaunchDto, String> {
+    auth.require_active()?;
+    require_target_generation(&state.snapshot(), &target_generation)?;
+    let snapshot = runtime.home_snapshot()?;
+    let place_id = snapshot
+        .place_id
+        .ok_or_else(|| "current Roblox Place ID is unavailable".to_string())?;
+    let current = snapshot.job_id.as_deref();
+    let server_id = match server_id {
+        Some(server_id) => normalize_server_id(&server_id)?,
+        None => current
+            .map(normalize_server_id)
+            .transpose()?
+            .ok_or_else(|| "current Roblox Job ID is unavailable".to_string())?,
+    };
+    let uri = server_launch_uri(place_id, &server_id)?;
+
+    require_target_generation(&state.snapshot(), &target_generation)?;
+    crate::platform::shell::open_uri(&uri)?;
+    Ok(V2ServerLaunchDto {
+        target_generation,
+        place_id: place_id.to_string(),
+        rejoin: current.is_some_and(|current| current.eq_ignore_ascii_case(&server_id)),
+        server_id,
+        launch_requested: true,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn get_v2_waypoints(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<V2WaypointDto>, String> {
+    auth.require_active()?;
+
+    Ok(waypoint_dtos(&state.snapshot().settings))
+}
+
+#[tauri::command]
+pub(crate) fn save_v2_waypoint(
+    app: tauri::AppHandle,
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    target_generation: String,
+    name: String,
+) -> Result<V2WaypointDto, String> {
+    auth.require_active()?;
+    require_waypoint_target(&state.snapshot(), &target_generation)?;
+    let position = runtime.waypoint_position(target_generation.clone())?;
+    let waypoint = save_waypoint_settings(
+        state.inner(),
+        &target_generation,
+        name,
+        position,
+        AppSettings::save,
+    )?;
+    app.emit("app://state", &state.snapshot())
+        .map_err(|error| error.to_string())?;
+
+    Ok(waypoint)
+}
+
+#[tauri::command]
+pub(crate) fn delete_v2_waypoint(
+    app: tauri::AppHandle,
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    waypoint_id: String,
+) -> Result<Vec<V2WaypointDto>, String> {
+    auth.require_active()?;
+    let waypoint_id = normalize_waypoint_uuid(&waypoint_id, "waypoint ID")?;
+    let waypoints = delete_waypoint_settings(state.inner(), &waypoint_id, AppSettings::save)?;
+    app.emit("app://state", &state.snapshot())
+        .map_err(|error| error.to_string())?;
+
+    Ok(waypoints)
+}
+
+#[tauri::command(async)]
+pub(crate) fn set_v2_waypoint_teleport(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    target_generation: String,
+    waypoint_id: String,
+    ticket: Option<String>,
+) -> Result<WaypointTeleportDto, String> {
+    auth.require_active()?;
+    require_waypoint_target(&state.snapshot(), &target_generation)?;
+    let waypoint_id = normalize_waypoint_uuid(&waypoint_id, "waypoint ID")?;
+    let ticket = ticket
+        .map(|ticket| normalize_waypoint_uuid(&ticket, "waypoint ticket"))
+        .transpose()?;
+    let waypoint = state
+        .read(|current| {
+            current
+                .settings
+                .universal
+                .utilities
+                .waypoints
+                .iter()
+                .find(|waypoint| waypoint.id == waypoint_id)
+                .cloned()
+        })
+        .ok_or_else(|| "waypoint no longer exists".to_string())?;
+
+    runtime.waypoint_teleport(
+        waypoint.id,
+        waypoint.place_id,
+        waypoint.position,
+        ticket,
+        target_generation,
+    )
+}
+
+fn waypoint_dtos(settings: &AppSettings) -> Vec<V2WaypointDto> {
+    settings
+        .universal
+        .utilities
+        .waypoints
+        .iter()
+        .map(Into::into)
+        .collect()
+}
+
+fn save_waypoint_settings(
+    state: &SharedState,
+    target_generation: &str,
+    name: String,
+    position: WaypointPositionDto,
+    save: impl FnOnce(&AppSettings) -> Result<(), String>,
+) -> Result<V2WaypointDto, String> {
+    let name = normalize_waypoint_name(&name)?;
+    let waypoint = crate::settings::UniversalWaypointSettings {
+        id: uuid::Uuid::new_v4().hyphenated().to_string(),
+        name,
+        place_id: position.place_id,
+        position: position.position,
+        created_at_ms: crate::shared::time::unix_ms().max(1),
+    };
+    state
+        .commit_settings_with(
+            None,
+            |current| {
+                require_waypoint_target(current, target_generation)?;
+                let mut next = current.settings.clone();
+                if next.universal.utilities.waypoints.len() >= 32 {
+                    return Err("Universal waypoints are limited to 32 entries".to_string());
+                }
+                next.universal.utilities.waypoints.push(waypoint.clone());
+
+                Ok((next, V2WaypointDto::from(&waypoint)))
+            },
+            save,
+        )
+        .map(|(_, waypoint)| waypoint)
+        .map_err(|error| error.to_string())
+}
+
+fn delete_waypoint_settings(
+    state: &SharedState,
+    waypoint_id: &str,
+    save: impl FnOnce(&AppSettings) -> Result<(), String>,
+) -> Result<Vec<V2WaypointDto>, String> {
+    state
+        .commit_settings_with(
+            None,
+            |current| {
+                let mut next = current.settings.clone();
+                let before = next.universal.utilities.waypoints.len();
+                next.universal
+                    .utilities
+                    .waypoints
+                    .retain(|waypoint| waypoint.id != waypoint_id);
+                if next.universal.utilities.waypoints.len() == before {
+                    return Err("waypoint no longer exists".to_string());
+                }
+                let waypoints = waypoint_dtos(&next);
+
+                Ok((next, waypoints))
+            },
+            save,
+        )
+        .map(|(_, waypoints)| waypoints)
+        .map_err(|error| error.to_string())
+}
+
+fn require_waypoint_target(
+    state: &crate::state::AppStateDto,
+    target_generation: &str,
+) -> Result<(), String> {
+    if target_generation.is_empty()
+        || target_generation.len() > 64
+        || state.target_generation.as_deref() != Some(target_generation)
+    {
+        return Err("target session changed; refresh the waypoint state".to_string());
+    }
+    if !state
+        .selected_game
+        .is_some_and(GameProfile::uses_universal_runtime)
+    {
+        return Err("select Universal before using waypoints".to_string());
+    }
+
+    Ok(())
+}
+
+fn normalize_waypoint_name(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 48 || value.chars().any(char::is_control) {
+        return Err("waypoint name must contain 1 to 48 visible characters".to_string());
+    }
+
+    Ok(value.to_string())
+}
+
+fn normalize_waypoint_uuid(value: &str, label: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(value.trim())
+        .map(|value| value.hyphenated().to_string())
+        .map_err(|_| format!("{label} is invalid"))
+}
+
+fn character_dto(runtime: Option<&HomeSnapshot>) -> V2CharacterDto {
+    let Some(player) = runtime.and_then(|runtime| runtime.local_player.as_ref()) else {
+        return V2CharacterDto {
+            rig: None,
+            humanoid: false,
+            root_part: false,
+            health: None,
+            max_health: None,
+            state: "detached",
+        };
+    };
+    let rig = if player.parts.contains_key("UpperTorso") {
+        Some("R15")
+    } else if player.parts.contains_key("Torso") {
+        Some("R6")
+    } else {
+        None
+    };
+    V2CharacterDto {
+        rig,
+        humanoid: player.health.is_finite() || player.max_health.is_finite(),
+        root_part: player.position.is_some() || player.parts.contains_key("HumanoidRootPart"),
+        health: player.health.is_finite().then_some(player.health),
+        max_health: player.max_health.is_finite().then_some(player.max_health),
+        state: life_state_label(player.life_state),
+    }
+}
+
+fn require_target_generation(
+    state: &crate::state::AppStateDto,
+    target_generation: &str,
+) -> Result<(), String> {
+    if target_generation.is_empty()
+        || target_generation.len() > 64
+        || state.target_generation.as_deref() != Some(target_generation)
+    {
+        return Err("target session changed; refresh the server list".to_string());
+    }
+    if !state
+        .selected_game
+        .is_some_and(GameProfile::uses_universal_runtime)
+    {
+        return Err("select Universal before using server actions".to_string());
+    }
+
+    Ok(())
+}
+
+fn normalize_server_cursor(cursor: Option<String>) -> Result<Option<String>, String> {
+    let Some(cursor) = cursor else {
+        return Ok(None);
+    };
+    let cursor = cursor.trim();
+    if cursor.is_empty() {
+        return Ok(None);
+    }
+    if cursor.len() > 2_048
+        || !cursor
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || "+/=_-".contains(value))
+    {
+        return Err("server list cursor is invalid".to_string());
+    }
+
+    Ok(Some(cursor.to_string()))
+}
+
+fn parse_server_sort(value: Option<&str>) -> Result<&'static str, String> {
+    match value.unwrap_or("asc").trim().to_ascii_lowercase().as_str() {
+        "asc" => Ok("Asc"),
+        "desc" => Ok("Desc"),
+        _ => Err("server sort order must be asc or desc".to_string()),
+    }
+}
+
+fn normalize_server_id(value: &str) -> Result<String, String> {
+    uuid::Uuid::parse_str(value.trim())
+        .map(|value| value.hyphenated().to_string())
+        .map_err(|_| "Roblox server ID is invalid".to_string())
+}
+
+fn server_launch_uri(place_id: u64, server_id: &str) -> Result<String, String> {
+    if place_id == 0 {
+        return Err("Roblox Place ID is invalid".to_string());
+    }
+    let server_id = normalize_server_id(server_id)?;
+
+    Ok(format!(
+        "roblox://experiences/start?placeId={place_id}&gameInstanceId={server_id}"
+    ))
 }
 
 fn player_roster_dto(
@@ -253,12 +669,16 @@ pub(crate) fn set_v2_player_action(
 fn game_label(profile: GameProfile) -> &'static str {
     match profile {
         GameProfile::Universal => "Universal",
+        GameProfile::Hypershot => "Hypershot",
         GameProfile::ViolenceDistrict => "Violence District",
     }
 }
 
 fn parse_player_action(value: &str) -> Result<HomePlayerAction, String> {
     match value {
+        "fling" => Ok(HomePlayerAction::Fling),
+        "ignore" => Ok(HomePlayerAction::Ignore),
+        "priority" => Ok(HomePlayerAction::Priority),
         "teleport" => Ok(HomePlayerAction::Teleport),
         "spectate" => Ok(HomePlayerAction::Spectate),
         "track" => Ok(HomePlayerAction::Track),
@@ -277,6 +697,8 @@ fn get_home_player_mods(
         walkspeed: mods.walkspeed.value,
         jump_power_enabled: mods.jump_power.binding.enabled,
         jump_power: mods.jump_power.value,
+        infinite_jump_enabled: mods.infinite_jump.enabled,
+        anti_fling_enabled: mods.anti_fling.enabled,
         camera_fov_enabled: mods.camera_fov.binding.enabled,
         camera_fov_degrees: mods.camera_fov.value,
         noclip_enabled: mods.noclip.enabled,
@@ -293,6 +715,8 @@ fn to_universal_mods_patch(patch: PlayerModsPatch) -> UniversalPlayerModsPatch {
         walkspeed,
         jump_power_enabled,
         jump_power,
+        infinite_jump_enabled,
+        anti_fling_enabled,
         camera_fov_enabled,
         camera_fov_degrees,
         noclip_enabled,
@@ -304,6 +728,8 @@ fn to_universal_mods_patch(patch: PlayerModsPatch) -> UniversalPlayerModsPatch {
     UniversalPlayerModsPatch {
         walkspeed: modifier_patch(walkspeed_enabled, walkspeed),
         jump_power: modifier_patch(jump_power_enabled, jump_power),
+        infinite_jump: binding_patch(infinite_jump_enabled),
+        anti_fling: binding_patch(anti_fling_enabled),
         camera_fov: modifier_patch(camera_fov_enabled, camera_fov_degrees),
         noclip: binding_patch(noclip_enabled),
         fly: modifier_patch(fly_enabled, fly_speed),
@@ -333,6 +759,20 @@ impl From<HomePlayerActions> for V2PlayerActionsDto {
         Self {
             spectate: value.spectate,
             track: value.track,
+            priority: value.priority.into_iter().collect(),
+            ignored: value.ignored.into_iter().collect(),
+        }
+    }
+}
+
+impl From<&crate::settings::UniversalWaypointSettings> for V2WaypointDto {
+    fn from(value: &crate::settings::UniversalWaypointSettings) -> Self {
+        Self {
+            id: value.id.clone(),
+            name: value.name.clone(),
+            place_id: value.place_id.to_string(),
+            position: value.position,
+            created_at_ms: value.created_at_ms,
         }
     }
 }

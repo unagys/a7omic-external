@@ -385,7 +385,7 @@ fn hash_command(command: &DrawCommand, hasher: &mut impl Hasher) {
             0_u8.hash(hasher);
             hash_vec2(*position, hasher);
             size.to_bits().hash(hasher);
-            matches!(font, TextFont::InterMedium).hash(hasher);
+            font.hash(hasher);
             centered.hash(hasher);
             outline.hash(hasher);
             segments.len().hash(hasher);
@@ -461,12 +461,14 @@ fn hash_command(command: &DrawCommand, hasher: &mut impl Hasher) {
             min,
             max,
             alpha,
+            radius,
             image,
         } => {
             6_u8.hash(hasher);
             hash_vec2(*min, hasher);
             hash_vec2(*max, hasher);
             alpha.hash(hasher);
+            radius.to_bits().hash(hasher);
             image.key.hash(hasher);
         }
         DrawCommand::Circle {

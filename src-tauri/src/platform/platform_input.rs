@@ -1,5 +1,4 @@
 use std::mem::size_of;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -23,6 +22,8 @@ mod keyboard;
 mod mouse;
 #[path = "platform_input/__mouse_release.rs"]
 mod mouse_release;
+#[path = "platform_input/__primary.rs"]
+mod primary;
 #[path = "platform_input/pulse.rs"]
 mod pulse;
 #[path = "platform_input/release.rs"]
@@ -38,6 +39,10 @@ pub(crate) use cursor::client_position as cursor_position;
 pub(crate) use keyboard::{__synthetic_keyboard_marker, physical_key};
 pub(crate) use mouse::bound_input;
 use mouse_release::{MouseClaim, MouseRelease};
+use primary::{
+    PrimaryBlocker, PrimaryClaim, PrimaryRelease, PrimaryState, clear_primary_error, primary_error,
+    record_primary_error,
+};
 use release::{
     KeyboardClaim, KeyboardRelease, record_error, release_input, release_keyboard_input,
 };
@@ -50,7 +55,7 @@ pub(crate) const __synthetic_mouse_marker: usize = 0x4641_544F_4D49_4302;
 enum ReleaseCommand {
     Mouse {
         deadline: Instant,
-        generation: u64,
+        claim: PrimaryClaim,
     },
     Keyboard {
         claim: KeyboardClaim,
@@ -73,9 +78,9 @@ pub(crate) struct WindowsInput {
     auth: AuthService,
     release_sender: Sender<ReleaseCommand>,
     release_worker: Option<JoinHandle<()>>,
-    release_generation: Arc<AtomicU64>,
     release_error: Arc<Mutex<Option<String>>>,
-    mouse_pressed: Arc<AtomicBool>,
+    primary_error: Arc<Mutex<Option<(PrimaryClaim, String)>>>,
+    primary_release: PrimaryRelease,
     keyboard_release: KeyboardRelease,
     button_release: MouseRelease,
     held_input: hold::HeldInput,
@@ -95,7 +100,7 @@ impl WindowsInput {
         self.keyboard_release.current().is_some()
             || self.button_release.current().is_some()
             || self.held_input.action_pending()
-            || self.mouse_pressed.load(Ordering::Acquire)
+            || self.primary_release.busy()
             || !self.replay_keys.is_empty()
             || self.replay_buttons != 0
     }
@@ -111,7 +116,7 @@ impl WindowsInput {
         let pending = self.keyboard_release.current().is_some()
             || self.button_release.current().is_some()
             || self.held_input.token().is_some()
-            || self.mouse_pressed.load(Ordering::Acquire)
+            || self.primary_release.local_current().is_some()
             || !self.replay_keys.is_empty()
             || self.replay_buttons != 0;
         if let Some(error) = self.take_error() {
@@ -151,79 +156,215 @@ impl WindowsInput {
             .ok_or_else(|| "SendInput transferred 0/1 mouse events".to_string())
     }
 
-    fn dispatch_mouse_button(&self, pressed: bool) -> Result<(), String> {
-        let permit = self.permit()?;
-        let sent = send_count_authorized(&[mouse_button_input(!pressed)], &permit)?;
+    fn dispatch_mouse_button(
+        &mut self,
+        owner: PrimaryInputOwner,
+        pressed: bool,
+    ) -> Result<MouseButtonReceipt, String> {
+        if !pressed {
+            let release = self.release_primary(owner)?;
+            return Ok(MouseButtonReceipt {
+                owner,
+                pressed,
+                applied: release == PrimaryReleaseOutcome::Released,
+                acquisition: None,
+                release: Some(release),
+            });
+        }
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        let acquisition = self.claim_primary(owner);
+        let PrimaryAcquireOutcome::Acquired(token) = acquisition else {
+            return Ok(MouseButtonReceipt {
+                owner,
+                pressed,
+                applied: false,
+                acquisition: Some(acquisition),
+                release: None,
+            });
+        };
+        let claim = PrimaryClaim {
+            owner: token.owner,
+            generation: token.generation,
+        };
+        let permit = match self.permit() {
+            Ok(permit) => permit,
+            Err(error) => {
+                self.primary_release.abandon(claim);
+                return Err(error);
+            }
+        };
+        let sent = match send_count_authorized(&[mouse_button_input(false)], &permit) {
+            Ok(sent) => sent,
+            Err(error) => {
+                self.primary_release.abandon(claim);
+                return Err(error);
+            }
+        };
         if sent != 1 {
+            self.primary_release.abandon(claim);
             return Err(format!(
                 "SendInput transferred {sent}/1 mouse button events"
             ));
         }
-        self.mouse_pressed.store(pressed, Ordering::Release);
-        Ok(())
+        Ok(MouseButtonReceipt {
+            owner,
+            pressed,
+            applied: true,
+            acquisition: Some(acquisition),
+            release: None,
+        })
     }
 
     fn dispatch_timed_click(
         &mut self,
+        owner: PrimaryInputOwner,
         release_ms: u16,
         target_hwnd: Option<usize>,
     ) -> Result<TimedClickReceipt, String> {
         self.require_keyboard_release_worker()?;
         self.sequence = self.sequence.wrapping_add(1).max(1);
-        if self.held_input.owns_button(MouseButton::Left)
-            || self.mouse_pressed.swap(true, Ordering::AcqRel)
-        {
+        let acquisition = self.claim_primary(owner);
+        let PrimaryAcquireOutcome::Acquired(token) = acquisition else {
             return Ok(TimedClickReceipt {
                 sequence: self.sequence,
                 down_sent: false,
                 release_ms,
+                acquisition,
             });
-        }
+        };
+        let claim = PrimaryClaim {
+            owner: token.owner,
+            generation: token.generation,
+        };
         let permit = match self.permit() {
             Ok(permit) => permit,
             Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
+                self.primary_release.abandon(claim);
                 return Err(error);
             }
         };
         if target_hwnd.is_some_and(|target| !mouse::check_mouse(MouseButton::Left, target)) {
-            self.mouse_pressed.store(false, Ordering::Release);
+            self.primary_release.abandon(claim);
             return Ok(TimedClickReceipt {
                 sequence: self.sequence,
                 down_sent: false,
                 release_ms,
+                acquisition,
             });
         }
         let sent = match send_count_authorized(&[mouse_button_input(false)], &permit) {
             Ok(sent) => sent,
             Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
+                self.primary_release.abandon(claim);
                 return Err(error);
             }
         };
         if sent != 1 {
-            self.mouse_pressed.store(false, Ordering::Release);
+            self.primary_release.abandon(claim);
             return Err("SendInput transferred 0/1 timed mouse down events".to_string());
         }
-        let generation = self.release_generation.load(Ordering::Acquire);
         if self
             .release_sender
             .send(ReleaseCommand::Mouse {
                 deadline: Instant::now() + Duration::from_millis(u64::from(release_ms)),
-                generation,
+                claim,
             })
             .is_err()
         {
-            if release_input(mouse_button_input(true), &self.release_error) {
-                self.mouse_pressed.store(false, Ordering::Release);
-            }
+            let _ = self.release_primary_claim(claim);
             return Err("input release worker is unavailable".to_string());
         }
         Ok(TimedClickReceipt {
             sequence: self.sequence,
             down_sent: true,
             release_ms,
+            acquisition,
         })
+    }
+
+    fn release_primary_claim(&self, claim: PrimaryClaim) -> Result<PrimaryReleaseOutcome, String> {
+        match self.release_primary_claim_once_with(claim, |input| send_count(&[input]) == 1) {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => {
+                if self.primary_release.local_current() == Some(claim)
+                    && self
+                        .release_sender
+                        .send(ReleaseCommand::Mouse {
+                            claim,
+                            deadline: Instant::now() + __keyboard_release_retry,
+                        })
+                        .is_err()
+                {
+                    return Err(format!("{error}; primary release could not be scheduled"));
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn release_primary_claim_once_with(
+        &self,
+        claim: PrimaryClaim,
+        mut release: impl FnMut(INPUT) -> bool,
+    ) -> Result<PrimaryReleaseOutcome, String> {
+        if let Err(outcome) = self.primary_release.begin_release(claim) {
+            return Ok(outcome);
+        }
+        let released = release(mouse_button_input(true)) || release(mouse_button_input(true));
+        self.primary_release.finish_release(claim, released);
+        if released {
+            clear_primary_error(&self.primary_error, claim);
+            return Ok(PrimaryReleaseOutcome::Released);
+        }
+        let error = "SendInput transferred 0/1 primary release events";
+        record_primary_error(&self.primary_error, claim, error);
+        Err(error.to_string())
+    }
+
+    pub(crate) fn release_primary(
+        &self,
+        owner: PrimaryInputOwner,
+    ) -> Result<PrimaryReleaseOutcome, String> {
+        let claim = match self.primary_release.local_current() {
+            Some(claim) if claim.owner == owner => claim,
+            Some(claim) => return Ok(PrimaryReleaseOutcome::Foreign(claim.into())),
+            None => {
+                return Ok(match self.primary_release.state() {
+                    PrimaryState::Vacant => PrimaryReleaseOutcome::Vacant,
+                    PrimaryState::Claimed(claim) | PrimaryState::Releasing(claim) => {
+                        PrimaryReleaseOutcome::Foreign(claim.into())
+                    }
+                    PrimaryState::Held(_) => PrimaryReleaseOutcome::Unowned,
+                    PrimaryState::Unowned => PrimaryReleaseOutcome::Unowned,
+                });
+            }
+        };
+        self.release_primary_claim(claim)
+    }
+
+    pub(crate) fn primary_owner(&self) -> Option<PrimaryInputOwner> {
+        self.primary_release.owner()
+    }
+
+    pub(crate) fn owns_primary_claim(&self, claim: PrimaryClaimToken) -> bool {
+        self.primary_release.owns_exact(claim)
+    }
+
+    pub(crate) fn primary_release_error(&self, owner: PrimaryInputOwner) -> Option<String> {
+        let claim = self
+            .primary_release
+            .local_current()
+            .filter(|claim| claim.owner == owner)?;
+        primary_error(&self.primary_error, claim)
+    }
+
+    fn claim_primary(&self, owner: PrimaryInputOwner) -> PrimaryAcquireOutcome {
+        claim_primary(
+            &self.primary_release,
+            owner,
+            self.held_input.owns_button(MouseButton::Left),
+            self.replay_buttons & 1 != 0,
+        )
     }
 
     fn require_keyboard_release_worker(&self) -> Result<(), String> {
@@ -280,25 +421,26 @@ impl WindowsInput {
 
 impl InputSink for WindowsInput {
     fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String> {
-        if input_blocked() && !matches!(request, InputRequest::MouseButton { pressed: false }) {
+        if input_blocked() && !matches!(request, InputRequest::MouseButton { pressed: false, .. }) {
             return Err("input is paused while focus or text input is captured".to_string());
         }
         match request {
             InputRequest::MoveMouse { x, y } => self
                 .dispatch_mouse_move(x, y)
                 .map(|_| InputDispatchReceipt::MouseMoved),
-            InputRequest::MouseButton { pressed } => self
-                .dispatch_mouse_button(pressed)
-                .map(|_| InputDispatchReceipt::MouseButton(pressed)),
-            InputRequest::TimedClick { release_ms } => self
-                .dispatch_timed_click(release_ms, None)
+            InputRequest::MouseButton { owner, pressed } => self
+                .dispatch_mouse_button(owner, pressed)
+                .map(InputDispatchReceipt::MouseButton),
+            InputRequest::TimedClick { owner, release_ms } => self
+                .dispatch_timed_click(owner, release_ms, None)
                 .map(InputDispatchReceipt::TimedClick),
             InputRequest::TimedMouse {
+                owner,
                 button,
                 release_ms,
                 target_hwnd,
             } => self
-                .dispatch_timed_mouse(button, release_ms, target_hwnd)
+                .dispatch_timed_mouse(owner, button, release_ms, target_hwnd)
                 .map(InputDispatchReceipt::TimedMouse),
             InputRequest::TimedKey {
                 key,
@@ -310,8 +452,8 @@ impl InputSink for WindowsInput {
             InputRequest::KeyPulse { key, target_hwnd } => self
                 .dispatch_key_pulse(key, target_hwnd)
                 .map(InputDispatchReceipt::KeyPulse),
-            InputRequest::MousePulse { target_hwnd } => self
-                .dispatch_mouse_pulse(target_hwnd)
+            InputRequest::MousePulse { owner, target_hwnd } => self
+                .dispatch_mouse_pulse(owner, target_hwnd)
                 .map(InputDispatchReceipt::MousePulse),
         }
     }
@@ -323,24 +465,8 @@ impl InputSink for WindowsInput {
                 let _ = self.schedule_button_release(claim, __keyboard_release_retry);
             }
         }
-        let generation = self
-            .release_generation
-            .fetch_add(1, Ordering::AcqRel)
-            .wrapping_add(1);
-        if self.mouse_pressed.swap(false, Ordering::AcqRel) {
-            if !release_input(mouse_button_input(true), &self.release_error) {
-                self.mouse_pressed.store(true, Ordering::Release);
-                if self
-                    .release_sender
-                    .send(ReleaseCommand::Mouse {
-                        generation,
-                        deadline: Instant::now() + __keyboard_release_retry,
-                    })
-                    .is_err()
-                {
-                    record_error(&self.release_error, "mouse release could not be scheduled");
-                }
-            }
+        if let Some(claim) = self.primary_release.local_current() {
+            let _ = self.release_primary_claim(claim);
         }
     }
 
@@ -359,19 +485,58 @@ impl InputSink for WindowsInput {
 impl Drop for WindowsInput {
     fn drop(&mut self) {
         self.release_replay();
+        while !self.replay_keys.is_empty() || self.replay_buttons != 0 {
+            thread::sleep(__keyboard_release_retry);
+            self.release_replay();
+        }
         self.release_mouse();
         self.release_keyboard();
         let _ = self.release_sender.send(ReleaseCommand::Stop);
         if let Some(worker) = self.release_worker.take() {
             let _ = worker.join();
         }
-        while self.button_release.current().is_some() {
-            if !self.release_button_now() {
-                thread::sleep(__keyboard_release_retry);
+        let release_error = Arc::clone(&self.release_error);
+        self.drain_owned_after_worker_with(
+            |input| release_input(input, &release_error),
+            |input| send_count(&[input]) == 1,
+        );
+    }
+}
+
+impl WindowsInput {
+    fn drain_owned_after_worker_with(
+        &mut self,
+        mut release_held: impl FnMut(INPUT) -> bool,
+        mut release_primary: impl FnMut(INPUT) -> bool,
+    ) {
+        loop {
+            let mut pending = false;
+            if let Some(token) = self.held_input.token() {
+                self.held_input.resume_after_worker(token);
+                pending |= self
+                    .held_input
+                    .release_with(token, true, &self.primary_release, &mut release_held)
+                    .is_some();
             }
-        }
-        while self.keyboard_release.current().is_some() {
-            if !self.release_keyboard_now() {
+            if let Some(claim) = self.primary_release.local_current() {
+                self.primary_release.finish_release(claim, false);
+                let _ = self.release_primary_claim_once_with(claim, &mut release_primary);
+                pending |= self.primary_release.local_current().is_some();
+            }
+            if self.button_release.current().is_some() {
+                pending |= !self.release_button_now();
+            }
+            if self.keyboard_release.current().is_some() {
+                pending |= !self.release_keyboard_now();
+            }
+            if !pending {
+                break;
+            }
+            if self.held_input.token().is_some()
+                || self.primary_release.local_current().is_some()
+                || self.button_release.current().is_some()
+                || self.keyboard_release.current().is_some()
+            {
                 thread::sleep(__keyboard_release_retry);
             }
         }
@@ -392,6 +557,35 @@ fn mouse_button_input(released: bool) -> INPUT {
                 ..Default::default()
             },
         },
+    }
+}
+
+fn primary_down_gate(held_left: bool, replay_left: bool) -> Result<(), PrimaryAcquireOutcome> {
+    if held_left || replay_left {
+        Err(PrimaryAcquireOutcome::Held)
+    } else {
+        Ok(())
+    }
+}
+
+fn claim_primary(
+    release: &PrimaryRelease,
+    owner: PrimaryInputOwner,
+    held_left: bool,
+    replay_left: bool,
+) -> PrimaryAcquireOutcome {
+    if primary_down_gate(held_left, replay_left).is_err() {
+        return PrimaryAcquireOutcome::Held;
+    }
+    release.claim(owner)
+}
+
+#[cfg(test)]
+fn replay_left_down_gate(primary_busy: bool) -> Result<(), &'static str> {
+    if primary_busy {
+        Err("primary mouse input is already held")
+    } else {
+        Ok(())
     }
 }
 

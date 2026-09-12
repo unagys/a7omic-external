@@ -3,7 +3,9 @@ use std::sync::{LazyLock, Mutex};
 
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+};
 
 use super::__account::{self, AccountReader, AccountTarget};
 use super::discovery::{find_module, find_processes, find_window};
@@ -107,6 +109,12 @@ pub(super) fn select_authorized_target() -> Result<AuthorizedTarget, ProcessErro
     .map(CachedTarget::into_target)
 }
 
+pub(crate) fn clear_target_cache() {
+    *__target_cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = None;
+}
+
 fn select_target() -> Result<AuthorizedTarget, ProcessError> {
     let account = __account::configured()?;
     let manifest = load_target_manifest().map_err(ProcessError::Identity)?;
@@ -166,7 +174,15 @@ fn select_target() -> Result<AuthorizedTarget, ProcessError> {
     }
 
     let empty = rejected.map_or(ProcessError::NotFound, ProcessError::Identity);
-    let (pid, hwnd, identity, manifest, mode, account) = select_single(verified, empty)?;
+    let selected = if verified.len() > 1
+        && let Some(index) = unique_latest_index(&verified, |entry| {
+            entry.5.is_some().then_some(entry.2.start_time_100ns)
+        }) {
+        Ok(verified.swap_remove(index))
+    } else {
+        select_single(verified, empty)
+    };
+    let (pid, hwnd, identity, manifest, mode, account) = selected?;
     Ok(AuthorizedTarget {
         account,
         pid,
@@ -217,16 +233,13 @@ fn cached_target_current(target: &CachedTarget) -> bool {
     current
 }
 
-fn cached_foreground_target(foreground_pid: u32, foreground: HWND) -> Option<Option<HWND>> {
-    let cache = __target_cache
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    cache.as_ref().map(|target| {
-        (target.pid == foreground_pid
-            && target.hwnd == foreground.0 as usize
-            && (target.account.is_none() || cached_target_current(target)))
+fn cached_foreground_target(foreground_pid: u32, foreground: HWND) -> Option<HWND> {
+    // input polling cannot wait on target hashing or account inspection.
+    let cache = __target_cache.try_lock().ok()?;
+    cache
+        .as_ref()
+        .is_some_and(|target| target.pid == foreground_pid && target.hwnd == foreground.0 as usize)
         .then_some(foreground)
-    })
 }
 
 fn authorize_identity(
@@ -268,19 +281,14 @@ pub(crate) fn target_version() -> Option<String> {
 
 pub(crate) fn target_foreground_window() -> Option<HWND> {
     let foreground = unsafe { GetForegroundWindow() };
-    if foreground.0.is_null() {
+    if foreground.0.is_null()
+        || unsafe { !IsWindowVisible(foreground).as_bool() || IsIconic(foreground).as_bool() }
+    {
         return None;
     }
     let mut foreground_pid = 0;
     unsafe { GetWindowThreadProcessId(foreground, Some(&mut foreground_pid)) };
-    if let Some(cached) = cached_foreground_target(foreground_pid, foreground) {
-        return cached;
-    }
-    if !find_processes(__target_exe).ok()?.contains(&foreground_pid) {
-        return None;
-    }
-    let target = select_authorized_target().ok()?;
-    (target.pid == foreground_pid && target.hwnd == foreground).then_some(foreground)
+    cached_foreground_target(foreground_pid, foreground)
 }
 
 fn select_single<T>(mut values: Vec<T>, empty: ProcessError) -> Result<T, ProcessError> {
@@ -289,6 +297,24 @@ fn select_single<T>(mut values: Vec<T>, empty: ProcessError) -> Result<T, Proces
         1 => Ok(values.pop().unwrap()),
         _ => Err(ProcessError::Ambiguous),
     }
+}
+
+fn unique_latest_index<T>(values: &[T], key: impl Fn(&T) -> Option<u64>) -> Option<usize> {
+    let mut latest = None;
+    for (index, value) in values.iter().enumerate() {
+        let current = key(value)?;
+        match latest {
+            None => latest = Some((index, current, true)),
+            Some((_, latest_value, _)) if current > latest_value => {
+                latest = Some((index, current, true));
+            }
+            Some((latest_index, latest_value, _)) if current == latest_value => {
+                latest = Some((latest_index, latest_value, false));
+            }
+            _ => {}
+        }
+    }
+    latest.and_then(|(index, _, unique)| unique.then_some(index))
 }
 
 #[cfg(test)]
@@ -392,5 +418,18 @@ mod tests {
             select_single(vec![42, 84], ProcessError::NotFound),
             Err(ProcessError::Ambiguous)
         ));
+    }
+
+    #[test]
+    fn account_scoped_selection_uses_the_unique_latest_process() {
+        assert_eq!(
+            unique_latest_index(&[10, 30, 20], |value| Some(*value)),
+            Some(1)
+        );
+        assert_eq!(unique_latest_index(&[30, 30], |value| Some(*value)), None);
+        assert_eq!(
+            unique_latest_index(&[10, 30], |value| (*value < 20).then_some(*value)),
+            None
+        );
     }
 }

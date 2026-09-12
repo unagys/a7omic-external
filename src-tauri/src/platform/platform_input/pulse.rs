@@ -1,12 +1,11 @@
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::keyboard::{keyboard_input, physical_key_is_down};
 use super::{
-    InputSink, KeyPulseReceipt, MouseButton, MousePulseReceipt, PhysicalKey, TimedKeyReceipt,
-    WindowsInput, send_count_authorized,
+    KeyPulseReceipt, MouseButton, MousePulseReceipt, PhysicalKey, PrimaryAcquireOutcome,
+    PrimaryClaim, PrimaryInputOwner, TimedKeyReceipt, WindowsInput, send_count_authorized,
 };
 
 pub(super) fn key_pulse_gate(
@@ -33,6 +32,7 @@ fn check_key_pulse(key: PhysicalKey, target_hwnd: usize) -> Result<(), String> {
 impl WindowsInput {
     pub(super) fn dispatch_mouse_pulse(
         &mut self,
+        owner: PrimaryInputOwner,
         target_hwnd: usize,
     ) -> Result<MousePulseReceipt, String> {
         self.sequence = self.sequence.wrapping_add(1).max(1);
@@ -40,27 +40,35 @@ impl WindowsInput {
             sequence: self.sequence,
             complete: false,
             target_hwnd,
+            acquisition: PrimaryAcquireOutcome::Unowned,
         };
-        if self.held_input.owns_button(MouseButton::Left) {
+        let acquisition = self.claim_primary(owner);
+        let pending = MousePulseReceipt {
+            acquisition,
+            ..pending
+        };
+        let PrimaryAcquireOutcome::Acquired(token) = acquisition else {
             return Ok(pending);
-        }
+        };
+        let claim = PrimaryClaim {
+            owner: token.owner,
+            generation: token.generation,
+        };
         if !super::mouse::check_mouse(MouseButton::Left, target_hwnd) {
+            self.primary_release.abandon(claim);
             return Err(
                 "mouse input target is not foreground or button is already pressed".to_string(),
             );
         }
-        if self.mouse_pressed.swap(true, Ordering::AcqRel) {
-            return Ok(pending);
-        }
         let permit = match self.permit() {
             Ok(permit) => permit,
             Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
+                self.primary_release.abandon(claim);
                 return Err(error);
             }
         };
         if !super::mouse::check_mouse(MouseButton::Left, target_hwnd) {
-            self.mouse_pressed.store(false, Ordering::Release);
+            self.primary_release.abandon(claim);
             return Err("mouse input target changed before dispatch".to_string());
         }
         let inputs = [
@@ -70,29 +78,32 @@ impl WindowsInput {
         let sent = match send_count_authorized(&inputs, &permit) {
             Ok(sent) => sent,
             Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
+                self.primary_release.abandon(claim);
                 return Err(error);
             }
         };
         if sent == 2 {
-            self.mouse_pressed.store(false, Ordering::Release);
+            if self.primary_release.begin_release(claim).is_err() {
+                return Err("mouse pulse claim changed after dispatch".to_string());
+            }
+            self.primary_release.finish_release(claim, true);
             return Ok(MousePulseReceipt {
                 complete: true,
                 ..pending
             });
         }
         if sent == 1 {
-            InputSink::release_mouse(self);
+            let released = self.release_primary_claim(claim);
             return Err(format!(
                 "SendInput transferred 1/2 mouse pulse events; emergency mouse-up {}",
-                if self.mouse_pressed.load(Ordering::Acquire) {
-                    "failed"
-                } else {
+                if matches!(released, Ok(super::PrimaryReleaseOutcome::Released)) {
                     "completed"
+                } else {
+                    "failed"
                 }
             ));
         }
-        self.mouse_pressed.store(false, Ordering::Release);
+        self.primary_release.abandon(claim);
         Err(format!("SendInput transferred {sent}/2 mouse pulse events"))
     }
 

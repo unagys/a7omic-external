@@ -10,10 +10,11 @@ pub(super) fn paint(painter: &egui::Painter, command: &DrawCommand, avatars: &Im
             centered,
             outline,
         } => {
-            let family = FontFamily::Name(match font {
-                TextFont::Inter => __inter.into(),
-                TextFont::InterMedium => __inter_medium.into(),
-            });
+            let family = match font {
+                TextFont::Inter => FontFamily::Name(__inter.into()),
+                TextFont::InterMedium => FontFamily::Name(__inter_medium.into()),
+                TextFont::Monospace => FontFamily::Monospace,
+            };
             let font_id = FontId::new(*size, family);
             let galleys = segments
                 .iter()
@@ -133,14 +134,19 @@ pub(super) fn paint(painter: &egui::Painter, command: &DrawCommand, avatars: &Im
             max,
             image,
             alpha,
+            radius,
         } => {
             if let Some(texture) = avatars.get(&image.key).map(TextureHandle::id) {
-                painter.image(
-                    texture,
-                    Rect::from_two_pos(pos(*min), pos(*max)),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    color32([255, 255, 255, *alpha]),
-                );
+                if *radius > 0.0 {
+                    paint_rounded_image(painter, *min, *max, *radius, texture, *alpha);
+                } else {
+                    painter.image(
+                        texture,
+                        Rect::from_two_pos(pos(*min), pos(*max)),
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        color32([255, 255, 255, *alpha]),
+                    );
+                }
             }
         }
         DrawCommand::Circle {
@@ -205,6 +211,64 @@ fn paint_avatar(
     }
     for index in 0..__segments {
         mesh.indices.extend([0, index + 1, index + 2]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+fn paint_rounded_image(
+    painter: &egui::Painter,
+    minimum: crate::shared::shared_math::Vec2,
+    maximum: crate::shared::shared_math::Vec2,
+    radius: f32,
+    texture: egui::TextureId,
+    alpha: u8,
+) {
+    const __corner_segments: usize = 8;
+    let width = maximum.x - minimum.x;
+    let height = maximum.y - minimum.y;
+    if width.abs() <= f32::EPSILON || height.abs() <= f32::EPSILON {
+        return;
+    }
+    let radius = radius.clamp(0.0, width.abs().min(height.abs()) * 0.5);
+    let center = crate::shared::shared_math::Vec2 {
+        x: (minimum.x + maximum.x) * 0.5,
+        y: (minimum.y + maximum.y) * 0.5,
+    };
+    let corners = [
+        (maximum.x - radius, minimum.y + radius, -90.0_f32),
+        (maximum.x - radius, maximum.y - radius, 0.0),
+        (minimum.x + radius, maximum.y - radius, 90.0),
+        (minimum.x + radius, minimum.y + radius, 180.0),
+    ];
+    let tint = color32([255, 255, 255, alpha]);
+    let mut mesh = egui::Mesh::with_texture(texture);
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: pos(center),
+        uv: Pos2::new(0.5, 0.5),
+        color: tint,
+    });
+    for (center_x, center_y, start_degrees) in corners {
+        for step in 0..=__corner_segments {
+            let angle =
+                (start_degrees + 90.0 * step as f32 / __corner_segments as f32).to_radians();
+            let point = Pos2::new(
+                center_x + angle.cos() * radius,
+                center_y + angle.sin() * radius,
+            );
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: point,
+                uv: Pos2::new(
+                    (point.x - minimum.x) / width,
+                    (point.y - minimum.y) / height,
+                ),
+                color: tint,
+            });
+        }
+    }
+    let perimeter = mesh.vertices.len() as u32 - 1;
+    for index in 0..perimeter {
+        mesh.indices
+            .extend([0, index + 1, (index + 1) % perimeter + 1]);
     }
     painter.add(egui::Shape::mesh(mesh));
 }

@@ -94,7 +94,6 @@ impl AuthPermit {
 impl AuthControl {
     #[cfg(debug_assertions)]
     pub(crate) fn activate_development(&self) {
-
         let mut state = self.inner.write();
         state.epoch = state.epoch.wrapping_add(1);
         state.active_since_s = None;
@@ -112,7 +111,6 @@ impl AuthControl {
             failure_code: None,
             retryable: false,
         };
-
     }
 
     pub fn snapshot(&self) -> AuthStateDto {

@@ -207,7 +207,9 @@ pub(crate) fn queue(app: &tauri::AppHandle) {
             current.target_identity_verified,
             current.target_pid.is_some(),
             current.settings.universal.radar.enabled,
-            current.selected_game == Some(GameProfile::Universal),
+            current
+                .selected_game
+                .is_some_and(GameProfile::uses_universal_runtime),
             current.panic_stopped,
         ),
     });
@@ -274,15 +276,12 @@ fn radar_requested_visible(
     profile_selected: bool,
     panic_stopped: bool,
 ) -> bool {
-
-    auth
-        && focused
+    auth && focused
         && target_verified
         && target_attached
         && enabled
         && profile_selected
         && !panic_stopped
-
 }
 
 fn sync_cursor(app: &tauri::AppHandle, state: &Arc<WindowState>) -> Result<(), String> {
@@ -625,26 +624,25 @@ mod tests {
 
     #[test]
     fn enabled_attached_radar_stays_visible_while_map_geometry_refreshes() {
-
-        assert!(radar_requested_visible(true, true, true, true, true, true, false));
-
+        assert!(radar_requested_visible(
+            true, true, true, true, true, true, false
+        ));
     }
 
     #[test]
     fn radar_capability_grants_window_drag() {
-
-        let capability: serde_json::Value = serde_json::from_str(include_str!(
-            "../../capabilities/radar.json"
-        ))
-        .expect("radar capability must be valid json");
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/radar.json"))
+                .expect("radar capability must be valid json");
         let windows = capability["windows"]
             .as_array()
             .expect("radar capability must target a window");
 
         assert!(
-            windows.iter().any(|window| window.as_str() == Some(__label)),
+            windows
+                .iter()
+                .any(|window| window.as_str() == Some(__label)),
             "radar capability must target the actual radar window label"
         );
-
     }
 }

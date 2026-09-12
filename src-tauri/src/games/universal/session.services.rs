@@ -701,6 +701,7 @@ impl SessionTools {
                 // missed clicks are discarded instead of replayed in a burst.
                 self.last_click = Some(now);
                 InputRequest::TimedMouse {
+                    owner: crate::platform::platform_input::PrimaryInputOwner::SessionTools,
                     button: MouseButton::Left,
                     release_ms: 10,
                     target_hwnd,

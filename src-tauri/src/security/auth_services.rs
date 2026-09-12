@@ -15,7 +15,6 @@ pub(crate) struct AuthService {
 
 impl AuthService {
     pub(crate) fn new(auth: AuthControl) -> Self {
-
         Self {
             flow: AuthFlow::new(auth.clone()),
             #[cfg(debug_assertions)]
@@ -23,19 +22,16 @@ impl AuthService {
             #[cfg(debug_assertions)]
             development: false,
         }
-
     }
 
     #[cfg(debug_assertions)]
     pub(crate) fn development(auth: AuthControl) -> Self {
-
         auth.activate_development();
         Self {
             flow: AuthFlow::new(auth.clone()),
             auth,
             development: true,
         }
-
     }
 
     pub(crate) fn login(&self, app: &AppHandle, license: String) -> Result<AuthStateDto, String> {
@@ -51,7 +47,6 @@ impl AuthService {
     }
 
     pub(crate) fn authorize(&self, capability: CoreCapability) -> Result<CorePermit, String> {
-
         #[cfg(debug_assertions)]
         if self.development {
             let permit = self
@@ -62,6 +57,5 @@ impl AuthService {
         }
 
         self.flow.authorize(capability)
-
     }
 }

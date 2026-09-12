@@ -19,7 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::auth_services::{AuthControl, AuthService};
 use crate::diagnostics::{
-    ExplorerRequestDto, ExplorerStateDto, WorkspacePageDto, WorkspaceScanDto, WorkspaceSnapshot,
+    ExplorerRequestDto, ExplorerStateDto, OutputLevel, WorkspacePageDto, WorkspaceScanDto,
+    WorkspaceSnapshot,
 };
 pub(crate) mod session;
 
@@ -29,6 +30,7 @@ pub use crate::games::universal::engine::UniversalStateDto;
 pub(crate) use crate::games::universal::engine::{MacroAction, MacroStateDto};
 use crate::games::universal::engine::{UniversalActivity, ViewportAnchorMode};
 use crate::process::WindowBounds;
+use crate::services::external_luavm::ExternalLuaVmTarget;
 use crate::services::fastflags::FastFlagStateDto;
 use crate::services::player_mods::{MovementKeys, PlayerModsStateDto};
 use crate::services::players::__roster_poll_interval;
@@ -122,6 +124,7 @@ fn emit_feature_notice(app: &AppHandle, state: &SharedState, notice: FeatureNoti
                 } else {
                     crate::app::notifications::NotificationKind::Info
                 },
+                duration_ms: None,
             },
         );
     }
@@ -162,6 +165,7 @@ fn emit_client_notice(app: &AppHandle, state: &SharedState, connected: bool) {
                 } else {
                     crate::app::notifications::NotificationKind::Warning
                 },
+                duration_ms: None,
             },
         );
     }

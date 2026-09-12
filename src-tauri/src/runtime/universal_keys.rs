@@ -28,6 +28,22 @@ fn update_player_mod_keys(
         state_changed,
         shortcuts_allowed,
     );
+    let infinite_jump = bound_feature_active(
+        &mut settings.infinite_jump,
+        &mut keys.universal_infinite_jump,
+        "Universal Infinite Jump",
+        notices,
+        state_changed,
+        shortcuts_allowed,
+    );
+    let anti_fling = bound_feature_active(
+        &mut settings.anti_fling,
+        &mut keys.universal_anti_fling,
+        "Universal Anti-Fling",
+        notices,
+        state_changed,
+        shortcuts_allowed,
+    );
     let camera_fov = bound_feature_active(
         &mut settings.camera_fov.binding,
         &mut keys.universal_camera_fov,
@@ -70,6 +86,8 @@ fn update_player_mod_keys(
         } else {
             PlayerJump::Disabled
         },
+        infinite_jump_enabled: infinite_jump,
+        anti_fling_enabled: anti_fling,
         clear_stun: false,
         fall_guard_enabled: false,
         camera_fov_enabled: camera_fov,
@@ -456,6 +474,8 @@ mod tests {
         settings.walkspeed.value = 96.0;
         settings.jump_power.binding.enabled = true;
         settings.jump_power.value = 72.0;
+        settings.infinite_jump.enabled = true;
+        settings.anti_fling.enabled = true;
         settings.camera_fov.binding.enabled = true;
         settings.camera_fov.value = 108.0;
         settings.noclip.enabled = true;
@@ -473,6 +493,8 @@ mod tests {
         assert!(resolved.walkspeed_enabled);
         assert_eq!(resolved.walkspeed, 96.0);
         assert_eq!(resolved.jump, PlayerJump::Power(72.0));
+        assert!(resolved.infinite_jump_enabled);
+        assert!(resolved.anti_fling_enabled);
         assert!(resolved.camera_fov_enabled);
         assert_eq!(resolved.camera_fov_degrees, 108.0);
         assert!(resolved.noclip_enabled);

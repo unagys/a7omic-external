@@ -17,6 +17,7 @@ describe("Violence District web ESP contract", () => {
       "Window",
       "Exit Gate",
       "Hook",
+      "Hatch",
 
     ]);
 
@@ -57,6 +58,7 @@ describe("Violence District web ESP contract", () => {
       ...__violence_district_defaults.visuals,
       generator_progress: true,
       generators: true,
+      hatch: true,
       hooks: true,
       pallets: true,
       windows: true,
@@ -69,6 +71,7 @@ describe("Violence District web ESP contract", () => {
     expect(get_world_label("pallet_dropped", __settings)).toEqual({ color: "#E66B61", detail: null, text: "6m" });
     expect(get_world_label("hook", __settings)).toEqual({ color: "#9867E8", detail: null, text: "30m" });
     expect(get_world_label("window", __settings)).toEqual({ color: "#35D4FF", detail: null, text: "" });
+    expect(get_world_label("hatch", __settings)).toEqual({ color: "#A77BFF", detail: null, text: "Hatch · 12 studs" });
     expect(get_world_label("survivor", __settings)).toBeNull();
 
   });

@@ -1,0 +1,16 @@
+{
+  "model": {
+    "id": "hatch",
+    "preview_parts": 14,
+    "source_name": "Hatch",
+    "triangles": 228,
+    "unresolved_mesh_parts": 0,
+    "vertices": 142
+  },
+  "source": "representative static geometry; no hatch was spawned in the verified live session",
+  "surface": "untextured procedural preview",
+  "asset": {
+    "bytes": 7559,
+    "sha256": "f90c275d1e3849a3be5bc8d50ebe5b1f9a40db4e6cc2ce2582728c5386333824"
+  }
+}

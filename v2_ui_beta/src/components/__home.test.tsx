@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
@@ -73,6 +73,7 @@ const __home_state = {
     players: [
 
       { avatar_url: null, display_name: "Nova", name: "nova", player_generation: "2", user_id: 245 },
+      { avatar_url: null, display_name: "Sirius", distance: 18.6, friend: true, health: 75, life_state: "injured", max_health: 100, name: "nightorbit", player_generation: "2", team_name: "Blue", teammate: true, user_id: 246 },
 
     ],
     status: "ready",
@@ -148,6 +149,186 @@ describe("v2 home", () => {
       patch: { fly_enabled: true },
 
     }));
+
+  });
+
+  it("uses the same smooth squircle shape for every home frame", async () => {
+
+    const view = render(<__Home />);
+
+    await screen.findByText("Owner");
+    for (const frame of ["player", "server", "activity"]) {
+
+      expect(view.container.querySelector(`[data-v2-frame='${frame}']`)).toHaveClass("rounded-[28px]", "[corner-shape:squircle]");
+
+    }
+
+  });
+
+  it("expands the existing player roster frame into a detail view", async () => {
+
+    const view = render(<__Home />);
+
+    await screen.findByText("Owner");
+    const dashboard = view.container.querySelector('[data-detail-view="false"]');
+    const activity  = view.container.querySelector('[data-v2-frame="activity"]');
+    const player    = view.container.querySelector('[data-v2-frame="player"]');
+    const server    = view.container.querySelector('[data-v2-frame="server"]');
+    const title     = screen.getByText("Players in Server");
+    const open      = screen.getByRole("button", { name: "Show player details" });
+
+    expect(activity).toBeTruthy();
+    expect(view.container.querySelectorAll('[data-v2-frame="activity"]')).toHaveLength(1);
+    expect(activity?.querySelector("[aria-live='polite']")).toHaveClass("gap-[2px]");
+    expect(open).toHaveClass("ml-auto", "border-0", "bg-transparent");
+    expect(title).toHaveClass("font-normal");
+    expect(open.querySelector('[data-detail-icon="open"]')).toBeTruthy();
+    fireEvent.click(open);
+    expect(dashboard).toHaveAttribute("data-detail-view", "true");
+    expect(activity).toBe(view.container.querySelector('[data-v2-frame="activity"]'));
+    expect(activity).toHaveAttribute("data-expanded", "true");
+    await waitFor(() => expect(title).toBeVisible());
+    expect(player).toHaveAttribute("aria-hidden", "true");
+    expect(player).toHaveAttribute("inert");
+    expect(server).toHaveAttribute("aria-hidden", "true");
+    expect(server).toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("rounded-t-[18px]", "rounded-b-[8px]");
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("bg-white/[0.045]");
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveAttribute("data-roster-revision", "1");
+    expect(screen.getByRole("button", { name: "Focus Sirius" })).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
+    const close = screen.getByRole("button", { name: "Close player details" });
+
+    expect(close).not.toHaveClass("ml-auto");
+    await waitFor(() => expect(close.querySelector('[data-detail-icon="close"]')).toBeTruthy());
+    fireEvent.click(close);
+    expect(dashboard).toHaveAttribute("data-detail-view", "false");
+    expect(activity).toHaveAttribute("data-expanded", "false");
+    expect(player).toHaveAttribute("aria-hidden", "false");
+    expect(server).toHaveAttribute("aria-hidden", "false");
+    expect(view.container.querySelectorAll('[data-v2-frame="activity"]')).toHaveLength(1);
+
+  });
+
+  it("filters the expanded player roster by display name and username", async () => {
+
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    const search = screen.getByRole("searchbox", { name: "Search Player" });
+
+    expect(search).toHaveClass("bg-transparent");
+    expect(search.closest("label")).toHaveClass("ml-auto", "w-[200px]", "rounded-full");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Focus Nova" })).toBeVisible());
+    fireEvent.change(search, { target: { value: "NOVA" } });
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("rounded-[18px]");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Focus Sirius" })).toBeNull());
+    fireEvent.change(search, { target: { value: "night" } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Focus Nova" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Focus Sirius" })).toBeVisible());
+    fireEvent.change(search, { target: { value: "missing" } });
+    await waitFor(() => expect(screen.getByText("No players found")).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "Close player details" }));
+    await waitFor(() => expect(screen.queryByRole("searchbox", { name: "Search Player" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Show player details" }));
+    expect(screen.getByRole("searchbox", { name: "Search Player" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Focus Sirius" })).toBeVisible();
+
+  });
+
+  it("opens a separate selected-player frame from the full roster", async () => {
+
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    const sirius = screen.getByRole("button", { name: "Focus Sirius" });
+
+    fireEvent.click(sirius);
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    expect(sirius).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(within(sirius).getByText("@nightorbit")).toBeVisible());
+    expect(sirius).not.toHaveClass("border", "shadow-[inset_0_1px_0_rgba(255,255,255,0.025)]");
+    expect(sirius.querySelector("[data-player-selected-fill]")).toHaveClass("bg-white");
+    await waitFor(() => expect(selected).toBeVisible());
+    expect(within(selected).getByText("Sirius")).toHaveClass("font-medium");
+    expect(within(selected).getByText("Selected Player")).toHaveClass("font-medium", "text-white");
+    expect(selected).toHaveClass("top-0", "left-[696px]", "h-[622px]", "z-10", "overflow-hidden");
+    expect(within(selected).getByRole("button", { name: "Close selected player" })).toHaveClass("rounded-full", "bg-white/[0.06]", "text-white/82");
+    expect(within(selected).getByRole("img", { name: "Sirius fallback avatar" })).toBeVisible();
+    expect(selected.querySelector("[data-player-scroll]")).toHaveClass("flex-1", "overflow-y-auto", "overscroll-contain");
+    expect(selected.querySelector("[data-player-fields]")).toHaveClass("grid", "gap-[2px]");
+    expect(selected.querySelector('[data-player-field="Username"]')).toHaveTextContent("@nightorbit");
+    expect(selected.querySelector('[data-player-field="User ID"]')).toHaveClass("h-[48px]", "rounded-t-[18px]", "rounded-b-[8px]");
+    expect(selected.querySelector('[data-player-field="Health"]')).toHaveClass("rounded-[8px]");
+    expect(selected.querySelector('[data-player-field="Team"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
+    expect(selected.querySelectorAll("[data-player-icon]")).toHaveLength(4);
+    expect(selected.querySelector('[data-player-field="User ID"]')).toHaveTextContent("246");
+    expect(selected.querySelector('[data-player-field="Health"]')).toHaveTextContent("75 / 100");
+    expect(selected.querySelector('[data-player-field="Distance"]')).toHaveTextContent("19 studs");
+    expect(selected.querySelector('[data-player-field="Team"]')).toHaveTextContent("Blue");
+    expect(selected.querySelector("[data-player-scroll]")).toHaveClass("pt-3", "pb-7", "[mask-image:linear-gradient(to_bottom,transparent_0%,#000_12px,#000_calc(100%-32px),transparent_100%)]", "[scrollbar-width:none]", "[&::-webkit-scrollbar]:hidden");
+    expect(selected.querySelector("[data-player-actions]")).toHaveClass("grid", "gap-[2px]");
+    expect(selected.querySelector('[data-player-action="Teleport"]')).toHaveClass("rounded-t-[18px]", "rounded-b-[8px]");
+    expect(selected.querySelector('[data-player-action="Spectate"]')).toHaveClass("rounded-[8px]");
+    expect(selected.querySelector('[data-player-action="Track"]')).toHaveClass("rounded-[8px]");
+    expect(selected.querySelector('[data-player-action="Fling Player"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
+    expect(selected.querySelector('[data-player-field="State"]')).toBeNull();
+    expect(selected.querySelector('[data-player-field="Relation"]')).toBeNull();
+    expect(within(selected).getByRole("button", { name: "Teleport selected Sirius" })).toBeVisible();
+    expect(within(selected).getByRole("button", { name: "Fling selected Sirius" })).toBeVisible();
+    expect(within(selected).getByRole("switch", { name: "Spectate selected Sirius" })).not.toBeChecked();
+    expect(within(selected).getByRole("switch", { name: "Track selected Sirius" })).not.toBeChecked();
+    fireEvent.click(within(selected).getByRole("button", { name: "Fling selected Sirius" }));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("set_v2_player_action", {
+
+      action: "fling",
+      enabled: true,
+      player: { name: "nightorbit", player_generation: "2", target_generation: "session-one", user_id: 246 },
+
+    }));
+    expect(within(selected).queryByText("Active")).toBeNull();
+    fireEvent.click(within(selected).getByRole("button", { name: "Close selected player" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Selected player details" })).toBeNull());
+
+  });
+
+  it("omits selected-player fields when their data is unavailable", async () => {
+
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus Nova" }));
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    await waitFor(() => expect(selected).toBeVisible());
+    expect(selected.querySelector('[data-player-field="User ID"]')).toHaveTextContent("245");
+    expect(selected.querySelector('[data-player-field="User ID"]')).toHaveClass("rounded-[18px]");
+    expect(selected.querySelector('[data-player-field="Health"]')).toBeNull();
+    expect(selected.querySelector('[data-player-field="Distance"]')).toBeNull();
+    expect(selected.querySelector('[data-player-field="Team"]')).toBeNull();
+    expect(selected.querySelectorAll("[data-player-icon]")).toHaveLength(1);
+
+  });
+
+  it("closes transient player detail when the home page deactivates", async () => {
+
+    const view = render(<__Home active />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus Sirius" }));
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Selected player details" })).toBeVisible());
+
+    view.rerender(<__Home active={false} />);
+
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Selected player details" })).toBeNull());
+    expect(view.container.querySelector('[data-v2-frame="activity"]')).toHaveAttribute("data-expanded", "true");
+
+    view.rerender(<__Home active />);
+
+    expect(screen.queryByRole("complementary", { name: "Selected player details" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close player details" })).toHaveAttribute("aria-expanded", "true");
 
   });
 
@@ -276,7 +457,7 @@ describe("v2 home", () => {
 
   });
 
-  it("shows a glowing player skeleton while Roblox identity is loading", () => {
+  it("sweeps the player skeleton left to right with a quiet delay", () => {
 
     __bridge.invoke_backend.mockImplementation((command: string) => {
 
@@ -286,7 +467,14 @@ describe("v2 home", () => {
     });
     render(<__Home />);
 
-    expect(screen.getByRole("status", { name: "Loading Roblox player" })).toBeTruthy();
+    const player_skeleton = screen.getByRole("status", { name: "Loading Roblox player" });
+
+    expect(player_skeleton.getAttribute("data-skeleton-animation")).toBe("left-to-right");
+    expect(player_skeleton.getAttribute("data-skeleton-repeat-delay")).toBe("0.9");
+    expect(player_skeleton.querySelectorAll('[data-skeleton-shimmer="left-to-right"]')).toHaveLength(9);
+    expect(player_skeleton.innerHTML).not.toContain("box-shadow");
+    expect(screen.getByRole("status", { name: "Loading server details" })).toBeTruthy();
+    expect(screen.queryByText("-- / --")).toBeNull();
     expect(screen.queryByText("Reading Roblox...")).toBeNull();
     expect(screen.queryByText("Waiting for player data")).toBeNull();
 

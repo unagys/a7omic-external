@@ -12,6 +12,8 @@ mod session_tests;
 #[path = "session/__target_hud.rs"]
 mod target_hud;
 mod universal_adapter;
+#[path = "session/__waypoints.rs"]
+mod waypoints;
 
 pub(crate) use crate::games::universal::engine as universal;
 pub(crate) use crate::services::{fastflags, player_mods};
@@ -38,11 +40,12 @@ use universal::UniversalEngine;
 
 pub(crate) type PlayerData = PlayerSnapshot;
 
-pub(crate) use freecam::FreecamTeleportDto;
+pub(crate) use freecam::CameraTeleportDto;
 pub(crate) use home::{HomePlayerAction, HomePlayerActions, HomePlayerSelector, HomeSnapshot};
 pub(crate) use session_engine::EngineSession;
 pub(crate) use session_resolver::string_error;
 use session_resolver::{normalize_ping_ms, read_metric, resolve_addresses};
+pub(crate) use waypoints::{WaypointPositionDto, WaypointTeleportDto};
 
 impl GameFrameSourceHost for EngineSession {
     fn frame_source(
@@ -149,9 +152,16 @@ impl GameFrameHost for EngineSession {
         &mut self,
         settings: &AppSettings,
         bounds: WindowBounds,
+        profile: crate::state::GameProfile,
         blade_ball_active: bool,
     ) -> Result<RenderFrame, String> {
-        EngineSession::build_universal_frame_scoped(self, settings, bounds, blade_ball_active)
+        EngineSession::build_universal_frame_scoped(
+            self,
+            settings,
+            bounds,
+            profile,
+            blade_ball_active,
+        )
     }
 }
 
@@ -241,7 +251,12 @@ impl GameModifierHost for EngineSession {
             return Ok(false);
         }
         let target_hwnd = self.process_session.process.hwnd.0 as usize;
-        let request = bound_input(key, release_ms, target_hwnd)?;
+        let request = bound_input(
+            key,
+            release_ms,
+            target_hwnd,
+            crate::platform::platform_input::PrimaryInputOwner::GameRuntime,
+        )?;
         match (request, self.universal.input.send_input(request)?) {
             (InputRequest::TimedKey { key, .. }, InputDispatchReceipt::TimedKey(receipt))
                 if receipt.key == key
@@ -273,11 +288,10 @@ impl GameModifierHost for EngineSession {
         {
             return Ok(false);
         }
-        match self
-            .universal
-            .input
-            .send_input(InputRequest::TimedClick { release_ms })?
-        {
+        match self.universal.input.send_input(InputRequest::TimedClick {
+            owner: crate::platform::platform_input::PrimaryInputOwner::GameRuntime,
+            release_ms,
+        })? {
             InputDispatchReceipt::TimedClick(receipt) => Ok(receipt.down_sent),
             _ => Err("game input dispatcher returned the wrong receipt".to_string()),
         }

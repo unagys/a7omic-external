@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -8,6 +7,7 @@ use crate::auth_services::AuthService;
 
 use super::hold::HeldInput;
 use super::mouse_release::MouseRelease;
+use super::primary::{PrimaryClaim, PrimaryRelease, clear_primary_error, record_primary_error};
 use super::release::{KeyboardRelease, release_input, release_keyboard_input};
 use super::{
     __keyboard_release_retry, ReleaseCommand, WindowsInput, keyboard, mouse, mouse_button_input,
@@ -15,10 +15,18 @@ use super::{
 
 impl WindowsInput {
     pub(crate) fn with_auth(auth: AuthService) -> Self {
+        #[cfg(not(test))]
+        let primary_release = PrimaryRelease::shared();
+        #[cfg(test)]
+        let primary_release = PrimaryRelease::default();
+
+        Self::with_primary_release(auth, primary_release)
+    }
+
+    pub(super) fn with_primary_release(auth: AuthService, primary_release: PrimaryRelease) -> Self {
         let (release_sender, receiver) = mpsc::channel();
-        let release_generation = Arc::new(AtomicU64::new(0));
         let release_error = Arc::new(Mutex::new(None));
-        let mouse_pressed = Arc::new(AtomicBool::new(false));
+        let primary_error = Arc::new(Mutex::new(None));
         let keyboard_release = KeyboardRelease::default();
         let button_release = MouseRelease::default();
         let held_input = HeldInput::default();
@@ -26,8 +34,8 @@ impl WindowsInput {
             receiver,
             keyboard: keyboard_release.clone(),
             button: button_release.clone(),
-            mouse_pressed: Arc::clone(&mouse_pressed),
-            mouse_generation: Arc::clone(&release_generation),
+            primary: primary_release.clone(),
+            primary_error: Arc::clone(&primary_error),
             error: Arc::clone(&release_error),
             held_input: held_input.clone(),
         };
@@ -39,11 +47,11 @@ impl WindowsInput {
             auth,
             release_sender,
             release_worker,
-            release_generation,
             keyboard_release,
             button_release,
             release_error,
-            mouse_pressed,
+            primary_error,
+            primary_release,
             held_input,
             replay_keys: Vec::new(),
             replay_buttons: 0,
@@ -66,11 +74,9 @@ impl Releases {
         };
         let same_owner = match (self.0[slot], command) {
             (
-                Some(ReleaseCommand::Mouse {
-                    generation: old, ..
-                }),
-                ReleaseCommand::Mouse { generation, .. },
-            ) => old == generation,
+                Some(ReleaseCommand::Mouse { claim: old, .. }),
+                ReleaseCommand::Mouse { claim, .. },
+            ) => old == claim,
             (
                 Some(ReleaseCommand::Keyboard { claim: old, .. }),
                 ReleaseCommand::Keyboard { claim, .. },
@@ -128,8 +134,8 @@ struct ReleaseWorker {
     receiver: Receiver<ReleaseCommand>,
     keyboard: KeyboardRelease,
     button: MouseRelease,
-    mouse_pressed: Arc<AtomicBool>,
-    mouse_generation: Arc<AtomicU64>,
+    primary: PrimaryRelease,
+    primary_error: Arc<Mutex<Option<(PrimaryClaim, String)>>>,
     error: Arc<Mutex<Option<String>>>,
 }
 
@@ -169,10 +175,7 @@ impl ReleaseWorker {
 
     fn current(&self, command: ReleaseCommand) -> bool {
         match command {
-            ReleaseCommand::Mouse { generation, .. } => {
-                self.mouse_generation.load(Ordering::Acquire) == generation
-                    && self.mouse_pressed.load(Ordering::Acquire)
-            }
+            ReleaseCommand::Mouse { claim, .. } => self.primary.local_current() == Some(claim),
             ReleaseCommand::Keyboard { claim, .. } => self.keyboard.current() == Some(claim),
             ReleaseCommand::Button { claim, .. } => self.button.current() == Some(claim),
             ReleaseCommand::Hold { token, .. } => self.held_input.token() == Some(token),
@@ -185,13 +188,27 @@ impl ReleaseWorker {
             return None;
         }
         match command {
-            ReleaseCommand::Mouse { generation, .. } => {
-                if release_input(mouse_button_input(true), &self.error) {
-                    self.mouse_pressed.store(false, Ordering::Release);
+            ReleaseCommand::Mouse { claim, .. } => {
+                let mut released = false;
+                if self.primary.begin_release(claim).is_ok() {
+                    released = super::send_count(&[mouse_button_input(true)]) == 1
+                        || super::send_count(&[mouse_button_input(true)]) == 1;
+                    self.primary.finish_release(claim, released);
+                    if released {
+                        clear_primary_error(&self.primary_error, claim);
+                    } else {
+                        record_primary_error(
+                            &self.primary_error,
+                            claim,
+                            "SendInput transferred 0/1 primary release events",
+                        );
+                    }
+                }
+                if released {
                     None
                 } else {
                     Some(ReleaseCommand::Mouse {
-                        generation,
+                        claim,
                         deadline: Instant::now() + __keyboard_release_retry,
                     })
                 }
@@ -223,7 +240,7 @@ impl ReleaseWorker {
             }
             ReleaseCommand::Hold { token, .. } => self
                 .held_input
-                .release(token, false, &self.error)
+                .release(token, false, &self.error, &self.primary)
                 .map(|deadline| ReleaseCommand::Hold { token, deadline }),
             ReleaseCommand::Stop => None,
         }
@@ -234,14 +251,14 @@ impl ReleaseWorker {
             let deadline = Instant::now();
             let mut pending = false;
             if let Some(token) = self.held_input.token() {
-                pending |= self.held_input.release(token, true, &self.error).is_some();
-            }
-            if self.mouse_pressed.load(Ordering::Acquire) {
                 pending |= self
-                    .release(ReleaseCommand::Mouse {
-                        generation: self.mouse_generation.load(Ordering::Acquire),
-                        deadline,
-                    })
+                    .held_input
+                    .release(token, true, &self.error, &self.primary)
+                    .is_some();
+            }
+            if let Some(claim) = self.primary.local_current() {
+                pending |= self
+                    .release(ReleaseCommand::Mouse { claim, deadline })
                     .is_some();
             }
             if let Some(claim) = self.keyboard.current() {

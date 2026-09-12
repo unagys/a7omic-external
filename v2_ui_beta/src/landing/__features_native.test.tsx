@@ -178,6 +178,27 @@ describe("v2 feature profile wiring", () => {
 
   });
 
+  it("selects the separate Hypershot profile with Universal controls", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "🔥Hypershot", thumbnail_url: null });
+      if (command === "select_game_profile") return Promise.resolve({ selected_game: "hypershot" });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    expect(await screen.findByRole("complementary", { name: "Hypershot supported game" })).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await screen.findByRole("navigation", { name: "Hypershot feature sections" });
+
+    expect(screen.getByRole("button", { name: "Aimbot" })).not.toBeNull();
+    expect(__bridge.invoke_backend).toHaveBeenCalledWith("select_game_profile", { profile: "hypershot" });
+
+  });
+
   it("selects Violence District when a VD tab opens", async () => {
 
     __bridge.invoke_backend.mockImplementation((command: string) => {

@@ -18,12 +18,14 @@ pub(crate) fn bound_input(
     key: u16,
     release_ms: u16,
     target_hwnd: usize,
+    owner: super::PrimaryInputOwner,
 ) -> Result<InputRequest, String> {
     if key == 0 || release_ms == 0 || target_hwnd == 0 {
         return Err("game input target or binding is unavailable".to_string());
     }
     Ok(match MouseButton::from_key(key) {
         Some(button) => InputRequest::TimedMouse {
+            owner,
             button,
             release_ms,
             target_hwnd,
@@ -80,6 +82,7 @@ pub(super) fn button_input(button: MouseButton, released: bool) -> INPUT {
 impl WindowsInput {
     pub(super) fn dispatch_timed_mouse(
         &mut self,
+        owner: super::PrimaryInputOwner,
         button: MouseButton,
         release_ms: u16,
         target_hwnd: usize,
@@ -94,15 +97,17 @@ impl WindowsInput {
             release_ms,
             button,
             target_hwnd,
+            primary_acquisition: None,
         };
-        if self.held_input.owns_button(button) || !check_mouse(button, target_hwnd) {
-            return Ok(receipt);
-        }
         self.require_keyboard_release_worker()?;
         if button == MouseButton::Left {
-            let click = self.dispatch_timed_click(release_ms, Some(target_hwnd))?;
+            let click = self.dispatch_timed_click(owner, release_ms, Some(target_hwnd))?;
             receipt.sequence = click.sequence;
             receipt.down_sent = click.down_sent;
+            receipt.primary_acquisition = Some(click.acquisition);
+            return Ok(receipt);
+        }
+        if self.held_input.owns_button(button) || !check_mouse(button, target_hwnd) {
             return Ok(receipt);
         }
         let Some(claim) = self.button_release.claim(button, self.sequence) else {

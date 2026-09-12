@@ -5,12 +5,15 @@ pub(crate) enum InputRequest {
         y: i32,
     },
     MouseButton {
+        owner: PrimaryInputOwner,
         pressed: bool,
     },
     TimedClick {
+        owner: PrimaryInputOwner,
         release_ms: u16,
     },
     TimedMouse {
+        owner: PrimaryInputOwner,
         button: MouseButton,
         release_ms: u16,
         target_hwnd: usize,
@@ -25,8 +28,53 @@ pub(crate) enum InputRequest {
         target_hwnd: usize,
     },
     MousePulse {
+        owner: PrimaryInputOwner,
         target_hwnd: usize,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum PrimaryInputOwner {
+    Legacy = 1,
+    V2 = 2,
+    GameRuntime = 3,
+    SessionTools = 4,
+    MousePulse = 5,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PrimaryClaimToken {
+    pub(crate) owner: PrimaryInputOwner,
+    pub(crate) generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum PrimaryAcquireOutcome {
+    Acquired(PrimaryClaimToken),
+    Busy(PrimaryClaimToken),
+    InFlight(PrimaryClaimToken),
+    Held,
+    #[default]
+    Unowned,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PrimaryReleaseOutcome {
+    Released,
+    Pending,
+    Vacant,
+    Foreign(PrimaryClaimToken),
+    Unowned,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MouseButtonReceipt {
+    pub(crate) owner: PrimaryInputOwner,
+    pub(crate) pressed: bool,
+    pub(crate) applied: bool,
+    pub(crate) acquisition: Option<PrimaryAcquireOutcome>,
+    pub(crate) release: Option<PrimaryReleaseOutcome>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,6 +119,7 @@ pub(crate) struct TimedClickReceipt {
     pub(crate) sequence: u64,
     pub(crate) down_sent: bool,
     pub(crate) release_ms: u16,
+    pub(crate) acquisition: PrimaryAcquireOutcome,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +138,7 @@ pub(crate) struct TimedMouseReceipt {
     pub(crate) release_ms: u16,
     pub(crate) button: MouseButton,
     pub(crate) target_hwnd: usize,
+    pub(crate) primary_acquisition: Option<PrimaryAcquireOutcome>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,12 +154,13 @@ pub(crate) struct MousePulseReceipt {
     pub(crate) sequence: u64,
     pub(crate) complete: bool,
     pub(crate) target_hwnd: usize,
+    pub(crate) acquisition: PrimaryAcquireOutcome,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum InputDispatchReceipt {
     MouseMoved,
-    MouseButton(bool),
+    MouseButton(MouseButtonReceipt),
     TimedClick(TimedClickReceipt),
     TimedMouse(TimedMouseReceipt),
     TimedKey(TimedKeyReceipt),

@@ -105,6 +105,28 @@ mod tests {
     }
 
     #[test]
+    fn jump_pulses_and_anti_fling_keep_the_dynamic_lane_active() {
+        let now = Instant::now();
+        for settings in [
+            PlayerModsSettings {
+                infinite_jump_enabled: true,
+                ..Default::default()
+            },
+            PlayerModsSettings {
+                anti_fling_enabled: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
+        }
+        assert!(velocity_valid(Vec3::default()));
+        assert!(!velocity_valid(Vec3 {
+            x: f32::NAN,
+            ..Default::default()
+        }));
+    }
+
+    #[test]
     fn camera_fov_keeps_the_dynamic_lane_active() {
         let now = Instant::now();
         let settings = PlayerModsSettings {

@@ -98,6 +98,10 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         }
     }
     if render {
+        let target_generation = state.read(|current| current.target_generation.clone());
+        if let Some(generation) = target_generation.as_deref() {
+            crate::services::external_luavm::tick_scheduler_frame(generation, now);
+        }
         if let Some(renderer) = renderer.as_mut() {
             let frame = match active_game.as_mut() {
                 Some(game) => game
@@ -105,7 +109,12 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
                     .map(|scene| scene.frame),
                 None => Ok(RenderFrame::default()),
             };
-            let result = frame.and_then(|frame| {
+            let result = frame.and_then(|mut frame| {
+                if let Some(generation) = target_generation.as_deref() {
+                    crate::services::external_luavm::append_external_drawings(
+                        &mut frame, generation, bounds,
+                    );
+                }
                 runtime_metrics.record_frame(&frame);
                 renderer.submit(frame)
             });
@@ -114,10 +123,11 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
     }
     if update_players {
         *last_players = now;
+        let profile = active_game.as_ref().map(|game| game.profile());
         let enrichment = active_game
             .as_ref()
             .and_then(|game| game.player_enrichment(settings));
-        active.request_player_scan(settings, enrichment);
+        active.request_player_scan(settings, profile, enrichment);
     }
 }
 

@@ -116,6 +116,7 @@ pub(crate) trait GameFrameHost: GameFrameSourceHost {
         &mut self,
         settings: &AppSettings,
         bounds: WindowBounds,
+        _profile: GameProfile,
         _blade_ball_active: bool,
     ) -> Result<RenderFrame, String> {
         self.build_universal_frame(settings, bounds)

@@ -1,14 +1,16 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 
 import { create_settings_port, create_settings_store, type app_state as settings_app_state, type settings_store } from "../lib/__settings_state";
 import { __universal_defaults } from "../lib/__universal";
-import { __UniversalVisuals } from "./__universal_visuals";
+import { __UniversalVisuals, type universal_visual_page } from "./__universal_visuals";
 
 const __preview = vi.hoisted(() => ({
 
   dispose: vi.fn(),
   mount: vi.fn(),
+  render: vi.fn(),
 
 }));
 
@@ -40,7 +42,9 @@ vi.mock("./__esp_preview", async () => {
 
   return {
 
-    __EspPreview: () => {
+    __EspPreview: ({ controls, preview_state, settings }: { controls?: ReactNode; preview_state?: string; settings?: Record<string, unknown> }) => {
+
+      __preview.render({ preview_state, settings });
 
       useEffect(() => {
 
@@ -49,7 +53,7 @@ vi.mock("./__esp_preview", async () => {
 
       }, []);
 
-      return <div aria-label="Local 3D avatar preview" />;
+      return <div aria-label="Local 3D avatar preview">{controls}</div>;
 
     },
 
@@ -77,20 +81,32 @@ function app_state(): settings_app_state {
 
 }
 
-function render_visuals() {
+function connect(state = app_state()) {
+
+  __bridge.invoke.mockImplementation(async (command: string) => {
+
+    if (command === "get_app_state" || command === "update_settings") return structuredClone(state);
+    throw new Error(`unexpected command ${command}`);
+
+  });
+  return state;
+
+}
+
+function render_visuals(page: universal_visual_page = "universal_player_esp") {
 
   return render(
 
     <>
       <aside data-testid="preview-frame" id={__preview_host_id} />
-      <__UniversalVisuals preview_host_id={__preview_host_id} store={shared_store()} />
+      <__UniversalVisuals page={page} preview_host_id={__preview_host_id} store={shared_store()} />
     </>,
 
   );
 
 }
 
-describe("Universal Visuals state wiring", () => {
+describe("Universal Visuals leaf pages", () => {
 
   afterEach(() => {
 
@@ -106,153 +122,278 @@ describe("Universal Visuals state wiring", () => {
     __bridge.mode = "native";
     __preview.mount.mockClear();
     __preview.dispose.mockClear();
+    __preview.render.mockClear();
 
   });
 
-  it("loads persisted ESP settings and saves a scoped native patch", async () => {
+  it("renders the complete Player ESP contract and persists scoped fields", async () => {
 
-    const __state = app_state();
+    const __state = connect();
 
     __state.settings.universal.esp.enabled = true;
-    __state.settings.universal.esp.wallcheck = true;
-    __bridge.invoke.mockImplementation(async (command: string) => {
+    const { container } = render_visuals();
 
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Player ESP" }).getAttribute("aria-checked")).toBe("true"));
+    const __page = container.querySelector<HTMLElement>("[data-visual-page='player-esp']")!;
 
-    });
+    expect(Array.from(__page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual([
 
-    render_visuals();
-    await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" }).getAttribute("aria-checked")).toBe("true"));
+      "General",
+      "Box",
+      "Skeleton",
+      "Information",
+      "Tracers",
+      "Look Direction",
+      "Offscreen",
+      "Target",
+      "ESP Style",
 
-    expect(screen.getByRole("switch", { name: "ESP occluded fill" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("switch", { name: "Player box" }));
+    ]);
+    for (const label of [
+      "Enemy ESP",
+      "ESP ignore team",
+      "ESP ignore friends",
+      "Filled ESP box",
+      "ESP box outline",
+      "ESP skeleton",
+      "ESP head dot",
+      "ESP joint dots",
+      "ESP username",
+      "ESP display name",
+      "ESP health bar",
+      "ESP equipped tool",
+      "ESP tracer",
+      "ESP snapline",
+      "ESP look direction",
+      "ESP offscreen arrow",
+      "ESP target highlight",
+      "ESP prediction dot",
+      "ESP text outline",
+      "ESP text shadow",
+    ]) expect(within(__page).getByRole("switch", { name: label })).not.toBeNull();
 
+    expect(within(__page).getByRole("button", { name: "ESP box type" })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: "ESP tracer origin" })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: "ESP offscreen style" })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: "ESP font" })).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "ESP preview target state" })).toHaveClass("rounded-full");
+    const __ignore_friends = within(__page).getByRole("switch", { name: "ESP ignore friends" });
+    const __ignore_team = within(__page).getByRole("switch", { name: "ESP ignore team" });
+    expect(__ignore_friends.getAttribute("aria-checked")).toBe("true");
+    expect(__ignore_friends.getAttribute("aria-disabled")).not.toBe("true");
+    expect(__ignore_team.getAttribute("aria-checked")).toBe("true");
+    expect(__ignore_team.getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.click(within(__page).getByRole("switch", { name: "ESP box" }));
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
       patch: { universal: { esp: { box_enabled: false } } },
 
     }));
 
-  });
-
-  it("keeps name choices in one simple setting", async () => {
-
-    const __state = app_state();
-
-    __bridge.invoke.mockImplementation(async (command: string) => {
-
-      if (command === "get_app_state" || command === "update_settings") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
-
-    });
-
-    __state.settings.universal.esp.name         = false;
-    __state.settings.universal.esp.display_name = false;
-
-    render_visuals();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Player name" })).not.toBeNull());
-
-    fireEvent.click(screen.getByRole("button", { name: "Player name" }));
-    fireEvent.click(screen.getByRole("option", { name: "Display Name" }));
-
+    fireEvent.click(__ignore_friends);
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-      patch: {
+      patch: { universal: { esp: { ignore_friends: false } } },
 
-        universal: {
+    }));
 
-          esp: { display_name: true, name: false },
+    fireEvent.click(__ignore_team);
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-        },
+      patch: { universal: { esp: { team_check: false, team_esp: true } } },
 
-      },
+    }));
+
+    fireEvent.click(within(__page).getByRole("button", { name: "ESP offscreen style" }));
+    fireEvent.click(screen.getByRole("option", { name: "Avatar Chip" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { esp: { offscreen_style: "avatar_chip" } } },
 
     }));
 
   });
 
-  it("disposes only the hidden preview and keeps edited visual settings", async () => {
+  it("makes every preview target state visible without changing saved ESP settings", async () => {
 
-    __bridge.mode = "template";
+    const __state = connect();
 
-    function __View({ active }: { active: boolean }) {
+    __state.settings.universal.esp.enabled          = true;
+    __state.settings.universal.esp.enemy_esp        = false;
+    __state.settings.universal.esp.ignore_friends   = true;
+    __state.settings.universal.esp.indicator        = false;
+    __state.settings.universal.esp.target_highlight = false;
+    __state.settings.universal.esp.team_check       = true;
+    __state.settings.universal.esp.team_esp         = false;
+    __state.settings.universal.esp.wallcheck        = false;
 
-      return (
+    render_visuals();
+    const __select = await screen.findByRole("button", { name: "ESP preview target state" });
 
-        <>
-          <aside id={__preview_host_id} />
-          <__UniversalVisuals preview_active={active} preview_host_id={__preview_host_id} />
-        </>
+    const select_state = async (label: string) => {
 
-      );
+      fireEvent.click(__select);
+      fireEvent.click(screen.getByRole("option", { name: label }));
+      await waitFor(() => expect(__preview.render.mock.calls.at(-1)?.[0].preview_state).toBe(label.toLowerCase()));
+      return __preview.render.mock.calls.at(-1)?.[0].settings;
 
-    }
+    };
 
-    const { rerender } = render(<__View active />);
-
-    await screen.findByLabelText("Local 3D avatar preview");
-    const __toggle = screen.getByRole("switch", { name: "Player box" });
-
-    fireEvent.click(__toggle);
-    const __checked = __toggle.getAttribute("aria-checked");
-
-    rerender(<__View active={false} />);
-
-    expect(screen.queryByLabelText("Local 3D avatar preview")).toBeNull();
-    expect(__preview.dispose).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("switch", { name: "Player box" })).toBe(__toggle);
-    expect(__toggle.getAttribute("aria-checked")).toBe(__checked);
-
-    rerender(<__View active />);
-
-    await screen.findByLabelText("Local 3D avatar preview");
-    expect(__preview.mount).toHaveBeenCalledTimes(2);
-    expect(__toggle.getAttribute("aria-checked")).toBe(__checked);
-    expect(__bridge.invoke).not.toHaveBeenCalled();
+    expect(await select_state("Friend")).toMatchObject({ enemy_esp: true, ignore_friends: false });
+    expect(await select_state("Hidden")).toMatchObject({ enemy_esp: true, wallcheck: true });
+    expect(await select_state("Offscreen")).toMatchObject({ enemy_esp: true, indicator: true });
+    expect(await select_state("Target")).toMatchObject({ enemy_esp: true, target_highlight: true });
+    expect(await select_state("Team")).toMatchObject({ team_check: false, team_esp: true });
+    expect(__bridge.invoke).toHaveBeenCalledTimes(1);
 
   });
 
-  it("exposes every persisted ESP primitive and has no alternate style mode", async () => {
+  it("keeps Chams controls separate and enables the existing through-wall pipeline", async () => {
 
-    const __state = app_state();
+    const __state = connect();
 
-    __bridge.invoke.mockImplementation(async (command: string) => {
+    __state.settings.universal.esp.chams_through_walls = false;
+    const { container } = render_visuals("universal_chams");
 
-      if (command === "get_app_state") return structuredClone(__state);
-      throw new Error(`unexpected command ${command}`);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Player chams" })).not.toBeNull());
+    const __page = container.querySelector<HTMLElement>("[data-visual-page='chams']")!;
 
-    });
+    expect(Array.from(__page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["General", "Colors"]);
+    expect(within(__page).getByRole("switch", { name: "Chams fill" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Chams outline" })).not.toBeNull();
+    const __through_walls = within(__page).getByRole("switch", { name: "Chams through walls" });
+    expect(__through_walls.getAttribute("aria-checked")).toBe("false");
+    expect(__through_walls.getAttribute("aria-disabled")).not.toBe("true");
+    expect(__page.textContent).toContain("Turning this off disables Chams");
+    expect(within(__page).getByRole("button", { name: /^Hidden chams fill:/ })).toBeEnabled();
+    expect(within(__page).getByRole("button", { name: /^Team chams fill:/ })).toBeEnabled();
+    expect(within(__page).getByRole("button", { name: /^Target chams fill:/ })).toBeEnabled();
+    expect(within(__page).queryByRole("button", { name: /^Visible chams fill unavailable:/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Player ESP" })).toBeNull();
 
-    const { container } = render_visuals();
-    await waitFor(() => expect(screen.getByRole("switch", { name: "ESP enabled" })).not.toBeNull());
+    fireEvent.click(within(__page).getByRole("switch", { name: "Player chams" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-    const __layout = container.querySelector<HTMLElement>("[data-layout='grouped-rows']");
-    const __groups = Array.from(__layout?.children ?? []).filter((node) => node.tagName === "SECTION");
-    const __labels = __groups.map((group) => group.querySelector("p")?.textContent);
+      patch: { universal: { esp: { chams_enabled: true } } },
 
-    expect(__labels).toEqual([
+    }));
 
-      "General",
-      "Map Radar",
-      "Elements",
-      "Appearance",
+    fireEvent.click(__through_walls);
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-    ]);
-    expect(screen.queryByRole("button", { name: "ESP style" })).toBeNull();
-    expect(screen.getByRole("switch", { name: "Universal Map Radar" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "ESP occluded fill" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Player name" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Player health" })).not.toBeNull();
-    expect(screen.getByLabelText("Local 3D avatar preview")).not.toBeNull();
+      patch: { universal: { esp: { chams_through_walls: true } } },
+
+    }));
+
+    fireEvent.click(within(__page).getByRole("button", { name: /^Hidden chams fill:/ }));
+    const __hidden_fill = screen.getByRole("textbox", { name: "Hidden chams fill hex value" });
+    fireEvent.change(__hidden_fill, { target: { value: "#123456" } });
+    fireEvent.blur(__hidden_fill);
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { esp: { chams_hidden_fill_color: "#123456" } } },
+
+    }));
+
+  });
+
+  it("shows only working indicator controls", async () => {
+
+    connect();
+    const { container } = render_visuals("universal_indicators");
+
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Indicator head dot" })).not.toBeNull());
+    const __page = container.querySelector<HTMLElement>("[data-visual-page='indicators']")!;
+
+    expect(within(__page).getByRole("switch", { name: "Target indicator" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Target line indicator" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Target part indicator" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Distance indicator" })).not.toBeNull();
+    expect(within(__page).queryByRole("switch", { name: "Player trails unavailable" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "ESP box" })).toBeNull();
+
+  });
+
+  it("maps the working radar controls", async () => {
+
+    connect();
+    const { container } = render_visuals("universal_radar");
+
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Universal radar" })).not.toBeNull());
+    const __page = container.querySelector<HTMLElement>("[data-visual-page='radar']")!;
+
+    expect(Array.from(__page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["General", "Behavior", "Players"]);
+    expect(within(__page).getByRole("slider", { name: "Universal radar range" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Radar rotate with camera" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Radar fixed north" })).not.toBeNull();
+    expect(within(__page).getByRole("switch", { name: "Radar enemies" })).toBeEnabled();
+    expect(within(__page).queryByRole("slider", { name: "Universal radar zoom unavailable" })).toBeNull();
+    expect(within(__page).queryByRole("switch", { name: "Radar current target unavailable" })).toBeNull();
+
+    fireEvent.click(within(__page).getByRole("switch", { name: "Radar fixed north" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { radar: { orientation: "north" } } },
+
+    }));
+
+  });
+
+  it("renders the Crosshair contract and writes through utilities.crosshair", async () => {
+
+    connect();
+    const { container } = render_visuals("universal_crosshair");
+
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Universal crosshair" })).not.toBeNull());
+    const __page = container.querySelector<HTMLElement>("[data-visual-page='crosshair']")!;
+
+    for (const label of ["Crosshair dot", "Crosshair lines", "Crosshair outline", "Crosshair target color"]) {
+      expect(within(__page).getByRole("switch", { name: label })).not.toBeNull();
+    }
+    for (const label of ["Crosshair gap", "Crosshair length", "Crosshair thickness", "Crosshair opacity", "Crosshair rotation"]) {
+      expect(within(__page).getByRole("slider", { name: label })).not.toBeNull();
+    }
+    expect(within(__page).queryByRole("switch", { name: "Dynamic crosshair unavailable" })).toBeNull();
+    expect(within(__page).getByRole("button", { name: /^Crosshair target color picker:/ })).not.toBeNull();
+
+    fireEvent.click(within(__page).getByRole("switch", { name: "Crosshair dot" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { utilities: { crosshair: { dot: true } } } },
+
+    }));
+
+  });
+
+  it("mounts the avatar preview only for player-bound visual pages", async () => {
+
+    connect();
+    const __store = shared_store();
+    const { rerender } = render(
+
+      <>
+        <aside data-testid="preview-frame" id={__preview_host_id} />
+        <__UniversalVisuals page="universal_player_esp" preview_host_id={__preview_host_id} store={__store} />
+      </>,
+
+    );
+
+    await screen.findByLabelText("Local 3D avatar preview");
     expect(screen.getByTestId("preview-frame").contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(true);
-    expect(__layout?.contains(screen.getByLabelText("Local 3D avatar preview"))).toBe(false);
-    expect(screen.getByRole("switch", { name: "Player skeleton" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player line" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "Player offscreen indicator" })).not.toBeNull();
-    expect(screen.getByRole("switch", { name: "ESP render bots" })).not.toBeNull();
-    expect(__layout?.classList.contains("flex")).toBe(true);
-    expect(__layout?.classList.contains("grid")).toBe(false);
+
+    rerender(
+
+      <>
+        <aside data-testid="preview-frame" id={__preview_host_id} />
+        <__UniversalVisuals page="universal_radar" preview_host_id={__preview_host_id} store={__store} />
+      </>,
+
+    );
+
+    expect(screen.queryByLabelText("Local 3D avatar preview")).toBeNull();
+    expect(__preview.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("switch", { name: "Universal radar" })).not.toBeNull();
 
   });
 

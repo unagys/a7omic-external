@@ -107,9 +107,19 @@ mod combat_input {
         state.target_hwnd.store(0, Ordering::Release);
     }
 
+    pub(super) fn stop_mouse_hook() {
+        let state = state();
+        state.armed.store(false, Ordering::Release);
+        state.target_hwnd.store(0, Ordering::Release);
+    }
+
     pub(super) fn next_mouse_event() -> Option<PhysicalMouseEvent> {
         let state = state();
         state.receiver.lock().try_recv().ok()
+    }
+
+    pub(super) fn mouse_intercepting() -> bool {
+        state().intercepting.load(Ordering::Acquire)
     }
 
     pub(super) fn take_hook_error() -> Option<String> {
@@ -830,6 +840,14 @@ mod control {
             pub world_snapshot: WorldSnapshotDto,
             pub control_intent: Option<ControlIntentDto>,
             pub combat_v2_mode: UniversalCombatRuntimeMode,
+            #[serde(default)]
+            pub requested_combat_mode: UniversalCombatRuntimeMode,
+            #[serde(default)]
+            pub applied_combat_mode: Option<UniversalCombatRuntimeMode>,
+            #[serde(default)]
+            pub combat_mode_transition_pending: bool,
+            #[serde(default)]
+            pub combat_mode_transition_error: Option<String>,
             pub combat_v2_capabilities: CombatCapabilitiesDto,
             pub combat_v2_drop_reason: Option<CombatDropReason>,
             pub combat_v2_telemetry: Option<TargetingTelemetryDto>,
@@ -878,6 +896,171 @@ mod control {
             pub updated_at_ms: u64,
         }
 
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub(super) enum CombatModeStep {
+            Ready,
+            SameFamilyChanged,
+            Cleanup(UniversalCombatRuntimeMode),
+        }
+
+        #[derive(Clone, Debug, Eq, PartialEq)]
+        pub(super) enum CombatModeCapture {
+            Ready,
+            WaitingForPhysicalUp,
+            Fatal(String),
+        }
+
+        #[derive(Debug, Default)]
+        pub(super) struct CombatModeTransition {
+            applied: Option<UniversalCombatRuntimeMode>,
+            cleanup_from: Option<UniversalCombatRuntimeMode>,
+            error: Option<String>,
+        }
+
+        impl CombatModeTransition {
+            pub(super) fn begin(
+                &mut self,
+                requested: UniversalCombatRuntimeMode,
+            ) -> CombatModeStep {
+                let Some(applied) = self.applied else {
+                    self.applied = Some(requested);
+                    self.error = None;
+                    return CombatModeStep::Ready;
+                };
+                if let Some(outgoing) = self.cleanup_from {
+                    return CombatModeStep::Cleanup(outgoing);
+                }
+                if combat_mode_family(applied) == combat_mode_family(requested) {
+                    self.applied = Some(requested);
+                    self.error = None;
+                    return if applied == requested {
+                        CombatModeStep::Ready
+                    } else {
+                        CombatModeStep::SameFamilyChanged
+                    };
+                }
+                self.cleanup_from = Some(applied);
+                CombatModeStep::Cleanup(applied)
+            }
+
+            pub(super) fn fail(&mut self, error: String) {
+                self.error = Some(error);
+            }
+
+            pub(super) fn complete(&mut self, requested: UniversalCombatRuntimeMode) {
+                self.applied = Some(requested);
+                self.cleanup_from = None;
+                self.error = None;
+            }
+
+            pub(super) fn apply(
+                &self,
+                requested: UniversalCombatRuntimeMode,
+                state: &mut UniversalStateDto,
+            ) {
+                state.combat_v2_mode = requested;
+                state.requested_combat_mode = requested;
+                state.applied_combat_mode = self.applied;
+                state.combat_mode_transition_pending = self.cleanup_from.is_some();
+                state.combat_mode_transition_error.clone_from(&self.error);
+            }
+
+            pub(super) fn pending(&self) -> bool {
+                self.cleanup_from.is_some()
+            }
+        }
+
+        fn combat_mode_family(mode: UniversalCombatRuntimeMode) -> bool {
+            mode == UniversalCombatRuntimeMode::V2
+        }
+
+        #[cfg(test)]
+        mod transition_tests {
+            use super::*;
+
+            #[test]
+            fn initial_mode_matrix_applies_without_cleanup() {
+                for mode in [
+                    UniversalCombatRuntimeMode::Legacy,
+                    UniversalCombatRuntimeMode::Shadow,
+                    UniversalCombatRuntimeMode::V2,
+                ] {
+                    let mut transition = CombatModeTransition::default();
+                    let mut state = UniversalStateDto::default();
+
+                    assert_eq!(transition.begin(mode), CombatModeStep::Ready);
+                    transition.apply(mode, &mut state);
+
+                    assert_eq!(state.requested_combat_mode, mode);
+                    assert_eq!(state.applied_combat_mode, Some(mode));
+                    assert!(!state.combat_mode_transition_pending);
+                    assert_eq!(state.combat_mode_transition_error, None);
+                }
+            }
+
+            #[test]
+            fn same_family_changes_are_visible_without_starting_cleanup() {
+                let mut transition = CombatModeTransition::default();
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::Legacy),
+                    CombatModeStep::Ready
+                );
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::Shadow),
+                    CombatModeStep::SameFamilyChanged
+                );
+                assert!(!transition.pending());
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::Legacy),
+                    CombatModeStep::SameFamilyChanged
+                );
+                assert!(!transition.pending());
+            }
+
+            #[test]
+            fn pending_cleanup_finishes_the_original_family_then_commits_current_request() {
+                let mut transition = CombatModeTransition::default();
+                let mut state = UniversalStateDto::default();
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::Legacy),
+                    CombatModeStep::Ready
+                );
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::V2),
+                    CombatModeStep::Cleanup(UniversalCombatRuntimeMode::Legacy)
+                );
+                transition.fail("restore failed".to_string());
+                transition.apply(UniversalCombatRuntimeMode::V2, &mut state);
+                assert_eq!(
+                    state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Legacy)
+                );
+                assert!(state.combat_mode_transition_pending);
+                assert_eq!(
+                    state.combat_mode_transition_error.as_deref(),
+                    Some("restore failed")
+                );
+
+                assert_eq!(
+                    transition.begin(UniversalCombatRuntimeMode::Shadow),
+                    CombatModeStep::Cleanup(UniversalCombatRuntimeMode::Legacy)
+                );
+                transition.complete(UniversalCombatRuntimeMode::Shadow);
+                transition.apply(UniversalCombatRuntimeMode::Shadow, &mut state);
+
+                assert_eq!(
+                    state.requested_combat_mode,
+                    UniversalCombatRuntimeMode::Shadow
+                );
+                assert_eq!(
+                    state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Shadow)
+                );
+                assert!(!state.combat_mode_transition_pending);
+                assert_eq!(state.combat_mode_transition_error, None);
+            }
+        }
+
         pub struct UniversalEngine {
             pub(crate) input: WindowsInput,
             pub(crate) session_tools: SessionTools,
@@ -889,6 +1072,7 @@ mod control {
             pub(crate) dispatcher_v2: CombatDispatcher,
             pub(crate) district_silent: crate::games::violence_district::__silent::SpearAim,
             pub(crate) district_aim: crate::games::violence_district::__aim::Aim,
+            pub(crate) physical_aim: Option<crate::platform::raw_input::AimMotion>,
             pub(crate) combat_frame_v2: Option<CombatFrame>,
             pub(crate) render_players: Option<(u64, std::sync::Arc<[PlayerData]>)>,
             pub(in crate::games::universal::engine) exact_scene: ExactSceneCache,
@@ -911,12 +1095,16 @@ mod control {
             pub(crate) part_sequence: u64,
             pub(crate) v2_activation_epoch: u64,
             pub(crate) v2_was_active: bool,
+            pub(crate) legacy_physical_down: bool,
             pub(crate) mouse_remainder: Vec2,
             pub(crate) last_aim_update: Option<Instant>,
             pub(crate) shake_offset: Vec2,
             pub(crate) observed_at_ms: u64,
             pub(crate) started: Instant,
             pub(crate) state: UniversalStateDto,
+            pub(super) combat_mode_transition: CombatModeTransition,
+            pub(super) combat_mode_events: VecDeque<PhysicalMouseEvent>,
+            pub(super) combat_mode_waiting_for_physical_up: bool,
         }
 
         impl Default for UniversalEngine {
@@ -932,6 +1120,7 @@ mod control {
                     dispatcher_v2: CombatDispatcher::default(),
                     district_silent: Default::default(),
                     district_aim: Default::default(),
+                    physical_aim: None,
                     combat_frame_v2: None,
                     render_players: None,
                     exact_scene: ExactSceneCache::default(),
@@ -953,18 +1142,25 @@ mod control {
                     part_sequence: 0,
                     v2_activation_epoch: 0,
                     v2_was_active: false,
+                    legacy_physical_down: false,
                     mouse_remainder: Vec2::default(),
                     last_aim_update: None,
                     shake_offset: Vec2::default(),
                     observed_at_ms: 0,
                     started: Instant::now(),
                     state: UniversalStateDto::default(),
+                    combat_mode_transition: CombatModeTransition::default(),
+                    combat_mode_events: VecDeque::new(),
+                    combat_mode_waiting_for_physical_up: false,
                 }
             }
         }
     }
     mod combat_control_update {
-        use super::combat_control_types::{CombatShadowDiffDto, CombatShadowReason};
+        use super::combat_control_types::{
+            CombatModeCapture, CombatModeStep, CombatModeTransition, CombatShadowDiffDto,
+            CombatShadowReason,
+        };
         use super::*;
 
         mod shadow {
@@ -1054,6 +1250,7 @@ mod control {
                 visibility: VisibilityStatus,
                 render_interval: Duration,
                 control_interval: Duration,
+                aim_mouse: Option<AimMouse>,
                 physical_mouse_down: bool,
                 physical_events: std::sync::Arc<[PhysicalButtonEvent]>,
                 now: Instant,
@@ -1066,8 +1263,8 @@ mod control {
                     .map(|captured| captured.saturating_duration_since(started))
                     .unwrap_or_default();
                 let visibility_timestamp_qpc = visibility
-                    .age_ms
-                    .map(|age| timestamp_qpc.saturating_sub(Duration::from_millis(age)))
+                    .sampled_at
+                    .map(|sampled| sampled.saturating_duration_since(started))
                     .unwrap_or_default();
                 let camera_position = camera.and_then(|camera| {
                     process
@@ -1104,7 +1301,7 @@ mod control {
                     viewport_generation: viewport_generation.unwrap_or_default(),
                     viewport_anchor_mode: viewport_anchor_mode.unwrap_or_default(),
                     viewport_timestamp_qpc,
-                    visibility_generation: visibility.generation,
+                    visibility_generation: visibility.sample_generation,
                     visibility_timestamp_qpc,
                     render_interval,
                     control_interval,
@@ -1136,8 +1333,30 @@ mod control {
                     players: players.clone(),
                     target_allowed: None,
                     screen_targets_only: false,
-                    aim_mouse: None,
+                    aim_mouse,
                 }
+            }
+
+            pub(super) fn aim_mouse(
+                previous: &mut Option<crate::platform::raw_input::AimMotion>,
+                current: Option<crate::platform::raw_input::AimMotion>,
+            ) -> Option<AimMouse> {
+                let current = current?;
+                let moved =
+                    previous
+                        .as_ref()
+                        .map_or(current.x != 0 || current.y != 0, |previous| {
+                            (current.epoch != previous.epoch && (current.x != 0 || current.y != 0))
+                                || (current.epoch == previous.epoch
+                                    && current.sequence > previous.sequence
+                                    && (current.x != previous.x || current.y != previous.y))
+                        });
+                *previous = Some(current);
+                Some(AimMouse {
+                    sequence: current.sequence,
+                    moved,
+                    count_limit: None,
+                })
             }
 
             pub(super) fn silent_status(
@@ -1266,7 +1485,7 @@ mod control {
                 }
             }
         }
-        use shadow::{build_combat_frame, silent_status};
+        use shadow::{aim_mouse, build_combat_frame, silent_status};
 
         impl UniversalEngine {
             #[allow(clippy::too_many_arguments)]
@@ -1315,9 +1534,22 @@ mod control {
                     && !activity.camera_input_blocked
                     && !self.input.camera_busy()
                     && !self.session_tools.macro_busy();
+                let mouse_control_allowed = activity.district_aim.is_none()
+                    && activity.aimbot
+                    && settings.combat_v2.runtime_mode == UniversalCombatRuntimeMode::V2
+                    && settings.combat_v2.aimbot.output.mode
+                        == UniversalCombatOutputMode::MouseRelative
+                    && input_allowed
+                    && authenticated
+                    && focused
+                    && !menu_open
+                    && !activity.camera_input_blocked
+                    && !self.input.camera_busy()
+                    && !self.session_tools.macro_busy();
                 crate::platform::raw_input::request_aim(
-                    (district_control_allowed && self.district_aim.needed())
-                        .then_some(process.hwnd.0 as usize),
+                    (mouse_control_allowed
+                        || district_control_allowed && self.district_aim.needed())
+                    .then_some(process.hwnd.0 as usize),
                 );
                 if !activity.district_silent
                     || !activity.silent_aim
@@ -1405,6 +1637,8 @@ mod control {
                     updated_at_ms: self.observed_at_ms,
                     ..Default::default()
                 };
+                self.combat_mode_transition
+                    .apply(settings.combat_v2.runtime_mode, &mut self.state);
                 let v2_active = activity.aimbot || activity.triggerbot || activity.silent_aim;
                 if v2_active && !self.v2_was_active {
                     self.v2_activation_epoch = self.v2_activation_epoch.wrapping_add(1).max(1);
@@ -1444,6 +1678,10 @@ mod control {
                 let v2_evaluation = (settings.combat_v2.runtime_mode
                     != UniversalCombatRuntimeMode::Legacy)
                     .then(|| {
+                        let aim_mouse = aim_mouse(
+                            &mut self.physical_aim,
+                            crate::platform::raw_input::aim_motion(),
+                        );
                         let mut frame = build_combat_frame(
                             self.started,
                             self.part_sequence,
@@ -1466,6 +1704,7 @@ mod control {
                             visibility,
                             render_interval,
                             control_interval,
+                            aim_mouse,
                             self.dispatcher_v2.physical_mouse_down(),
                             physical_events,
                             now,
@@ -1536,6 +1775,7 @@ mod control {
                 if use_legacy || v2_evaluation.is_none() {
                     self.district_silent.clear();
                     self.district_aim.clear();
+                    self.physical_aim = None;
                     crate::platform::raw_input::request_aim(None);
                 }
                 if use_legacy {
@@ -1792,6 +2032,12 @@ mod control {
                 .map(|player| player.name.clone())
         }
 
+        fn physical_mouse_held_after(initial: bool, events: &VecDeque<PhysicalMouseEvent>) -> bool {
+            events
+                .iter()
+                .fold(initial, |_, event| *event == PhysicalMouseEvent::Down)
+        }
+
         impl UniversalEngine {
             pub(crate) fn with_auth(auth: AuthService) -> Self {
                 Self {
@@ -1800,9 +2046,328 @@ mod control {
                 }
             }
 
+            pub(crate) fn prepare_combat_mode(
+                &mut self,
+                requested: UniversalCombatRuntimeMode,
+                players: &[PlayerData],
+                process: &TargetProcess,
+            ) -> Result<Option<UniversalStateDto>, String> {
+                self.prepare_combat_mode_with_memory(
+                    requested,
+                    |engine, outgoing| engine.capture_combat_mode_events(outgoing),
+                    |engine, outgoing| engine.restore_combat_memory(outgoing, players, process),
+                    |engine, outgoing| engine.restore_combat_family(outgoing, players, process),
+                )
+            }
+
+            #[cfg(test)]
+            fn prepare_combat_mode_with(
+                &mut self,
+                requested: UniversalCombatRuntimeMode,
+                capture: impl FnMut(&mut Self, UniversalCombatRuntimeMode) -> CombatModeCapture,
+                restore: impl FnMut(&mut Self, UniversalCombatRuntimeMode) -> Result<(), String>,
+            ) -> Result<Option<UniversalStateDto>, String> {
+                self.prepare_combat_mode_with_memory(requested, capture, |_, _| Ok(()), restore)
+            }
+
+            fn prepare_combat_mode_with_memory(
+                &mut self,
+                requested: UniversalCombatRuntimeMode,
+                mut capture: impl FnMut(&mut Self, UniversalCombatRuntimeMode) -> CombatModeCapture,
+                mut restore_memory: impl FnMut(
+                    &mut Self,
+                    UniversalCombatRuntimeMode,
+                ) -> Result<(), String>,
+                mut restore: impl FnMut(&mut Self, UniversalCombatRuntimeMode) -> Result<(), String>,
+            ) -> Result<Option<UniversalStateDto>, String> {
+                let was_pending = self.combat_mode_transition.pending();
+                let outgoing = match self.begin_combat_mode(requested) {
+                    CombatModeStep::Ready => {
+                        self.combat_mode_transition
+                            .apply(requested, &mut self.state);
+                        return Ok(None);
+                    }
+                    CombatModeStep::SameFamilyChanged => {
+                        self.combat_mode_transition
+                            .apply(requested, &mut self.state);
+                        return Ok(None);
+                    }
+                    CombatModeStep::Cleanup(outgoing) => outgoing,
+                };
+                if !was_pending || self.combat_mode_waiting_for_physical_up {
+                    match capture(self, outgoing) {
+                        CombatModeCapture::Ready => {
+                            self.combat_mode_waiting_for_physical_up = false;
+                        }
+                        CombatModeCapture::WaitingForPhysicalUp => {
+                            self.combat_mode_waiting_for_physical_up = true;
+                            let mut error = "waiting for the captured physical mouse release before switching combat mode"
+                                .to_string();
+                            if let Err(restore_error) = restore_memory(self, outgoing) {
+                                error.push_str("; memory restore is still retrying: ");
+                                error.push_str(&restore_error);
+                            }
+                            self.combat_mode_transition.fail(error);
+                            self.combat_mode_transition
+                                .apply(requested, &mut self.state);
+                            self.state.updated_at_ms = unix_ms();
+                            return Ok(Some(self.state.clone()));
+                        }
+                        CombatModeCapture::Fatal(error) => {
+                            self.combat_mode_waiting_for_physical_up = false;
+                            self.combat_mode_transition.fail(error.clone());
+                            self.combat_mode_transition
+                                .apply(requested, &mut self.state);
+                            return Err(error);
+                        }
+                    }
+                }
+                match restore(self, outgoing) {
+                    Ok(()) => {
+                        self.reset_combat_family(outgoing);
+                        self.combat_mode_transition.complete(requested);
+                        self.combat_mode_transition
+                            .apply(requested, &mut self.state);
+                        Ok(None)
+                    }
+                    Err(error) => {
+                        self.combat_mode_transition.fail(error);
+                        self.combat_mode_transition
+                            .apply(requested, &mut self.state);
+                        self.state.updated_at_ms = unix_ms();
+                        Ok(Some(self.state.clone()))
+                    }
+                }
+            }
+
+            fn begin_combat_mode(
+                &mut self,
+                requested: UniversalCombatRuntimeMode,
+            ) -> CombatModeStep {
+                let step = self.combat_mode_transition.begin(requested);
+                if step == CombatModeStep::SameFamilyChanged {
+                    self.reset_shadow_evaluation();
+                }
+                step
+            }
+
+            fn capture_combat_mode_events(
+                &mut self,
+                outgoing: UniversalCombatRuntimeMode,
+            ) -> CombatModeCapture {
+                crate::platform::raw_input::request_aim(None);
+                let events = std::iter::from_fn(next_mouse_event).collect::<Vec<_>>();
+                self.capture_combat_mode_events_with(
+                    outgoing,
+                    events,
+                    take_hook_error(),
+                    mouse_intercepting(),
+                    disarm_mouse_hook,
+                )
+            }
+
+            fn capture_combat_mode_events_with(
+                &mut self,
+                outgoing: UniversalCombatRuntimeMode,
+                events: impl IntoIterator<Item = PhysicalMouseEvent>,
+                hook_error: Option<String>,
+                intercepting: bool,
+                mut disarm: impl FnMut(),
+            ) -> CombatModeCapture {
+                if outgoing == UniversalCombatRuntimeMode::V2 {
+                    self.combat_mode_events.extend(
+                        self.dispatcher_v2
+                            .take_transition_events()
+                            .into_iter()
+                            .map(|event| match event {
+                                PhysicalButtonEvent::Down => PhysicalMouseEvent::Down,
+                                PhysicalButtonEvent::Up => PhysicalMouseEvent::Up,
+                            }),
+                    );
+                }
+                self.combat_mode_events.extend(events);
+                if let Some(error) = hook_error {
+                    disarm();
+                    self.combat_mode_events.clear();
+                    return CombatModeCapture::Fatal(format!(
+                        "mouse hook failed during combat mode transition: {error}"
+                    ));
+                }
+                let physical_down =
+                    physical_mouse_held_after(intercepting, &self.combat_mode_events);
+                if outgoing != UniversalCombatRuntimeMode::V2 {
+                    self.legacy_physical_down = physical_down;
+                }
+                if physical_down {
+                    return CombatModeCapture::WaitingForPhysicalUp;
+                }
+                disarm();
+                CombatModeCapture::Ready
+            }
+
+            fn replay_combat_mode_events(
+                &mut self,
+                owner: crate::platform::platform_input::PrimaryInputOwner,
+            ) -> Result<(), String> {
+                while let Some(event) = self.combat_mode_events.front().copied() {
+                    let pressed = event == PhysicalMouseEvent::Down;
+                    let receipt = match self
+                        .input
+                        .send_input(InputRequest::MouseButton { owner, pressed })?
+                    {
+                        InputDispatchReceipt::MouseButton(receipt) => receipt,
+                        _ => return Err("input dispatcher returned the wrong receipt".to_string()),
+                    };
+                    let reconciled = if pressed {
+                        match receipt.acquisition {
+                            Some(crate::platform::platform_input::PrimaryAcquireOutcome::Busy(
+                                claim,
+                            )) if claim.owner == owner && self.input.owns_primary_claim(claim) => {
+                                true
+                            }
+                            _ => false,
+                        }
+                    } else {
+                        receipt.release
+                            == Some(crate::platform::platform_input::PrimaryReleaseOutcome::Vacant)
+                    };
+                    if !receipt.applied && !reconciled {
+                        return Err(format!(
+                            "captured mouse event could not be reconciled: {receipt:?}"
+                        ));
+                    }
+                    self.combat_mode_events.pop_front();
+                    if owner == crate::platform::platform_input::PrimaryInputOwner::V2 {
+                        self.dispatcher_v2.transition_event_applied(if pressed {
+                            PhysicalButtonEvent::Down
+                        } else {
+                            PhysicalButtonEvent::Up
+                        });
+                    }
+                }
+                Ok(())
+            }
+
+            fn restore_combat_memory(
+                &mut self,
+                outgoing: UniversalCombatRuntimeMode,
+                players: &[PlayerData],
+                process: &TargetProcess,
+            ) -> Result<(), String> {
+                if outgoing != UniversalCombatRuntimeMode::V2 {
+                    return self.restore_legacy_memory(players, process);
+                }
+                let mut backend = RuntimeDispatchBackend {
+                    process,
+                    input: &mut self.input,
+                    settings_revision: 0,
+                    started: self.started,
+                };
+                let receipt = self.dispatcher_v2.restore_memory(players, &mut backend);
+                if let Some(error) = receipt.error {
+                    return Err(error);
+                }
+                if receipt.blocked {
+                    return Err("v2 silent memory restore is blocked".to_string());
+                }
+                Ok(())
+            }
+
+            fn restore_combat_family(
+                &mut self,
+                outgoing: UniversalCombatRuntimeMode,
+                players: &[PlayerData],
+                process: &TargetProcess,
+            ) -> Result<(), String> {
+                let owner = if outgoing == UniversalCombatRuntimeMode::V2 {
+                    crate::platform::platform_input::PrimaryInputOwner::V2
+                } else {
+                    crate::platform::platform_input::PrimaryInputOwner::Legacy
+                };
+                if outgoing == UniversalCombatRuntimeMode::V2 {
+                    let mut backend = RuntimeDispatchBackend {
+                        process,
+                        input: &mut self.input,
+                        settings_revision: 0,
+                        started: self.started,
+                    };
+                    let receipt = self.dispatcher_v2.emergency_restore(players, &mut backend);
+                    if receipt.blocked {
+                        return Err(receipt
+                            .error
+                            .unwrap_or_else(|| "v2 combat restore is blocked".to_string()));
+                    }
+                    if let Some(error) = receipt.error {
+                        return Err(error);
+                    }
+                } else {
+                    self.restore_legacy_memory(players, process)?;
+                }
+                self.replay_combat_mode_events(owner)?;
+                match self.input.release_primary(owner) {
+                    Ok(
+                        crate::platform::platform_input::PrimaryReleaseOutcome::Released
+                        | crate::platform::platform_input::PrimaryReleaseOutcome::Vacant
+                        | crate::platform::platform_input::PrimaryReleaseOutcome::Foreign(_),
+                    ) => Ok(()),
+                    Ok(crate::platform::platform_input::PrimaryReleaseOutcome::Pending) => {
+                        Err(self.input.primary_release_error(owner).unwrap_or_else(|| {
+                            "primary mouse release is still pending".to_string()
+                        }))
+                    }
+                    Ok(crate::platform::platform_input::PrimaryReleaseOutcome::Unowned) => {
+                        Err("primary mouse ownership is inconsistent".to_string())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+
+            fn reset_combat_family(&mut self, outgoing: UniversalCombatRuntimeMode) {
+                if outgoing == UniversalCombatRuntimeMode::V2 {
+                    self.district_silent.clear();
+                    self.district_aim.clear();
+                    self.targeting_v2.reset(ResetReason::InputLost);
+                    self.dispatcher_v2.reset();
+                    self.combat_frame_v2 = None;
+                    self.v2_activation_epoch = 0;
+                    self.v2_was_active = false;
+                } else {
+                    self.clear_aim_lock();
+                    self.silent_target = None;
+                    self.silent_transaction = None;
+                    self.silent_restore_blocked = false;
+                    self.reacquire_blocked = false;
+                    self.trigger_target = None;
+                    self.trigger_started = None;
+                    self.trigger_fired = None;
+                    self.last_click = None;
+                    self.aimbot_backoff_until = None;
+                    self.trigger_backoff_until = None;
+                    self.mouse_remainder = Vec2::default();
+                    self.last_aim_update = None;
+                    self.shake_offset = Vec2::default();
+                    self.legacy_physical_down = false;
+                }
+                self.combat_mode_events.clear();
+                self.combat_mode_waiting_for_physical_up = false;
+            }
+
+            pub(super) fn reset_shadow_evaluation(&mut self) {
+                self.targeting_v2.reset(ResetReason::Explicit);
+                self.combat_frame_v2 = None;
+                self.v2_activation_epoch = 0;
+                self.v2_was_active = false;
+                self.state.combat_v2_capabilities = CombatCapabilitiesDto::default();
+                self.state.combat_v2_drop_reason = None;
+                self.state.combat_v2_telemetry = None;
+                self.state.combat_v2_dispatch = None;
+                self.state.combat_v2_shadow = None;
+            }
+
             pub fn clear_input(&mut self) {
                 self.district_silent.clear();
                 self.district_aim.clear();
+                self.physical_aim = None;
                 crate::platform::raw_input::request_aim(None);
                 disarm_mouse_hook();
                 while next_mouse_event().is_some() {}
@@ -1820,12 +2385,16 @@ mod control {
                 self.trigger_backoff_until = None;
                 self.v2_activation_epoch = 0;
                 self.v2_was_active = false;
+                self.legacy_physical_down = false;
                 self.mouse_remainder = Vec2::default();
                 self.last_aim_update = None;
                 self.shake_offset = Vec2::default();
                 self.targeting_v2.reset(ResetReason::InputLost);
                 self.dispatcher_v2.reset();
                 self.combat_frame_v2 = None;
+                self.combat_mode_events.clear();
+                self.combat_mode_waiting_for_physical_up = false;
+                self.combat_mode_transition = CombatModeTransition::default();
                 self.state = UniversalStateDto::default();
             }
 
@@ -1867,12 +2436,826 @@ mod control {
                 *self = Self::with_auth(auth);
             }
         }
+
+        #[cfg(test)]
+        mod transition_reset_tests {
+            use std::cell::{Cell, RefCell};
+
+            use super::*;
+
+            #[test]
+            fn legacy_shadow_change_only_discards_shadow_evaluation() {
+                let mut engine = UniversalEngine::default();
+                assert_eq!(
+                    engine
+                        .combat_mode_transition
+                        .begin(UniversalCombatRuntimeMode::Legacy),
+                    CombatModeStep::Ready
+                );
+                engine
+                    .combat_mode_events
+                    .push_back(PhysicalMouseEvent::Down);
+                engine.trigger_target = Some(44);
+                engine.last_click = Some(Instant::now());
+                engine.v2_activation_epoch = 9;
+                engine.v2_was_active = true;
+                engine.state.combat_v2_capabilities = CombatCapabilitiesDto::all();
+                engine.state.combat_v2_drop_reason = Some(CombatDropReason::NoTarget);
+                engine.state.combat_v2_telemetry = Some(TargetingTelemetryDto {
+                    frame_id: 7,
+                    ..Default::default()
+                });
+                engine.state.combat_v2_dispatch = Some(DispatchReceipt {
+                    applied: true,
+                    ..Default::default()
+                });
+                engine.state.combat_v2_shadow = Some(CombatShadowDiffDto {
+                    frame_id: 7,
+                    ..Default::default()
+                });
+
+                assert_eq!(
+                    engine.begin_combat_mode(UniversalCombatRuntimeMode::Shadow),
+                    CombatModeStep::SameFamilyChanged
+                );
+
+                assert_eq!(
+                    engine.combat_mode_events,
+                    VecDeque::from([PhysicalMouseEvent::Down])
+                );
+                assert_eq!(engine.trigger_target, Some(44));
+                assert!(engine.last_click.is_some());
+                assert_eq!(engine.v2_activation_epoch, 0);
+                assert!(!engine.v2_was_active);
+                assert_eq!(
+                    engine.state.combat_v2_capabilities,
+                    CombatCapabilitiesDto::default()
+                );
+                assert_eq!(engine.state.combat_v2_drop_reason, None);
+                assert_eq!(engine.state.combat_v2_telemetry, None);
+                assert_eq!(engine.state.combat_v2_dispatch, None);
+                assert_eq!(engine.state.combat_v2_shadow, None);
+            }
+
+            #[test]
+            fn cross_family_cleanup_blocks_then_retries_before_committing_both_directions() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Legacy,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine.trigger_target = Some(44);
+                engine.last_click = Some(Instant::now());
+                engine.session_tools.state.macro_recorder.status = "playing".to_string();
+                let operations = RefCell::new(Vec::new());
+                let fail_once = Cell::new(true);
+
+                let blocked = engine
+                    .prepare_combat_mode_with(
+                        UniversalCombatRuntimeMode::V2,
+                        |engine, outgoing| {
+                            operations.borrow_mut().push(("capture", outgoing));
+                            engine
+                                .combat_mode_events
+                                .push_back(PhysicalMouseEvent::Down);
+                            CombatModeCapture::Ready
+                        },
+                        |_, outgoing| {
+                            operations.borrow_mut().push(("restore", outgoing));
+                            if fail_once.replace(false) {
+                                Err("legacy restore failed".to_string())
+                            } else {
+                                Ok(())
+                            }
+                        },
+                    )
+                    .expect("restore failure is a retryable blocked state")
+                    .expect("failed cleanup must return a blocked state");
+
+                assert_eq!(
+                    operations.borrow().as_slice(),
+                    &[
+                        ("capture", UniversalCombatRuntimeMode::Legacy),
+                        ("restore", UniversalCombatRuntimeMode::Legacy),
+                    ]
+                );
+                assert_eq!(
+                    blocked.requested_combat_mode,
+                    UniversalCombatRuntimeMode::V2
+                );
+                assert_eq!(
+                    blocked.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Legacy)
+                );
+                assert!(blocked.combat_mode_transition_pending);
+                assert_eq!(
+                    blocked.combat_mode_transition_error.as_deref(),
+                    Some("legacy restore failed")
+                );
+                assert_eq!(engine.trigger_target, Some(44));
+                assert!(engine.last_click.is_some());
+                assert_eq!(engine.session_tools.state.macro_recorder.status, "playing");
+                assert_eq!(
+                    engine.combat_mode_events,
+                    VecDeque::from([PhysicalMouseEvent::Down])
+                );
+
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::V2,
+                            |_, _| panic!("pending cleanup must not capture twice"),
+                            |_, outgoing| {
+                                operations.borrow_mut().push(("restore", outgoing));
+                                Ok(())
+                            },
+                        )
+                        .expect("cleanup retry must not fail")
+                        .is_none()
+                );
+                assert_eq!(
+                    engine.state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::V2)
+                );
+                assert!(!engine.state.combat_mode_transition_pending);
+                assert_eq!(engine.state.combat_mode_transition_error, None);
+                assert_eq!(engine.trigger_target, None);
+                assert_eq!(engine.last_click, None);
+                assert!(engine.combat_mode_events.is_empty());
+                assert_eq!(engine.session_tools.state.macro_recorder.status, "playing");
+
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Shadow,
+                            |_, outgoing| {
+                                operations.borrow_mut().push(("capture", outgoing));
+                                CombatModeCapture::Ready
+                            },
+                            |_, outgoing| {
+                                operations.borrow_mut().push(("restore", outgoing));
+                                Ok(())
+                            },
+                        )
+                        .expect("reverse cleanup must not fail")
+                        .is_none()
+                );
+                assert_eq!(
+                    operations.borrow().as_slice(),
+                    &[
+                        ("capture", UniversalCombatRuntimeMode::Legacy),
+                        ("restore", UniversalCombatRuntimeMode::Legacy),
+                        ("restore", UniversalCombatRuntimeMode::Legacy),
+                        ("capture", UniversalCombatRuntimeMode::V2),
+                        ("restore", UniversalCombatRuntimeMode::V2),
+                    ]
+                );
+                assert_eq!(
+                    engine.state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Shadow)
+                );
+            }
+
+            #[test]
+            fn request_revert_still_finishes_the_started_cleanup_before_resuming() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Legacy,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                let captures = Cell::new(0);
+                let restores = Cell::new(0);
+                let blocked = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::V2,
+                    |_, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        captures.set(captures.get() + 1);
+                        CombatModeCapture::Ready
+                    },
+                    |_, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        restores.set(restores.get() + 1);
+                        Err("restore failed".to_string())
+                    },
+                );
+                assert!(
+                    blocked
+                        .expect("restore failure is a retryable blocked state")
+                        .is_some()
+                );
+
+                let resumed = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::Legacy,
+                    |_, _| panic!("pending cleanup must not capture twice"),
+                    |_, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert!(resumed.expect("reverted cleanup must not fail").is_none());
+                assert_eq!(captures.get(), 1);
+                assert_eq!(restores.get(), 2);
+                assert_eq!(
+                    engine.state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Legacy)
+                );
+                assert!(!engine.state.combat_mode_transition_pending);
+                assert_eq!(engine.state.combat_mode_transition_error, None);
+            }
+
+            #[test]
+            fn cross_family_switch_waits_for_captured_physical_up_before_restore() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::V2,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine
+                    .dispatcher_v2
+                    .transition_event_applied(PhysicalButtonEvent::Down);
+                let disarms = Cell::new(0);
+                let restores = Cell::new(0);
+
+                let blocked = engine
+                    .prepare_combat_mode_with(
+                        UniversalCombatRuntimeMode::Legacy,
+                        |engine, outgoing| {
+                            engine.capture_combat_mode_events_with(outgoing, [], None, true, || {
+                                disarms.set(disarms.get() + 1);
+                            })
+                        },
+                        |_, _| {
+                            restores.set(restores.get() + 1);
+                            Ok(())
+                        },
+                    )
+                    .expect("physical hold is retryable")
+                    .expect("a held physical button must block the transition");
+
+                assert!(blocked.combat_mode_transition_pending);
+                assert!(
+                    blocked
+                        .combat_mode_transition_error
+                        .as_deref()
+                        .is_some_and(|error| error.contains("physical mouse release"))
+                );
+                assert_eq!(disarms.get(), 0);
+                assert_eq!(restores.get(), 0);
+                assert!(engine.dispatcher_v2.physical_mouse_down());
+
+                let resumed = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::Legacy,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(
+                            outgoing,
+                            [PhysicalMouseEvent::Up],
+                            None,
+                            false,
+                            || disarms.set(disarms.get() + 1),
+                        )
+                    },
+                    |engine, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::V2);
+                        assert_eq!(
+                            engine.combat_mode_events,
+                            VecDeque::from([PhysicalMouseEvent::Up])
+                        );
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert!(resumed.expect("captured up must resume cleanup").is_none());
+                assert_eq!(disarms.get(), 1);
+                assert_eq!(restores.get(), 1);
+                assert!(engine.combat_mode_events.is_empty());
+                assert!(!engine.combat_mode_waiting_for_physical_up);
+                assert_eq!(
+                    engine.state.applied_combat_mode,
+                    Some(UniversalCombatRuntimeMode::Legacy)
+                );
+            }
+
+            #[test]
+            fn pending_physical_down_waits_for_raw_up_and_keeps_handoff_order() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::V2,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine
+                    .dispatcher_v2
+                    .queue_transition_event(PhysicalButtonEvent::Down);
+                let disarms = Cell::new(0);
+                let restores = Cell::new(0);
+
+                let blocked = engine
+                    .prepare_combat_mode_with(
+                        UniversalCombatRuntimeMode::Legacy,
+                        |engine, outgoing| {
+                            engine.capture_combat_mode_events_with(
+                                outgoing,
+                                [],
+                                None,
+                                false,
+                                || {
+                                    disarms.set(disarms.get() + 1);
+                                },
+                            )
+                        },
+                        |_, _| {
+                            restores.set(restores.get() + 1);
+                            Ok(())
+                        },
+                    )
+                    .expect("pending physical down is retryable")
+                    .expect("pending physical down must block cleanup");
+
+                assert!(blocked.combat_mode_transition_pending);
+                assert_eq!(disarms.get(), 0);
+                assert_eq!(restores.get(), 0);
+                assert_eq!(
+                    engine.combat_mode_events,
+                    VecDeque::from([PhysicalMouseEvent::Down])
+                );
+
+                let resumed = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::Legacy,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(
+                            outgoing,
+                            [PhysicalMouseEvent::Up],
+                            None,
+                            false,
+                            || disarms.set(disarms.get() + 1),
+                        )
+                    },
+                    |engine, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::V2);
+                        assert_eq!(
+                            engine.combat_mode_events,
+                            VecDeque::from([PhysicalMouseEvent::Down, PhysicalMouseEvent::Up,])
+                        );
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert!(resumed.expect("raw up must resume cleanup").is_none());
+                assert_eq!(disarms.get(), 1);
+                assert_eq!(restores.get(), 1);
+                assert!(engine.combat_mode_events.is_empty());
+            }
+
+            #[test]
+            fn legacy_switch_waits_for_raw_up_after_an_applied_physical_down() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Legacy,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine.legacy_physical_down = true;
+                let disarms = Cell::new(0);
+                let restores = Cell::new(0);
+
+                let blocked = engine
+                    .prepare_combat_mode_with(
+                        UniversalCombatRuntimeMode::V2,
+                        |engine, outgoing| {
+                            engine.capture_combat_mode_events_with(outgoing, [], None, true, || {
+                                disarms.set(disarms.get() + 1)
+                            })
+                        },
+                        |_, _| {
+                            restores.set(restores.get() + 1);
+                            Ok(())
+                        },
+                    )
+                    .expect("physical hold is retryable")
+                    .expect("a held physical button must block the transition");
+
+                assert!(blocked.combat_mode_transition_pending);
+                assert_eq!(disarms.get(), 0);
+                assert_eq!(restores.get(), 0);
+
+                let resumed = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::V2,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(
+                            outgoing,
+                            [PhysicalMouseEvent::Up],
+                            None,
+                            false,
+                            || disarms.set(disarms.get() + 1),
+                        )
+                    },
+                    |engine, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        assert_eq!(
+                            engine.combat_mode_events,
+                            VecDeque::from([PhysicalMouseEvent::Up])
+                        );
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert!(resumed.expect("captured up must resume cleanup").is_none());
+                assert_eq!(disarms.get(), 1);
+                assert_eq!(restores.get(), 1);
+                assert!(!engine.legacy_physical_down);
+                assert!(engine.combat_mode_events.is_empty());
+            }
+
+            #[test]
+            fn pending_legacy_down_keeps_raw_event_order_until_up() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Legacy,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+
+                let blocked = engine
+                    .prepare_combat_mode_with(
+                        UniversalCombatRuntimeMode::V2,
+                        |engine, outgoing| {
+                            engine.capture_combat_mode_events_with(
+                                outgoing,
+                                [PhysicalMouseEvent::Down],
+                                None,
+                                false,
+                                || panic!("pending physical down must keep the hook active"),
+                            )
+                        },
+                        |_, _| panic!("pending physical down must not restore"),
+                    )
+                    .expect("pending physical down is retryable")
+                    .expect("pending physical down must block cleanup");
+
+                assert!(blocked.combat_mode_transition_pending);
+                assert_eq!(
+                    engine.combat_mode_events,
+                    VecDeque::from([PhysicalMouseEvent::Down])
+                );
+
+                let resumed = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::V2,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(
+                            outgoing,
+                            [PhysicalMouseEvent::Up],
+                            None,
+                            false,
+                            || {},
+                        )
+                    },
+                    |engine, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        assert_eq!(
+                            engine.combat_mode_events,
+                            VecDeque::from([PhysicalMouseEvent::Down, PhysicalMouseEvent::Up])
+                        );
+                        Ok(())
+                    },
+                );
+
+                assert!(resumed.expect("raw up must resume cleanup").is_none());
+                assert!(engine.combat_mode_events.is_empty());
+            }
+
+            #[test]
+            fn stale_applied_flags_do_not_wait_after_the_raw_up_was_consumed() {
+                for outgoing in [
+                    UniversalCombatRuntimeMode::Legacy,
+                    UniversalCombatRuntimeMode::V2,
+                ] {
+                    let requested = if outgoing == UniversalCombatRuntimeMode::V2 {
+                        UniversalCombatRuntimeMode::Legacy
+                    } else {
+                        UniversalCombatRuntimeMode::V2
+                    };
+                    let mut engine = UniversalEngine::default();
+                    assert!(
+                        engine
+                            .prepare_combat_mode_with(
+                                outgoing,
+                                |_, _| panic!("initial mode must not capture"),
+                                |_, _| panic!("initial mode must not restore"),
+                            )
+                            .expect("initial mode must not fail")
+                            .is_none()
+                    );
+                    if outgoing == UniversalCombatRuntimeMode::V2 {
+                        engine
+                            .dispatcher_v2
+                            .transition_event_applied(PhysicalButtonEvent::Down);
+                    } else {
+                        engine.legacy_physical_down = true;
+                    }
+                    let restores = Cell::new(0);
+
+                    let switched = engine.prepare_combat_mode_with(
+                        requested,
+                        |engine, outgoing| {
+                            engine.capture_combat_mode_events_with(outgoing, [], None, false, || {})
+                        },
+                        |_, restored| {
+                            assert_eq!(restored, outgoing);
+                            restores.set(restores.get() + 1);
+                            Ok(())
+                        },
+                    );
+
+                    assert!(
+                        switched
+                            .expect("stale applied state must not block")
+                            .is_none()
+                    );
+                    assert_eq!(restores.get(), 1);
+                }
+            }
+
+            #[test]
+            fn automated_legacy_trigger_state_does_not_count_as_a_physical_hold() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::Legacy,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine.trigger_fired = Some(0x1234);
+                let restores = Cell::new(0);
+
+                let switched = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::V2,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(outgoing, [], None, false, || {})
+                    },
+                    |_, outgoing| {
+                        assert_eq!(outgoing, UniversalCombatRuntimeMode::Legacy);
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert!(
+                    switched
+                        .expect("trigger state must not block cleanup")
+                        .is_none()
+                );
+                assert_eq!(restores.get(), 1);
+                assert!(engine.trigger_fired.is_none());
+            }
+
+            #[test]
+            fn physical_hold_restores_redirected_memory_on_every_waiting_frame() {
+                for outgoing in [
+                    UniversalCombatRuntimeMode::Legacy,
+                    UniversalCombatRuntimeMode::V2,
+                ] {
+                    let requested = if outgoing == UniversalCombatRuntimeMode::V2 {
+                        UniversalCombatRuntimeMode::Legacy
+                    } else {
+                        UniversalCombatRuntimeMode::V2
+                    };
+                    let mut engine = UniversalEngine::default();
+                    assert!(
+                        engine
+                            .prepare_combat_mode_with(
+                                outgoing,
+                                |_, _| panic!("initial mode must not capture"),
+                                |_, _| panic!("initial mode must not restore"),
+                            )
+                            .expect("initial mode must not fail")
+                            .is_none()
+                    );
+                    let captures = Cell::new(0);
+                    let memory_restores = Cell::new(0);
+                    let full_restores = Cell::new(0);
+
+                    let first = engine
+                        .prepare_combat_mode_with_memory(
+                            requested,
+                            |_, restored| {
+                                assert_eq!(restored, outgoing);
+                                captures.set(captures.get() + 1);
+                                CombatModeCapture::WaitingForPhysicalUp
+                            },
+                            |_, restored| {
+                                assert_eq!(restored, outgoing);
+                                memory_restores.set(memory_restores.get() + 1);
+                                Err("memory write failed".to_string())
+                            },
+                            |_, _| {
+                                full_restores.set(full_restores.get() + 1);
+                                Ok(())
+                            },
+                        )
+                        .expect("physical hold is retryable")
+                        .expect("physical hold must block cleanup");
+
+                    assert!(
+                        first
+                            .combat_mode_transition_error
+                            .as_deref()
+                            .is_some_and(|error| error.contains("memory restore is still retrying"))
+                    );
+                    assert_eq!(memory_restores.get(), 1);
+                    assert_eq!(full_restores.get(), 0);
+
+                    let second = engine
+                        .prepare_combat_mode_with_memory(
+                            requested,
+                            |_, restored| {
+                                assert_eq!(restored, outgoing);
+                                captures.set(captures.get() + 1);
+                                CombatModeCapture::WaitingForPhysicalUp
+                            },
+                            |_, restored| {
+                                assert_eq!(restored, outgoing);
+                                memory_restores.set(memory_restores.get() + 1);
+                                Ok(())
+                            },
+                            |_, _| {
+                                full_restores.set(full_restores.get() + 1);
+                                Ok(())
+                            },
+                        )
+                        .expect("memory restore retry must stay recoverable")
+                        .expect("physical hold must still block cleanup");
+
+                    assert!(
+                        second.combat_mode_transition_error.as_deref().is_some_and(
+                            |error| !error.contains("memory restore is still retrying")
+                        )
+                    );
+                    assert_eq!(memory_restores.get(), 2);
+                    assert_eq!(full_restores.get(), 0);
+
+                    let finished = engine.prepare_combat_mode_with_memory(
+                        requested,
+                        |_, restored| {
+                            assert_eq!(restored, outgoing);
+                            captures.set(captures.get() + 1);
+                            CombatModeCapture::Ready
+                        },
+                        |_, _| panic!("ready capture goes directly to full cleanup"),
+                        |_, restored| {
+                            assert_eq!(restored, outgoing);
+                            full_restores.set(full_restores.get() + 1);
+                            Ok(())
+                        },
+                    );
+
+                    assert!(finished.expect("full cleanup must succeed").is_none());
+                    assert_eq!(captures.get(), 3);
+                    assert_eq!(memory_restores.get(), 2);
+                    assert_eq!(full_restores.get(), 1);
+                }
+            }
+
+            #[test]
+            fn hook_overflow_is_fatal_and_never_waits_forever_on_a_lost_up() {
+                let mut engine = UniversalEngine::default();
+                assert!(
+                    engine
+                        .prepare_combat_mode_with(
+                            UniversalCombatRuntimeMode::V2,
+                            |_, _| panic!("initial mode must not capture"),
+                            |_, _| panic!("initial mode must not restore"),
+                        )
+                        .expect("initial mode must not fail")
+                        .is_none()
+                );
+                engine
+                    .dispatcher_v2
+                    .queue_transition_event(PhysicalButtonEvent::Down);
+                let disarms = Cell::new(0);
+                let restores = Cell::new(0);
+
+                let fatal = engine.prepare_combat_mode_with(
+                    UniversalCombatRuntimeMode::Legacy,
+                    |engine, outgoing| {
+                        engine.capture_combat_mode_events_with(
+                            outgoing,
+                            [],
+                            Some("physical mouse event queue overflowed".to_string()),
+                            false,
+                            || disarms.set(disarms.get() + 1),
+                        )
+                    },
+                    |_, _| {
+                        restores.set(restores.get() + 1);
+                        Ok(())
+                    },
+                );
+
+                assert_eq!(
+                    fatal,
+                    Err(
+                        "mouse hook failed during combat mode transition: physical mouse event queue overflowed"
+                            .to_string()
+                    )
+                );
+                assert_eq!(disarms.get(), 1);
+                assert_eq!(restores.get(), 0);
+                assert!(engine.combat_mode_events.is_empty());
+                assert!(!engine.combat_mode_waiting_for_physical_up);
+            }
+
+            #[test]
+            fn captured_event_order_resolves_the_final_physical_state() {
+                assert!(physical_mouse_held_after(true, &VecDeque::new()));
+                assert!(!physical_mouse_held_after(false, &VecDeque::new()));
+                assert!(!physical_mouse_held_after(
+                    true,
+                    &VecDeque::from([PhysicalMouseEvent::Up])
+                ));
+                assert!(physical_mouse_held_after(
+                    false,
+                    &VecDeque::from([PhysicalMouseEvent::Down])
+                ));
+                assert!(!physical_mouse_held_after(
+                    false,
+                    &VecDeque::from([PhysicalMouseEvent::Down, PhysicalMouseEvent::Up])
+                ));
+            }
+        }
     }
     mod silent {
         use super::*;
 
         const __restore_retry_window: Duration = Duration::from_millis(25);
         const __restore_epsilon: f32 = 0.001;
+
+        fn physical_replay_applied(
+            pressed: bool,
+            receipt: crate::platform::platform_input::MouseButtonReceipt,
+            owns_busy_claim: bool,
+        ) -> bool {
+            if receipt.owner != crate::platform::platform_input::PrimaryInputOwner::Legacy
+                || receipt.pressed != pressed
+            {
+                return false;
+            }
+            if receipt.applied {
+                return true;
+            }
+            if pressed {
+                return matches!(
+                    receipt.acquisition,
+                    Some(crate::platform::platform_input::PrimaryAcquireOutcome::Busy(claim))
+                        if claim.owner
+                            == crate::platform::platform_input::PrimaryInputOwner::Legacy
+                                && owns_busy_claim
+                );
+            }
+            receipt.release == Some(crate::platform::platform_input::PrimaryReleaseOutcome::Vacant)
+        }
+
         #[derive(Clone)]
         pub(super) struct SilentTarget {
             pub(super) key: PlayerKey,
@@ -1899,14 +3282,12 @@ mod control {
         }
 
         impl UniversalEngine {
-            pub(crate) fn emergency_restore(
+            pub(super) fn restore_legacy_memory(
                 &mut self,
                 players: &[PlayerData],
                 process: &TargetProcess,
             ) -> Result<(), String> {
                 let Some(transaction) = self.silent_transaction.take() else {
-                    self.input.release_mouse();
-                    disarm_mouse_hook();
                     return if self.silent_restore_blocked {
                         Err(self
                             .state
@@ -1954,12 +3335,21 @@ mod control {
                     });
                     self.silent_transaction = Some(transaction);
                 }
-                self.input.release_mouse();
-                disarm_mouse_hook();
                 self.state
                     .silent_aim_restore_error
                     .clone()
                     .map_or(Ok(()), Err)
+            }
+
+            pub(crate) fn emergency_restore(
+                &mut self,
+                players: &[PlayerData],
+                process: &TargetProcess,
+            ) -> Result<(), String> {
+                let result = self.restore_legacy_memory(players, process);
+                self.input.release_mouse();
+                disarm_mouse_hook();
+                result
             }
 
             pub(super) fn replay_physical_events(
@@ -2088,16 +3478,44 @@ mod control {
             }
 
             pub(super) fn replay_silent_button(&mut self, pressed: bool) {
-                match self.input.send_input(InputRequest::MouseButton { pressed }) {
-                    Ok(InputDispatchReceipt::MouseButton(value)) if value == pressed => {
-                        self.state.silent_aim_input_replayed = true;
-                    }
+                let result = self.input.send_input(InputRequest::MouseButton {
+                    owner: crate::platform::platform_input::PrimaryInputOwner::Legacy,
+                    pressed,
+                });
+                self.replay_silent_button_with(pressed, result);
+            }
+
+            fn replay_silent_button_with(
+                &mut self,
+                pressed: bool,
+                result: Result<InputDispatchReceipt, String>,
+            ) {
+                self.legacy_physical_down = pressed;
+                let receipt = match result {
+                    Ok(InputDispatchReceipt::MouseButton(receipt)) => receipt,
                     Ok(_) => {
                         self.state.silent_aim_restore_error =
                             Some("input dispatcher returned the wrong receipt".to_string());
+                        return;
                     }
-                    Err(error) => self.state.silent_aim_restore_error = Some(error),
+                    Err(error) => {
+                        self.state.silent_aim_restore_error = Some(error);
+                        return;
+                    }
+                };
+                let owns_busy_claim = match receipt.acquisition {
+                    Some(crate::platform::platform_input::PrimaryAcquireOutcome::Busy(claim)) => {
+                        self.input.owns_primary_claim(claim)
+                    }
+                    _ => false,
+                };
+                if !physical_replay_applied(pressed, receipt, owns_busy_claim) {
+                    self.state.silent_aim_restore_error = Some(format!(
+                        "physical mouse event could not be reconciled: {receipt:?}"
+                    ));
+                    return;
                 }
+                self.state.silent_aim_input_replayed = true;
             }
         }
 
@@ -2294,6 +3712,92 @@ mod control {
                 self.input.release_mouse();
             }
         }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+            use crate::platform::platform_input::{
+                MouseButtonReceipt, PrimaryAcquireOutcome, PrimaryClaimToken, PrimaryInputOwner,
+                PrimaryReleaseOutcome,
+            };
+
+            fn receipt(
+                pressed: bool,
+                applied: bool,
+                acquisition: Option<PrimaryAcquireOutcome>,
+                release: Option<PrimaryReleaseOutcome>,
+            ) -> MouseButtonReceipt {
+                MouseButtonReceipt {
+                    owner: PrimaryInputOwner::Legacy,
+                    pressed,
+                    applied,
+                    acquisition,
+                    release,
+                }
+            }
+
+            #[test]
+            fn legacy_fallback_tracks_raw_down_and_next_frame_up_even_when_release_fails() {
+                let mut engine = UniversalEngine::default();
+                engine.replay_silent_button_with(
+                    true,
+                    Ok(InputDispatchReceipt::MouseButton(receipt(
+                        true, true, None, None,
+                    ))),
+                );
+
+                assert!(engine.legacy_physical_down);
+                assert!(engine.state.silent_aim_input_replayed);
+
+                engine.state.silent_aim_input_replayed = false;
+                engine.replay_silent_button_with(false, Err("release queued".to_string()));
+
+                assert!(!engine.legacy_physical_down);
+                assert!(!engine.state.silent_aim_input_replayed);
+                assert_eq!(
+                    engine.state.silent_aim_restore_error.as_deref(),
+                    Some("release queued")
+                );
+            }
+
+            #[test]
+            fn physical_replay_only_reconciles_an_exact_busy_down_or_vacant_up() {
+                let legacy = PrimaryClaimToken {
+                    owner: PrimaryInputOwner::Legacy,
+                    generation: 7,
+                };
+                let foreign = PrimaryClaimToken {
+                    owner: PrimaryInputOwner::V2,
+                    generation: 8,
+                };
+
+                assert!(physical_replay_applied(
+                    true,
+                    receipt(true, false, Some(PrimaryAcquireOutcome::Busy(legacy)), None,),
+                    true,
+                ));
+                assert!(!physical_replay_applied(
+                    true,
+                    receipt(true, false, Some(PrimaryAcquireOutcome::Busy(legacy)), None,),
+                    false,
+                ));
+                assert!(!physical_replay_applied(
+                    true,
+                    receipt(
+                        true,
+                        false,
+                        Some(PrimaryAcquireOutcome::Busy(foreign)),
+                        None,
+                    ),
+                    true,
+                ));
+                assert!(physical_replay_applied(
+                    false,
+                    receipt(false, false, None, Some(PrimaryReleaseOutcome::Vacant),),
+                    false,
+                ));
+            }
+        }
     }
     mod silent_update {
         use super::silent::project_silent_target;
@@ -2319,9 +3823,16 @@ mod control {
                 now: Instant,
                 part_seed: u64,
             ) {
-                if input_lost || !active {
+                if input_lost {
                     if let Some(process) = process {
                         let _ = self.emergency_restore(players, process);
+                    } else {
+                        self.input.release_mouse();
+                        disarm_mouse_hook();
+                    }
+                } else if !active {
+                    if let Some(process) = process {
+                        let _ = self.restore_legacy_memory(players, process);
                     } else {
                         self.input.release_mouse();
                         disarm_mouse_hook();
@@ -2336,8 +3847,11 @@ mod control {
                     self.state.silent_aim_restore_error = Some(error);
                 }
                 if !active {
-                    disarm_mouse_hook();
-                    self.replay_physical_events(&events, input_allowed);
+                    stop_mouse_hook();
+                    self.replay_physical_events(
+                        &events,
+                        input_allowed && !input_lost && process.is_some(),
+                    );
                     self.silent_target = None;
                     self.state.silent_aim_status = if self.silent_restore_blocked {
                         "restore_error"
@@ -2355,7 +3869,7 @@ mod control {
                     return;
                 }
                 if settings.wallcheck && !self.state.wallcheck_supported {
-                    disarm_mouse_hook();
+                    stop_mouse_hook();
                     self.replay_physical_events(&events, input_allowed);
                     self.silent_target = None;
                     self.state.silent_aim_status = "wallcheck_unavailable".to_string();
@@ -2363,10 +3877,13 @@ mod control {
                 }
                 let Some(camera) = camera else {
                     if let Some(process) = process {
-                        let _ = self.emergency_restore(players, process);
+                        let _ = self.restore_legacy_memory(players, process);
+                        stop_mouse_hook();
+                    } else {
+                        self.input.release_mouse();
+                        disarm_mouse_hook();
                     }
-                    disarm_mouse_hook();
-                    self.replay_physical_events(&events, input_allowed);
+                    self.replay_physical_events(&events, input_allowed && process.is_some());
                     self.state.silent_aim_status = if self.silent_restore_blocked {
                         "restore_error"
                     } else {
@@ -2422,7 +3939,7 @@ mod control {
                         })
                 });
                 let Some(selected) = selected else {
-                    disarm_mouse_hook();
+                    stop_mouse_hook();
                     self.replay_physical_events(&events, input_allowed);
                     self.silent_target = None;
                     self.state.silent_aim_status = "no_target".to_string();
@@ -2620,6 +4137,7 @@ mod control {
                     return;
                 }
                 match self.input.send_input(InputRequest::TimedClick {
+                    owner: crate::platform::platform_input::PrimaryInputOwner::Legacy,
                     release_ms: settings.release_ms,
                 }) {
                     Ok(InputDispatchReceipt::TimedClick(receipt)) if receipt.down_sent => {
@@ -2726,12 +4244,26 @@ mod dispatch {
     const __initial_degrees_per_count: f32 = 0.15;
     const __max_initial_mouse_counts: f32 = 96.0;
 
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum PrimaryMouseDispatch {
+        Applied,
+        Busy(Option<crate::platform::platform_input::PrimaryInputOwner>),
+        Reconciled,
+        Pending,
+        Vacant,
+        Foreign(crate::platform::platform_input::PrimaryInputOwner),
+        Unowned,
+    }
+
     pub(crate) trait CombatDispatchBackend {
         fn process_identity(&self) -> CombatProcessIdentity;
         fn settings_revision(&self) -> u64;
         fn now_qpc(&self) -> Duration;
         fn send_mouse_move(&mut self, x: i32, y: i32) -> Result<(), String>;
-        fn send_mouse_button(&mut self, pressed: bool) -> Result<(), String>;
+        fn send_mouse_button(&mut self, pressed: bool) -> Result<PrimaryMouseDispatch, String>;
+        fn primary_owner(&self) -> Option<crate::platform::platform_input::PrimaryInputOwner> {
+            None
+        }
         fn read_usize(&self, address: usize) -> Result<usize, String>;
         fn read_vec3(&self, address: usize) -> Result<Vec3, String>;
         fn write_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String>;
@@ -2740,6 +4272,9 @@ mod dispatch {
         }
         fn read_mat3(&self, address: usize) -> Result<Mat3, String>;
         fn write_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String>;
+        fn restore_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String> {
+            self.write_mat3(address, value)
+        }
     }
 
     pub(crate) struct RuntimeDispatchBackend<'a> {
@@ -2776,14 +4311,88 @@ mod dispatch {
             }
         }
 
-        fn send_mouse_button(&mut self, pressed: bool) -> Result<(), String> {
-            match self
-                .input
-                .send_input(InputRequest::MouseButton { pressed })?
-            {
-                InputDispatchReceipt::MouseButton(value) if value == pressed => Ok(()),
+        fn send_mouse_button(&mut self, pressed: bool) -> Result<PrimaryMouseDispatch, String> {
+            match self.input.send_input(InputRequest::MouseButton {
+                owner: crate::platform::platform_input::PrimaryInputOwner::V2,
+                pressed,
+            })? {
+                InputDispatchReceipt::MouseButton(receipt) if receipt.pressed == pressed => {
+                    match (receipt.applied, receipt.acquisition, receipt.release) {
+                        (true, _, _) => Ok(PrimaryMouseDispatch::Applied),
+                        (
+                            false,
+                            Some(crate::platform::platform_input::PrimaryAcquireOutcome::Busy(
+                                claim,
+                            )),
+                            _,
+                        ) if claim.owner
+                            == crate::platform::platform_input::PrimaryInputOwner::V2 =>
+                        {
+                            match self.input.release_primary(
+                                crate::platform::platform_input::PrimaryInputOwner::V2,
+                            ) {
+                                Ok(
+                                    crate::platform::platform_input::PrimaryReleaseOutcome::Released
+                                    | crate::platform::platform_input::PrimaryReleaseOutcome::Vacant,
+                                ) => Ok(PrimaryMouseDispatch::Reconciled),
+                                Ok(
+                                    crate::platform::platform_input::PrimaryReleaseOutcome::Pending,
+                                ) => Ok(PrimaryMouseDispatch::Busy(Some(claim.owner))),
+                                Ok(
+                                    crate::platform::platform_input::PrimaryReleaseOutcome::Foreign(
+                                        current,
+                                    ),
+                                ) => Ok(PrimaryMouseDispatch::Busy(Some(current.owner))),
+                                Ok(
+                                    crate::platform::platform_input::PrimaryReleaseOutcome::Unowned,
+                                ) => Ok(PrimaryMouseDispatch::Unowned),
+                                Err(error) => Err(format!(
+                                    "stale v2 primary claim reconciliation failed: {error}"
+                                )),
+                            }
+                        }
+                        (
+                            false,
+                            Some(
+                                crate::platform::platform_input::PrimaryAcquireOutcome::Busy(claim)
+                                | crate::platform::platform_input::PrimaryAcquireOutcome::InFlight(
+                                    claim,
+                                ),
+                            ),
+                            _,
+                        ) => Ok(PrimaryMouseDispatch::Busy(Some(claim.owner))),
+                        (false, Some(_), _) => Ok(PrimaryMouseDispatch::Busy(None)),
+                        (
+                            false,
+                            _,
+                            Some(crate::platform::platform_input::PrimaryReleaseOutcome::Pending),
+                        ) => Ok(PrimaryMouseDispatch::Pending),
+                        (
+                            false,
+                            _,
+                            Some(crate::platform::platform_input::PrimaryReleaseOutcome::Vacant),
+                        ) => Ok(PrimaryMouseDispatch::Vacant),
+                        (
+                            false,
+                            _,
+                            Some(crate::platform::platform_input::PrimaryReleaseOutcome::Foreign(
+                                claim,
+                            )),
+                        ) => Ok(PrimaryMouseDispatch::Foreign(claim.owner)),
+                        (
+                            false,
+                            _,
+                            Some(crate::platform::platform_input::PrimaryReleaseOutcome::Unowned),
+                        ) => Ok(PrimaryMouseDispatch::Unowned),
+                        _ => Err("primary mouse input returned an invalid receipt".to_string()),
+                    }
+                }
                 _ => Err("input dispatcher returned the wrong mouse-button receipt".to_string()),
             }
+        }
+
+        fn primary_owner(&self) -> Option<crate::platform::platform_input::PrimaryInputOwner> {
+            self.input.primary_owner()
         }
 
         fn read_usize(&self, address: usize) -> Result<usize, String> {
@@ -2809,6 +4418,11 @@ mod dispatch {
 
         fn write_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String> {
             self.process.write(address, &value).map_err(string_error)
+        }
+
+        fn restore_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String> {
+            crate::process::write_value(&self.process.cleanup(), address, &value)
+                .map_err(string_error)
         }
     }
 
@@ -2849,7 +4463,6 @@ mod dispatch {
         x_counts: i32,
         y_counts: i32,
         physical_sequence: Option<u64>,
-        viewport_generation: u64,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -2860,6 +4473,12 @@ mod dispatch {
         part_address: usize,
         primitive_address: usize,
         original_position: Vec3,
+        redirect_position: Vec3,
+        camera_address: usize,
+        rotation_address: usize,
+        original_rotation: Mat3,
+        redirect_rotation: Mat3,
+        camera_restored: bool,
         settings_revision: u64,
         restore_at: Duration,
         retry_until: Duration,
@@ -2942,6 +4561,90 @@ mod dispatch {
             self.silent_blocked
         }
 
+        pub(crate) fn take_transition_events(&mut self) -> VecDeque<PhysicalButtonEvent> {
+            std::mem::take(&mut self.pending_events)
+        }
+
+        #[cfg(test)]
+        pub(crate) fn queue_transition_event(&mut self, event: PhysicalButtonEvent) {
+            self.pending_events.push_back(event);
+        }
+
+        pub(crate) fn transition_event_applied(&mut self, event: PhysicalButtonEvent) {
+            self.physical_down = event == PhysicalButtonEvent::Down;
+        }
+
+        fn apply_primary_button(
+            &mut self,
+            pressed: bool,
+            result: Result<PrimaryMouseDispatch, String>,
+            receipt: &mut DispatchReceipt,
+        ) -> bool {
+            match result {
+                Ok(PrimaryMouseDispatch::Applied) => {
+                    if !pressed {
+                        self.trigger_down = false;
+                        self.physical_down = false;
+                        self.release_pending = false;
+                    }
+                    receipt.applied = true;
+                    receipt.mouse_pressed = pressed;
+                    true
+                }
+                Ok(PrimaryMouseDispatch::Busy(owner)) if pressed => {
+                    self.release_pending = false;
+                    receipt.error = Some(match owner {
+                        Some(owner) => format!("primary mouse input is busy under {owner:?}"),
+                        None => "primary mouse input is busy".to_string(),
+                    });
+                    false
+                }
+                Ok(PrimaryMouseDispatch::Reconciled) if pressed => {
+                    self.trigger_down = false;
+                    self.physical_down = false;
+                    self.release_pending = false;
+                    receipt.error =
+                        Some("stale v2 primary mouse claim was released for retry".to_string());
+                    false
+                }
+                Ok(PrimaryMouseDispatch::Pending) if !pressed => {
+                    self.release_pending = true;
+                    receipt.error = Some("primary mouse release is still pending".to_string());
+                    false
+                }
+                Ok(
+                    PrimaryMouseDispatch::Vacant
+                    | PrimaryMouseDispatch::Foreign(_)
+                    | PrimaryMouseDispatch::Unowned,
+                ) if !pressed => {
+                    let mismatch = self.trigger_down || self.physical_down || self.release_pending;
+                    self.trigger_down = false;
+                    self.physical_down = false;
+                    self.release_pending = false;
+                    if mismatch {
+                        self.pending_events.clear();
+                        receipt.error = Some(
+                            "v2 mouse state disagreed with the primary input claim".to_string(),
+                        );
+                    }
+                    false
+                }
+                Ok(outcome) => {
+                    receipt.error = Some(format!(
+                        "primary mouse input returned an invalid {outcome:?} outcome"
+                    ));
+                    false
+                }
+                Err(error) => {
+                    if !pressed {
+                        self.release_pending = true;
+                    }
+                    receipt.error = Some(error);
+                    false
+                }
+            }
+        }
+
         pub(crate) fn reset(&mut self) {
             *self = Self::default();
         }
@@ -2957,8 +4660,50 @@ mod dispatch {
                 silent_phase: SilentDispatchPhase::EmergencyRestore,
                 ..Default::default()
             };
-            if let Some(transaction) = self.silent.take() {
+            self.restore_memory_into(players, backend, &mut receipt);
+            if self.trigger_down
+                || self.physical_down
+                || self.release_pending
+                || backend.primary_owner()
+                    == Some(crate::platform::platform_input::PrimaryInputOwner::V2)
+            {
+                let previous = receipt.error.take();
+                self.apply_primary_button(false, backend.send_mouse_button(false), &mut receipt);
+                if let Some(previous) = previous {
+                    receipt.error = Some(match receipt.error.take() {
+                        Some(error) => format!("{previous}; {error}"),
+                        None => previous,
+                    });
+                }
+            }
+            self.pending_events.clear();
+            self.finish_receipt(receipt, started, backend)
+        }
+
+        pub(crate) fn restore_memory(
+            &mut self,
+            players: &[PlayerData],
+            backend: &mut impl CombatDispatchBackend,
+        ) -> DispatchReceipt {
+            let started = backend.now_qpc();
+            let mut receipt = DispatchReceipt {
+                owner: Some(CombatInputOwner::EmergencyRestore),
+                silent_phase: SilentDispatchPhase::EmergencyRestore,
+                ..Default::default()
+            };
+            self.restore_memory_into(players, backend, &mut receipt);
+            self.finish_receipt(receipt, started, backend)
+        }
+
+        fn restore_memory_into(
+            &mut self,
+            players: &[PlayerData],
+            backend: &mut impl CombatDispatchBackend,
+            receipt: &mut DispatchReceipt,
+        ) {
+            if let Some(mut transaction) = self.silent.take() {
                 let valid = backend.process_identity() == transaction.process
+                    && self.camera_address == transaction.camera_address
                     && player_slice_identity_matches(
                         players,
                         transaction.key,
@@ -2968,7 +4713,7 @@ mod dispatch {
                 if valid {
                     let mut restored = false;
                     for _ in 0..3 {
-                        if self.restore_once(backend, transaction).is_ok() {
+                        if self.restore_once(backend, &mut transaction).is_ok() {
                             restored = true;
                             break;
                         }
@@ -2988,35 +4733,23 @@ mod dispatch {
                         receipt.error = Some("silent emergency restore failed".to_string());
                     }
                 } else {
+                    let camera_restored = backend.process_identity() == transaction.process
+                        && self.camera_address == transaction.camera_address
+                        && (0..3)
+                            .any(|_| self.restore_camera_once(backend, &mut transaction).is_ok());
                     self.silent = Some(transaction);
                     self.silent_blocked = true;
                     self.silent_phase = SilentDispatchPhase::Blocked;
                     receipt.blocked = true;
                     receipt.silent_phase = SilentDispatchPhase::Blocked;
-                    receipt.error =
-                        Some("silent emergency restore skipped for stale generation".to_string());
+                    receipt.error = Some(if camera_restored {
+                        "silent camera restored; primitive restore skipped for stale generation"
+                            .to_string()
+                    } else {
+                        "silent emergency restore skipped for stale generation".to_string()
+                    });
                 }
             }
-            if self.trigger_down || self.physical_down || self.release_pending {
-                match backend.send_mouse_button(false) {
-                    Ok(()) => {
-                        self.trigger_down = false;
-                        self.physical_down = false;
-                        self.release_pending = false;
-                        receipt.applied = true;
-                        receipt.mouse_pressed = false;
-                    }
-                    Err(error) => {
-                        self.release_pending = true;
-                        receipt.error = Some(match receipt.error.take() {
-                            Some(previous) => format!("{previous}; {error}"),
-                            None => error,
-                        });
-                    }
-                }
-            }
-            self.pending_events.clear();
-            self.finish_receipt(receipt, started, backend)
         }
 
         fn finish_receipt(
@@ -3074,23 +4807,18 @@ mod dispatch {
 
                 if process_changed {
                     let lost_silent = self.silent.is_some();
-                    let needed_release =
-                        self.trigger_down || self.physical_down || self.release_pending;
+                    let needed_release = self.trigger_down
+                        || self.physical_down
+                        || self.release_pending
+                        || backend.primary_owner()
+                            == Some(crate::platform::platform_input::PrimaryInputOwner::V2);
                     receipt.owner = Some(CombatInputOwner::EmergencyRestore);
                     if needed_release {
-                        match backend.send_mouse_button(false) {
-                            Ok(()) => {
-                                self.trigger_down = false;
-                                self.physical_down = false;
-                                self.release_pending = false;
-                                receipt.applied = true;
-                                receipt.mouse_pressed = false;
-                            }
-                            Err(error) => {
-                                self.release_pending = true;
-                                receipt.error = Some(error);
-                            }
-                        }
+                        self.apply_primary_button(
+                            false,
+                            backend.send_mouse_button(false),
+                            &mut receipt,
+                        );
                     }
                     self.pending_events.clear();
                     if lost_silent {
@@ -3141,6 +4869,21 @@ mod dispatch {
                                 receipt.silent_phase = SilentDispatchPhase::Blocked;
                             }
                         }
+                    } else {
+                        receipt.owner = Some(CombatInputOwner::Silent);
+                        match self.maintain_silent(frame, backend, transaction) {
+                            Ok(applied) => {
+                                receipt.applied = applied;
+                                receipt.silent_redirected = true;
+                                receipt.silent_phase = SilentDispatchPhase::ClickReplayed;
+                                return self.finish_receipt(receipt, started, backend);
+                            }
+                            Err(error) => {
+                                receipt.error = Some(error);
+                                receipt.blocked = self.silent_blocked;
+                                receipt.silent_phase = self.silent_phase;
+                            }
+                        }
                     }
                 }
 
@@ -3149,19 +4892,11 @@ mod dispatch {
                         && (self.trigger_down || self.physical_down))
                 {
                     receipt.owner = Some(CombatInputOwner::EmergencyRestore);
-                    match backend.send_mouse_button(false) {
-                        Ok(()) => {
-                            self.trigger_down = false;
-                            self.physical_down = false;
-                            self.release_pending = false;
-                            receipt.applied = true;
-                            receipt.mouse_pressed = false;
-                        }
-                        Err(error) => {
-                            self.release_pending = true;
-                            receipt.error = Some(error);
-                        }
-                    }
+                    self.apply_primary_button(
+                        false,
+                        backend.send_mouse_button(false),
+                        &mut receipt,
+                    );
                     return self.finish_receipt(receipt, started, backend);
                 }
 
@@ -3174,18 +4909,11 @@ mod dispatch {
                         || !dispatch_frame_matches(frame, backend))
                 {
                     receipt.owner = Some(CombatInputOwner::EmergencyRestore);
-                    match backend.send_mouse_button(false) {
-                        Ok(()) => {
-                            self.trigger_down = false;
-                            self.release_pending = false;
-                            receipt.applied = true;
-                            receipt.mouse_pressed = false;
-                        }
-                        Err(error) => {
-                            self.release_pending = true;
-                            receipt.error = Some(error);
-                        }
-                    }
+                    self.apply_primary_button(
+                        false,
+                        backend.send_mouse_button(false),
+                        &mut receipt,
+                    );
                     return self.finish_receipt(receipt, started, backend);
                 }
 
@@ -3245,19 +4973,13 @@ mod dispatch {
                     {
                         return self.finish_receipt(receipt, started, backend);
                     }
-                    match backend.send_mouse_button(pressed) {
-                        Ok(()) => {
-                            self.trigger_down = pressed;
-                            if !pressed {
-                                self.release_pending = false;
-                            }
-                            receipt.applied = true;
-                            receipt.mouse_pressed = pressed;
-                        }
-                        Err(error) => {
-                            self.release_pending = true;
-                            receipt.error = Some(error);
-                        }
+                    let applied = self.apply_primary_button(
+                        pressed,
+                        backend.send_mouse_button(pressed),
+                        &mut receipt,
+                    );
+                    if applied {
+                        self.trigger_down = pressed;
                     }
                     return self.finish_receipt(receipt, started, backend);
                 }
@@ -3270,15 +4992,15 @@ mod dispatch {
                     return self.finish_receipt(receipt, started, backend);
                 }
                 match aim.output {
-                    UniversalCombatOutputMode::MouseRelative => {
+                    UniversalCombatOutputMode::MouseRelative
+                    | UniversalCombatOutputMode::CameraSmooth => {
                         receipt.owner = Some(CombatInputOwner::RelativeMouse);
                         match self.dispatch_mouse(frame, settings, backend, aim) {
                             Ok(applied) => receipt.applied = applied,
                             Err(error) => receipt.error = Some(error),
                         }
                     }
-                    UniversalCombatOutputMode::CameraSmooth
-                    | UniversalCombatOutputMode::CameraSnap => {
+                    UniversalCombatOutputMode::CameraSnap => {
                         receipt.owner = Some(CombatInputOwner::Camera);
                         match self.dispatch_camera(frame, settings, backend, aim) {
                             Ok(applied) => receipt.applied = applied,
@@ -3392,6 +5114,7 @@ mod dispatch {
                 || !frame.capabilities.primitive_read
                 || !frame.capabilities.primitive_write
                 || !frame.capabilities.camera_read
+                || !frame.capabilities.camera_write
             {
                 return Err("silent intent is stale or missing a capability".to_string());
             }
@@ -3575,15 +5298,14 @@ mod dispatch {
                 {
                     return;
                 }
-                if sample.physical_sequence.is_some()
-                    && sample.viewport_generation == frame.viewport_generation
-                {
-                    self.calibration = Some(sample);
-                    return;
-                }
                 let Some((yaw, pitch)) = camera_angles(frame.camera_rotation) else {
                     return;
                 };
+                // several control frames can land before roblox consumes the mouse input.
+                if yaw == sample.yaw_degrees && pitch == sample.pitch_degrees {
+                    self.calibration = Some(sample);
+                    return;
+                }
                 if sample.x_counts != 0 {
                     let observed = wrap_degrees(yaw - sample.yaw_degrees).abs()
                         / sample.x_counts.unsigned_abs() as f32;
@@ -3634,7 +5356,7 @@ mod dispatch {
                     if smoothing.method == UniversalSmoothingMethod::CriticalSpring {
                         (
                             critical_spring_step(
-                                yaw_error,
+                                -yaw_error,
                                 &mut self.mouse_spring_velocity.x,
                                 frame.control_interval,
                                 smoothing.response_x_ms,
@@ -3650,7 +5372,7 @@ mod dispatch {
                         self.mouse_spring_velocity = Vec2::default();
                         (
                             smooth_scalar(
-                                yaw_error,
+                                -yaw_error,
                                 frame.control_interval,
                                 smoothing.method,
                                 smoothing.response_x_ms,
@@ -3735,17 +5457,14 @@ mod dispatch {
                     x_counts: x,
                     y_counts: y,
                     physical_sequence: frame.aim_mouse.map(|mouse| mouse.sequence),
-                    viewport_generation: frame.viewport_generation,
                 };
                 self.calibration = if frame.aim_mouse.is_some_and(|mouse| mouse.moved) {
                     None
                 } else if let Some(previous) = self.calibration.take().filter(|previous| {
-                    sample.physical_sequence.is_some()
-                        && previous.process == sample.process
+                    previous.process == sample.process
                         && previous.settings_revision == sample.settings_revision
                         && previous.camera_address == sample.camera_address
                         && previous.physical_sequence == sample.physical_sequence
-                        && previous.viewport_generation == sample.viewport_generation
                         && previous.yaw_degrees == sample.yaw_degrees
                         && previous.pitch_degrees == sample.pitch_degrees
                 }) {
@@ -3925,22 +5644,17 @@ mod dispatch {
                 if pressed && (self.silent_blocked || self.silent.is_some()) {
                     return false;
                 }
-                match backend.send_mouse_button(pressed) {
-                    Ok(()) => {
+                let result = backend.send_mouse_button(pressed);
+                let already_released =
+                    !pressed && matches!(result, Ok(PrimaryMouseDispatch::Vacant));
+                let applied = self.apply_primary_button(pressed, result, receipt);
+                if applied || already_released {
+                    if self.pending_events.front().copied() == Some(event) {
                         self.pending_events.pop_front();
-                        self.physical_down = pressed;
-                        if !pressed {
-                            self.release_pending = false;
-                        }
-                        receipt.mouse_pressed = pressed;
-                        true
                     }
-                    Err(error) => {
-                        self.release_pending = true;
-                        receipt.error = Some(error);
-                        false
-                    }
+                    self.physical_down = pressed;
                 }
+                applied
             }
 
             pub(super) fn start_silent(
@@ -3983,10 +5697,12 @@ mod dispatch {
                     .camera_address
                     .checked_add(offsets::camera::__rotation)
                     .ok_or_else(|| "camera rotation address overflowed".to_string())?;
-                let rotation = backend.read_mat3(rotation_address)?;
+                let original_rotation = backend.read_mat3(rotation_address)?;
+                let redirect_rotation = look_at_rotation(frame.camera_position, silent.world_point)
+                    .ok_or_else(|| "silent camera target direction is invalid".to_string())?;
                 let redirect_position =
-                    redirect_target(frame.camera_position, rotation, silent.world_point)
-                        .ok_or_else(|| "camera forward ray is invalid".to_string())?;
+                    redirect_target(frame.camera_position, redirect_rotation, silent.world_point)
+                        .ok_or_else(|| "redirect camera forward ray is invalid".to_string())?;
                 validate_silent(frame, backend, silent)?;
                 let current_primitive = backend.read_usize(
                     silent
@@ -4014,6 +5730,12 @@ mod dispatch {
                     part_address: silent.part_address,
                     primitive_address,
                     original_position,
+                    redirect_position,
+                    camera_address: frame.camera_address,
+                    rotation_address,
+                    original_rotation,
+                    redirect_rotation,
+                    camera_restored: false,
                     settings_revision: frame.settings_revision,
                     restore_at: now.saturating_add(hold),
                     retry_until: now.saturating_add(__restore_window),
@@ -4042,9 +5764,38 @@ mod dispatch {
                     self.restore_after_failed_redirect(backend, transaction)?;
                     return Err("part redirect readback did not match".to_string());
                 }
-                self.silent_phase = SilentDispatchPhase::Redirected;
-                if let Err(error) = backend.send_mouse_button(true) {
+                if let Err(error) = backend.write_mat3(rotation_address, redirect_rotation) {
                     let restore = self.restore_after_failed_redirect(backend, transaction);
+                    return Err(match restore {
+                        Ok(()) => format!("camera redirect write failed: {error}"),
+                        Err(restore_error) => format!("{error}; {restore_error}"),
+                    });
+                }
+                let redirected_rotation = match backend.read_mat3(rotation_address) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        let restore = self.restore_after_failed_redirect(backend, transaction);
+                        return Err(match restore {
+                            Ok(()) => format!("camera redirect readback failed: {error}"),
+                            Err(restore_error) => format!("{error}; {restore_error}"),
+                        });
+                    }
+                };
+                if matrix_distance(redirected_rotation, redirect_rotation) > __readback_epsilon {
+                    self.restore_after_failed_redirect(backend, transaction)?;
+                    return Err("camera redirect readback did not match".to_string());
+                }
+                self.silent_phase = SilentDispatchPhase::Redirected;
+                let mut button_receipt = DispatchReceipt::default();
+                if !self.apply_primary_button(
+                    true,
+                    backend.send_mouse_button(true),
+                    &mut button_receipt,
+                ) {
+                    let restore = self.restore_after_failed_redirect(backend, transaction);
+                    let error = button_receipt
+                        .error
+                        .unwrap_or_else(|| "primary mouse input was not applied".to_string());
                     return Err(match restore {
                         Ok(()) => error,
                         Err(restore_error) => format!("{error}; {restore_error}"),
@@ -4055,13 +5806,111 @@ mod dispatch {
                 Ok(())
             }
 
+            pub(super) fn maintain_silent(
+                &mut self,
+                frame: &CombatFrame,
+                backend: &mut impl CombatDispatchBackend,
+                transaction: SilentDispatchTransaction,
+            ) -> Result<bool, String> {
+                if !restore_frame_matches(frame, backend)
+                    || transaction.process != frame.process
+                    || transaction.camera_address != frame.camera_address
+                    || !player_identity_matches(
+                        frame,
+                        transaction.key,
+                        transaction.character_address,
+                        transaction.part_address,
+                    )
+                {
+                    return Err(self.block_silent(
+                        frame,
+                        backend,
+                        transaction,
+                        "redirect target changed before primitive restore",
+                    ));
+                }
+                let part_pointer = transaction
+                    .part_address
+                    .checked_add(offsets::base_part::__primitive)
+                    .ok_or_else(|| "part primitive address overflowed".to_string())?;
+                if backend.read_usize(part_pointer)? != transaction.primitive_address {
+                    return Err(self.block_silent(
+                        frame,
+                        backend,
+                        transaction,
+                        "selected part primitive changed during redirect",
+                    ));
+                }
+                let position_address = transaction
+                    .primitive_address
+                    .checked_add(offsets::primitive::__position)
+                    .ok_or_else(|| "primitive position address overflowed".to_string())?;
+                let mut applied = false;
+                let current_position = backend.read_vec3(position_address)?;
+                if current_position.distance(transaction.redirect_position) > __readback_epsilon {
+                    backend.write_vec3(position_address, transaction.redirect_position)?;
+                    let redirected = backend.read_vec3(position_address)?;
+                    if redirected.distance(transaction.redirect_position) > __readback_epsilon {
+                        return Err(self.block_silent(
+                            frame,
+                            backend,
+                            transaction,
+                            "silent part redirect could not be maintained",
+                        ));
+                    }
+                    applied = true;
+                }
+                let current_rotation = backend.read_mat3(transaction.rotation_address)?;
+                if matrix_distance(current_rotation, transaction.redirect_rotation)
+                    > __readback_epsilon
+                {
+                    backend
+                        .write_mat3(transaction.rotation_address, transaction.redirect_rotation)?;
+                    let redirected = backend.read_mat3(transaction.rotation_address)?;
+                    if matrix_distance(redirected, transaction.redirect_rotation)
+                        > __readback_epsilon
+                    {
+                        return Err(self.block_silent(
+                            frame,
+                            backend,
+                            transaction,
+                            "silent camera redirect could not be maintained",
+                        ));
+                    }
+                    applied = true;
+                }
+                self.silent_phase = SilentDispatchPhase::ClickReplayed;
+                Ok(applied)
+            }
+
+            fn block_silent(
+                &mut self,
+                frame: &CombatFrame,
+                backend: &mut impl CombatDispatchBackend,
+                mut transaction: SilentDispatchTransaction,
+                error: &str,
+            ) -> String {
+                let camera_restored = transaction.process == frame.process
+                    && backend.process_identity() == transaction.process
+                    && transaction.camera_address == frame.camera_address
+                    && self.restore_camera_once(backend, &mut transaction).is_ok();
+                self.silent = Some(transaction);
+                self.silent_blocked = true;
+                self.silent_phase = SilentDispatchPhase::Blocked;
+                if camera_restored {
+                    format!("silent camera restored; {error}")
+                } else {
+                    error.to_string()
+                }
+            }
+
             pub(super) fn restore_after_failed_redirect(
                 &mut self,
                 backend: &mut impl CombatDispatchBackend,
-                transaction: SilentDispatchTransaction,
+                mut transaction: SilentDispatchTransaction,
             ) -> Result<(), String> {
                 for _ in 0..3 {
-                    if self.restore_once(backend, transaction).is_ok() {
+                    if self.restore_once(backend, &mut transaction).is_ok() {
                         self.silent = None;
                         self.silent_blocked = false;
                         self.silent_phase = SilentDispatchPhase::Restored;
@@ -4070,7 +5919,7 @@ mod dispatch {
                 }
                 self.silent_blocked = true;
                 self.silent_phase = SilentDispatchPhase::Blocked;
-                Err("part restore failed after redirect failure".to_string())
+                Err("silent restore failed after redirect failure".to_string())
             }
 
             pub(super) fn restore_silent(
@@ -4082,21 +5931,35 @@ mod dispatch {
                 self.silent_phase = SilentDispatchPhase::Restoring;
                 if !restore_frame_matches(frame, backend)
                     || transaction.process != frame.process
-                    || !player_identity_matches(
-                        frame,
-                        transaction.key,
-                        transaction.character_address,
-                        transaction.part_address,
-                    )
+                    || transaction.camera_address != frame.camera_address
                 {
                     self.silent = Some(transaction);
                     self.silent_blocked = true;
                     self.silent_phase = SilentDispatchPhase::Blocked;
                     return Err(
-                        "silent restore blocked because target generation changed".to_string()
+                        "silent restore blocked because process or camera context changed"
+                            .to_string(),
                     );
                 }
-                if self.restore_once(backend, transaction).is_ok() {
+                if !player_identity_matches(
+                    frame,
+                    transaction.key,
+                    transaction.character_address,
+                    transaction.part_address,
+                ) {
+                    let camera_restored =
+                        self.restore_camera_once(backend, &mut transaction).is_ok();
+                    self.silent = Some(transaction);
+                    self.silent_blocked = true;
+                    self.silent_phase = SilentDispatchPhase::Blocked;
+                    return Err(if camera_restored {
+                        "silent camera restored; primitive restore blocked because target generation changed"
+                            .to_string()
+                    } else {
+                        "silent restore blocked because target generation changed".to_string()
+                    });
+                }
+                if self.restore_once(backend, &mut transaction).is_ok() {
                     self.silent = None;
                     self.silent_phase = SilentDispatchPhase::Restored;
                     return Ok(true);
@@ -4115,11 +5978,15 @@ mod dispatch {
             pub(super) fn restore_once(
                 &self,
                 backend: &mut impl CombatDispatchBackend,
-                transaction: SilentDispatchTransaction,
+                transaction: &mut SilentDispatchTransaction,
             ) -> Result<(), String> {
                 if backend.process_identity() != transaction.process {
                     return Err("process identity changed before restore".to_string());
                 }
+                if self.camera_address != transaction.camera_address {
+                    return Err("camera identity changed before restore".to_string());
+                }
+                self.restore_camera_once(backend, transaction)?;
                 let part_pointer = transaction
                     .part_address
                     .checked_add(offsets::base_part::__primitive)
@@ -4140,6 +6007,29 @@ mod dispatch {
                 {
                     return Err("silent restore readback did not match".to_string());
                 }
+                Ok(())
+            }
+
+            pub(super) fn restore_camera_once(
+                &self,
+                backend: &mut impl CombatDispatchBackend,
+                transaction: &mut SilentDispatchTransaction,
+            ) -> Result<(), String> {
+                if transaction.camera_restored {
+                    return Ok(());
+                }
+                if backend.process_identity() != transaction.process {
+                    return Err("process identity changed before camera restore".to_string());
+                }
+                backend
+                    .restore_mat3(transaction.rotation_address, transaction.original_rotation)?;
+                let restored_rotation = backend.read_mat3(transaction.rotation_address)?;
+                if matrix_distance(restored_rotation, transaction.original_rotation)
+                    > __readback_epsilon
+                {
+                    return Err("silent camera restore readback did not match".to_string());
+                }
+                transaction.camera_restored = true;
                 Ok(())
             }
         }
@@ -4177,12 +6067,13 @@ mod dispatch {
                 usize_values: HashMap<usize, usize>,
                 vec3_values: HashMap<usize, Vec3>,
                 mat3_values: HashMap<usize, Mat3>,
-                fail_write: bool,
+                fail_vec3_write: bool,
                 vec3_write_attempts: usize,
                 vec3_read_failures_after_write: Cell<usize>,
                 fail_button: bool,
                 button_failures_remaining: usize,
                 button_attempts: usize,
+                button_outcomes: VecDeque<PrimaryMouseDispatch>,
             }
 
             impl Default for FakeBackend {
@@ -4199,12 +6090,13 @@ mod dispatch {
                         usize_values: HashMap::new(),
                         vec3_values: HashMap::new(),
                         mat3_values: HashMap::new(),
-                        fail_write: false,
+                        fail_vec3_write: false,
                         vec3_write_attempts: 0,
                         vec3_read_failures_after_write: Cell::new(0),
                         fail_button: false,
                         button_failures_remaining: 0,
                         button_attempts: 0,
+                        button_outcomes: VecDeque::new(),
                     }
                 }
             }
@@ -4227,7 +6119,10 @@ mod dispatch {
                     Ok(())
                 }
 
-                fn send_mouse_button(&mut self, pressed: bool) -> Result<(), String> {
+                fn send_mouse_button(
+                    &mut self,
+                    pressed: bool,
+                ) -> Result<PrimaryMouseDispatch, String> {
                     self.button_attempts = self.button_attempts.saturating_add(1);
                     if self.button_failures_remaining > 0 {
                         self.button_failures_remaining -= 1;
@@ -4236,8 +6131,14 @@ mod dispatch {
                     if self.fail_button {
                         return Err("button failed".to_string());
                     }
+                    if let Some(outcome) = self.button_outcomes.pop_front() {
+                        if outcome == PrimaryMouseDispatch::Applied {
+                            self.operations.push(Operation::Button(pressed));
+                        }
+                        return Ok(outcome);
+                    }
                     self.operations.push(Operation::Button(pressed));
-                    Ok(())
+                    Ok(PrimaryMouseDispatch::Applied)
                 }
 
                 fn read_usize(&self, address: usize) -> Result<usize, String> {
@@ -4261,7 +6162,7 @@ mod dispatch {
 
                 fn write_vec3(&mut self, address: usize, value: Vec3) -> Result<(), String> {
                     self.vec3_write_attempts = self.vec3_write_attempts.saturating_add(1);
-                    if self.fail_write {
+                    if self.fail_vec3_write {
                         return Err("write failed".to_string());
                     }
                     self.vec3_values.insert(address, value);
@@ -4277,9 +6178,6 @@ mod dispatch {
                 }
 
                 fn write_mat3(&mut self, address: usize, value: Mat3) -> Result<(), String> {
-                    if self.fail_write {
-                        return Err("write failed".to_string());
-                    }
                     self.mat3_values.insert(address, value);
                     self.operations.push(Operation::WriteMat3(address, value));
                     Ok(())
@@ -4364,6 +6262,161 @@ mod dispatch {
                 }
             }
 
+            #[test]
+            fn mouse_output_moves_toward_the_camera_right_side() {
+                for forward in [
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: -1.0,
+                    },
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    },
+                    Vec3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    Vec3 {
+                        x: -1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                ] {
+                    let mut frame = frame(&[]);
+                    frame.camera_forward = forward;
+                    frame.camera_rotation = look_at_rotation(Vec3::default(), forward).unwrap();
+                    let right = Vec3 {
+                        x: frame.camera_rotation.data[0],
+                        y: frame.camera_rotation.data[3],
+                        z: frame.camera_rotation.data[6],
+                    };
+                    let target = Vec3 {
+                        x: forward.x * 10.0 + right.x * 2.0,
+                        y: forward.y * 10.0 + right.y * 2.0,
+                        z: forward.z * 10.0 + right.z * 2.0,
+                    };
+                    let mut player = frame.players[0].clone();
+                    player.parts.insert("Head".to_string(), target);
+                    frame.players = Arc::from([player]);
+                    let mut settings = UniversalCombatSettingsV2::default();
+                    settings.aimbot.output.smoothing.method = UniversalSmoothingMethod::Snap;
+                    let aim = AimDecision {
+                        key: frame.players[0].key,
+                        part: UniversalAimPart::Head,
+                        current_world_point: target,
+                        world_point: target,
+                        screen_point: Vec2 { x: 600.0, y: 500.0 },
+                        output: UniversalCombatOutputMode::MouseRelative,
+                    };
+                    let decision = CombatDecision {
+                        aim: Some(aim),
+                        owner: Some(CombatInputOwner::RelativeMouse),
+                        ..Default::default()
+                    };
+                    let mut backend = FakeBackend::default();
+                    let receipt = CombatDispatcher::default().dispatch(
+                        &decision,
+                        &frame,
+                        &settings,
+                        &mut backend,
+                    );
+                    assert!(receipt.applied);
+                    assert!(
+                        backend.operations.iter().any(|operation| {
+                            matches!(operation, Operation::Move(x, _) if *x > 0)
+                        }),
+                        "right-side target received {:?}",
+                        backend.operations
+                    );
+                }
+            }
+
+            #[test]
+            fn camera_smooth_uses_game_mouse_input_for_persistent_rotation() {
+                let mut frame = frame(&[]);
+                frame.camera_rotation = look_at_rotation(
+                    Vec3::default(),
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    },
+                )
+                .unwrap();
+                let target = Vec3 {
+                    x: 2.0,
+                    y: 0.0,
+                    z: 10.0,
+                };
+                let mut player = frame.players[0].clone();
+                player.parts.insert("Head".to_string(), target);
+                frame.players = Arc::from([player]);
+                let aim = AimDecision {
+                    key: frame.players[0].key,
+                    part: UniversalAimPart::Head,
+                    current_world_point: target,
+                    world_point: target,
+                    screen_point: Vec2 { x: 600.0, y: 500.0 },
+                    output: UniversalCombatOutputMode::CameraSmooth,
+                };
+                let decision = CombatDecision {
+                    aim: Some(aim),
+                    owner: Some(CombatInputOwner::RelativeMouse),
+                    ..Default::default()
+                };
+                let mut backend = FakeBackend::default();
+
+                let receipt = CombatDispatcher::default().dispatch(
+                    &decision,
+                    &frame,
+                    &UniversalCombatSettingsV2::default(),
+                    &mut backend,
+                );
+
+                assert!(receipt.applied);
+                assert_eq!(receipt.owner, Some(CombatInputOwner::RelativeMouse));
+                assert!(
+                    backend
+                        .operations
+                        .iter()
+                        .any(|operation| matches!(operation, Operation::Move(_, _)))
+                );
+                assert!(
+                    !backend
+                        .operations
+                        .iter()
+                        .any(|operation| matches!(operation, Operation::WriteMat3(_, _)))
+                );
+            }
+
+            #[test]
+            fn vacant_mouse_up_does_not_block_the_next_silent_click() {
+                let mut dispatcher = CombatDispatcher::default();
+                dispatcher
+                    .pending_events
+                    .extend([PhysicalButtonEvent::Up, PhysicalButtonEvent::Down]);
+                let mut backend = FakeBackend::default();
+                backend
+                    .button_outcomes
+                    .extend([PrimaryMouseDispatch::Vacant, PrimaryMouseDispatch::Applied]);
+                let mut receipt = DispatchReceipt::default();
+
+                assert!(!dispatcher.replay_next_event(&mut backend, &mut receipt));
+                assert!(!receipt.applied);
+                assert!(backend.operations.is_empty());
+                assert_eq!(
+                    dispatcher.pending_events.front(),
+                    Some(&PhysicalButtonEvent::Down)
+                );
+                assert!(dispatcher.replay_next_event(&mut backend, &mut receipt));
+                assert!(dispatcher.pending_events.is_empty());
+                assert_eq!(backend.operations, [Operation::Button(true)]);
+            }
+
             fn silent_decision(frame: &CombatFrame) -> CombatDecision {
                 CombatDecision {
                     silent: Some(SilentDecision {
@@ -4418,6 +6471,155 @@ mod dispatch {
                     .unwrap(),
                 );
                 (backend, position_address, original)
+            }
+
+            #[test]
+            fn silent_click_aligns_the_camera_then_restores_the_exact_rotation() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let mut decision = silent_decision(&first);
+                decision.silent.as_mut().unwrap().world_point = Vec3 {
+                    x: 10.0,
+                    y: 0.0,
+                    z: 10.0,
+                };
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
+                settings.silent.redirect_hold_ms = 1;
+                let (mut backend, position_address, _) = silent_backend(&first);
+                let rotation_address = first.camera_address + offsets::camera::__rotation;
+                let original_rotation = backend.mat3_values[&rotation_address];
+                let target = decision.silent.unwrap().world_point;
+                let redirect_rotation = look_at_rotation(first.camera_position, target).unwrap();
+                let mut dispatcher = CombatDispatcher::default();
+
+                let redirected = dispatcher.dispatch(&decision, &first, &settings, &mut backend);
+
+                assert!(redirected.silent_redirected);
+                assert_eq!(backend.mat3_values[&rotation_address], redirect_rotation);
+                assert!(
+                    backend.vec3_values[&position_address].distance(target) <= __readback_epsilon
+                );
+                let camera_write = backend
+                    .operations
+                    .iter()
+                    .position(|operation| {
+                        operation == &Operation::WriteMat3(rotation_address, redirect_rotation)
+                    })
+                    .unwrap();
+                let click = backend
+                    .operations
+                    .iter()
+                    .position(|operation| operation == &Operation::Button(true))
+                    .unwrap();
+                assert!(camera_write < click);
+
+                let mut restore_frame = frame(&[]);
+                restore_frame.frame_id = 2;
+                restore_frame.timestamp_qpc = Duration::from_millis(1_002);
+                backend.now = restore_frame.timestamp_qpc;
+                let restored = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &restore_frame,
+                    &settings,
+                    &mut backend,
+                );
+
+                assert!(restored.silent_restored);
+                assert_eq!(backend.mat3_values[&rotation_address], original_rotation);
+            }
+
+            #[test]
+            fn stale_target_restores_camera_without_writing_the_stale_primitive() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let mut decision = silent_decision(&first);
+                decision.silent.as_mut().unwrap().world_point = Vec3 {
+                    x: 10.0,
+                    y: 0.0,
+                    z: 10.0,
+                };
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
+                settings.silent.redirect_hold_ms = 16;
+                let (mut backend, position_address, original_position) = silent_backend(&first);
+                let rotation_address = first.camera_address + offsets::camera::__rotation;
+                let original_rotation = backend.mat3_values[&rotation_address];
+                let mut dispatcher = CombatDispatcher::default();
+                assert!(
+                    dispatcher
+                        .dispatch(&decision, &first, &settings, &mut backend)
+                        .silent_redirected
+                );
+                assert_ne!(backend.vec3_values[&position_address], original_position);
+                assert_ne!(backend.mat3_values[&rotation_address], original_rotation);
+                let operations_before_stale = backend.operations.len();
+
+                let mut stale = frame(&[]);
+                stale.frame_id = 2;
+                stale.timestamp_qpc = Duration::from_millis(1_001);
+                stale.players = Arc::from([]);
+                backend.now = stale.timestamp_qpc;
+                let receipt = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &stale,
+                    &settings,
+                    &mut backend,
+                );
+
+                assert!(receipt.blocked);
+                assert!(
+                    receipt
+                        .error
+                        .as_deref()
+                        .is_some_and(|error| error.contains("silent camera restored"))
+                );
+                assert_eq!(backend.mat3_values[&rotation_address], original_rotation);
+                assert_ne!(backend.vec3_values[&position_address], original_position);
+                assert_eq!(
+                    &backend.operations[operations_before_stale..],
+                    &[
+                        Operation::WriteMat3(rotation_address, original_rotation),
+                        Operation::Button(false),
+                    ]
+                );
+            }
+
+            #[test]
+            fn replaced_camera_never_restores_through_the_old_address() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let decision = silent_decision(&first);
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
+                settings.silent.redirect_hold_ms = 16;
+                let (mut backend, _, _) = silent_backend(&first);
+                let mut dispatcher = CombatDispatcher::default();
+                assert!(
+                    dispatcher
+                        .dispatch(&decision, &first, &settings, &mut backend)
+                        .silent_redirected
+                );
+                let operations_before_replacement = backend.operations.len();
+
+                let mut replaced = frame(&[]);
+                replaced.frame_id = 2;
+                replaced.timestamp_qpc = Duration::from_millis(1_001);
+                replaced.camera_address = 200;
+                backend.now = replaced.timestamp_qpc;
+                let receipt = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &replaced,
+                    &settings,
+                    &mut backend,
+                );
+
+                assert!(receipt.blocked);
+                assert_eq!(
+                    receipt.error.as_deref(),
+                    Some("redirect target changed before primitive restore")
+                );
+                assert_eq!(
+                    &backend.operations[operations_before_replacement..],
+                    &[Operation::Button(false)]
+                );
             }
 
             #[test]
@@ -4633,6 +6835,49 @@ mod dispatch {
             }
 
             #[test]
+            fn silent_reapplies_redirect_when_the_game_overwrites_it_before_restore() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let decision = silent_decision(&first);
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
+                settings.silent.redirect_hold_ms = 10;
+                let (mut backend, position_address, _) = silent_backend(&first);
+                let mut dispatcher = CombatDispatcher::default();
+
+                let started = dispatcher.dispatch(&decision, &first, &settings, &mut backend);
+                assert!(started.silent_redirected);
+                let redirect = backend.vec3_values[&position_address];
+                backend.vec3_values.insert(
+                    position_address,
+                    Vec3 {
+                        x: 90.0,
+                        y: 80.0,
+                        z: 70.0,
+                    },
+                );
+
+                let mut waiting = frame(&[]);
+                waiting.frame_id = 2;
+                waiting.timestamp_qpc = Duration::from_millis(1_001);
+                backend.now = waiting.timestamp_qpc;
+                let maintained = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &waiting,
+                    &settings,
+                    &mut backend,
+                );
+
+                assert!(maintained.applied);
+                assert!(maintained.silent_redirected);
+                assert_eq!(maintained.owner, Some(CombatInputOwner::Silent));
+                assert_eq!(backend.vec3_values[&position_address], redirect);
+                assert_eq!(
+                    backend.operations.last(),
+                    Some(&Operation::WriteVec3(position_address, redirect))
+                );
+            }
+
+            #[test]
             fn physical_release_waits_until_silent_restore_finishes() {
                 let first = frame(&[PhysicalButtonEvent::Down]);
                 let decision = silent_decision(&first);
@@ -4680,6 +6925,43 @@ mod dispatch {
             }
 
             #[test]
+            fn transition_memory_restore_keeps_the_v2_physical_claim_until_full_cleanup() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let decision = silent_decision(&first);
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
+                let (mut backend, position_address, original) = silent_backend(&first);
+                let mut dispatcher = CombatDispatcher::default();
+                let redirected = dispatcher.dispatch(&decision, &first, &settings, &mut backend);
+                assert!(redirected.silent_redirected);
+                let button_operations = backend
+                    .operations
+                    .iter()
+                    .filter(|operation| matches!(operation, Operation::Button(_)))
+                    .count();
+
+                let memory = dispatcher.restore_memory(&first.players, &mut backend);
+
+                assert!(memory.silent_restored);
+                assert_eq!(backend.vec3_values[&position_address], original);
+                assert!(dispatcher.physical_mouse_down());
+                assert_eq!(
+                    backend
+                        .operations
+                        .iter()
+                        .filter(|operation| matches!(operation, Operation::Button(_)))
+                        .count(),
+                    button_operations
+                );
+
+                let cleanup = dispatcher.emergency_restore(&first.players, &mut backend);
+
+                assert!(!cleanup.blocked);
+                assert_eq!(backend.operations.last(), Some(&Operation::Button(false)));
+                assert!(!dispatcher.physical_mouse_down());
+            }
+
+            #[test]
             fn settings_change_restores_before_any_new_output() {
                 let first = frame(&[PhysicalButtonEvent::Down]);
                 let decision = silent_decision(&first);
@@ -4687,12 +6969,15 @@ mod dispatch {
                 settings.silent.hold_mode = UniversalRedirectHoldMode::Manual;
                 settings.silent.redirect_hold_ms = 16;
                 let (mut backend, position_address, original) = silent_backend(&first);
+                let rotation_address = first.camera_address + offsets::camera::__rotation;
+                let original_rotation = backend.mat3_values[&rotation_address];
                 let mut dispatcher = CombatDispatcher::default();
                 assert!(
                     dispatcher
                         .dispatch(&decision, &first, &settings, &mut backend)
                         .silent_redirected
                 );
+                let operations_before_restore = backend.operations.len();
 
                 let mut changed = frame(&[]);
                 changed.frame_id = 2;
@@ -4710,10 +6995,13 @@ mod dispatch {
                 assert_eq!(receipt.owner, Some(CombatInputOwner::EmergencyRestore));
                 assert!(receipt.silent_restored);
                 assert_eq!(backend.vec3_values[&position_address], original);
-                assert!(!backend.operations.iter().any(|operation| matches!(
-                    operation,
-                    Operation::Move(_, _) | Operation::WriteMat3(_, _)
-                )));
+                assert_eq!(
+                    &backend.operations[operations_before_restore..],
+                    &[
+                        Operation::WriteMat3(rotation_address, original_rotation),
+                        Operation::WriteVec3(position_address, original),
+                    ]
+                );
             }
 
             #[test]
@@ -4731,7 +7019,7 @@ mod dispatch {
                         .silent_redirected
                 );
                 let writes_before_restore = backend.vec3_write_attempts;
-                backend.fail_write = true;
+                backend.fail_vec3_write = true;
 
                 for frame_id in 2..4 {
                     let mut retry = frame(&[]);
@@ -4762,7 +7050,7 @@ mod dispatch {
                 assert_eq!(blocked.silent_phase, SilentDispatchPhase::Blocked);
                 assert_eq!(backend.vec3_write_attempts - writes_before_restore, 3);
                 assert!(dispatcher.blocked());
-                backend.fail_write = false;
+                backend.fail_vec3_write = false;
                 let restored = dispatcher.emergency_restore(&first.players, &mut backend);
                 assert!(restored.silent_restored);
                 assert!(!restored.blocked);
@@ -4791,6 +7079,143 @@ mod dispatch {
                 assert!(first.physical_replayed);
                 assert!(!repeated.physical_replayed);
                 assert_eq!(backend.operations, vec![Operation::Button(true)]);
+            }
+
+            #[test]
+            fn stale_same_owner_claim_is_reconciled_before_queued_down_retries() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let mut backend = FakeBackend::default();
+                backend.button_outcomes = VecDeque::from([
+                    PrimaryMouseDispatch::Reconciled,
+                    PrimaryMouseDispatch::Applied,
+                ]);
+                let mut dispatcher = CombatDispatcher::default();
+
+                let reconciled = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &first,
+                    &UniversalCombatSettingsV2::default(),
+                    &mut backend,
+                );
+
+                assert!(!reconciled.applied);
+                assert_eq!(
+                    reconciled.error.as_deref(),
+                    Some("stale v2 primary mouse claim was released for retry")
+                );
+                assert!(!dispatcher.release_pending);
+                assert_eq!(
+                    dispatcher.pending_events,
+                    VecDeque::from([PhysicalButtonEvent::Down])
+                );
+                assert!(backend.operations.is_empty());
+
+                let mut retry = first.clone();
+                retry.frame_id = 2;
+                retry.physical_events = Arc::from([]);
+                let applied = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &retry,
+                    &UniversalCombatSettingsV2::default(),
+                    &mut backend,
+                );
+
+                assert!(applied.applied);
+                assert!(applied.physical_replayed);
+                assert!(dispatcher.pending_events.is_empty());
+                assert!(dispatcher.physical_down);
+                assert_eq!(backend.operations, vec![Operation::Button(true)]);
+            }
+
+            #[test]
+            fn foreign_primary_contention_preserves_queued_down_without_release_state() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let mut backend = FakeBackend::default();
+                backend.button_outcomes = VecDeque::from([PrimaryMouseDispatch::Busy(Some(
+                    crate::platform::platform_input::PrimaryInputOwner::Legacy,
+                ))]);
+                let mut dispatcher = CombatDispatcher::default();
+
+                let receipt = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &first,
+                    &UniversalCombatSettingsV2::default(),
+                    &mut backend,
+                );
+
+                assert!(!receipt.applied);
+                assert!(
+                    receipt
+                        .error
+                        .as_deref()
+                        .is_some_and(|error| error.contains("Legacy"))
+                );
+                assert!(!dispatcher.release_pending);
+                assert!(!dispatcher.physical_down);
+                assert_eq!(
+                    dispatcher.pending_events,
+                    VecDeque::from([PhysicalButtonEvent::Down])
+                );
+                assert!(backend.operations.is_empty());
+            }
+
+            #[test]
+            fn foreign_release_mismatch_clears_only_stale_v2_state_once() {
+                let current = frame(&[PhysicalButtonEvent::Up]);
+                let mut backend = FakeBackend::default();
+                backend.button_outcomes = VecDeque::from([PrimaryMouseDispatch::Foreign(
+                    crate::platform::platform_input::PrimaryInputOwner::Legacy,
+                )]);
+                let mut dispatcher = CombatDispatcher {
+                    physical_down: true,
+                    ..Default::default()
+                };
+
+                let receipt = dispatcher.dispatch(
+                    &CombatDecision::default(),
+                    &current,
+                    &UniversalCombatSettingsV2::default(),
+                    &mut backend,
+                );
+
+                assert!(!receipt.applied);
+                assert_eq!(
+                    receipt.error.as_deref(),
+                    Some("v2 mouse state disagreed with the primary input claim")
+                );
+                assert!(!dispatcher.physical_down);
+                assert!(!dispatcher.trigger_down);
+                assert!(!dispatcher.release_pending);
+                assert!(dispatcher.pending_events.is_empty());
+                assert!(backend.operations.is_empty());
+            }
+
+            #[test]
+            fn transition_handoff_keeps_every_queued_hook_event_in_order() {
+                let mut dispatcher = CombatDispatcher {
+                    pending_events: VecDeque::from([
+                        PhysicalButtonEvent::Down,
+                        PhysicalButtonEvent::Up,
+                        PhysicalButtonEvent::Down,
+                    ]),
+                    ..Default::default()
+                };
+
+                let events = dispatcher.take_transition_events();
+
+                assert_eq!(
+                    events,
+                    VecDeque::from([
+                        PhysicalButtonEvent::Down,
+                        PhysicalButtonEvent::Up,
+                        PhysicalButtonEvent::Down,
+                    ])
+                );
+                assert!(dispatcher.pending_events.is_empty());
+                for event in events {
+                    dispatcher.transition_event_applied(event);
+                }
+                assert!(dispatcher.physical_down);
             }
 
             #[test]
@@ -5014,7 +7439,6 @@ mod dispatch {
                     x_counts: 10,
                     y_counts: 5,
                     physical_sequence: Some(2),
-                    viewport_generation: current.viewport_generation.wrapping_sub(1),
                 });
                 dispatcher.update_mouse_calibration(&current);
                 assert_eq!(dispatcher.degrees_per_count, original);
@@ -5072,6 +7496,72 @@ mod dispatch {
                 dispatcher.update_mouse_calibration(&current);
                 assert!(dispatcher.calibration.is_none());
                 assert!(dispatcher.calibration_ready);
+            }
+
+            #[test]
+            fn mouse_calibration_counts_outputs_while_the_game_camera_is_unchanged() {
+                for sequence in [None, Some(2)] {
+                    let mut current = frame(&[]);
+                    current.camera_rotation = Mat3 {
+                        data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                    };
+                    current.aim_mouse = sequence.map(|sequence| AimMouse {
+                        sequence,
+                        moved: false,
+                        count_limit: None,
+                    });
+                    let mut settings = UniversalCombatSettingsV2::default();
+                    settings.aimbot.output.smoothing.method = UniversalSmoothingMethod::Snap;
+                    let aim = AimDecision {
+                        key: current.players[0].key,
+                        part: UniversalAimPart::Head,
+                        current_world_point: current.players[0].parts["Head"],
+                        world_point: Vec3 {
+                            x: 20.0,
+                            y: 5.0,
+                            z: -50.0,
+                        },
+                        screen_point: Vec2 { x: 600.0, y: 350.0 },
+                        output: UniversalCombatOutputMode::MouseRelative,
+                    };
+                    let mut dispatcher = CombatDispatcher::default();
+                    let original = dispatcher.degrees_per_count;
+                    let mut backend = FakeBackend::default();
+                    for _ in 0..4 {
+                        current.viewport_generation += 1;
+                        dispatcher.update_mouse_calibration(&current);
+                        assert!(
+                            dispatcher
+                                .dispatch_mouse(&current, &settings, &mut backend, aim)
+                                .unwrap()
+                        );
+                    }
+                    let counts = backend.operations.iter().fold((0, 0), |(x, y), operation| {
+                        let Operation::Move(dx, dy) = operation else {
+                            panic!("unexpected input");
+                        };
+                        (x + dx, y + dy)
+                    });
+                    let sample = dispatcher.calibration.unwrap();
+                    assert_eq!((sample.x_counts, sample.y_counts), counts, "{sequence:?}");
+                    assert!(!dispatcher.calibration_ready);
+                    current.camera_rotation =
+                        look_at_rotation(current.camera_position, aim.world_point).unwrap();
+                    current.viewport_generation += 1;
+                    let (yaw, pitch) = camera_angles(current.camera_rotation).unwrap();
+                    dispatcher.update_mouse_calibration(&current);
+                    assert!(dispatcher.calibration.is_none());
+                    assert!(dispatcher.calibration_ready);
+                    let expected_x = original.x * 0.8
+                        + wrap_degrees(yaw - sample.yaw_degrees).abs()
+                            / counts.0.unsigned_abs() as f32
+                            * 0.2;
+                    let expected_y = original.y * 0.8
+                        + (pitch - sample.pitch_degrees).abs() / counts.1.unsigned_abs() as f32
+                            * 0.2;
+                    assert!((dispatcher.degrees_per_count.x - expected_x).abs() < 0.00001);
+                    assert!((dispatcher.degrees_per_count.y - expected_y).abs() < 0.00001);
+                }
             }
 
             #[test]
@@ -5253,6 +7743,7 @@ struct MotionEstimate {
 struct Candidate {
     player_index: usize,
     key: PlayerKey,
+    priority: bool,
     part: UniversalAimPart,
     current_world: Vec3,
     current_screen: Vec2,
@@ -5267,6 +7758,7 @@ struct TargetLock {
     key: PlayerKey,
     part: UniversalAimPart,
     acquired_at: Duration,
+    visibility_verified: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -5347,7 +7839,17 @@ mod channel {
             frame: &CombatFrame,
             targeting: &UniversalTargetingSettings,
             activation_epoch: u64,
+            screen_only: bool,
         ) -> Result<Option<FeatureEvaluation>, CombatDropReason> {
+            if targeting.wallcheck && !frame.capabilities.visibility {
+                return Err(CombatDropReason::VisibilityStale);
+            }
+            let visibility_stale = targeting.wallcheck
+                && (frame.visibility_generation == 0
+                    || frame
+                        .timestamp_qpc
+                        .saturating_sub(frame.visibility_timestamp_qpc)
+                        > Duration::from_millis(50));
             let closest_shape_point = matches!(channel, TargetChannel::Trigger);
             let selected = {
                 let state = match channel {
@@ -5364,10 +7866,11 @@ mod channel {
                         activation_epoch,
                         &self.air_states,
                         closest_shape_point,
+                        screen_only,
                     )
                 } else {
                     *state = TargetState::default();
-                    best_candidate(
+                    let selected = best_candidate(
                         frame,
                         targeting,
                         activation_epoch,
@@ -5375,28 +7878,73 @@ mod channel {
                         true,
                         &self.air_states,
                         closest_shape_point,
+                        screen_only,
                     )
+                    .or_else(|| {
+                        targeting.wallcheck.then(|| {
+                            best_candidate(
+                                frame,
+                                targeting,
+                                activation_epoch,
+                                true,
+                                false,
+                                &self.air_states,
+                                closest_shape_point,
+                                screen_only,
+                            )
+                        })?
+                    });
+                    if let Some(selected) = selected
+                        && targeting.wallcheck
+                        && selected.visible != Some(true)
+                    {
+                        Self::set_lock(
+                            state,
+                            selected,
+                            frame.timestamp_qpc,
+                            CombatLockEvent::Acquired,
+                        );
+                    }
+                    selected
                 }
             };
             let Some(candidate) = selected else {
                 return Ok(None);
             };
+            if visibility_stale || (targeting.wallcheck && candidate.visible != Some(true)) {
+                return if visibility_stale {
+                    Err(CombatDropReason::VisibilityStale)
+                } else {
+                    Ok(None)
+                };
+            }
             let player = &frame.players[candidate.player_index];
             let estimate = self.motion_estimate(player, frame, &targeting.motion);
-            let (predicted_world, timing, trajectory_screen) = predict_target(
+            let (mut predicted_world, mut timing, mut trajectory_screen) = predict_target(
                 candidate.current_world,
                 estimate,
                 frame,
                 targeting,
                 self.dispatch_latency_ms,
             )?;
-            let predicted_screen = world_to_screen(
+            let mut predicted_screen = world_to_screen(
                 predicted_world,
                 frame.matrix,
                 frame.bounds.width as f32,
                 frame.bounds.height as f32,
             )
             .ok_or(CombatDropReason::InvalidPrediction)?;
+            let aim_prediction_offscreen = matches!(channel, TargetChannel::Aim)
+                && (predicted_screen.x < 0.0
+                    || predicted_screen.y < 0.0
+                    || predicted_screen.x > frame.bounds.width as f32
+                    || predicted_screen.y > frame.bounds.height as f32);
+            if targeting.wallcheck || aim_prediction_offscreen {
+                predicted_world = candidate.current_world;
+                predicted_screen = candidate.current_screen;
+                timing.effective_lead_ms = 0.0;
+                trajectory_screen = [None; 17];
+            }
             let state = match channel {
                 TargetChannel::Aim => &self.aim_state,
                 TargetChannel::Silent => &self.silent_state,
@@ -5582,7 +8130,12 @@ mod channel {
         }
 
         pub(crate) fn locked_target(&self) -> Option<(PlayerKey, UniversalAimPart)> {
-            self.motion_target
+            self.aim_state
+                .target_lock
+                .or(self.silent_state.target_lock)
+                .or(self.trigger_state.target_lock)
+                .map(|locked| (locked.key, locked.part))
+                .or(self.motion_target)
         }
 
         pub(crate) fn trigger_phase(&self) -> UniversalTriggerPhase {
@@ -5855,12 +8408,7 @@ mod evaluate {
                     | CombatDropReason::InputBlocked
                     | CombatDropReason::MenuOpen
                     | CombatDropReason::InvalidProcess
-                    | CombatDropReason::InvalidViewport
-                    | CombatDropReason::ViewportStale
-                    | CombatDropReason::WorldStale
-                    | CombatDropReason::FrameSkew
-                    | CombatDropReason::VisibilityStale
-                    | CombatDropReason::MissingCapability => self.reset(ResetReason::InputLost),
+                    | CombatDropReason::InvalidViewport => self.reset(ResetReason::InputLost),
                     _ => {}
                 }
                 return CombatDecision::dropped(frame.frame_id, reason);
@@ -5872,16 +8420,24 @@ mod evaluate {
             let aim_evaluation = if activation.aimbot_active
                 && output_capability(frame, settings.aimbot.output.mode)
             {
-                match self.evaluate_channel(
-                    TargetChannel::Aim,
-                    frame,
-                    &settings.aimbot.targeting,
-                    activation.activation_epoch,
-                ) {
-                    Ok(value) => value,
-                    Err(reason) => {
-                        first_error = Some(reason);
-                        None
+                if frame.aim_mouse.is_some_and(|mouse| mouse.moved)
+                    && !settings.aimbot.targeting.sticky
+                {
+                    self.aim_state = TargetState::default();
+                    None
+                } else {
+                    match self.evaluate_channel(
+                        TargetChannel::Aim,
+                        frame,
+                        &settings.aimbot.targeting,
+                        activation.activation_epoch,
+                        true,
+                    ) {
+                        Ok(value) => value,
+                        Err(reason) => {
+                            first_error = Some(reason);
+                            None
+                        }
                     }
                 }
             } else {
@@ -5892,12 +8448,14 @@ mod evaluate {
                 && frame.capabilities.primitive_read
                 && frame.capabilities.primitive_write
                 && frame.capabilities.camera_read
+                && frame.capabilities.camera_write
             {
                 match self.evaluate_channel(
                     TargetChannel::Silent,
                     frame,
                     &settings.silent.targeting,
                     activation.activation_epoch,
+                    false,
                 ) {
                     Ok(value) => value,
                     Err(reason) => {
@@ -5925,6 +8483,7 @@ mod evaluate {
                     frame,
                     &trigger_targeting,
                     activation.activation_epoch,
+                    false,
                 ) {
                     Ok(value) => value,
                     Err(reason) => {
@@ -5979,9 +8538,9 @@ mod evaluate {
                 Some(CombatInputOwner::Trigger)
             } else {
                 aim.map(|intent| match intent.output {
-                    UniversalCombatOutputMode::MouseRelative => CombatInputOwner::RelativeMouse,
-                    UniversalCombatOutputMode::CameraSmooth
-                    | UniversalCombatOutputMode::CameraSnap => CombatInputOwner::Camera,
+                    UniversalCombatOutputMode::MouseRelative
+                    | UniversalCombatOutputMode::CameraSmooth => CombatInputOwner::RelativeMouse,
+                    UniversalCombatOutputMode::CameraSnap => CombatInputOwner::Camera,
                 })
             };
             let (selected_telemetry, selected_channel) = match owner {
@@ -7099,7 +9658,12 @@ mod state_update {
             activation_epoch: u64,
             air_states: &HashMap<PlayerKey, AirFallbackState>,
             closest_shape_point: bool,
+            screen_only: bool,
         ) -> Option<Candidate> {
+            let provisional = settings.wallcheck
+                && state
+                    .target_lock
+                    .is_some_and(|locked| !locked.visibility_verified);
             let current = state.target_lock.and_then(|locked| {
                 candidate_for_key(
                     frame,
@@ -7111,6 +9675,7 @@ mod state_update {
                     false,
                     air_states,
                     closest_shape_point,
+                    screen_only,
                 )
             });
             let Some(current) = current else {
@@ -7136,7 +9701,22 @@ mod state_update {
                     true,
                     air_states,
                     closest_shape_point,
-                )?;
+                    screen_only,
+                )
+                .or_else(|| {
+                    settings.wallcheck.then(|| {
+                        best_candidate(
+                            frame,
+                            settings,
+                            activation_epoch,
+                            true,
+                            false,
+                            air_states,
+                            closest_shape_point,
+                            screen_only,
+                        )
+                    })?
+                })?;
                 Self::set_lock(
                     state,
                     selected,
@@ -7149,6 +9729,35 @@ mod state_update {
                 );
                 return Some(selected);
             };
+
+            if provisional {
+                if current.visible == Some(true) {
+                    if let Some(locked) = state.target_lock.as_mut() {
+                        locked.visibility_verified = true;
+                    }
+                    state.occluded = Debounce::default();
+                    return Some(current);
+                }
+                if let Some(visible) = best_candidate(
+                    frame,
+                    settings,
+                    activation_epoch,
+                    true,
+                    true,
+                    air_states,
+                    closest_shape_point,
+                    screen_only,
+                ) {
+                    Self::set_lock(
+                        state,
+                        visible,
+                        frame.timestamp_qpc,
+                        CombatLockEvent::Switched,
+                    );
+                    return Some(visible);
+                }
+                return None;
+            }
 
             if settings.wallcheck && current.visible != Some(true) {
                 if debounce_ready(
@@ -7195,6 +9804,7 @@ mod state_update {
                 true,
                 air_states,
                 closest_shape_point,
+                screen_only,
             ) else {
                 state.challenge = None;
                 state.challenger_margin = None;
@@ -7204,6 +9814,11 @@ mod state_update {
                 state.challenge = None;
                 state.challenger_margin = None;
                 return Some(current);
+            }
+            if best.priority != current.priority {
+                state.challenge = None;
+                state.challenger_margin = None;
+                return Some(if best.priority { best } else { current });
             }
             let required = current.score.total * (1.0 - settings.switch_margin);
             if best.score.total > required {
@@ -7247,6 +9862,7 @@ mod state_update {
                 key: selected.key,
                 part: selected.part,
                 acquired_at: now,
+                visibility_verified: selected.visible == Some(true),
             });
             state.challenge = None;
             state.challenger_margin = None;
@@ -7518,8 +10134,8 @@ mod targeting {
         let world_limit = frame
             .control_interval
             .saturating_mul(2)
-            .max(Duration::from_millis(20))
-            .min(Duration::from_millis(50));
+            .max(Duration::from_millis(75))
+            .min(Duration::from_millis(100));
         if frame
             .timestamp_qpc
             .saturating_sub(frame.world_timestamp_qpc)
@@ -7527,23 +10143,9 @@ mod targeting {
         {
             return Some(CombatDropReason::WorldStale);
         }
-        if duration_abs_diff(frame.world_timestamp_qpc, frame.viewport_timestamp_qpc)
-            > Duration::from_millis(16)
+        if duration_abs_diff(frame.world_timestamp_qpc, frame.viewport_timestamp_qpc) > world_limit
         {
             return Some(CombatDropReason::FrameSkew);
-        }
-        let visibility_required = (activation.aimbot_active && settings.aimbot.targeting.wallcheck)
-            || (activation.trigger_active && settings.trigger.targeting.wallcheck)
-            || (activation.silent_active && settings.silent.targeting.wallcheck);
-        if visibility_required
-            && (!frame.capabilities.visibility
-                || frame.visibility_generation == 0
-                || frame
-                    .timestamp_qpc
-                    .saturating_sub(frame.visibility_timestamp_qpc)
-                    > Duration::from_millis(50))
-        {
-            return Some(CombatDropReason::VisibilityStale);
         }
         let aim_available =
             activation.aimbot_active && output_capability(frame, settings.aimbot.output.mode);
@@ -7567,6 +10169,7 @@ mod targeting {
         enforce_visibility: bool,
         air_states: &HashMap<PlayerKey, AirFallbackState>,
         closest_shape_point: bool,
+        screen_only: bool,
     ) -> Option<Candidate> {
         frame
             .players
@@ -7584,6 +10187,7 @@ mod targeting {
                     enforce_visibility,
                     air_states,
                     closest_shape_point,
+                    screen_only,
                 )
             })
             .min_by(compare_candidates)
@@ -7600,6 +10204,7 @@ mod targeting {
         enforce_visibility: bool,
         air_states: &HashMap<PlayerKey, AirFallbackState>,
         closest_shape_point: bool,
+        screen_only: bool,
     ) -> Option<Candidate> {
         frame
             .players
@@ -7618,6 +10223,7 @@ mod targeting {
                     enforce_visibility,
                     air_states,
                     closest_shape_point,
+                    screen_only,
                 )
             })
     }
@@ -7634,17 +10240,21 @@ mod targeting {
         enforce_visibility: bool,
         air_states: &HashMap<PlayerKey, AirFallbackState>,
         closest_shape_point: bool,
+        screen_only: bool,
     ) -> Option<Candidate> {
         if player.address == 0
+            || player.control.in_lobby == Some(true)
             || player.character_address == 0
             || player.key.player_address == 0
             || player.key.generation == 0
+            || player.control.ignored
             || !player.health.is_finite()
             || !player.max_health.is_finite()
             || player.health <= 0.0
             || frame.target_allowed.is_some_and(|allowed| !allowed(player))
-            || (settings.team_check && player.teammate)
-            || (!settings.render_bots && player.bot)
+            || (settings.team_check && player.filtered_teammate())
+            || (settings.ignore_friends && player.control.friend)
+            || (!settings.render_bots && player.filtered_bot())
             || (settings.forcefield_check && player.forcefield)
         {
             return None;
@@ -7673,7 +10283,7 @@ mod targeting {
                 .unwrap_or(selected.screen);
         }
         let direction = sub_vec3(selected.world, frame.camera_position);
-        if frame.screen_targets_only
+        if (frame.screen_targets_only || screen_only)
             && (selected.screen.x < 0.0
                 || selected.screen.y < 0.0
                 || selected.screen.x > frame.bounds.width as f32
@@ -7743,6 +10353,7 @@ mod targeting {
         score.total.is_finite().then_some(Candidate {
             player_index,
             key: player.key,
+            priority: player.control.priority,
             part: selected.part,
             current_world: selected.world,
             current_screen: selected.screen,
@@ -7754,9 +10365,10 @@ mod targeting {
     }
 
     pub(super) fn compare_candidates(left: &Candidate, right: &Candidate) -> std::cmp::Ordering {
-        left.score
-            .total
-            .total_cmp(&right.score.total)
+        right
+            .priority
+            .cmp(&left.priority)
+            .then_with(|| left.score.total.total_cmp(&right.score.total))
             .then_with(|| left.key.player_address.cmp(&right.key.player_address))
             .then_with(|| left.key.generation.cmp(&right.key.generation))
             .then_with(|| aim_part_rank(left.part).cmp(&aim_part_rank(right.part)))
@@ -7764,8 +10376,10 @@ mod targeting {
 
     pub(super) fn output_capability(frame: &CombatFrame, mode: UniversalCombatOutputMode) -> bool {
         match mode {
-            UniversalCombatOutputMode::MouseRelative => frame.capabilities.relative_mouse,
-            UniversalCombatOutputMode::CameraSmooth | UniversalCombatOutputMode::CameraSnap => {
+            UniversalCombatOutputMode::MouseRelative | UniversalCombatOutputMode::CameraSmooth => {
+                frame.capabilities.relative_mouse
+            }
+            UniversalCombatOutputMode::CameraSnap => {
                 frame.capabilities.camera_read && frame.capabilities.camera_write
             }
         }
@@ -7974,6 +10588,157 @@ mod cases {
         }
 
         #[test]
+        fn hypershot_aim_and_silent_skip_lobby_players_in_ffa() {
+            let mut lobby = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            lobby.control.in_lobby = Some(true);
+            let mut enemy = player(
+                20,
+                1,
+                Vec3 {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            enemy.control.in_lobby = Some(false);
+            let sample = frame(1_000, vec![lobby, enemy]);
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.team_check = true;
+            settings.silent.targeting.team_check = false;
+            let aim = TargetingEngine::default().evaluate(&sample, &settings, active());
+            assert_eq!(aim.aim.unwrap().key.player_address, 20);
+            let silent = TargetingEngine::default().evaluate(
+                &sample,
+                &settings,
+                ActivationState {
+                    aimbot_active: false,
+                    silent_active: true,
+                    ..active()
+                },
+            );
+            assert_eq!(silent.silent.unwrap().key.player_address, 20);
+        }
+
+        #[test]
+        fn friend_filter_reaches_every_combat_channel() {
+            let mut friend = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            friend.control.friend = true;
+            let enemy = player(
+                20,
+                1,
+                Vec3 {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let sample = frame(1_000, vec![friend, enemy]);
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.ignore_friends = true;
+            settings.silent.targeting.ignore_friends = true;
+            settings.trigger.targeting.ignore_friends = true;
+
+            let aim = TargetingEngine::default().evaluate(&sample, &settings, active());
+            assert_eq!(aim.aim.unwrap().key.player_address, 20);
+
+            let silent = TargetingEngine::default().evaluate(
+                &sample,
+                &settings,
+                ActivationState {
+                    aimbot_active: false,
+                    silent_active: true,
+                    ..active()
+                },
+            );
+            assert_eq!(silent.silent.unwrap().key.player_address, 20);
+
+            let trigger = TargetingEngine::default().evaluate(
+                &sample,
+                &settings,
+                ActivationState {
+                    aimbot_active: false,
+                    trigger_active: true,
+                    ..active()
+                },
+            );
+            assert_eq!(trigger.trigger.unwrap().key.player_address, 20);
+
+            settings.aimbot.targeting.ignore_friends = false;
+            let unfiltered = TargetingEngine::default().evaluate(&sample, &settings, active());
+            assert_eq!(unfiltered.aim.unwrap().key.player_address, 10);
+        }
+
+        #[test]
+        fn hypershot_profile_actor_reaches_every_combat_channel() {
+            let mut actor = player(
+                20,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            actor.bot = true;
+            actor.teammate = true;
+            actor.control.profile_actor = true;
+            let sample = frame(1_000, vec![actor]);
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.render_bots = false;
+            settings.aimbot.targeting.team_check = true;
+            settings.silent.targeting.render_bots = false;
+            settings.silent.targeting.team_check = true;
+            settings.trigger.targeting.render_bots = false;
+            settings.trigger.targeting.team_check = true;
+
+            let aim = TargetingEngine::default().evaluate(&sample, &settings, active());
+            assert_eq!(aim.aim.unwrap().key.player_address, 20);
+
+            let silent = TargetingEngine::default().evaluate(
+                &sample,
+                &settings,
+                ActivationState {
+                    aimbot_active: false,
+                    silent_active: true,
+                    ..active()
+                },
+            );
+            assert_eq!(silent.silent.unwrap().key.player_address, 20);
+
+            let trigger = TargetingEngine::default().evaluate(
+                &sample,
+                &settings,
+                ActivationState {
+                    aimbot_active: false,
+                    trigger_active: true,
+                    ..active()
+                },
+            );
+            assert_eq!(trigger.trigger.unwrap().key.player_address, 20);
+        }
+
+        #[test]
         fn district_silent_target_skips_a_closer_spectator() {
             let mut spectator = player(
                 10,
@@ -8124,7 +10889,7 @@ mod cases {
                     z: 10.0,
                 },
                 Vec3 {
-                    x: 100.0,
+                    x: 2.0,
                     y: 0.0,
                     z: 0.0,
                 },
@@ -8142,6 +10907,7 @@ mod cases {
             let frame = frame(1_000, vec![still, moving]);
             let mut settings = UniversalCombatSettingsV2::default();
             settings.aimbot.targeting.fov.radius = 300.0;
+            settings.aimbot.targeting.wallcheck = false;
             settings.aimbot.targeting.prediction.enabled = false;
             let mut engine = TargetingEngine::default();
 
@@ -8159,6 +10925,74 @@ mod cases {
                 base.aim.unwrap().world_point,
                 predicted.aim.unwrap().world_point
             );
+        }
+
+        #[test]
+        fn wallcheck_does_not_aim_past_the_verified_current_point() {
+            let target = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3 {
+                    x: 20.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.wallcheck = true;
+            settings.aimbot.targeting.prediction.enabled = true;
+            settings.aimbot.targeting.prediction.lead_mode = UniversalLeadMode::ManualTime;
+            settings.aimbot.targeting.prediction.manual_horizontal_ms = 200.0;
+            settings.aimbot.targeting.motion.source = UniversalMotionSource::ReportedVelocity;
+
+            let decision = TargetingEngine::default().evaluate(
+                &frame(1_000, vec![target]),
+                &settings,
+                active(),
+            );
+            let aim = decision.aim.unwrap();
+
+            assert_eq!(aim.world_point, aim.current_world_point);
+            assert_eq!(decision.telemetry.effective_lead_ms, Some(0.0));
+        }
+
+        #[test]
+        fn mouse_aim_does_not_follow_prediction_offscreen() {
+            let target = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3 {
+                    x: 100.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.wallcheck = false;
+            settings.aimbot.targeting.motion.source = UniversalMotionSource::ReportedVelocity;
+            settings.aimbot.targeting.prediction.enabled = true;
+            settings.aimbot.targeting.prediction.lead_mode = UniversalLeadMode::ManualTime;
+            settings.aimbot.targeting.prediction.manual_horizontal_ms = 200.0;
+
+            let decision = TargetingEngine::default().evaluate(
+                &frame(1_000, vec![target]),
+                &settings,
+                active(),
+            );
+            let aim = decision.aim.unwrap();
+
+            assert_eq!(aim.world_point, aim.current_world_point);
+            assert_eq!(decision.telemetry.effective_lead_ms, Some(0.0));
         }
 
         #[test]
@@ -8589,6 +11423,275 @@ mod cases {
         }
 
         #[test]
+        fn non_sticky_physical_mouse_motion_hands_aim_to_the_new_crosshair_target() {
+            let near_crosshair = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.1,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let away_from_crosshair = player(
+                20,
+                1,
+                Vec3 {
+                    x: 5.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.fov.radius = 500.0;
+            settings.aimbot.targeting.sticky = false;
+            let mut engine = TargetingEngine::default();
+
+            let acquired = engine.evaluate(
+                &frame(
+                    1_000,
+                    vec![near_crosshair.clone(), away_from_crosshair.clone()],
+                ),
+                &settings,
+                active(),
+            );
+            assert_eq!(acquired.target_key().unwrap().player_address, 10);
+
+            let mut moving = frame(
+                1_004,
+                vec![near_crosshair.clone(), away_from_crosshair.clone()],
+            );
+            moving.aim_mouse = Some(AimMouse {
+                sequence: 4,
+                moved: true,
+                count_limit: None,
+            });
+            let handed_off = engine.evaluate(&moving, &settings, active());
+            assert!(handed_off.aim.is_none());
+            assert!(engine.aim_state.target_lock.is_none());
+
+            let moved_away = player(
+                10,
+                1,
+                Vec3 {
+                    x: 5.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let moved_to = player(
+                20,
+                1,
+                Vec3 {
+                    x: 0.1,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let reacquired = engine.evaluate(
+                &frame(1_008, vec![moved_away, moved_to]),
+                &settings,
+                active(),
+            );
+            assert_eq!(reacquired.target_key().unwrap().player_address, 20);
+        }
+
+        #[test]
+        fn sticky_aim_keeps_its_target_through_physical_mouse_motion() {
+            let target = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.1,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.fov.radius = 500.0;
+            settings.aimbot.targeting.sticky = true;
+            let mut engine = TargetingEngine::default();
+
+            let acquired =
+                engine.evaluate(&frame(1_000, vec![target.clone()]), &settings, active());
+            assert_eq!(acquired.target_key().unwrap().player_address, 10);
+
+            let mut moving = frame(1_004, vec![target]);
+            moving.aim_mouse = Some(AimMouse {
+                sequence: 4,
+                moved: true,
+                count_limit: None,
+            });
+            let retained = engine.evaluate(&moving, &settings, active());
+
+            assert_eq!(retained.target_key().unwrap().player_address, 10);
+            assert_eq!(engine.locked_target().unwrap().0.player_address, 10);
+        }
+
+        #[test]
+        fn stale_snapshot_does_not_forget_the_sticky_target() {
+            let locked = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.1,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let challenger = player(
+                20,
+                1,
+                Vec3 {
+                    x: 0.01,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.fov.radius = 500.0;
+            let mut engine = TargetingEngine::default();
+
+            let acquired =
+                engine.evaluate(&frame(1_000, vec![locked.clone()]), &settings, active());
+            assert_eq!(acquired.target_key().unwrap().player_address, 10);
+
+            let mut stale = frame(1_100, vec![locked.clone(), challenger.clone()]);
+            stale.world_timestamp_qpc = Duration::from_millis(1_000);
+            assert_eq!(
+                engine.evaluate(&stale, &settings, active()).drop_reason,
+                Some(CombatDropReason::WorldStale)
+            );
+
+            let resumed =
+                engine.evaluate(&frame(1_104, vec![locked, challenger]), &settings, active());
+            assert_eq!(resumed.target_key().unwrap().player_address, 10);
+        }
+
+        #[test]
+        fn stale_wallcheck_blocks_only_the_channel_that_requires_it() {
+            let target = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut stale = frame(1_100, vec![target]);
+            stale.visibility_timestamp_qpc = Duration::from_millis(1_000);
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.wallcheck = true;
+            settings.silent.targeting.wallcheck = false;
+            let mut engine = TargetingEngine::default();
+
+            assert!(matches!(
+                engine.evaluate_channel(
+                    TargetChannel::Aim,
+                    &stale,
+                    &settings.aimbot.targeting,
+                    1,
+                    true,
+                ),
+                Err(CombatDropReason::VisibilityStale)
+            ));
+            assert!(
+                engine
+                    .evaluate_channel(
+                        TargetChannel::Silent,
+                        &stale,
+                        &settings.silent.targeting,
+                        1,
+                        false,
+                    )
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        #[test]
+        fn wallcheck_acquires_a_visibility_probe_before_aiming() {
+            let mut unknown = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            unknown.visible = None;
+            unknown.part_visibility.clear();
+            let mut first_frame = frame(1_000, vec![unknown.clone()]);
+            first_frame.visibility_generation = 0;
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.wallcheck = true;
+            let mut engine = TargetingEngine::default();
+
+            let first = engine.evaluate(&first_frame, &settings, active());
+
+            assert!(first.aim.is_none());
+            assert_eq!(
+                engine.locked_target().map(|(key, _)| key.player_address),
+                Some(10)
+            );
+
+            let mut hidden = unknown;
+            hidden.visible = Some(false);
+            hidden.part_visibility.insert("Head".to_string(), false);
+            let visible = player(
+                20,
+                1,
+                Vec3 {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut second_frame = frame(1_004, vec![hidden, visible]);
+            second_frame.visibility_generation = 1;
+            let second = engine.evaluate(&second_frame, &settings, active());
+
+            assert_eq!(second.aim.unwrap().key.player_address, 20);
+        }
+
+        #[test]
+        fn mouse_aim_does_not_acquire_an_offscreen_target_without_a_fov_gate() {
+            let offscreen = player(
+                10,
+                1,
+                Vec3 {
+                    x: 20.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.sticky = false;
+            settings.aimbot.targeting.fov.gate_enabled = false;
+
+            let decision = TargetingEngine::default().evaluate(
+                &frame(1_000, vec![offscreen]),
+                &settings,
+                active(),
+            );
+
+            assert!(decision.aim.is_none());
+        }
+
+        #[test]
         fn sticky_occlusion_counts_unique_visibility_samples() {
             let visible = player(
                 10,
@@ -8742,6 +11845,31 @@ mod cases {
         }
 
         #[test]
+        fn completed_world_snapshot_remains_usable_between_roster_scans() {
+            let target = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut latest = frame(1_000, vec![target]);
+            latest.world_timestamp_qpc = Duration::from_millis(940);
+
+            let decision = TargetingEngine::default().evaluate(
+                &latest,
+                &UniversalCombatSettingsV2::default(),
+                active(),
+            );
+
+            assert!(decision.aim.is_some());
+            assert_eq!(decision.drop_reason, None);
+        }
+
+        #[test]
         fn deterministic_tie_break_uses_player_key() {
             let high = player(
                 20,
@@ -8854,6 +11982,50 @@ mod cases {
                 );
                 assert_eq!(decision.target_key().unwrap().player_address, expected);
             }
+        }
+
+        #[test]
+        fn manual_priority_wins_and_manual_ignore_is_a_hard_gate() {
+            let close = player(
+                10,
+                1,
+                Vec3 {
+                    x: 0.1,
+                    y: 0.0,
+                    z: 10.0,
+                },
+                Vec3::default(),
+            );
+            let mut marked = player(
+                20,
+                1,
+                Vec3 {
+                    x: 3.0,
+                    y: 0.0,
+                    z: 20.0,
+                },
+                Vec3::default(),
+            );
+            marked.control.priority = true;
+            let mut settings = UniversalCombatSettingsV2::default();
+            settings.aimbot.targeting.sticky = false;
+            settings.aimbot.targeting.fov.gate_enabled = false;
+
+            let priority = TargetingEngine::default().evaluate(
+                &frame(1_000, vec![close.clone(), marked.clone()]),
+                &settings,
+                active(),
+            );
+            assert_eq!(priority.target_key().unwrap().player_address, 20);
+
+            marked.control.priority = false;
+            marked.control.ignored = true;
+            let ignored = TargetingEngine::default().evaluate(
+                &frame(1_000, vec![close, marked]),
+                &settings,
+                active(),
+            );
+            assert_eq!(ignored.target_key().unwrap().player_address, 10);
         }
 
         #[test]

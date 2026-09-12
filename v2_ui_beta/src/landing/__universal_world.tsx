@@ -1,74 +1,64 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import {
   __SettingsButton as __Button,
-  __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
-  __SettingsSelect as __Select,
-  __SettingsSlider as __Slider,
-  __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
 import {
   __SettingsCard as __Card,
-  __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
-import { get_runtime_mode } from "../lib/__bridge";
+import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type {
   app_state,
   settings_patch,
   settings_snapshot,
   settings_store,
 } from "../lib/__settings_state";
+import {
+  __universal_defaults,
+  type freecam_teleport,
+  type universal_settings,
+  type universal_state,
+} from "../lib/__universal";
+import {
+  __UniversalCamera,
+  type universal_camera_settings,
+} from "./__universal_camera";
+import { __UniversalLighting } from "./__universal_lighting";
 
-type world_settings = {
-
-  ambient: { color: string; enabled: boolean };
-  brightness: { enabled: boolean; value: number };
-  fog: { enabled: boolean; end: number; start: number };
-  time: { enabled: boolean; value: number };
-
-};
-
-type world_controls = world_settings & {
-
-  fov: number;
-  fov_enabled: boolean;
-
-};
+export type universal_world_page =
+  | "universal_lighting"
+  | "universal_camera";
 
 type world_app_state = app_state & {
 
   settings: app_state["settings"] & {
 
-    universal: {
-
-      player_mods: {
-
-        camera_fov: {
-
-          binding: { enabled: boolean };
-          value: number;
-
-        };
-
-      };
-      world: world_settings;
-
-    };
+    universal: universal_settings;
 
   };
 
 };
 
-const __defaults: world_controls = {
+type props = {
 
-  ambient: { color: "#808080", enabled: false },
-  brightness: { enabled: false, value: 2 },
-  fog: { enabled: false, end: 1000, start: 0 },
-  fov: 70,
-  fov_enabled: false,
-  time: { enabled: false, value: 12 },
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
+  page?: universal_world_page | undefined;
+  store?: settings_store | undefined;
+
+};
+
+type runtime_receipt = universal_state & {
+
+  target_generation?: string | null;
+
+};
+
+type teleport_receipt = freecam_teleport & {
+
+  target_generation?: string | null;
 
 };
 
@@ -83,7 +73,15 @@ const __empty_snapshot: settings_snapshot = {
 
 };
 
-const __fov_presets = ["70°", "80°", "90°", "100°", "110°", "Custom"] as const;
+const __camera_defaults: universal_camera_settings = {
+
+  camera_fov: __universal_defaults.player_mods.camera_fov,
+  freecam: __universal_defaults.utilities.freecam,
+
+};
+
+const __runtime_poll_ms  = 1_000;
+const __runtime_stale_ms = 3_000;
 
 function empty_subscribe() {
 
@@ -97,48 +95,261 @@ function empty_snapshot() {
 
 }
 
-function fov_preset(value: number) {
+function error_text(error: unknown) {
 
-  const match = __fov_presets.find((option) => option !== "Custom" && Number(option.slice(0, -1)) === value);
-  return match ?? "Custom";
+  return error instanceof Error ? error.message : String(error);
+
+}
+
+function freecam_ready(runtime: universal_state | null) {
+
+  return Boolean(runtime?.freecam?.position && !runtime.freecam.error && !runtime.freecam.cleanup_pending);
 
 }
 
 /**begin universal world */
-export function __UniversalWorld({ store }: { store?: settings_store | undefined }) {
+export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting", store }: props) {
 
-  const __mode                    = get_runtime_mode();
-  const __snapshot                = useSyncExternalStore(
+  const __mode                               = get_runtime_mode();
+  const __snapshot                           = useSyncExternalStore(
     store?.subscribe ?? empty_subscribe,
     store?.get_snapshot ?? empty_snapshot,
     store?.get_snapshot ?? empty_snapshot,
   );
-  const __state                   = __snapshot.state as world_app_state | null;
-  const [controls, set_controls]  = useState<world_controls>(__defaults);
-  const [notice_hidden, set_notice_hidden] = useState(false);
-  const __settings_ready          = __mode === "template" || Boolean(store && __state?.settings.universal && !__snapshot.loading);
-  const __available               = __settings_ready && (__mode === "template" || (
+  const __state                              = __snapshot.state as world_app_state | null;
+  const [lighting, set_lighting]             = useState<universal_settings["world"]>(__universal_defaults.world);
+  const [camera, set_camera]                 = useState<universal_camera_settings>(__camera_defaults);
+  const [notice_hidden, set_notice_hidden]   = useState(false);
+  const [runtime, set_runtime]               = useState<universal_state | null>(null);
+  const [runtime_error, set_runtime_error]   = useState<string | null>(null);
+  const [runtime_verified, set_runtime_verified] = useState(false);
+  const [teleport, set_teleport]             = useState<freecam_teleport | null>(null);
+  const [teleport_error, set_teleport_error] = useState<string | null>(null);
+  const [teleport_pending, set_teleport_pending] = useState(false);
+  const __control_version                    = useRef(0);
+  const __generation_version                 = useRef(0);
+  const __target_generation                  = __state?.target_generation ?? null;
+  const __generation                         = useRef(__target_generation);
+  const __runtime                            = useRef(runtime);
+  const __runtime_verified                   = useRef(runtime_verified);
+  const __settings_ready                     = __mode === "template" || Boolean(store && __state?.settings.universal && !__snapshot.loading);
+  const __available                          = __settings_ready && (__mode === "template" || (
     __state?.connection === "attached"
-    && __state.selected_game === "universal"
+    && (__state.selected_game === "universal" || __state.selected_game === "hypershot")
     && __state.profile_status === "active"
   ));
-  const __can_disable             = __mode !== "template" && __settings_ready && __state?.profile_status === "error"
-    && (controls.fov_enabled || controls.time.enabled || controls.brightness.enabled || controls.ambient.enabled || controls.fog.enabled);
+  const __can_disable                        = __mode !== "template" && __settings_ready && __state?.profile_status === "error"
+    && (
+      camera.camera_fov.binding.enabled
+      || camera.freecam.binding.enabled
+      || lighting.time.enabled
+      || lighting.brightness.enabled
+      || lighting.ambient.enabled
+      || lighting.fog.enabled
+    );
+
+  __generation.current       = __target_generation;
+  __runtime.current          = runtime;
+  __runtime_verified.current = runtime_verified;
 
   useEffect(() => {
 
     const universal = (__snapshot.state as world_app_state | null)?.settings.universal;
+
     if (!universal) return;
+    set_lighting(universal.world);
+    set_camera({
 
-    set_controls({
-
-      ...universal.world,
-      fov: universal.player_mods.camera_fov.value,
-      fov_enabled: universal.player_mods.camera_fov.binding.enabled,
+      camera_fov: universal.player_mods.camera_fov,
+      freecam: universal.utilities?.freecam ?? __universal_defaults.utilities.freecam,
 
     });
 
   }, [__snapshot.revision, __snapshot.state]);
+
+  useEffect(() => {
+
+    const __effect_version = ++__generation_version.current;
+
+    __control_version.current += 1;
+    __runtime.current          = null;
+    __runtime_verified.current = false;
+    set_runtime(null);
+    set_runtime_error(null);
+    set_runtime_verified(false);
+    set_teleport(null);
+    set_teleport_error(null);
+    set_teleport_pending(false);
+    if (page !== "universal_camera" || !__available || __mode === "template" || !__target_generation) return;
+
+    const __expected_generation = __target_generation;
+    let __active                = true;
+    let __loading               = false;
+    let __load_pending          = false;
+    let __request_version       = 0;
+    let __newest                = 0;
+    let __poll: number | null   = null;
+    let __stale: number | null  = null;
+    let __unlisten: UnlistenFn | null = null;
+
+    function is_current() {
+
+      return __active
+        && __generation.current === __expected_generation
+        && __generation_version.current === __effect_version;
+
+    }
+
+    function clear_stale() {
+
+      if (__stale !== null) window.clearTimeout(__stale);
+      __stale = null;
+
+    }
+
+    function fail_runtime(error: unknown) {
+
+      if (!is_current()) return;
+      clear_stale();
+      __control_version.current += 1;
+      __runtime_verified.current = false;
+      set_runtime_error(error_text(error));
+      set_runtime_verified(false);
+      set_teleport(null);
+      set_teleport_pending(false);
+
+    }
+
+    function arm_stale() {
+
+      clear_stale();
+      __stale = window.setTimeout(() => {
+
+        fail_runtime("Universal runtime receipt is stale.");
+        start_poll();
+
+      }, __runtime_stale_ms);
+
+    }
+
+    function receive(value: runtime_receipt, source: "event" | "request") {
+
+      if (!is_current()) return;
+      if (source === "event" && __poll !== null) {
+
+        window.clearInterval(__poll);
+        __poll = null;
+
+      }
+      if (value.target_generation !== undefined && value.target_generation !== __expected_generation) {
+
+        fail_runtime("Universal runtime response did not match the current target generation.");
+        return;
+
+      }
+      const __updated_at = value.updated_at_ms ?? 0;
+
+      if (__updated_at < __newest) return;
+      __newest                  = __updated_at;
+      __request_version        += 1;
+      __runtime.current         = value;
+      __runtime_verified.current = true;
+      set_runtime(value);
+      set_runtime_error(null);
+      set_runtime_verified(true);
+      if (!freecam_ready(value)) {
+
+        __control_version.current += 1;
+        set_teleport(null);
+        set_teleport_pending(false);
+
+      }
+      arm_stale();
+
+    }
+
+    async function load_runtime() {
+
+      if (__loading) {
+
+        __load_pending = true;
+        return;
+
+      }
+      __loading                 = true;
+      __load_pending            = false;
+      const __request           = ++__request_version;
+      const __control           = __control_version.current;
+
+      try {
+
+        const __next = await invoke_backend<runtime_receipt>("get_universal_state");
+
+        if (is_current() && __request === __request_version && __control === __control_version.current) receive(__next, "request");
+
+      } catch (error) {
+
+        if (is_current() && __request === __request_version && __control === __control_version.current) fail_runtime(error);
+
+      } finally {
+
+        __loading = false;
+        if (is_current() && __load_pending) void load_runtime();
+
+      }
+
+    }
+
+    function start_poll() {
+
+      if (__poll !== null || !is_current()) return;
+      __poll = window.setInterval(() => void load_runtime(), __runtime_poll_ms);
+
+    }
+
+    async function start_native() {
+
+      try {
+
+        const unlisten = await listen<runtime_receipt>("app://universal-state", (event) => receive(event.payload, "event"));
+
+        if (!is_current()) {
+
+          unlisten();
+          return;
+
+        }
+        __unlisten = unlisten;
+
+      } catch (error) {
+
+        if (!is_current()) return;
+        fail_runtime(error);
+        start_poll();
+
+      }
+      if (is_current()) void load_runtime();
+
+    }
+
+    if (__mode === "native") void start_native();
+    else {
+
+      void load_runtime();
+      start_poll();
+
+    }
+
+    return () => {
+
+      __active = false;
+      clear_stale();
+      if (__poll !== null) window.clearInterval(__poll);
+      __unlisten?.();
+
+    };
+
+  }, [__available, __mode, __target_generation, page]);
 
   useEffect(() => () => {
 
@@ -146,10 +357,10 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
 
   }, [store]);
 
-  function save(patch: settings_patch, next: Partial<world_controls>, delayed = false) {
+  function save(patch: settings_patch, update: () => void, delayed = false) {
 
     if (!__available) return;
-    set_controls((current) => ({ ...current, ...next }));
+    update();
     if (__mode === "template" || !store) return;
 
     if (delayed) store.queue_slider(patch);
@@ -157,15 +368,77 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
 
   }
 
-  function save_world(patch: Record<string, unknown>, next: Partial<world_controls>, delayed = false) {
+  function save_lighting(patch: Record<string, unknown>, next: universal_settings["world"], delayed = false) {
 
-    save({ universal: { world: patch } }, next, delayed);
+    save({ universal: { world: patch } }, () => set_lighting(next), delayed);
 
   }
 
-  function save_fov(patch: Record<string, unknown>, next: Partial<world_controls>, delayed = false) {
+  function save_camera(patch: settings_patch, next: universal_camera_settings, delayed = false) {
 
-    save({ universal: { player_mods: { camera_fov: patch } } }, next, delayed);
+    save(patch, () => set_camera(next), delayed);
+
+  }
+
+  async function set_teleport_destination(confirm: boolean) {
+
+    const __expected_generation = __generation.current;
+    const __ticket              = confirm ? teleport?.ticket : null;
+
+    if (__mode === "template" || !__expected_generation || teleport_pending || (confirm && !__ticket) || !__runtime_verified.current || !freecam_ready(__runtime.current)) return;
+    const __version = ++__control_version.current;
+
+    set_teleport_pending(true);
+    set_teleport_error(null);
+    try {
+
+      const __receipt = await invoke_backend<teleport_receipt>("set_freecam_teleport", {
+
+        targetGeneration: __expected_generation,
+        ticket: __ticket,
+
+      });
+
+      if (__generation.current !== __expected_generation || __control_version.current !== __version) return;
+      if (__receipt.target_generation !== undefined && __receipt.target_generation !== __expected_generation) {
+
+        set_teleport(null);
+        set_teleport_error("Teleport response did not match the current target generation.");
+        return;
+
+      }
+      if (!__runtime_verified.current || !freecam_ready(__runtime.current)) {
+
+        set_teleport(null);
+        set_teleport_error("Freecam state changed before the teleport response was verified.");
+        return;
+
+      }
+      set_teleport(__receipt);
+
+    } catch (error) {
+
+      if (__generation.current === __expected_generation && __control_version.current === __version) {
+
+        set_teleport(null);
+        set_teleport_error(error_text(error));
+
+      }
+
+    } finally {
+
+      if (__generation.current === __expected_generation && __control_version.current === __version) set_teleport_pending(false);
+
+    }
+
+  }
+
+  function cancel_teleport() {
+
+    __control_version.current += 1;
+    set_teleport(null);
+    set_teleport_error(null);
+    set_teleport_pending(false);
 
   }
 
@@ -177,6 +450,7 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
       universal: {
 
         player_mods: { camera_fov: { binding: { enabled: false } } },
+        utilities: { freecam: { binding: { enabled: false } } },
         world: {
 
           ambient: { enabled: false },
@@ -223,38 +497,22 @@ export function __UniversalWorld({ store }: { store?: settings_store | undefined
         </__Row>
       </__Card>}
       <fieldset aria-label="Universal world controls" className="contents" disabled={!__available}>
-        <__SettingsGroup label="Camera">
-          <__Card>
-            <__Row description="Restores the original camera value when disabled or detached." label="Camera FOV"><__Toggle checked={controls.fov_enabled} label="Camera FOV enabled" on_change={(enabled) => save_fov({ binding: { enabled } }, { fov_enabled: enabled })} /></__Row>
-            <__Row label="FOV Preset"><__Select disabled={!controls.fov_enabled} label="Camera FOV preset" on_change={(value) => {
-
-              if (value === "Custom") return;
-              const fov = Number(value.slice(0, -1));
-
-              save_fov({ value: fov }, { fov });
-
-            }} options={[...__fov_presets]} value={fov_preset(controls.fov)} /></__Row>
-            <__Row label="FOV"><__Slider disabled={!controls.fov_enabled} label="Camera field of view" max={120} min={1} on_change={(fov) => save_fov({ value: fov }, { fov }, true)} suffix="°" value={controls.fov} /></__Row>
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="Lighting">
-          <__Card>
-            <__Row label="Time Control"><__Toggle checked={controls.time.enabled} label="Time control enabled" on_change={(enabled) => save_world({ time: { enabled } }, { time: { ...controls.time, enabled } })} /></__Row>
-            <__Row label="Clock Time"><__Slider disabled={!controls.time.enabled} label="Clock time" max={24} min={0} on_change={(value) => save_world({ time: { value } }, { time: { ...controls.time, value } }, true)} step={0.25} suffix=" h" value={controls.time.value} /></__Row>
-            <__Row label="Brightness"><__Toggle checked={controls.brightness.enabled} label="Brightness control enabled" on_change={(enabled) => save_world({ brightness: { enabled } }, { brightness: { ...controls.brightness, enabled } })} /></__Row>
-            <__Row label="Brightness Value"><__Slider disabled={!controls.brightness.enabled} label="World brightness" max={10} min={0} on_change={(value) => save_world({ brightness: { value } }, { brightness: { ...controls.brightness, value } }, true)} step={0.1} suffix="" value={controls.brightness.value} /></__Row>
-            <__Row label="Ambient"><div className="flex items-center gap-2"><__ColorPicker disabled={!controls.ambient.enabled} label="World ambient color" on_change={(color) => save_world({ ambient: { color } }, { ambient: { ...controls.ambient, color } })} value={controls.ambient.color} /><__Toggle checked={controls.ambient.enabled} label="Ambient control enabled" on_change={(enabled) => save_world({ ambient: { enabled } }, { ambient: { ...controls.ambient, enabled } })} /></div></__Row>
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="Fog">
-          <__Card>
-            <__Row description="Start cannot exceed end." label="Fog Control"><__Toggle checked={controls.fog.enabled} label="Fog control enabled" on_change={(enabled) => save_world({ fog: { enabled } }, { fog: { ...controls.fog, enabled } })} /></__Row>
-            <__Row label="Fog Start"><__Slider disabled={!controls.fog.enabled || controls.fog.end <= 0} label="Fog start" max={Math.max(1, controls.fog.end)} min={0} on_change={(start) => save_world({ fog: { start } }, { fog: { ...controls.fog, start } }, true)} suffix=" studs" value={controls.fog.start} /></__Row>
-            <__Row label="Fog End"><__Slider disabled={!controls.fog.enabled} label="Fog end" max={100000} min={controls.fog.start} on_change={(end) => save_world({ fog: { end } }, { fog: { ...controls.fog, end } }, true)} step={25} suffix=" studs" value={controls.fog.end} /></__Row>
-          </__Card>
-        </__SettingsGroup>
+        {page === "universal_lighting" && <__UniversalLighting save={save_lighting} settings={lighting} />}
+        {page === "universal_camera" && <__UniversalCamera
+          cancel_teleport={cancel_teleport}
+          command_available={__mode !== "template"}
+          confirm_teleport={() => void set_teleport_destination(true)}
+          on_hotkey_change={on_hotkey_change}
+          review_teleport={() => void set_teleport_destination(false)}
+          runtime={runtime}
+          runtime_error={runtime_error}
+          runtime_verified={runtime_verified}
+          save={save_camera}
+          settings={camera}
+          teleport={teleport}
+          teleport_error={teleport_error}
+          teleport_pending={teleport_pending}
+        />}
       </fieldset>
     </div>
 

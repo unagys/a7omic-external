@@ -170,6 +170,15 @@ def string_property(reader, address, section, key):
 
 
 def color_property(reader, address, section, key):
+    if section == "BasePart":
+        packed = safe(lambda: reader.value("<I", address + OFFSETS[section][key]), None)
+        if packed is None:
+            return None
+        return [
+            (packed & 0xff) / 255.0,
+            ((packed >> 8) & 0xff) / 255.0,
+            ((packed >> 16) & 0xff) / 255.0,
+        ]
     color = safe(lambda: vector(reader, address + OFFSETS[section][key], 3), None)
     if color is None or not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in color):
         return None

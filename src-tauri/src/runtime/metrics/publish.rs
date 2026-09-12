@@ -87,6 +87,7 @@ pub(crate) fn publish_runtime_performance(
                                 }
                             }
                         },
+                        duration_ms: None,
                     },
                 );
             }

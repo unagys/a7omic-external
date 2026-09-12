@@ -1,13 +1,15 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
 
-const __repo_root = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
+const __frontend_root   = dirname(fileURLToPath(import.meta.url));
+const __repo_root       = dirname(__frontend_root);
+const __dependency_root = realpathSync(join(__frontend_root, "node_modules"));
 
 function vd_models_root() {
 
@@ -215,7 +217,7 @@ export default defineConfig({
 
     fs: {
 
-      allow: ["."],
+      allow: [__frontend_root, __dependency_root],
 
     },
     port: 1111,

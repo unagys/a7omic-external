@@ -6,7 +6,7 @@ use crate::shared::shared_math::{Mat3, Vec3};
 
 #[path = "roblox/__attributes.rs"]
 mod __attributes;
-pub use __attributes::Attributes;
+pub use __attributes::{AttributeValue, AttributeWriteTarget, Attributes};
 
 #[path = "roblox/__children.rs"]
 mod __children;
@@ -226,6 +226,17 @@ impl<'a> Instance<'a> {
 
     pub fn typed_attributes(&self) -> Result<Option<Attributes>, ProcessError> {
         __attributes::read(self.process, self.address)
+    }
+
+    pub fn typed_attribute(&self, name: &str) -> Result<Option<AttributeValue>, ProcessError> {
+        __attributes::read_one(self.process, self.address, name)
+    }
+
+    pub fn attribute_write_target(
+        &self,
+        name: &str,
+    ) -> Result<Option<AttributeWriteTarget>, ProcessError> {
+        __attributes::write_target(self.process, self.address, name)
     }
 
     pub fn attribute_number(&self, name: &str) -> Result<Option<f64>, ProcessError> {

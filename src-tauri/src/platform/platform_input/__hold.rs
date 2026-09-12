@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, INPUT};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+use super::primary::{PrimaryBlockClaim, PrimaryBlocker, PrimaryRelease};
 use super::release::release_input;
 use super::{
     MouseButton, PhysicalKey, ReleaseCommand, WindowsInput, keyboard, mouse, physical_key,
@@ -41,6 +42,7 @@ struct Hold {
     expires: Instant,
     releasing: bool,
     movement: bool,
+    primary_blocker: Option<PrimaryBlockClaim>,
 }
 
 #[derive(Clone, Default)]
@@ -75,11 +77,30 @@ impl HeldInput {
             .is_some_and(|hold| matches!(hold.key, HeldKey::Mouse(owned) if owned == button))
     }
 
+    pub(super) fn resume_after_worker(&self, token: u64) {
+        let mut slot = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(hold) = slot.as_mut().filter(|hold| hold.token == token) {
+            hold.releasing = false;
+            hold.expires = Instant::now();
+        }
+    }
+
     pub(super) fn release(
         &self,
         token: u64,
         force: bool,
         error: &Mutex<Option<String>>,
+        primary: &PrimaryRelease,
+    ) -> Option<Instant> {
+        self.release_with(token, force, primary, |input| release_input(input, error))
+    }
+
+    pub(super) fn release_with(
+        &self,
+        token: u64,
+        force: bool,
+        primary: &PrimaryRelease,
+        mut release: impl FnMut(INPUT) -> bool,
     ) -> Option<Instant> {
         let hold = {
             let mut slot = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -97,10 +118,23 @@ impl HeldInput {
             hold.releasing = true;
             *hold
         };
-        let released = release_input(hold.key.input(true), error);
+        if let Some(claim) = hold.primary_blocker
+            && !primary.owns_blocker(claim)
+        {
+            primary.finish_blocker(claim);
+            let mut slot = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+            if slot.is_some_and(|current| current.token == token) {
+                *slot = None;
+            }
+            return None;
+        }
+        let released = release(hold.key.input(true));
         let mut slot = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
         if slot.is_some_and(|current| current.token == token) {
             if released {
+                if let Some(claim) = hold.primary_blocker {
+                    primary.finish_blocker(claim);
+                }
                 *slot = None;
             } else if let Some(current) = slot.as_mut() {
                 current.releasing = false;
@@ -135,9 +169,7 @@ impl WindowsInput {
     ) -> Result<Option<u64>, String> {
         if self.keyboard_release.current().is_some()
             || self.button_release.current().is_some()
-            || self
-                .mouse_pressed
-                .load(std::sync::atomic::Ordering::Acquire)
+            || self.primary_release.busy()
         {
             return Ok(None);
         }
@@ -178,9 +210,7 @@ impl WindowsInput {
                 .keyboard_release
                 .current()
                 .is_some_and(|claim| claim.key == key),
-            HeldKey::Mouse(MouseButton::Left) => self
-                .mouse_pressed
-                .load(std::sync::atomic::Ordering::Acquire),
+            HeldKey::Mouse(MouseButton::Left) => false,
             HeldKey::Mouse(button) => self
                 .button_release
                 .current()
@@ -190,12 +220,45 @@ impl WindowsInput {
         if self.held_input.token().is_some()
             || queued
             || unsafe { GetForegroundWindow() }.0 as usize != target
-            || unsafe { GetAsyncKeyState(i32::from(key)) } < 0
         {
             return Ok(None);
         }
-        let permit = self.permit()?;
-        if send_count_authorized(&[native.input(false)], &permit)? != 1 {
+        let primary_blocker = if matches!(native, HeldKey::Mouse(MouseButton::Left)) {
+            let Some(claim) = self.primary_release.claim_blocker(PrimaryBlocker::GameHold) else {
+                return Ok(None);
+            };
+            Some(claim)
+        } else {
+            None
+        };
+        if unsafe { GetAsyncKeyState(i32::from(key)) } < 0 {
+            if let Some(claim) = primary_blocker {
+                self.primary_release.abandon_blocker(claim);
+            }
+            return Ok(None);
+        }
+        let permit = match self.permit() {
+            Ok(permit) => permit,
+            Err(error) => {
+                if let Some(claim) = primary_blocker {
+                    self.primary_release.abandon_blocker(claim);
+                }
+                return Err(error);
+            }
+        };
+        let sent = match send_count_authorized(&[native.input(false)], &permit) {
+            Ok(sent) => sent,
+            Err(error) => {
+                if let Some(claim) = primary_blocker {
+                    self.primary_release.abandon_blocker(claim);
+                }
+                return Err(error);
+            }
+        };
+        if sent != 1 {
+            if let Some(claim) = primary_blocker {
+                self.primary_release.abandon_blocker(claim);
+            }
             return Err("SendInput transferred 0/1 action down events".into());
         }
         self.sequence = self.sequence.wrapping_add(1).max(1);
@@ -213,6 +276,7 @@ impl WindowsInput {
             expires: deadline,
             releasing: false,
             movement,
+            primary_blocker,
         });
         if self
             .release_sender
@@ -251,7 +315,10 @@ impl WindowsInput {
     }
 
     pub(crate) fn end_game_hold(&mut self, token: u64) -> Result<(), String> {
-        if let Some(deadline) = self.held_input.release(token, true, &self.release_error) {
+        if let Some(deadline) =
+            self.held_input
+                .release(token, true, &self.release_error, &self.primary_release)
+        {
             let _ = self
                 .release_sender
                 .send(ReleaseCommand::Hold { token, deadline });
@@ -285,6 +352,7 @@ fn vd_aim_yields_to_action_holds_and_release_contention() {
         expires: Instant::now(),
         releasing: false,
         movement: true,
+        primary_blocker: None,
     });
     drop(slot);
     assert!(!held.action_pending());
@@ -297,4 +365,85 @@ fn vd_aim_yields_to_action_holds_and_release_contention() {
     assert!(held.action_pending());
     *held.0.lock().unwrap() = None;
     assert!(!held.action_pending());
+}
+
+#[cfg(test)]
+#[test]
+fn post_worker_drain_retries_the_local_left_hold_and_preserves_a_sibling_blocker() {
+    use crate::auth_services::{AuthControl, AuthService};
+
+    let release = PrimaryRelease::default();
+    let observer = release.sibling();
+    let mut input =
+        WindowsInput::with_primary_release(AuthService::new(AuthControl::default()), release);
+    let _ = input.release_sender.send(ReleaseCommand::Stop);
+    input.release_worker.take().unwrap().join().unwrap();
+    let blocker = input
+        .primary_release
+        .claim_blocker(PrimaryBlocker::GameHold)
+        .expect("local left hold blocker was not acquired");
+    *input.held_input.0.lock().unwrap() = Some(Hold {
+        token: 41,
+        virtual_key: 0x01,
+        key: HeldKey::Mouse(MouseButton::Left),
+        target: 1,
+        expires: Instant::now(),
+        releasing: true,
+        movement: false,
+        primary_blocker: Some(blocker),
+    });
+    let mut attempts = 0;
+
+    input.drain_owned_after_worker_with(
+        |release| {
+            assert_eq!(
+                unsafe { release.Anonymous.mi }.dwFlags,
+                windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP
+            );
+            attempts += 1;
+            attempts >= 3
+        },
+        |_| panic!("the held-input blocker must not use the primary release path"),
+    );
+
+    assert_eq!(attempts, 3);
+    assert_eq!(input.held_input.token(), None);
+    assert_eq!(input.primary_release.local_blocker(), None);
+    assert!(!observer.busy());
+
+    let foreign_release = PrimaryRelease::default();
+    let sibling = foreign_release.sibling();
+    let mut foreign_input = WindowsInput::with_primary_release(
+        AuthService::new(AuthControl::default()),
+        foreign_release,
+    );
+    let _ = foreign_input.release_sender.send(ReleaseCommand::Stop);
+    foreign_input.release_worker.take().unwrap().join().unwrap();
+    let foreign_blocker = sibling
+        .claim_blocker(PrimaryBlocker::GameHold)
+        .expect("sibling left hold blocker was not acquired");
+    *foreign_input.held_input.0.lock().unwrap() = Some(Hold {
+        token: 42,
+        virtual_key: 0x01,
+        key: HeldKey::Mouse(MouseButton::Left),
+        target: 1,
+        expires: Instant::now(),
+        releasing: false,
+        movement: false,
+        primary_blocker: Some(foreign_blocker),
+    });
+    let mut foreign_attempts = 0;
+
+    foreign_input.drain_owned_after_worker_with(
+        |_| {
+            foreign_attempts += 1;
+            true
+        },
+        |_| panic!("the sibling blocker must not use the primary release path"),
+    );
+
+    assert_eq!(foreign_attempts, 0);
+    assert_eq!(foreign_input.held_input.token(), None);
+    assert!(sibling.owns_blocker(foreign_blocker));
+    sibling.abandon_blocker(foreign_blocker);
 }

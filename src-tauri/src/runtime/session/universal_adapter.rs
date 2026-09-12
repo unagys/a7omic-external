@@ -61,6 +61,17 @@ impl EngineSession {
         now: Instant,
     ) -> Result<UniversalStateDto, String> {
         let players = self.services.players.snapshot();
+        match self.universal.prepare_combat_mode(
+            settings.combat_v2.runtime_mode,
+            &players.players,
+            &self.process_session.process,
+        ) {
+            Ok(Some(state)) => return Ok(state),
+            Ok(None) => {}
+            Err(error) => {
+                return finish_universal_result(Err(error), || self.clear_universal_input(true));
+            }
+        }
         let district_local = activity
             .district_silent
             .then(|| self.services.players.local_snapshot())
@@ -123,7 +134,7 @@ impl EngineSession {
             control_interval,
             now,
         );
-        match result {
+        let result = match result {
             Ok(mut state) => {
                 state.input_block_reason = district_input_error.map(str::to_owned);
                 state.spear_passive = crate::games::violence_district::__silent::passive(
@@ -132,11 +143,9 @@ impl EngineSession {
                 );
                 Ok(state)
             }
-            Err(error) => match self.clear_universal_input(true) {
-                Ok(()) => Err(error),
-                Err(cleanup) => Err(format!("{error}; input cleanup: {cleanup}")),
-            },
-        }
+            Err(error) => Err(error),
+        };
+        finish_universal_result(result, || self.clear_universal_input(true))
     }
 
     pub fn clear_universal_input(&mut self, cancel_macro: bool) -> Result<(), String> {
@@ -198,13 +207,19 @@ impl EngineSession {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-        self.build_universal_frame_scoped(settings, bounds, true)
+        self.build_universal_frame_scoped(
+            settings,
+            bounds,
+            crate::games::registry::default_profile(),
+            true,
+        )
     }
 
     pub fn build_universal_frame_scoped(
         &mut self,
         settings: &AppSettings,
         bounds: WindowBounds,
+        profile: crate::state::GameProfile,
         blade_ball_active: bool,
     ) -> Result<RenderFrame, String> {
         let blade_ball_active = blade_ball_active
@@ -212,7 +227,7 @@ impl EngineSession {
                 &self.process_session.process,
                 self.process_session.addresses.data_model,
             );
-        let source = self.frame_source(crate::games::registry::default_profile(), bounds)?;
+        let source = self.frame_source(profile, bounds)?;
         let cursor = self
             .universal
             .last_viewport
@@ -239,5 +254,43 @@ impl EngineSession {
             );
         }
         Ok(frame)
+    }
+}
+
+fn finish_universal_result<T>(
+    result: Result<T, String>,
+    cleanup: impl FnOnce() -> Result<(), String>,
+) -> Result<T, String> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) => match cleanup() {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!("{error}; input cleanup: {cleanup}")),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::finish_universal_result;
+
+    #[test]
+    fn blocked_state_skips_broad_cleanup_but_fatal_error_runs_it() {
+        let cleanups = Cell::new(0);
+        let blocked = finish_universal_result(Ok("blocked"), || {
+            cleanups.set(cleanups.get() + 1);
+            Ok(())
+        });
+        assert_eq!(blocked, Ok("blocked"));
+        assert_eq!(cleanups.get(), 0);
+
+        let fatal = finish_universal_result::<()>(Err("hook overflow".to_string()), || {
+            cleanups.set(cleanups.get() + 1);
+            Ok(())
+        });
+        assert_eq!(fatal, Err("hook overflow".to_string()));
+        assert_eq!(cleanups.get(), 1);
     }
 }

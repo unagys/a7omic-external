@@ -11,6 +11,7 @@ use crate::process::TargetProcess;
 use crate::sdk::Instance;
 use crate::settings::UniversalEspSettings;
 use crate::shared::frame::{DepthMesh, ExactMeshStyle, ExactScene};
+use crate::shared::render::{parse_color, with_alpha};
 use crate::shared::shared_math::{Mat3, Mat4, Vec3};
 
 const __retry_delay: Duration = Duration::from_secs(30);
@@ -2707,10 +2708,11 @@ mod __cache {
             outline_colors: Option<
                 &[(crate::services::players::PlayerKey, [u8; 4], ExactMeshStyle)],
             >,
+            target_key: Option<crate::services::players::PlayerKey>,
         ) -> ExactSceneBuild {
             self.frustum = Frustum::new(view_projection);
             preview::capture(self, local_preview, settings);
-            if !settings.enabled || !settings.wallcheck {
+            if !exact_scene_enabled(settings) {
                 return ExactSceneBuild {
                     scene: None,
                     players: HashSet::new(),
@@ -2733,6 +2735,7 @@ mod __cache {
 
             let mut exact_players = HashSet::new();
             let mut avatars = Vec::new();
+            let mut parts = 0;
             let mut eligible_players = 0;
             let mut mapped_parts = 0;
             let mut ready_parts = 0;
@@ -2815,7 +2818,9 @@ mod __cache {
                     && outline.is_some_and(|(_, style)| {
                         matches!(style, ExactMeshStyle::Silhouette | ExactMeshStyle::Outline)
                     });
+                let partial_chams = rendered_body_parts > 0 && chams_layers_enabled(settings);
                 if partial_outline
+                    || partial_chams
                     || avatar_ready(expected_body_parts, rendered_body_parts, rendered_parts)
                 {
                     if let Some((color, style)) = outline {
@@ -2823,12 +2828,40 @@ mod __cache {
                             mesh.occluded_color = color;
                             mesh.style = style;
                         }
+                    } else if chams_layers_enabled(settings) {
+                        let color = chams_color(player, settings, target_key);
+                        let mut layers = Vec::with_capacity(
+                            player_meshes.len()
+                                * (usize::from(settings.chams_fill)
+                                    + usize::from(settings.chams_outline)),
+                        );
+                        if settings.chams_fill {
+                            layers.extend(player_meshes.iter().cloned().map(|mut mesh| {
+                                mesh.occluded_color = with_alpha(
+                                    color,
+                                    scaled_alpha(settings.chams_fill_opacity, player, settings),
+                                );
+                                mesh.style = ExactMeshStyle::OccludedFill;
+                                mesh
+                            }));
+                        }
+                        if settings.chams_outline {
+                            layers.extend(player_meshes.iter().cloned().map(|mut mesh| {
+                                mesh.occluded_color = with_alpha(
+                                    color,
+                                    scaled_alpha(settings.chams_outline_opacity, player, settings),
+                                );
+                                mesh.style = ExactMeshStyle::Outline;
+                                mesh
+                            }));
+                        }
+                        player_meshes = layers;
                     }
+                    parts += rendered_parts;
                     avatars.extend(player_meshes);
                     exact_players.insert(player.key);
                 }
             }
-            let parts = avatars.len();
             self.last_scan = match () {
                 _ if eligible_players == 0 => "build_no_eligible_players",
                 _ if mapped_parts == 0 => "build_no_mapped_parts",
@@ -3118,10 +3151,77 @@ mod __cache {
             }
             assert!(
                 cache
-                    .build(&players, None, Mat4::default(), &[], 0, &settings)
+                    .build(&players, None, Mat4::default(), &[], 0, &settings, None)
                     .scene
                     .is_none()
             );
+        }
+
+        #[test]
+        fn chams_builds_independent_fill_and_outline_layers_with_target_color() {
+            let mut cache = ExactSceneCache::default();
+            let player = PlayerData {
+                key: crate::services::players::PlayerKey {
+                    player_address: 77,
+                    generation: 1,
+                },
+                health: 100.0,
+                distance: 900.0,
+                part_addresses: HashMap::from([("Torso".into(), 1)]),
+                part_sizes: HashMap::from([(
+                    "Torso".into(),
+                    Vec3 {
+                        x: 2.0,
+                        y: 2.0,
+                        z: 1.0,
+                    },
+                )]),
+                ..Default::default()
+            };
+            cache.part_assets.insert(
+                1,
+                (Some(PartAsset::Native(NativeShape::Block)), Instant::now()),
+            );
+            cache.poses.insert(
+                1,
+                PartPose {
+                    position: Vec3::default(),
+                    rotation: Mat3 {
+                        data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                    },
+                },
+            );
+            let settings = UniversalEspSettings {
+                chams_enabled: true,
+                chams_fill: true,
+                chams_fill_opacity: 0.8,
+                chams_outline: true,
+                chams_outline_opacity: 1.0,
+                chams_target_fill_color: "#112233".to_string(),
+                enabled: false,
+                fade_distance: 800.0,
+                max_distance: 1_000.0,
+                ..Default::default()
+            };
+            let target_key = player.key;
+
+            let build = cache.build(
+                &[player],
+                None,
+                Mat4::default(),
+                &[],
+                0,
+                &settings,
+                Some(target_key),
+            );
+            let scene = build.scene.expect("chams must not depend on 2D ESP");
+
+            assert_eq!(build.parts, 1);
+            assert_eq!(scene.avatars.len(), 2);
+            assert_eq!(scene.avatars[0].style, ExactMeshStyle::OccludedFill);
+            assert_eq!(scene.avatars[0].occluded_color, [17, 34, 51, 102]);
+            assert_eq!(scene.avatars[1].style, ExactMeshStyle::Outline);
+            assert_eq!(scene.avatars[1].occluded_color, [17, 34, 51, 128]);
         }
 
         #[test]
@@ -3213,8 +3313,15 @@ mod geometry {
 
     pub(super) fn eligible(player: &&PlayerData, settings: &UniversalEspSettings) -> bool {
         player.health > 0.0
-            && (!settings.team_check || !player.teammate)
-            && (settings.render_bots || !player.bot)
+            && player.control.in_lobby != Some(true)
+            && !player.control.ignored
+            && !(player.control.friend && settings.ignore_friends)
+            && (if player.filtered_teammate() {
+                settings.team_esp
+            } else {
+                settings.enemy_esp
+            })
+            && (settings.render_bots || !player.filtered_bot())
             && player.distance <= settings.max_distance
     }
 
@@ -5082,7 +5189,7 @@ impl ExactSceneCache {
                 && !crate::shared::esp_preview_scene::ready()
         });
 
-        if local_preview.is_some() || settings.enabled && settings.wallcheck {
+        if local_preview.is_some() || exact_scene_enabled(settings) {
             self.refresh_one_part(process, players, local_preview, settings);
             self.request_pose(players, local_preview, settings);
         }
@@ -5122,6 +5229,7 @@ impl ExactSceneCache {
             0,
             settings,
             Some(colors),
+            None,
         )
         .scene
     }
@@ -5135,6 +5243,7 @@ impl ExactSceneCache {
         geometry: &[VisibilityObb],
         geometry_generation: u64,
         settings: &UniversalEspSettings,
+        target_key: Option<crate::services::players::PlayerKey>,
     ) -> ExactSceneBuild {
         self.build_with_outline_colors(
             players,
@@ -5144,6 +5253,7 @@ impl ExactSceneCache {
             geometry_generation,
             settings,
             None,
+            target_key,
         )
     }
 }
@@ -5218,12 +5328,95 @@ mod scene_worker {
 }
 use scene_worker::pose_worker;
 
+fn exact_scene_enabled(settings: &UniversalEspSettings) -> bool {
+    settings.enabled && settings.wallcheck || chams_layers_enabled(settings)
+}
+
+pub(super) fn chams_layers_enabled(settings: &UniversalEspSettings) -> bool {
+    settings.chams_enabled
+        && settings.chams_through_walls
+        && (settings.chams_fill || settings.chams_outline)
+}
+
+#[cfg(test)]
+mod chams_activation_tests {
+    use super::*;
+
+    #[test]
+    fn chams_needs_through_walls_and_at_least_one_layer() {
+        let mut settings = UniversalEspSettings {
+            chams_enabled: true,
+            ..Default::default()
+        };
+
+        settings.chams_through_walls = false;
+        assert!(!chams_layers_enabled(&settings));
+
+        settings.chams_through_walls = true;
+        settings.chams_fill = false;
+        settings.chams_outline = false;
+        assert!(!chams_layers_enabled(&settings));
+
+        settings.chams_outline = true;
+        assert!(chams_layers_enabled(&settings));
+    }
+
+    #[test]
+    fn hypershot_profile_actor_reaches_exact_scene_with_bot_and_team_filters_off() {
+        let mut player = PlayerData {
+            health: 100.0,
+            distance: 10.0,
+            teammate: true,
+            bot: true,
+            ..Default::default()
+        };
+        player.control.profile_actor = true;
+        let settings = UniversalEspSettings {
+            enabled: true,
+            enemy_esp: true,
+            team_esp: false,
+            render_bots: false,
+            max_distance: 1_000.0,
+            ..Default::default()
+        };
+
+        assert!(eligible(&&player, &settings));
+    }
+}
+
+fn chams_color(
+    player: &PlayerData,
+    settings: &UniversalEspSettings,
+    target_key: Option<crate::services::players::PlayerKey>,
+) -> [u8; 4] {
+    if target_key == Some(player.key) {
+        parse_color(&settings.chams_target_fill_color)
+    } else if player.filtered_teammate() {
+        parse_color(&settings.chams_team_fill_color)
+    } else {
+        parse_color(&settings.chams_hidden_fill_color)
+    }
+}
+
+fn scaled_alpha(opacity: f32, player: &PlayerData, settings: &UniversalEspSettings) -> u8 {
+    let fade = if player.distance <= settings.fade_distance
+        || settings.fade_distance >= settings.max_distance
+    {
+        1.0
+    } else {
+        ((settings.max_distance - player.distance)
+            / (settings.max_distance - settings.fade_distance))
+            .clamp(0.0, 1.0)
+    };
+    (opacity.clamp(0.0, 1.0) * fade * 255.0).round() as u8
+}
+
 fn tracked_players<'a>(
     players: &'a [PlayerData],
     local_preview: Option<&'a PlayerData>,
     settings: &'a UniversalEspSettings,
 ) -> impl Iterator<Item = &'a PlayerData> {
-    let __remote_enabled = settings.enabled && settings.wallcheck;
+    let __remote_enabled = exact_scene_enabled(settings);
 
     local_preview.into_iter().chain(
         players
@@ -5842,7 +6035,7 @@ mod __frustum_tests {
             },
         )];
         let mut view = matrix();
-        let first = cache.build(&players, None, view, &walls, 1, &settings());
+        let first = cache.build(&players, None, view, &walls, 1, &settings(), None);
         assert_eq!(
             first.players,
             HashSet::from([players[0].key, players[2].key])
@@ -5850,11 +6043,11 @@ mod __frustum_tests {
         let depth = first.scene.unwrap().depth_meshes;
         assert!(!depth.is_empty());
         view.data[14] = -1.0;
-        let turned = cache.build(&players, None, view, &walls, 1, &settings());
+        let turned = cache.build(&players, None, view, &walls, 1, &settings(), None);
         assert_eq!(turned.players, HashSet::from([players[1].key]));
         assert!(Arc::ptr_eq(&depth, &turned.scene.unwrap().depth_meshes));
         view.data[14] = 1.0;
-        let returned = cache.build(&players, None, view, &walls, 1, &settings());
+        let returned = cache.build(&players, None, view, &walls, 1, &settings(), None);
         assert_eq!(returned.players, first.players);
         assert!(Arc::ptr_eq(&depth, &returned.scene.unwrap().depth_meshes));
         assert_eq!(cache.part_assets.len(), 3);

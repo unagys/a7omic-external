@@ -97,6 +97,7 @@ mod tests {
             min: Vec2::default(),
             max: Vec2 { x: 64.0, y: 64.0 },
             alpha: 255,
+            radius: 0.0,
             image: AvatarImage {
                 key,
                 width: 1024,

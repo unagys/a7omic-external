@@ -27,8 +27,8 @@ fn enrich_players(
     crate::games::bladeball::ability_esp::enrich_players(process, addresses, settings, players)
 }
 
-#[derive(Default)]
 pub(crate) struct Runtime {
+    profile: GameProfile,
     auto_parry: AutoParryRuntime,
     blade_ball_active: bool,
     latest_world: Option<crate::services::world::WorldSnapshot>,
@@ -36,7 +36,28 @@ pub(crate) struct Runtime {
     world_controls: WorldControls,
 }
 
+impl Default for Runtime {
+    fn default() -> Self {
+        Self {
+            profile: GameProfile::Universal,
+            auto_parry: AutoParryRuntime::default(),
+            blade_ball_active: false,
+            latest_world: None,
+            radar_geometry: None,
+            world_controls: WorldControls::default(),
+        }
+    }
+}
+
 impl Runtime {
+    pub(crate) fn for_profile(profile: GameProfile) -> Self {
+        debug_assert!(profile.uses_universal_runtime());
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     fn quiesce_auto_parry(&mut self) -> Result<(), String> {
         match self.auto_parry.quiesce_input()? {
             true => Ok(()),
@@ -47,7 +68,7 @@ impl Runtime {
 
 impl GameRuntime for Runtime {
     fn profile(&self) -> GameProfile {
-        GameProfile::Universal
+        self.profile
     }
 
     fn capabilities(&self) -> GameCapabilities {
@@ -109,20 +130,25 @@ impl GameRuntime for Runtime {
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
         if settings.universal.radar.enabled {
-            if let Some(source) = host.frame_source(GameProfile::Universal, bounds)? {
+            if let Some(source) = host.frame_source(self.profile, bounds)? {
                 crate::runtime::radar::publish(
                     &source,
                     self.latest_world.as_ref(),
                     self.radar_geometry.as_ref(),
                     &settings.universal.radar,
                     Default::default(),
+                    true,
                 );
             }
         } else {
             crate::runtime::radar::clear();
         }
-        let mut frame =
-            host.build_universal_frame_scoped(settings, bounds, self.blade_ball_active)?;
+        let mut frame = host.build_universal_frame_scoped(
+            settings,
+            bounds,
+            self.profile,
+            self.blade_ball_active,
+        )?;
         if self.blade_ball_active {
             self.auto_parry
                 .draw_ball_stats(&mut frame, &settings.blade_ball.ball_stats);
@@ -218,6 +244,8 @@ pub(super) struct WorldControls {
     ambient: ValueLease<[f32; 3]>,
     fog_start: ValueLease<f32>,
     fog_end: ValueLease<f32>,
+    fog_color: ValueLease<[f32; 3]>,
+    exposure: ValueLease<f32>,
     last_settings: UniversalWorldSettings,
     last_verify: Option<Instant>,
 }
@@ -275,6 +303,8 @@ impl WorldControls {
         restore_value(&mut self.ambient, process, &mut errors);
         restore_value(&mut self.fog_start, process, &mut errors);
         restore_value(&mut self.fog_end, process, &mut errors);
+        restore_value(&mut self.fog_color, process, &mut errors);
+        restore_value(&mut self.exposure, process, &mut errors);
         if !errors.is_empty() {
             return Err(errors.join("; "));
         }
@@ -342,6 +372,21 @@ impl WorldControls {
             process,
             add(self.lighting, offsets::lighting::__fog_end)?,
             settings.fog.enabled.then_some(settings.fog.end),
+        )?;
+        apply_value(
+            &mut self.fog_color,
+            process,
+            add(self.lighting, offsets::lighting::__fog_color)?,
+            settings
+                .fog
+                .enabled
+                .then(|| color_value(&settings.fog.color)),
+        )?;
+        apply_value(
+            &mut self.exposure,
+            process,
+            add(self.lighting, offsets::lighting::__exposure_compensation)?,
+            settings.exposure.enabled.then_some(settings.exposure.value),
         )
     }
 }
@@ -351,6 +396,7 @@ fn enabled(settings: &UniversalWorldSettings) -> bool {
         || settings.brightness.enabled
         || settings.ambient.enabled
         || settings.fog.enabled
+        || settings.exposure.enabled
 }
 
 fn apply_value<T: Pod + Copy + PartialEq>(
@@ -510,6 +556,11 @@ mod tests {
                 enabled: true,
                 start: 25.0,
                 end: 500.0,
+                color: "#102030".to_string(),
+            },
+            exposure: UniversalWorldValueSettings {
+                enabled: true,
+                value: 1.25,
             },
         }
     }
@@ -520,6 +571,11 @@ mod tests {
         memory.set(lighting + offsets::lighting::__ambient, [0.5_f32; 3]);
         memory.set(lighting + offsets::lighting::__fog_start, 0.0_f32);
         memory.set(lighting + offsets::lighting::__fog_end, 1_000.0_f32);
+        memory.set(lighting + offsets::lighting::__fog_color, [0.5_f32; 3]);
+        memory.set(
+            lighting + offsets::lighting::__exposure_compensation,
+            0.0_f32,
+        );
         WorldControls {
             lighting,
             ..Default::default()
@@ -546,6 +602,19 @@ mod tests {
                 .unwrap(),
             [0.2, 0.4, 0.6]
         );
+        assert_eq!(
+            read_value::<[f32; 3]>(&memory, __test_lighting + offsets::lighting::__fog_color,)
+                .unwrap(),
+            [16.0 / 255.0, 32.0 / 255.0, 48.0 / 255.0]
+        );
+        assert_eq!(
+            read_value::<f32>(
+                &memory,
+                __test_lighting + offsets::lighting::__exposure_compensation,
+            )
+            .unwrap(),
+            1.25
+        );
         runtime.restore_modifiers(&mut memory).unwrap();
         assert_eq!(
             read_value::<f32>(&memory, __test_lighting + offsets::lighting::__brightness,).unwrap(),
@@ -554,6 +623,19 @@ mod tests {
         assert_eq!(
             read_value::<f32>(&memory, __test_lighting + offsets::lighting::__fog_end).unwrap(),
             1_000.0
+        );
+        assert_eq!(
+            read_value::<[f32; 3]>(&memory, __test_lighting + offsets::lighting::__fog_color,)
+                .unwrap(),
+            [0.5; 3]
+        );
+        assert_eq!(
+            read_value::<f32>(
+                &memory,
+                __test_lighting + offsets::lighting::__exposure_compensation,
+            )
+            .unwrap(),
+            0.0
         );
     }
 
@@ -592,5 +674,13 @@ mod tests {
         assert!(runtime.demand(&settings).input_busy);
         assert!(runtime.demand(&settings).full_rate_control);
         assert!(runtime.player_enrichment(&settings).is_some());
+    }
+
+    #[test]
+    fn hypershot_runtime_keeps_its_distinct_profile() {
+        let runtime = Runtime::for_profile(GameProfile::Hypershot);
+
+        assert_eq!(runtime.profile(), GameProfile::Hypershot);
+        assert!(runtime.capabilities().universal_tools);
     }
 }

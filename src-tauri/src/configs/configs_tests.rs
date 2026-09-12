@@ -46,3 +46,67 @@ fn scoped_config_round_trip_keeps_universal_payload() {
     assert_eq!(decoded.profile, GameProfile::Universal);
     assert!(matches!(decoded.payload, ConfigPayload::Universal(_)));
 }
+
+#[test]
+fn legacy_team_check_migrates_for_every_named_config_shape() {
+    let directory = std::env::temp_dir().join(format!(
+        "a7omic-config-team-esp-migration-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory).unwrap();
+    let fixtures = [
+        (
+            "scoped",
+            serde_json::to_value(ScopedConfigFile {
+                version: __config_version,
+                profile: GameProfile::Universal,
+                payload: ConfigPayload::Universal(Box::default()),
+            })
+            .unwrap(),
+            "/payload/settings/esp",
+        ),
+        (
+            "legacy",
+            serde_json::json!({
+                "profile": GameProfile::Universal,
+                "settings": AppSettings::default(),
+            }),
+            "/settings/universal/esp",
+        ),
+        (
+            "settings",
+            serde_json::to_value(AppSettings::default()).unwrap(),
+            "/universal/esp",
+        ),
+    ];
+
+    for (label, mut raw, esp_path) in fixtures {
+        let esp = raw
+            .pointer_mut(esp_path)
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap();
+        esp.remove("team_esp");
+        esp.insert("team_check".to_string(), serde_json::Value::Bool(false));
+        let path = directory.join(format!("{label}.json"));
+        fs::write(&path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+        for _ in 0..2 {
+            let mut settings = AppSettings::default();
+            read_config(&path, GameProfile::Universal)
+                .unwrap()
+                .apply_to(&mut settings);
+            assert!(settings.universal.esp.team_esp, "legacy {label} config");
+        }
+
+        raw.pointer_mut(esp_path).unwrap()["team_esp"] = serde_json::Value::Bool(false);
+        fs::write(&path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+        let mut settings = AppSettings::default();
+        read_config(&path, GameProfile::Universal)
+            .unwrap()
+            .apply_to(&mut settings);
+        assert!(!settings.universal.esp.team_esp, "explicit {label} config");
+
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(directory).unwrap();
+}

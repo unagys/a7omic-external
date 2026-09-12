@@ -176,7 +176,7 @@ pub(crate) fn handle_requests(
                 });
                 let _ = reply.send(result);
             }
-            RuntimeRequest::FreecamTeleport(ticket, generation, deadline, reply) => {
+            RuntimeRequest::CameraTeleport(ticket, generation, deadline, reply) => {
                 let result = auth.require_active().and_then(|_| {
                     require_runtime_writes(state, pending, *profile_stopped, session.as_ref())?;
                     if Instant::now() >= deadline
@@ -196,7 +196,77 @@ pub(crate) fn handle_requests(
                     session
                         .as_mut()
                         .ok_or_else(|| "game is not attached".to_string())?
-                        .freecam_teleport(ticket)
+                        .camera_teleport(ticket)
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::WaypointPosition(generation, deadline, reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    if Instant::now() >= deadline
+                        || state
+                            .read(|current| current.target_generation.as_ref() != Some(&generation))
+                    {
+                        return Err("waypoint position expired or the target changed".to_string());
+                    }
+                    let universal_active = active_game
+                        .as_ref()
+                        .is_some_and(|game| game.capabilities().universal_tools);
+                    if !universal_active || !state.read(|current| current.menu_open) {
+                        return Err("open Universal utilities before saving a waypoint".to_string());
+                    }
+                    session
+                        .as_ref()
+                        .ok_or_else(|| "game is not attached".to_string())?
+                        .waypoint_position()
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::WaypointTeleport(
+                waypoint_id,
+                place_id,
+                position,
+                ticket,
+                generation,
+                deadline,
+                reply,
+            ) => {
+                let result = auth.require_active().and_then(|_| {
+                    require_runtime_writes(state, pending, *profile_stopped, session.as_ref())?;
+                    if Instant::now() >= deadline
+                        || state
+                            .read(|current| current.target_generation.as_ref() != Some(&generation))
+                    {
+                        return Err("waypoint teleport expired or the target changed".to_string());
+                    }
+                    let universal_active = active_game
+                        .as_ref()
+                        .is_some_and(|game| game.capabilities().universal_tools);
+                    if !universal_active || !state.read(|current| current.menu_open) {
+                        return Err(
+                            "open Universal utilities before confirming a waypoint teleport"
+                                .to_string(),
+                        );
+                    }
+                    let waypoint_current = state.read(|current| {
+                        current
+                            .settings
+                            .universal
+                            .utilities
+                            .waypoints
+                            .iter()
+                            .any(|waypoint| {
+                                waypoint.id == waypoint_id
+                                    && waypoint.place_id == place_id
+                                    && waypoint.position == position
+                            })
+                    });
+                    if !waypoint_current {
+                        return Err("waypoint changed; refresh the waypoint state".to_string());
+                    }
+                    session
+                        .as_mut()
+                        .ok_or_else(|| "game is not attached".to_string())?
+                        .waypoint_teleport(waypoint_id, place_id, position, ticket)
                 });
                 let _ = reply.send(result);
             }
@@ -209,7 +279,12 @@ pub(crate) fn handle_requests(
                 reply,
             ) => {
                 let result = auth.require_active().and_then(|_| {
-                    if enabled || action == session::HomePlayerAction::Teleport {
+                    if matches!(
+                        action,
+                        session::HomePlayerAction::Fling
+                            | session::HomePlayerAction::Spectate
+                            | session::HomePlayerAction::Teleport
+                    ) {
                         require_runtime_writes(state, pending, *profile_stopped, session.as_ref())?;
                     }
                     if action == session::HomePlayerAction::Spectate
@@ -256,6 +331,47 @@ pub(crate) fn handle_requests(
                             *workspace.write() = Some(snapshot);
                             summary
                         })
+                });
+                let _ = reply.send(result);
+            }
+            RuntimeRequest::ExternalLuaVmTarget(generation, reply) => {
+                let result = auth.require_active().and_then(|_| {
+                    if *profile_stopped || pending.is_some() || state.is_cancelled() {
+                        return Err(
+                            "external LuaVM requires an attached active profile".to_string()
+                        );
+                    }
+                    if state
+                        .read(|current| current.target_generation.as_deref() != Some(&generation))
+                    {
+                        return Err(
+                            "external LuaVM target changed; refresh the target generation"
+                                .to_string(),
+                        );
+                    }
+                    let session = session
+                        .as_ref()
+                        .ok_or_else(|| "game is not attached".to_string())?;
+                    session.require_connection()?;
+                    if session.addresses.data_model == 0 || session.addresses.workspace == 0 {
+                        return Err(
+                            "external LuaVM target roots are unavailable; reattach Roblox"
+                                .to_string(),
+                        );
+                    }
+                    let process = session
+                        .process
+                        .prepare_clone(true)
+                        .and_then(|start| start.open())
+                        .map_err(|error| error.to_string())?;
+                    Ok(ExternalLuaVmTarget::live(
+                        process,
+                        session.addresses.clone(),
+                        auth.clone(),
+                        state.clone(),
+                        app.clone(),
+                        generation,
+                    ))
                 });
                 let _ = reply.send(result);
             }

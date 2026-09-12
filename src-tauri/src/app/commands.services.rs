@@ -7,11 +7,19 @@ use crate::app::notifications::{NotificationKind, NotificationQueue, TestNotific
 use crate::auth_services::{AuthControl, AuthService, AuthStateDto};
 use crate::configs::{self, ConfigEntryDto, ConfigImportResultDto, ConfigPreviewDto, ConfigScope};
 use crate::diagnostics::{
-    ExplorerRequestDto, ExplorerStateDto, WorkspacePageDto, WorkspaceScanDto,
+    ExplorerRequestDto, ExplorerStateDto, OutputLog, OutputSnapshotDto, WorkspacePageDto,
+    WorkspaceScanDto,
 };
 use crate::runtime::{self, GameProfileDescriptorDto, RuntimeControl};
 use crate::runtime::{RuntimePerfDto, RuntimeTraceEventDto, UniversalStateDto};
+use crate::services::external_luavm::{
+    ExternalLuaVmBytecodeDto, ExternalLuaVmCapabilitiesDto, ExternalLuaVmControl,
+    ExternalLuaVmDecompileDto, ExternalLuaVmHashDto, ExternalLuaVmRunDto,
+    ExternalLuaVmRunRequestDto, ExternalLuaVmScriptRequestDto, ExternalLuaVmScriptScanRequestDto,
+    ExternalLuaVmStateDto, external_luavm_capabilities,
+};
 use crate::services::fastflags::configured_values;
+use crate::services::luau_decompiler::LuauScriptScanDto;
 use crate::settings::SettingsPatch;
 use crate::state::{AppStateDto, GameProfile, SharedState};
 
@@ -21,6 +29,13 @@ pub(crate) fn get_esp_preview_scene(
 ) -> Result<Option<crate::shared::esp_preview_scene::EspPreviewSceneDto>, String> {
     auth.require_active()?;
     Ok(crate::shared::esp_preview_scene::preview())
+}
+
+#[tauri::command]
+pub(crate) fn get_esp_preview_frame(
+    request: crate::games::universal::engine::esp_preview::EspPreviewFrameRequest,
+) -> Result<crate::games::universal::engine::esp_preview::EspPreviewFrameDto, String> {
+    crate::games::universal::engine::esp_preview::build(request)
 }
 
 #[tauri::command]
@@ -90,6 +105,130 @@ pub(crate) fn get_runtime_trace(
     runtime: tauri::State<'_, RuntimeControl>,
 ) -> Result<Vec<RuntimeTraceEventDto>, String> {
     runtime.get_runtime_trace()
+}
+
+#[tauri::command]
+pub(crate) fn get_output_log(
+    auth: tauri::State<'_, AuthControl>,
+    output: tauri::State<'_, OutputLog>,
+) -> Result<OutputSnapshotDto, String> {
+    auth.require_active()?;
+
+    Ok(output.snapshot())
+}
+
+#[tauri::command]
+pub(crate) fn clear_output_log(
+    auth: tauri::State<'_, AuthControl>,
+    output: tauri::State<'_, OutputLog>,
+) -> Result<OutputSnapshotDto, String> {
+    auth.require_active()?;
+
+    Ok(output.clear())
+}
+
+#[tauri::command]
+pub(crate) fn get_external_luavm_capabilities(
+    auth: tauri::State<'_, AuthControl>,
+) -> Result<ExternalLuaVmCapabilitiesDto, String> {
+    auth.require_active()?;
+
+    Ok(external_luavm_capabilities())
+}
+
+#[tauri::command]
+pub(crate) fn get_external_luavm_state(
+    auth: tauri::State<'_, AuthControl>,
+    luavm: tauri::State<'_, ExternalLuaVmControl>,
+) -> Result<ExternalLuaVmStateDto, String> {
+    auth.require_active()?;
+
+    Ok(luavm.snapshot())
+}
+
+#[tauri::command]
+pub(crate) fn submit_external_luavm_script(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    luavm: tauri::State<'_, ExternalLuaVmControl>,
+    request: ExternalLuaVmRunRequestDto,
+) -> Result<ExternalLuaVmRunDto, String> {
+    auth.require_active()?;
+    let target = runtime.external_luavm_target(request.target_generation.clone())?;
+
+    luavm.submit(request, target)
+}
+
+#[tauri::command]
+pub(crate) fn cancel_external_luavm_script(
+    auth: tauri::State<'_, AuthControl>,
+    luavm: tauri::State<'_, ExternalLuaVmControl>,
+    run_id: String,
+) -> Result<ExternalLuaVmRunDto, String> {
+    auth.require_active()?;
+    luavm.cancel(run_id.trim())
+}
+
+#[tauri::command]
+pub(crate) fn clear_external_luavm_history(
+    auth: tauri::State<'_, AuthControl>,
+    luavm: tauri::State<'_, ExternalLuaVmControl>,
+) -> Result<ExternalLuaVmStateDto, String> {
+    auth.require_active()?;
+
+    Ok(luavm.clear_history())
+}
+
+#[tauri::command]
+pub(crate) async fn list_external_luavm_scripts(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmScriptScanRequestDto,
+) -> Result<LuauScriptScanDto, String> {
+    auth.require_active()?;
+    let target = runtime.external_luavm_target(request.target_generation)?;
+    tauri::async_runtime::spawn_blocking(move || target.scripts())
+        .await
+        .map_err(|error| format!("external LuaVM script scan worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn get_external_luavm_script_bytecode(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmScriptRequestDto,
+) -> Result<ExternalLuaVmBytecodeDto, String> {
+    auth.require_active()?;
+    let target = runtime.external_luavm_target(request.target_generation)?;
+    tauri::async_runtime::spawn_blocking(move || target.bytecode(&request.script_address))
+        .await
+        .map_err(|error| format!("external LuaVM bytecode worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn get_external_luavm_script_hash(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmScriptRequestDto,
+) -> Result<ExternalLuaVmHashDto, String> {
+    auth.require_active()?;
+    let target = runtime.external_luavm_target(request.target_generation)?;
+    tauri::async_runtime::spawn_blocking(move || target.hash(&request.script_address))
+        .await
+        .map_err(|error| format!("external LuaVM hash worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn decompile_external_luavm_script(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmScriptRequestDto,
+) -> Result<ExternalLuaVmDecompileDto, String> {
+    auth.require_active()?;
+    let target = runtime.external_luavm_target(request.target_generation)?;
+    tauri::async_runtime::spawn_blocking(move || target.decompile(&request.script_address))
+        .await
+        .map_err(|error| format!("external LuaVM decompile worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -343,12 +482,12 @@ mod runtime_commands {
     }
 
     #[tauri::command(async)]
-    pub(crate) fn set_freecam_teleport(
+    pub(crate) fn set_camera_teleport(
         runtime: tauri::State<'_, RuntimeControl>,
         target_generation: String,
         ticket: Option<String>,
-    ) -> Result<crate::runtime::session::FreecamTeleportDto, String> {
-        runtime.freecam_teleport(ticket, target_generation)
+    ) -> Result<crate::runtime::session::CameraTeleportDto, String> {
+        runtime.camera_teleport(ticket, target_generation)
     }
 
     #[tauri::command]
@@ -417,6 +556,7 @@ mod runtime_commands {
                     title: "Configuration applied".to_string(),
                     description: format!("{label} applied from {name}"),
                     kind: NotificationKind::Success,
+                    duration_ms: None,
                 },
             );
         }
@@ -518,8 +658,16 @@ mod runtime_commands {
         app: tauri::AppHandle,
         state: tauri::State<'_, SharedState>,
         runtime: tauri::State<'_, RuntimeControl>,
+        luavm: tauri::State<'_, ExternalLuaVmControl>,
     ) {
+        crate::diagnostics::record_output(
+            &app,
+            crate::diagnostics::OutputLevel::Info,
+            "app",
+            "shutdown requested",
+        );
         state.cancel();
+        luavm.stop();
         runtime.stop();
         app.exit(0);
     }

@@ -1,4 +1,7 @@
 use std::mem::size_of;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread;
 use std::time::Duration;
 
 use windows::Win32::Graphics::Gdi::{
@@ -12,6 +15,7 @@ pub(crate) const __cadence_refresh_interval: Duration = Duration::from_secs(1);
 const __normal_control_interval: Duration = Duration::from_millis(4);
 const __urgent_control_interval: Duration = Duration::from_micros(500);
 const __near_control_interval: Duration = Duration::from_millis(2);
+static __display_refresh_hz: OnceLock<Arc<AtomicU32>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RuntimeCadence {
@@ -35,7 +39,7 @@ impl RuntimeCadence {
     }
 
     pub(crate) fn for_system() -> Self {
-        Self::for_refresh_hz(system_highest_refresh_hz())
+        Self::for_refresh_hz(cached_display_refresh_hz())
     }
 
     pub(super) fn refresh_hz(self) -> f32 {
@@ -73,6 +77,29 @@ impl RuntimeCadence {
         }
         __normal_control_interval
     }
+}
+
+fn cached_display_refresh_hz() -> f32 {
+    let refresh_hz = __display_refresh_hz.get_or_init(|| {
+        let refresh_hz = Arc::new(AtomicU32::new(__fallback_refresh_hz.to_bits()));
+        let worker_refresh_hz = refresh_hz.clone();
+        let worker = thread::Builder::new()
+            .name("a7omic-display-cadence".to_string())
+            .spawn(move || {
+                loop {
+                    let started = std::time::Instant::now();
+                    let latest = RuntimeCadence::for_refresh_hz(system_highest_refresh_hz());
+                    worker_refresh_hz.store(latest.refresh_hz().to_bits(), Ordering::Release);
+                    thread::sleep(__cadence_refresh_interval.saturating_sub(started.elapsed()));
+                }
+            });
+        if let Err(error) = worker {
+            eprintln!("display cadence worker failed: {error}");
+        }
+        refresh_hz
+    });
+
+    f32::from_bits(refresh_hz.load(Ordering::Acquire))
 }
 
 fn system_highest_refresh_hz() -> f32 {

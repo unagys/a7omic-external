@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 
-export type preview_game_id = "blade_ball" | "universal" | "violence_district";
+export type preview_game_id = "blade_ball" | "hypershot" | "universal" | "violence_district";
 
 type game_preview_switcher_props = {
 
@@ -12,6 +12,7 @@ type game_preview_switcher_props = {
 const __games: readonly { id: preview_game_id; label: string; name: string }[] = [
 
   { id: "violence_district", label: "VD", name: "Violence District" },
+  { id: "hypershot", label: "Hypershot", name: "Hypershot" },
   { id: "blade_ball", label: "BB", name: "Blade Ball" },
   { id: "universal", label: "Universal", name: "Universal" },
 

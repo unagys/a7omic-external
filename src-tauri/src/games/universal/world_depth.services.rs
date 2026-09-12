@@ -924,7 +924,7 @@ mod tests {
         let mut depths = Vec::new();
         let mut changes = Vec::new();
         for sample in 0..24 {
-            session.request_player_scan(&settings, None);
+            session.request_player_scan(&settings, None, None);
             let deadline = Instant::now() + Duration::from_secs(1);
             let snapshot = loop {
                 if let Some(snapshot) = session

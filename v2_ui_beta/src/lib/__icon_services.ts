@@ -1,4 +1,4 @@
-export type icon_style = "fill";
+export type icon_style = "fill" | "reversed";
 export type app_icon = "apps" | "home" | "settings" | "window";
 
 const __app_icons = {
@@ -13,6 +13,7 @@ const __app_icons = {
 const __icon_folders = {
 
   fill: "central-icons-fill",
+  reversed: "central-icons-reversed",
 } as const;
 
 function normalize_icon_name(icon_name: string) {
@@ -22,7 +23,7 @@ function normalize_icon_name(icon_name: string) {
     .replace(/\.svg$/i, "")
     .replace(/^Icon/, "")
     .replace(/([a-z\d])([A-Z])/g, "$1-$2")
-    .replace(/([a-zA-Z])(\d)/g, "$1-$2")
+    .replace(/([a-wyzA-WYZ])(\d)/g, "$1-$2")
     .replace(/[\s_]+/g, "-")
     .toLowerCase();
 

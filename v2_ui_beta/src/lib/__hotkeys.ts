@@ -8,6 +8,20 @@ export type hotkey_item = {
 
 };
 
+export type hotkey_change = {
+
+  id: string;
+  keybind: number;
+
+};
+
+export type hotkey_batch_request = {
+
+  changes: readonly hotkey_change[];
+  patch: settings_patch;
+
+};
+
 const __bindings = [
 
   { id: "menu", label: "Menu", path: ["application", "preferences", "keybinds", "menu_keybind"] },
@@ -42,7 +56,8 @@ export function get_hotkeys(state: app_state | null, include_reserved = false): 
 
     const { id, label, path } = binding;
 
-    if ((!include_reserved && "reserved" in binding) || (path[0] === "universal" && state.selected_game !== "universal")) return [];
+    if ((!include_reserved && "reserved" in binding)
+      || (path[0] === "universal" && state.selected_game !== "universal" && state.selected_game !== "hypershot")) return [];
     if (path[0] === "violence_district" && state.selected_game !== "violence_district") return [];
     let value: unknown = state.settings;
 
@@ -60,14 +75,21 @@ export function get_hotkeys(state: app_state | null, include_reserved = false): 
 /**begin hotkey patch */
 export function hotkey_patch(id: string, keybind: number, release: readonly hotkey_item[] = []): settings_patch {
 
-  const patch: Record<string, unknown> = {};
+  return hotkey_batch_patch([{ id, keybind }], release);
 
-  if (!Number.isInteger(keybind) || keybind < 0 || keybind > 254) throw new Error("Invalid shortcut.");
-  for (const change of [...release.map((item) => ({ id: item.id, keybind: 0 })), { id, keybind }]) {
+}
+
+/**begin hotkey batch patch */
+export function hotkey_batch_patch(changes: readonly hotkey_change[], release: readonly hotkey_item[] = [], base: settings_patch = {}): settings_patch {
+
+  const patch = structuredClone(base) as Record<string, unknown>;
+
+  for (const change of [...release.map((item) => ({ id: item.id, keybind: 0 })), ...changes]) {
 
     const binding = __bindings.find((entry) => entry.id === change.id);
 
     if (!binding) throw new Error("Unknown shortcut.");
+    if (!Number.isInteger(change.keybind) || change.keybind < 0 || change.keybind > 254) throw new Error("Invalid shortcut.");
     let value = patch;
 
     for (const key of binding.path.slice(0, -1)) {
@@ -83,12 +105,42 @@ export function hotkey_patch(id: string, keybind: number, release: readonly hotk
   }
   const settings = patch as settings_patch;
 
-  if (["aimbot", "silent", "trigger"].includes(id)) {
+  if (changes.some((change) => ["aimbot", "silent", "trigger"].includes(change.id))) {
 
     settings.universal = { ...settings.universal, combat_v2: { ...settings.universal?.combat_v2, runtime_mode: "v2" } };
 
   }
   return settings;
+
+}
+
+/**begin hotkey batch conflicts */
+export function hotkey_batch_conflicts(items: readonly hotkey_item[], changes: readonly hotkey_change[]) {
+
+  const ids = new Set<string>();
+
+  for (const change of changes) {
+
+    if (ids.has(change.id)) throw new Error("A shortcut was requested more than once.");
+    if (!items.some((item) => item.id === change.id)) throw new Error("Unknown shortcut.");
+    if (!Number.isInteger(change.keybind) || change.keybind < 0 || change.keybind > 254) throw new Error("Invalid shortcut.");
+    ids.add(change.id);
+
+  }
+  const assigned = new Map<number, string>();
+
+  for (const change of changes) {
+
+    if (change.keybind === 0) continue;
+    const owner = assigned.get(change.keybind);
+
+    if (owner) throw new Error("Requested shortcuts conflict with each other.");
+    assigned.set(change.keybind, change.id);
+
+  }
+  const keys = new Set(changes.map((change) => change.keybind).filter((keybind) => keybind !== 0));
+
+  return items.filter((item) => !ids.has(item.id) && keys.has(item.keybind));
 
 }
 

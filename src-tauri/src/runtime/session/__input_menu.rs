@@ -102,6 +102,7 @@ fn child<'a>(
     limit: usize,
 ) -> Result<Instance<'a>, String> {
     let mut found = None;
+    let mut incompatible = false;
     for node in parent
         .children_complete(limit)
         .map_err(|error| error.to_string())?
@@ -114,12 +115,21 @@ fn child<'a>(
                 .parent()
                 .map_err(|error| error.to_string())?
                 .is_none_or(|value| value.address != parent.address)
-            || found.replace(node).is_some()
         {
+            incompatible = true;
+            continue;
+        }
+        if found.replace(node).is_some() {
             return Err(format!("Roblox menu {name} is ambiguous or incompatible"));
         }
     }
-    found.ok_or_else(|| format!("Roblox menu {name} is unavailable"))
+    found.ok_or_else(|| {
+        if incompatible {
+            format!("Roblox menu {name} is incompatible")
+        } else {
+            format!("Roblox menu {name} is unavailable")
+        }
+    })
 }
 
 #[cfg(test)]

@@ -44,6 +44,7 @@ pub(crate) fn submit_game_notice(
             title: request.title,
             description: request.description,
             kind: request.kind,
+            duration_ms: __notification_default_duration_ms,
         },
         receipt,
     ))

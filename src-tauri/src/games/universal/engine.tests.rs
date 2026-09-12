@@ -299,6 +299,565 @@ fn crosshair_renders_without_esp_at_the_viewport_center() {
 }
 
 #[test]
+fn crosshair_dot_outline_opacity_and_target_color_use_live_target_receipt() {
+    let mut player = rig_player();
+    player.key = PlayerKey {
+        player_address: 77,
+        generation: 1,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.utilities.crosshair.enabled = true;
+    settings.utilities.crosshair.dot = true;
+    settings.utilities.crosshair.lines = false;
+    settings.utilities.crosshair.opacity = 0.5;
+    settings.utilities.crosshair.outline = true;
+    settings.utilities.crosshair.outline_color = "#010203".to_string();
+    settings.utilities.crosshair.target_color = "#AABBCC".to_string();
+    settings.utilities.crosshair.target_color_enabled = true;
+    settings.utilities.crosshair.thickness = 2.0;
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            target_player_address: Some(77),
+            target_generation: Some(1),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let frame = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &state,
+        None,
+    );
+
+    assert_eq!(frame.commands.len(), 2);
+    assert!(matches!(
+        frame.commands[0],
+        DrawCommand::FilledCircle {
+            center: Vec2 { x: 400.0, y: 300.0 },
+            radius: 3.5,
+            color: [1, 2, 3, 128],
+        }
+    ));
+    assert!(matches!(
+        frame.commands[1],
+        DrawCommand::FilledCircle {
+            center: Vec2 { x: 400.0, y: 300.0 },
+            radius: 2.0,
+            color: [170, 187, 204, 128],
+        }
+    ));
+}
+
+#[test]
+fn target_receipt_without_a_current_roster_uses_the_base_crosshair_only() {
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.utilities.crosshair.enabled = true;
+    settings.utilities.crosshair.dot = true;
+    settings.utilities.crosshair.lines = false;
+    settings.utilities.crosshair.outline = false;
+    settings.utilities.crosshair.color = "#112233".to_string();
+    settings.utilities.crosshair.target_color = "#AABBCC".to_string();
+    settings.utilities.crosshair.target_color_enabled = true;
+    settings.esp.enabled = true;
+    settings.esp.target_line = true;
+    settings.esp.target_part_dot = true;
+    settings.esp.prediction_dot = true;
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            target_player_address: Some(77),
+            target_generation: Some(1),
+            current_screen_point: Some(Vec2 { x: 450.0, y: 260.0 }),
+            predicted_screen_point: Some(Vec2 { x: 470.0, y: 255.0 }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let frame = build_frame(&[], test_matrix(), test_bounds(), &settings, &state, None);
+
+    assert!(matches!(
+        frame.commands.as_slice(),
+        [DrawCommand::FilledCircle {
+            center: Vec2 { x: 400.0, y: 300.0 },
+            color: [17, 34, 51, 255],
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn esp_corner_fill_mouse_tracer_team_color_and_fade_reach_draw_commands() {
+    let mut player = rig_player();
+    player.distance = 900.0;
+    player.teammate = true;
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.team_esp = true;
+    settings.esp.box_type = "corner".to_string();
+    settings.esp.box_outline = false;
+    settings.esp.box_filled = true;
+    settings.esp.box_fill_opacity = 0.4;
+    settings.esp.box_thickness = 2.5;
+    settings.esp.fade_distance = 800.0;
+    settings.esp.max_distance = 1_000.0;
+    settings.esp.team_color = "#204060".to_string();
+    settings.esp.health_bar = false;
+    settings.esp.name = false;
+    settings.esp.distance = false;
+    settings.esp.tracers = true;
+    settings.esp.tracer_origin = "mouse".to_string();
+    settings.esp.tracer_thickness = 3.0;
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        Some(Vec2 { x: 25.0, y: 35.0 }),
+    );
+
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::FilledRoundedRect {
+            color: [32, 64, 96, 51],
+            ..
+        }
+    )));
+    assert_eq!(
+        frame
+            .commands
+            .iter()
+            .filter(|command| matches!(
+                command,
+                DrawCommand::Line {
+                    color: [32, 64, 96, 128],
+                    thickness: 2.5,
+                    ..
+                }
+            ))
+            .count(),
+        8
+    );
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line {
+            start: Vec2 { x: 25.0, y: 35.0 },
+            color: [32, 64, 96, 128],
+            thickness: 3.0,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn ignore_team_hides_real_teammates_for_commands_and_counts() {
+    let mut player = rig_player();
+    player.teammate = true;
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.team_check = false;
+    settings.esp.team_esp = false;
+
+    let hidden = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        0
+    );
+    settings.esp.team_esp = true;
+    let shown = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(hidden.commands.is_empty());
+    assert!(!shown.commands.is_empty());
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        1
+    );
+}
+
+#[test]
+fn hypershot_lobby_characters_do_not_render_or_count_as_enemies() {
+    let mut player = rig_player();
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.enemy_esp = true;
+    settings.esp.team_esp = true;
+    player.control.in_lobby = Some(true);
+
+    let hidden = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    assert!(hidden.commands.is_empty());
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        0
+    );
+
+    player.control.in_lobby = Some(false);
+    let shown = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    assert!(!shown.commands.is_empty());
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        1
+    );
+}
+
+#[test]
+fn ignore_team_keeps_hypershot_enemy_bots_visible() {
+    let mut player = rig_player();
+    player.bot = true;
+    player.teammate = true;
+    player.control.profile_actor = true;
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.enemy_esp = true;
+    settings.esp.team_esp = false;
+    settings.esp.render_bots = false;
+
+    let shown = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(!shown.commands.is_empty());
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        1
+    );
+}
+
+#[test]
+fn esp_ignore_friends_hides_humans_and_hypershot_bot_identities() {
+    let mut human = rig_player();
+    human.control.friend = true;
+    let mut bot = rig_player();
+    bot.key.player_address += 1;
+    bot.address += 1;
+    bot.character_address += 1;
+    bot.name = "Friend__Bot".to_string();
+    bot.bot = true;
+    bot.control.profile_actor = true;
+    bot.control.friend = true;
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.enemy_esp = true;
+    settings.esp.ignore_friends = true;
+
+    let hidden = build_frame(
+        &[human.clone(), bot.clone()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(hidden.commands.is_empty());
+    assert_eq!(
+        count_esp_players(&[human.clone(), bot.clone()], &settings.esp),
+        0
+    );
+
+    settings.esp.ignore_friends = false;
+    let shown = build_frame(
+        &[human.clone(), bot.clone()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(!shown.commands.is_empty());
+    assert_eq!(count_esp_players(&[human, bot], &settings.esp), 2);
+}
+
+#[test]
+fn manually_ignored_players_do_not_render_count_or_target() {
+    let mut player = rig_player();
+    player.control.ignored = true;
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.enemy_esp = true;
+
+    let hidden = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(hidden.commands.is_empty());
+    assert_eq!(
+        count_esp_players(std::slice::from_ref(&player), &settings.esp),
+        0
+    );
+    assert!(!allowed(
+        &player,
+        Vec3::default(),
+        false,
+        true,
+        1_000.0,
+        true,
+        false,
+    ));
+}
+
+#[test]
+fn hypershot_profile_actor_reaches_legacy_targeting_with_bot_and_team_filters_off() {
+    let mut player = test_player();
+    player.bot = true;
+    player.teammate = true;
+    player.control.profile_actor = true;
+
+    assert!(allowed(
+        &player,
+        Vec3::default(),
+        true,
+        false,
+        1_000.0,
+        true,
+        false,
+    ));
+}
+
+#[test]
+fn inactive_chams_never_bypasses_legacy_wallcheck_filtering() {
+    let player = rig_player();
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.wallcheck = true;
+    settings.esp.chams_enabled = true;
+
+    settings.esp.chams_through_walls = false;
+    let through_walls_off = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    settings.esp.chams_through_walls = true;
+    settings.esp.chams_fill = false;
+    settings.esp.chams_outline = false;
+    let layers_off = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+
+    assert!(through_walls_off.commands.is_empty());
+    assert!(layers_off.commands.is_empty());
+}
+
+#[test]
+fn target_visuals_require_and_use_v2_target_telemetry() {
+    let mut player = rig_player();
+    player.key = PlayerKey {
+        player_address: 77,
+        generation: 1,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.target_color = "#CC5500".to_string();
+    settings.esp.target_highlight = true;
+    settings.esp.target_line = true;
+    settings.esp.target_part_dot = true;
+    settings.esp.prediction_dot = true;
+    settings.esp.health_bar = false;
+    settings.esp.name = false;
+    settings.esp.distance = false;
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            target_player_address: Some(77),
+            target_generation: Some(1),
+            current_screen_point: Some(Vec2 { x: 450.0, y: 260.0 }),
+            predicted_screen_point: Some(Vec2 { x: 470.0, y: 255.0 }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &state,
+        None,
+    );
+
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Rect {
+            color: [204, 85, 0, 255],
+            ..
+        }
+    )));
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::Line {
+            start: Vec2 { x: 400.0, y: 300.0 },
+            end: Vec2 { x: 450.0, y: 260.0 },
+            color: [204, 85, 0, 255],
+            ..
+        }
+    )));
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::FilledCircle {
+            center: Vec2 { x: 470.0, y: 255.0 },
+            radius: 3.0,
+            color: [204, 85, 0, 255],
+        }
+    )));
+}
+
+#[test]
+fn every_target_visual_rejects_a_reused_player_address_from_an_old_generation() {
+    let mut player = rig_player();
+    player.key = PlayerKey {
+        player_address: 77,
+        generation: 2,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = true;
+    settings.esp.target_color = "#CC5500".to_string();
+    settings.esp.target_highlight = true;
+    settings.esp.target_line = true;
+    settings.esp.target_part_dot = true;
+    settings.esp.prediction_dot = true;
+    settings.esp.health_bar = false;
+    settings.esp.name = false;
+    settings.esp.distance = false;
+    settings.utilities.crosshair.enabled = true;
+    settings.utilities.crosshair.dot = true;
+    settings.utilities.crosshair.lines = false;
+    settings.utilities.crosshair.outline = false;
+    settings.utilities.crosshair.color = "#112233".to_string();
+    settings.utilities.crosshair.target_color = "#CC5500".to_string();
+    settings.utilities.crosshair.target_color_enabled = true;
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            target_player_address: Some(77),
+            target_generation: Some(1),
+            current_screen_point: Some(Vec2 { x: 450.0, y: 260.0 }),
+            predicted_screen_point: Some(Vec2 { x: 470.0, y: 255.0 }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let frame = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &state,
+        None,
+    );
+
+    assert!(
+        validated_target(
+            std::slice::from_ref(&player),
+            state.combat_v2_telemetry.as_ref()
+        )
+        .is_none()
+    );
+    assert!(frame.commands.iter().all(|command| {
+        match command {
+            DrawCommand::TextLine { segments, .. } => segments
+                .iter()
+                .all(|segment| segment.color != [204, 85, 0, 255]),
+            DrawCommand::Line { color, .. }
+            | DrawCommand::Rect { color, .. }
+            | DrawCommand::FilledRoundedRect { color, .. }
+            | DrawCommand::FilledMesh { color, .. }
+            | DrawCommand::Circle { color, .. }
+            | DrawCommand::FilledCircle { color, .. }
+            | DrawCommand::Polygon { color, .. } => *color != [204, 85, 0, 255],
+            DrawCommand::AvatarCircle { .. } | DrawCommand::TextureRect { .. } => true,
+        }
+    }));
+    assert!(frame.commands.iter().all(|command| !matches!(
+        command,
+        DrawCommand::Line {
+            end: Vec2 { x: 450.0, y: 260.0 },
+            ..
+        } | DrawCommand::FilledCircle {
+            center: Vec2 { x: 450.0, y: 260.0 },
+            ..
+        } | DrawCommand::FilledCircle {
+            center: Vec2 { x: 470.0, y: 255.0 },
+            ..
+        }
+    )));
+}
+
+#[test]
 fn ability_esp_renders_when_universal_esp_is_disabled() {
     let mut player = test_player();
     player.equipped_ability = Some("Rapture".to_string());
@@ -657,6 +1216,58 @@ fn esp_info_pills_share_one_aligned_row() {
             .iter()
             .all(|label| { label.3 == crate::shared::frame::TextFont::InterMedium && !label.4 })
     );
+}
+
+#[test]
+fn small_esp_text_shadow_uses_the_same_effective_size_as_its_foreground() {
+    let mut settings = UniversalSettings {
+        esp: UniversalEspSettings {
+            enabled: true,
+            box_enabled: false,
+            name: true,
+            display_name: false,
+            health_bar: false,
+            health_text: false,
+            distance: false,
+            weapons: false,
+            font_size: 8.0,
+            text_shadow: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+
+    let frame = build_frame(
+        &[test_player()],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    let text = frame
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::TextLine {
+                position,
+                segments,
+                size,
+                ..
+            } => Some((*position, segments[0].color, *size)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(text.len(), 2);
+    assert_eq!(text[0].2, 8.0);
+    assert_eq!(text[1].2, 8.0);
+    assert_eq!(text[0].1, [0, 0, 0, 180]);
+    assert_eq!(text[1].1, [255, 255, 255, 255]);
+    assert_eq!(text[0].0.x, text[1].0.x + 1.0);
+    assert_eq!(text[0].0.y, text[1].0.y + 1.0);
 }
 
 #[test]
@@ -1301,7 +1912,58 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
     settings.aimbot.show_fov_circle = false;
     settings.silent_aim.show_fov_circle = false;
 
-    let frame = build_frame(
+    settings.esp.offscreen_style = "minimal_chevron".to_string();
+    let minimal = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    assert!(
+        minimal
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Line { .. }))
+    );
+    assert!(
+        minimal
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::TextLine { .. }))
+    );
+    assert!(
+        !minimal
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Rect { .. }))
+    );
+
+    settings.esp.offscreen_style = "avatar_chip".to_string();
+    let avatar = build_frame(
+        std::slice::from_ref(&player),
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &UniversalStateDto::default(),
+        None,
+    );
+    assert!(
+        avatar
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::AvatarCircle { .. }))
+    );
+    assert!(
+        avatar
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::FilledRoundedRect { .. }))
+    );
+
+    settings.esp.offscreen_style = "segmented_arc".to_string();
+    let segmented = build_frame(
         &[player],
         test_matrix(),
         test_bounds(),
@@ -1309,9 +1971,20 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
         &UniversalStateDto::default(),
         None,
     );
-
-    assert_eq!(frame.commands.len(), 1);
-    assert!(matches!(frame.commands[0], DrawCommand::Polygon { .. }));
+    assert!(
+        segmented
+            .commands
+            .iter()
+            .filter(|command| matches!(command, DrawCommand::Polygon { .. }))
+            .count()
+            >= 10
+    );
+    assert!(
+        !segmented
+            .commands
+            .iter()
+            .any(|command| matches!(command, DrawCommand::Rect { .. }))
+    );
 }
 
 #[test]
@@ -1377,10 +2050,8 @@ fn runtime_frame_keeps_the_visibility_enriched_snapshot() {
     enriched.visible = Some(false);
     enriched.part_visibility.insert("Head".to_string(), false);
 
-    let engine = UniversalEngine {
-        render_players: Some((7, vec![enriched].into())),
-        ..Default::default()
-    };
+    let mut engine = UniversalEngine::default();
+    engine.render_players = Some((7, vec![enriched].into()));
 
     let players = engine
         .render_players
@@ -1772,12 +2443,16 @@ fn v2_overlay_draws_fov_prediction_and_selected_shape_from_real_telemetry() {
     settings.combat_v2.aimbot.targeting.fov.circle_visible = true;
     settings.combat_v2.aimbot.targeting.fov.unit = crate::settings::UniversalFovUnit::Pixels;
     settings.combat_v2.aimbot.targeting.fov.radius = 123.0;
+    settings.combat_v2.aimbot.targeting.fov.thickness = 2.5;
+    settings.combat_v2.aimbot.targeting.fov.opacity = 0.4;
     settings.combat_v2.aimbot.targeting.prediction.debug_point = true;
     settings.combat_v2.trigger.binding.enabled = false;
     settings.combat_v2.silent.binding.enabled = false;
     let state = UniversalStateDto {
         combat_v2_telemetry: Some(TargetingTelemetryDto {
             frame_id: 41,
+            target_player_address: Some(77),
+            target_generation: Some(1),
             channel: Some(CombatTargetChannel::Aimbot),
             current_screen_point: Some(Vec2 { x: 390.0, y: 300.0 }),
             predicted_screen_point: Some(Vec2 { x: 420.0, y: 305.0 }),
@@ -1835,7 +2510,14 @@ fn v2_overlay_draws_fov_prediction_and_selected_shape_from_real_telemetry() {
         physical_mouse_down: false,
         physical_events: Arc::from([]),
         capabilities: CombatCapabilities::all(),
-        players: Arc::from([]),
+        players: Arc::from([{
+            let mut player = rig_player();
+            player.key = PlayerKey {
+                player_address: 77,
+                generation: 1,
+            };
+            player
+        }]),
         target_allowed: None,
         screen_targets_only: false,
         aim_mouse: None,
@@ -1848,11 +2530,22 @@ fn v2_overlay_draws_fov_prediction_and_selected_shape_from_real_telemetry() {
         world_scene: None,
     };
 
-    draw_combat_v2_overlay(&mut render, &combat_frame, &settings, &state);
+    let target = validated_target(
+        combat_frame.players.as_ref(),
+        state.combat_v2_telemetry.as_ref(),
+    );
+    draw_combat_v2_overlay(&mut render, &combat_frame, &settings, target);
 
     assert!(render.commands.iter().any(|command| matches!(
         command,
-        DrawCommand::Circle { radius, .. } if (*radius - 123.0).abs() < 0.001
+        DrawCommand::Circle {
+            color,
+            radius,
+            thickness,
+            ..
+        } if (*radius - 123.0).abs() < 0.001
+            && (*thickness - 2.5).abs() < 0.001
+            && color[3] == 102
     )));
     assert_eq!(
         render

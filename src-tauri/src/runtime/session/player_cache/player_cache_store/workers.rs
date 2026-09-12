@@ -45,12 +45,14 @@ pub(crate) struct MotionWorker {
 struct RosterScanRequest {
     addresses: ResolvedAddresses,
     enrichment: Option<PlayerEnrichment>,
+    profile: Option<crate::state::GameProfile>,
     settings: AppSettings,
 }
 
 #[derive(Debug)]
 pub(super) struct RosterScan {
     pub(super) sampled_at_ms: u64,
+    pub(super) local_user_id: Option<u64>,
     pub(super) local_preview: Option<PlayerData>,
     pub(super) local_position: Option<crate::shared::shared_math::Vec3>,
     pub(super) local_root_address: usize,
@@ -88,6 +90,7 @@ impl RosterWorker {
                         &process,
                         &request.addresses,
                         &request.settings,
+                        request.profile,
                         request.enrichment,
                     );
                     worker_mailbox.result.publish(result);
@@ -105,11 +108,13 @@ impl RosterWorker {
         &self,
         addresses: ResolvedAddresses,
         settings: AppSettings,
+        profile: Option<crate::state::GameProfile>,
         enrichment: Option<PlayerEnrichment>,
     ) {
         self.mailbox.request.publish(RosterScanRequest {
             addresses,
             enrichment,
+            profile,
             settings,
         });
     }

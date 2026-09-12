@@ -27,6 +27,8 @@ impl Default for UniversalModifierSettings {
 pub struct UniversalPlayerModsSettings {
     pub walkspeed: UniversalModifierSettings,
     pub jump_power: UniversalModifierSettings,
+    pub infinite_jump: BoundFeatureSettings,
+    pub anti_fling: BoundFeatureSettings,
     pub camera_fov: UniversalModifierSettings,
     pub noclip: BoundFeatureSettings,
     pub fly: UniversalModifierSettings,
@@ -38,6 +40,8 @@ impl Default for UniversalPlayerModsSettings {
         Self {
             walkspeed: UniversalModifierSettings::with_value(32.0),
             jump_power: UniversalModifierSettings::with_value(50.0),
+            infinite_jump: BoundFeatureSettings::default(),
+            anti_fling: BoundFeatureSettings::default(),
             camera_fov: UniversalModifierSettings::with_value(70.0),
             noclip: BoundFeatureSettings::default(),
             fly: UniversalModifierSettings::with_value(50.0),
@@ -57,6 +61,8 @@ impl UniversalPlayerModsSettings {
             } else {
                 PlayerJump::Disabled
             },
+            infinite_jump_enabled: self.infinite_jump.enabled,
+            anti_fling_enabled: self.anti_fling.enabled,
             clear_stun: false,
             fall_guard_enabled: false,
             camera_fov_enabled: self.camera_fov.binding.enabled,
@@ -102,12 +108,13 @@ impl Default for UniversalWorldColorSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct UniversalFogSettings {
     pub enabled: bool,
     pub start: f32,
     pub end: f32,
+    pub color: String,
 }
 
 impl Default for UniversalFogSettings {
@@ -116,6 +123,7 @@ impl Default for UniversalFogSettings {
             enabled: false,
             start: 0.0,
             end: 1_000.0,
+            color: "#C0C0C0".to_string(),
         }
     }
 }
@@ -127,6 +135,7 @@ pub struct UniversalWorldSettings {
     pub brightness: UniversalWorldValueSettings,
     pub ambient: UniversalWorldColorSettings,
     pub fog: UniversalFogSettings,
+    pub exposure: UniversalWorldValueSettings,
 }
 
 impl Default for UniversalWorldSettings {
@@ -142,6 +151,7 @@ impl Default for UniversalWorldSettings {
             },
             ambient: UniversalWorldColorSettings::default(),
             fog: UniversalFogSettings::default(),
+            exposure: UniversalWorldValueSettings::default(),
         }
     }
 }
@@ -151,8 +161,16 @@ impl Default for UniversalWorldSettings {
 pub struct UniversalCrosshairSettings {
     pub enabled: bool,
     pub color: String,
+    pub dot: bool,
     pub size: f32,
     pub gap: f32,
+    pub lines: bool,
+    pub opacity: f32,
+    pub outline: bool,
+    pub outline_color: String,
+    pub rotation: f32,
+    pub target_color: String,
+    pub target_color_enabled: bool,
     pub thickness: f32,
 }
 
@@ -161,8 +179,16 @@ impl Default for UniversalCrosshairSettings {
         Self {
             enabled: false,
             color: "#FFFFFF".to_string(),
+            dot: false,
             size: 4.0,
             gap: 0.0,
+            lines: true,
+            opacity: 1.0,
+            outline: false,
+            outline_color: "#000000".to_string(),
+            rotation: 0.0,
+            target_color: "#FF4D5A".to_string(),
+            target_color_enabled: false,
             thickness: 1.0,
         }
     }
@@ -176,6 +202,31 @@ pub struct UniversalUtilitiesSettings {
     pub anti_afk: UniversalAntiAfkSettings,
     pub auto_clicker: UniversalAutoClickerSettings,
     pub freecam: UniversalFreecamSettings,
+    pub waypoints: Vec<UniversalWaypointSettings>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalWaypointSettings {
+    pub id: String,
+    pub name: String,
+    pub place_id: u64,
+    pub position: crate::shared::shared_math::Vec3,
+    pub created_at_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalCustomTeamMemberSettings {
+    pub user_id: Option<u64>,
+    pub name: String,
+    pub bot: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct UniversalCustomTeamSettings {
+    pub id: String,
+    pub name: String,
+    pub allied: bool,
+    pub members: Vec<UniversalCustomTeamMemberSettings>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -234,6 +285,7 @@ impl Default for UniversalAutoClickerSettings {
 #[serde(default)]
 pub struct UniversalFastFlagSettings {
     pub continuously_set_fastflags: bool,
+    pub custom_values: serde_json::Map<String, serde_json::Value>,
     pub fps_boost: bool,
     pub gray_sky: bool,
     pub force_region: bool,
@@ -244,6 +296,7 @@ pub struct UniversalFastFlagSettings {
     pub low_quality: bool,
     pub low_quality_value: i32,
     pub display_roblox_fps: bool,
+    pub excluded_flags: Vec<String>,
     pub fps_ping_boost_streamable: bool,
 }
 
@@ -251,6 +304,7 @@ impl Default for UniversalFastFlagSettings {
     fn default() -> Self {
         Self {
             continuously_set_fastflags: true,
+            custom_values: serde_json::Map::new(),
             fps_boost: false,
             gray_sky: false,
             force_region: false,
@@ -261,6 +315,7 @@ impl Default for UniversalFastFlagSettings {
             low_quality: false,
             low_quality_value: 44,
             display_roblox_fps: false,
+            excluded_flags: Vec::new(),
             fps_ping_boost_streamable: false,
         }
     }
@@ -270,6 +325,7 @@ impl UniversalFastFlagSettings {
     pub fn as_fastflags(&self) -> FastFlagSettings {
         FastFlagSettings {
             continuously_set_fastflags: self.continuously_set_fastflags,
+            custom_values: self.custom_values.clone(),
             fps_boost: self.fps_boost,
             gray_sky: self.gray_sky,
             force_region: self.force_region,
@@ -281,6 +337,7 @@ impl UniversalFastFlagSettings {
             low_quality: self.low_quality,
             low_quality_value: self.low_quality_value,
             display_roblox_fps: self.display_roblox_fps,
+            excluded_flags: self.excluded_flags.clone(),
             fps_ping_boost_streamable: self.fps_ping_boost_streamable,
         }
     }
@@ -298,5 +355,6 @@ pub struct UniversalSettings {
     pub player_mods: UniversalPlayerModsSettings,
     pub world: UniversalWorldSettings,
     pub utilities: UniversalUtilitiesSettings,
+    pub custom_teams: Vec<UniversalCustomTeamSettings>,
     pub fastflags: UniversalFastFlagSettings,
 }

@@ -526,6 +526,7 @@ fn draw_ability_pill(
     if let Some(image) = icon_cache::ability_image(ability) {
         frame.commands.push(DrawCommand::TextureRect {
             alpha: 255,
+            radius: 0.0,
             min: Vec2 {
                 x: icon_center.x - style.ability_size * 0.5,
                 y: icon_center.y - style.ability_size * 0.5,

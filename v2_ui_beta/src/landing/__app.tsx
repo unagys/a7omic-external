@@ -7,7 +7,14 @@ import { __HotkeyList } from "../components/__hotkey_list";
 import { __LiveMetrics } from "../components/__live_metrics";
 import { __NotificationHost, __NotificationStack, type a7omic_notification } from "../components/__notifications";
 import { __RequestModal } from "../components/__request_modal";
-import { get_hotkeys, hotkey_conflicts, hotkey_patch, type hotkey_item } from "../lib/__hotkeys";
+import {
+  get_hotkeys,
+  hotkey_batch_conflicts,
+  hotkey_batch_patch,
+  hotkey_patch,
+  type hotkey_batch_request,
+  type hotkey_item,
+} from "../lib/__hotkeys";
 import { format_key_code, get_key_code } from "../lib/__keybind";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { dock_item } from "../lib/__navigation";
@@ -190,14 +197,15 @@ function __Shell() {
   const [notification_batch, set_notification_batch]       = useState(0);
   const [notification_preview, set_notification_preview]   = useState<a7omic_notification | null>(null);
   const [request_modal_open, set_request_modal_open]       = useState(() => __view === "request-modal");
-  const [hotkey_conflict, set_hotkey_conflict]             = useState<{ id: string; keybind: number; conflicts: hotkey_item[]; epoch: string; profile: string | null } | null>(null);
-  const [hotkey_error, set_hotkey_error]                   = useState<string | null>(null);
+  const [hotkey_conflict, set_hotkey_conflict]             = useState<{ request: hotkey_batch_request; conflicts: hotkey_item[]; epoch: string; profile: string | null } | null>(null);
   const [hotkey_saving, set_hotkey_saving]                 = useState(false);
   const [hotkey_list_collapsed, set_hotkey_list_collapsed] = useState(false);
   const [hotkey_list_visible, set_hotkey_list_visible]     = useState(true);
   const [shell_open, set_shell_open]                       = useState(() => (window as v2_window).__A7MC_V2_SHELL_OPEN__ === true);
   const [settings_store]                                   = useState(() => create_settings_store(create_settings_port()));
   const __shell_ref                                        = useRef<HTMLElement>(null);
+  const __hotkey_save_generation                           = useRef(0);
+  const __hotkey_saves                                     = useRef(0);
   const __settings_snapshot                                = useSyncExternalStore(settings_store.subscribe, settings_store.get_snapshot, settings_store.get_snapshot);
   const __backend_menu_open                                = __settings_snapshot.state?.menu_open;
   const __interface                                        = __settings_snapshot.state?.settings.application.preferences.interface;
@@ -211,57 +219,97 @@ function __Shell() {
   const __reduced_motion                                   = Boolean(__system_reduced_motion || __interface?.motion === false);
   const __stage: shell_stage                               = shell_open ? "visible" : "hidden";
 
-  async function save_hotkey(id: string, keybind: number, release: readonly hotkey_item[] = []) {
+  async function save_hotkeys(request: hotkey_batch_request, release: readonly hotkey_item[] = []) {
 
-    set_hotkey_error(null);
+    const generation = __hotkey_save_generation.current + 1;
+
+    __hotkey_save_generation.current = generation;
+    __hotkey_saves.current += 1;
     set_hotkey_saving(true);
     try {
 
-      const receipt = await settings_store.update(hotkey_patch(id, keybind, release));
+      let receipt = await settings_store.update(hotkey_batch_patch(request.changes, release, request.patch));
 
-      if (receipt.status === "failed") set_hotkey_error(receipt.error);
-      if (receipt.status === "superseded") set_hotkey_error("Shortcut change was replaced by a newer request.");
+      if (receipt.status === "superseded") receipt = await settings_store.barrier!();
+      if (generation === __hotkey_save_generation.current) {
+
+        if (receipt.status === "failed") show_hotkey_error(receipt.error);
+
+      }
 
     } catch (error) {
 
-      set_hotkey_error(error instanceof Error ? error.message : String(error));
+      if (generation === __hotkey_save_generation.current) {
+
+        show_hotkey_error(error);
+
+      }
 
     } finally {
 
-      set_hotkey_saving(false);
+      __hotkey_saves.current -= 1;
+      if (__hotkey_saves.current === 0) set_hotkey_saving(false);
 
     }
 
   }
 
-  function update_hotkey(id: string, keybind: number) {
+  function update_hotkeys(request: hotkey_batch_request) {
 
     const state = settings_store.get_snapshot().state;
     const items = get_hotkeys(state, true);
 
-    if (!state || !items.some((item) => item.id === id)) return;
-    const conflicts = hotkey_conflicts(items, id, keybind);
+    if (!state) return;
+    let conflicts: hotkey_item[];
 
-    if (conflicts.length > 0) set_hotkey_conflict({ id, keybind, conflicts, epoch: state.state_epoch, profile: state.selected_game });
-    else void save_hotkey(id, keybind);
+    try {
+
+      conflicts = hotkey_batch_conflicts(items, request.changes);
+
+    } catch (error) {
+
+      show_hotkey_error(error);
+      return;
+
+    }
+    if (conflicts.length > 0) set_hotkey_conflict({ request, conflicts, epoch: state.state_epoch, profile: state.selected_game });
+    else void save_hotkeys(request);
+
+  }
+
+  function update_hotkey(id: string, keybind: number) {
+
+    update_hotkeys({ changes: [{ id, keybind }], patch: hotkey_patch(id, keybind) });
 
   }
 
   function confirm_hotkey() {
 
     if (!hotkey_conflict) return;
-    const { id, keybind, conflicts: approved } = hotkey_conflict;
+    const { request, conflicts: approved } = hotkey_conflict;
     const state = settings_store.get_snapshot().state;
     const items = get_hotkeys(state, true);
 
-    if (state?.state_epoch !== hotkey_conflict.epoch || state.selected_game !== hotkey_conflict.profile || !items.some((item) => item.id === id)) {
+    if (state?.state_epoch !== hotkey_conflict.epoch || state.selected_game !== hotkey_conflict.profile || request.changes.some((change) => !items.some((item) => item.id === change.id))) {
 
       set_hotkey_conflict(null);
-      set_hotkey_error("The active profile changed. Choose the shortcut again.");
+      show_hotkey_error("The active profile changed. Choose the shortcut again.");
       return;
 
     }
-    const conflicts = hotkey_conflicts(items, id, keybind);
+    let conflicts: hotkey_item[];
+
+    try {
+
+      conflicts = hotkey_batch_conflicts(items, request.changes);
+
+    } catch (error) {
+
+      set_hotkey_conflict(null);
+      show_hotkey_error(error);
+      return;
+
+    }
 
     if (conflicts.some((item) => !approved.some((entry) => entry.id === item.id))) {
 
@@ -270,7 +318,7 @@ function __Shell() {
 
     }
     set_hotkey_conflict(null);
-    void save_hotkey(id, keybind, conflicts);
+    void save_hotkeys(request, conflicts);
 
   }
 
@@ -296,6 +344,18 @@ function __Shell() {
 
   }, []);
 
+  function show_hotkey_error(error: unknown, fallback = "Shortcut could not be saved.") {
+
+    const description = error instanceof Error
+      ? error.message
+      : typeof error === "string" && error.trim()
+        ? error
+        : fallback;
+
+    show_notification_preview({ description, kind: "warning", title: "Shortcut could not be saved" });
+
+  }
+
   useEffect(() => {
 
     void settings_store.start();
@@ -316,7 +376,7 @@ function __Shell() {
       previous = captured;
       void invoke_backend("set_input_capture", { captured }).catch((error: unknown) => {
 
-        if (captured) set_hotkey_error(error instanceof Error ? error.message : "Shortcut input guard is unavailable.");
+        if (captured) show_hotkey_error(error, "Shortcut input guard is unavailable.");
 
       });
 
@@ -452,7 +512,7 @@ function __Shell() {
           <motion.div
             animate={active_id === "home" ? __stage : "hidden"}
             aria-hidden={active_id !== "home"}
-            className={`absolute inset-0 origin-left ${active_id === "home" ? "pointer-events-auto" : "pointer-events-none"}`}
+            className={`absolute inset-0 z-0 origin-left ${active_id === "home" ? "pointer-events-auto" : "pointer-events-none"}`}
             initial="hidden"
             inert={active_id !== "home"}
             key="home"
@@ -485,6 +545,7 @@ function __Shell() {
             <Suspense fallback={null}>
               <__Features
                 on_close={() => set_active_id("home")}
+                on_hotkey_batch_change={update_hotkeys}
                 on_hotkey_change={update_hotkey}
                 preview_active={(shell_open || shell_present) && (active_id === "features" || features_present)}
                 store={settings_store}
@@ -553,7 +614,7 @@ function __Shell() {
         </motion.div>
       </motion.div>
       {!__loading_only && !waiting_for_roblox && <motion.div className="pointer-events-none absolute inset-0 z-[100]" custom={__reduced_motion} variants={__notification_motion}>
-        <__NotificationStack key={notification_batch} notification={notification_preview} visible={notification_batch > 0} />
+        <__NotificationStack notification={notification_preview} sequence={notification_batch} visible={notification_batch > 0} />
       </motion.div>}
       {!__loading_only && !waiting_for_roblox && <motion.div
         className={`absolute inset-0 z-[200] ${request_modal_open ? "pointer-events-auto" : "pointer-events-none"}`}
@@ -603,9 +664,8 @@ function __Shell() {
 
         )}
       </AnimatePresence>
-      {(hotkey_saving || hotkey_error) && <aside className="pointer-events-auto absolute top-6 right-6 z-[270] max-w-[320px] rounded-xl bg-settings-full p-3 text-[12px] shadow-xl">
-        {hotkey_saving && <p className="m-0 text-settings-text-secondary" role="status">Saving shortcut…</p>}
-        {hotkey_error && <p className="m-0 text-red-300" role="alert">{hotkey_error}</p>}
+      {hotkey_saving && <aside className="pointer-events-auto absolute top-6 right-6 z-[270] max-w-[320px] rounded-xl bg-settings-full p-3 text-[12px] shadow-xl">
+        <p className="m-0 text-settings-text-secondary" role="status">Saving shortcut…</p>
       </aside>}
       {hotkey_conflict && <div className="pointer-events-auto absolute inset-0 z-[260] flex items-center justify-center bg-black/35">
         <div
@@ -631,7 +691,7 @@ function __Shell() {
           role="alertdialog"
         >
           <p className="m-0 font-semibold" id="hotkey-conflict-title">Shortcut already in use</p>
-          <p className="my-3 text-settings-text-secondary">{format_key_code(hotkey_conflict.keybind)} is assigned to {hotkey_conflict.conflicts.map((item) => item.label).join(", ")}. Reassigning will clear those shortcuts.</p>
+          <p className="my-3 text-settings-text-secondary">{hotkey_conflict.request.changes.length === 1 ? `${format_key_code(hotkey_conflict.request.changes[0]?.keybind ?? 0)} is` : "Requested shortcuts are"} assigned to {hotkey_conflict.conflicts.map((item) => item.label).join(", ")}. Reassigning will clear those shortcuts.</p>
           <div className="flex justify-end gap-2">
             <button autoFocus className="rounded-lg bg-settings-primary px-3 py-2" onClick={() => set_hotkey_conflict(null)} type="button">Cancel</button>
             <button className="rounded-lg bg-settings-accent-500 px-3 py-2" onClick={confirm_hotkey} type="button">Reassign shortcut</button>

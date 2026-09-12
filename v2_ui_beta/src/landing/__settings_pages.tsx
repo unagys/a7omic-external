@@ -1,9 +1,13 @@
 import {
+  RiCheckboxCircleFill,
+  RiCheckLine,
   RiCloseLine,
-  RiDownloadCloud2Line,
+  RiDeleteBin6Line,
   RiFileCopyLine,
   RiLogoutCircleRLine,
   RiRefreshLine,
+  RiSubtractLine,
+  RiUploadCloud2Line,
 } from "@remixicon/react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -147,6 +151,13 @@ type fflags_export_modal_props = {
 
 };
 
+type fflags_import_modal_props = {
+
+  on_close: () => void;
+  on_import: (values: Record<string, unknown>) => Promise<boolean>;
+
+};
+
 type performance_alert = {
 
   level: "critical" | "normal" | "warning";
@@ -174,7 +185,20 @@ type config_entry = {
 };
 
 const __empty_lane: runtime_lane = { deadline_misses: 0, p50_us: 0, p95_us: 0, p99_us: 0, samples: 0 };
-const __empty_fastflags: Record<string, unknown> = {};
+const __template_fastflags: Record<string, unknown> = {
+
+  DFFlagDebugPauseVoxelizer: true,
+  DFIntClientPacketMaxFrameMicroseconds: 200,
+  FFlagDebugGraphicsPreferD3D11: true,
+  FFlagDisablePostFx: true,
+  FFlagMovePrerender: true,
+  FIntDebugForceMSAASamples: 1,
+  FIntDebugFRMQualityLevelOverride: 1,
+  FIntDebugTextureManagerSkipMips: 44,
+
+};
+
+type fflags_export_tab = "json" | "single";
 
 function error_text(error: unknown) {
 
@@ -235,19 +259,6 @@ function config_args(entry: config_entry) {
 
 }
 
-function download_config(name: string, content: string) {
-
-  const blob = new Blob([content], { type: "application/json" });
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.download = `${name}.json`;
-  link.href = href;
-  link.click();
-  URL.revokeObjectURL(href);
-
-}
-
 function flag_value(value: unknown) {
 
   if (typeof value === "string") return value;
@@ -266,9 +277,260 @@ function flag_type(value: unknown) {
 
 }
 
-function __FflagsExportModal({ content, count, on_close }: fflags_export_modal_props) {
+function parse_flag_value(value: string) {
 
-  const [copy_state, set_copy_state] = useState("Ready to export");
+  const trimmed = value.trim();
+
+  if (!trimmed) return "";
+
+  try {
+
+    return JSON.parse(trimmed) as unknown;
+
+  } catch {
+
+    return value;
+
+  }
+
+}
+
+function valid_flag_value(value: unknown) {
+
+  return typeof value === "boolean" || (typeof value === "number" && Number.isInteger(value) && value >= -2_147_483_648 && value <= 4_294_967_295);
+
+}
+
+function valid_flag_name(value: string) {
+
+  return /^(?:D?F(?:Flag|Int|String|Log))[A-Za-z0-9_]+$/.test(value);
+
+}
+
+function sort_flags(values: Record<string, unknown>) {
+
+  return Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right)));
+
+}
+
+function __FflagsCheck({ checked, label, mixed = false, on_click }: { checked: boolean; label: string; mixed?: boolean; on_click: () => void }) {
+
+  const __reduced_motion = useReducedMotion();
+  const __active         = checked || mixed;
+
+  return (
+
+    <motion.button
+      aria-checked={mixed ? "mixed" : checked}
+      aria-label={label}
+      className={`grid size-[17px] cursor-pointer place-items-center rounded-[5px] border opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${__active ? "border-white bg-white text-[#171717]" : "border-white/20 bg-white/[0.055] text-transparent"}`}
+      onClick={on_click}
+      role="checkbox"
+      transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+      type="button"
+      whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
+    >
+      {mixed ? <RiSubtractLine aria-hidden="true" className="size-[13px]" /> : <RiCheckLine aria-hidden="true" className="size-[13px]" />}
+    </motion.button>
+
+  );
+
+}
+
+function __FflagsDetailModal({ name, on_close, value }: { name: string; on_close: () => void; value: unknown }) {
+
+  const __close_ref      = useRef<HTMLButtonElement>(null);
+  const __reduced_motion = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlag details" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-detail-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-detail-title">FFlag details</h2>
+          <motion.button aria-label="Close FFlag details" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <dl className="m-0 grid grid-cols-[58px_minmax(0,1fr)] gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
+          <dt className="text-[#929292]">Name</dt><dd className="m-0 break-words text-[#eeeeee]">{name}</dd>
+          <dt className="text-[#929292]">Value</dt><dd className="m-0 break-words text-[#eeeeee]">{flag_value(value)}</dd>
+          <dt className="text-[#929292]">Type</dt><dd className="m-0 text-[#eeeeee]">{flag_type(value)}</dd>
+        </dl>
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end bg-[#1b1b1b] px-[14px] py-3">
+          <__Button label="Close" on_click={on_close} pill />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FflagsEditModal({ name, on_close, on_save, value }: { name: string; on_close: () => void; on_save: (value: unknown) => Promise<boolean>; value: unknown }) {
+
+  const [error, set_error]       = useState<string | null>(null);
+  const [input, set_input]       = useState(flag_value(value));
+  const __close_ref              = useRef<HTMLButtonElement>(null);
+  const __reduced_motion         = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  async function save_value() {
+
+    const next = parse_flag_value(input);
+
+    if (!valid_flag_value(next)) {
+
+      set_error("FastFlag values must be booleans or 32-bit integers.");
+      return;
+
+    }
+
+    set_error(null);
+    await on_save(next);
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlag editor" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-edit-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-edit-title">Edit FFlag</h2>
+          <motion.button aria-label="Close FFlag editor" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <div className="grid grid-cols-[58px_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
+          <span className="text-[#929292]">Name</span><span className="min-w-0 break-words text-[#eeeeee]">{name}</span>
+          <label className="text-[#929292]" htmlFor="fflags-edit-value">Value</label>
+          <input autoFocus autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-edit-value" onChange={(event) => set_input(event.target.value)} value={input} />
+          {error && <span aria-live="polite" className="col-span-2 text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
+        </div>
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button label="Save" on_click={() => void save_value()} pill />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FflagsCopyModal({ content, count, on_close, on_notify }: fflags_export_modal_props & { on_notify: (notification?: a7omic_notification) => void }) {
+
+  const [copied, set_copied] = useState(false);
+  const __close_ref      = useRef<HTMLButtonElement>(null);
+  const __reduced_motion = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => {
+
+      window.removeEventListener("keydown", close_on_escape);
+
+    };
+
+  }, [on_close]);
+
+  async function copy_json() {
+
+    try {
+
+      await navigator.clipboard.writeText(content);
+      set_copied(true);
+      on_notify({ description: `${count} configured FFlags copied to your clipboard.`, kind: "success", title: "FFlags copied" });
+
+    } catch {
+
+      on_notify({ description: "Clipboard access failed.", kind: "warning", title: "FFlags export failed" });
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlags export confirmation" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-copy-description" aria-labelledby="fflags-copy-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex shrink-0 items-start justify-between px-[14px] py-[13px]">
+          <span className="min-w-0 pr-3">
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-copy-title">Export FFlags</h2>
+            <p className="mt-1 mb-0 text-[13px] leading-5 text-[#b7b7b7]" id="fflags-copy-description">Would you like to copy all {count} configured FFlags to your clipboard?</p>
+          </span>
+          <motion.button aria-label="Close FFlags export confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button animated_text_weight={copied ? "normal" : "inherit"} aria_label={copied ? "Copied to clipboard" : "Copy to clipboard"} icon={copied ? RiCheckboxCircleFill : RiFileCopyLine} label={copied ? "Copied" : "Copy"} on_click={() => { if (!copied) void copy_json(); }} pill press_scale={1.035} text_prefix="Cop" tone={copied ? "success" : "primary"} />
+          {copied ? <__FeedbackClock on_complete={() => set_copied(false)} /> : null}
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FeedbackClock({ on_complete }: { on_complete: () => void }) {
+
+  return <motion.span animate={{ scaleX: 1 }} aria-hidden="true" className="pointer-events-none absolute size-px opacity-0" initial={{ scaleX: 0 }} onAnimationComplete={on_complete} transition={{ duration: 2, ease: "linear" }} />;
+
+}
+
+function __FflagsImportModal({ on_close, on_import }: fflags_import_modal_props) {
+
+  const [error, set_error]           = useState<string | null>(null);
+  const [flag_name, set_flag_name]   = useState("");
+  const [flag_value_input, set_flag_value_input] = useState("");
+  const [json_input, set_json_input] = useState("");
+  const [tab, set_tab]               = useState<fflags_export_tab>("single");
   const __close_ref                  = useRef<HTMLButtonElement>(null);
   const __reduced_motion             = useReducedMotion();
 
@@ -290,16 +552,47 @@ function __FflagsExportModal({ content, count, on_close }: fflags_export_modal_p
 
   }, [on_close]);
 
-  async function copy_json() {
+  function get_import_values() {
+
+    if (tab === "single") {
+
+      const __name = flag_name.trim();
+      const __value = parse_flag_value(flag_value_input);
+
+      if (!__name) throw new Error("Enter a FastFlag name.");
+      if (!valid_flag_name(__name)) throw new Error("Use a valid FastFlag name such as DFIntS2PhysicsSenderRate.");
+      if (!valid_flag_value(__value)) throw new Error("FastFlag values must be booleans or 32-bit integers.");
+
+      return { [__name]: __value };
+
+    }
+
+    if (!json_input.trim()) throw new Error("Paste a FastFlag JSON object.");
+
+    const imported = JSON.parse(json_input) as unknown;
+
+    if (!imported || Array.isArray(imported) || typeof imported !== "object") throw new Error("Import JSON must be an object of FastFlag names and values.");
+    for (const [name, value] of Object.entries(imported)) {
+
+      if (!valid_flag_name(name)) throw new Error(`Invalid FastFlag name: ${name}`);
+      if (!valid_flag_value(value)) throw new Error(`${name} must use a boolean or 32-bit integer value.`);
+
+    }
+
+    return imported as Record<string, unknown>;
+
+  }
+
+  async function import_values() {
 
     try {
 
-      await navigator.clipboard.writeText(content);
-      set_copy_state("Copied JSON");
+      set_error(null);
+      await on_import(get_import_values());
 
-    } catch {
+    } catch (error) {
 
-      set_copy_state("Copy failed");
+      set_error(error instanceof Error ? error.message : "Import failed");
 
     }
 
@@ -307,23 +600,58 @@ function __FflagsExportModal({ content, count, on_close }: fflags_export_modal_p
 
   return (
 
-    <motion.div animate={{ opacity: 1 }} className="fixed inset-0 z-[220] grid place-items-center p-4" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
-      <motion.button aria-label="Close FFlags export" className="absolute inset-0 cursor-default border-0 bg-black/78 backdrop-blur-[5px]" onClick={on_close} type="button" />
-      <motion.section animate={{ opacity: 1, scale: 1, y: 0 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex max-h-[min(720px,calc(100dvh-32px))] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl border border-settings-border bg-settings-full text-settings-text-primary shadow-[0_24px_80px_rgba(0,0,0,0.68)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98, y: __reduced_motion ? 0 : 8 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : 12 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-settings-separator px-4">
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlags import" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex w-full max-w-[482px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" data-v2-frame="fflags-export-modal" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[58px] shrink-0 items-center justify-between px-[14px]">
           <span>
-            <h2 className="m-0 text-[16px] leading-5 font-medium" id="fflags-export-title">Export FFlags</h2>
-            <p className="m-0 text-[12px] leading-4 text-settings-text-tertiary" id="fflags-export-description">{count} configured flag{count === 1 ? "" : "s"} as JSON</p>
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-export-title">Import FFlags</h2>
+            <p className="mt-1 mb-0 text-[12px] leading-4 tracking-[-0.015em] text-[#9d9d9d]" id="fflags-export-description">Add one flag or merge a JSON object.</p>
           </span>
-          <motion.button aria-label="Close FFlags export" className="grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-5" /></motion.button>
+          <motion.button aria-label="Close FFlags import" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto bg-settings-primary p-4">
-          <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[13px] leading-5 text-settings-text-secondary">{content}</pre>
+        <div className="mx-[14px] flex h-9 rounded-[10px] bg-[#181818] p-1" role="tablist" aria-label="FFlags import input">
+          {(["single", "json"] as const).map((item) => {
+
+            const __active = tab === item;
+            const __label  = item === "single" ? "Add Single" : "Import JSON";
+
+            return (
+
+              <motion.button aria-controls={`fflags-export-${item}`} aria-selected={__active} className={`relative flex-1 cursor-pointer rounded-[7px] border-0 bg-transparent text-[12px] leading-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${__active ? "text-white" : "text-[#929292]"}`} id={`fflags-export-${item}-tab`} key={item} onClick={() => { set_tab(item); set_error(null); }} role="tab" type="button" whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}>
+                {__active ? <motion.span className="absolute inset-0 rounded-[7px] bg-[#2a2a2a] shadow-[inset_0_1px_rgba(255,255,255,0.04)]" layoutId="fflags-export-active-tab" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }} /> : null}
+                <span className="relative z-10">{__label}</span>
+              </motion.button>
+
+            );
+
+          })}
         </div>
-        <footer className="flex min-h-14 shrink-0 items-center gap-2 border-t border-settings-separator px-4 py-3">
-          <span aria-live="polite" className="mr-auto text-[12px] leading-4 text-settings-text-tertiary">{copy_state}</span>
-          <__Button icon={RiFileCopyLine} label="Copy JSON" on_click={() => void copy_json()} />
-          <__Button icon={RiDownloadCloud2Line} label="Download JSON" on_click={() => download_config("fflags", content)} />
+        <div className="min-h-[148px] px-[14px] py-4">
+          <AnimatePresence initial={false} mode="wait">
+            {tab === "single" ? (
+
+              <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-single-tab" className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-x-3 gap-y-3" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-single" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="single" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+                <label className="text-[13px] leading-5 text-[#d1d1d1]" htmlFor="fflags-export-name">Name</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-name" onChange={(event) => set_flag_name(event.target.value)} placeholder="DFIntS2PhysicsSenderRate" value={flag_name} />
+                <label className="text-[13px] leading-5 text-[#d1d1d1]" htmlFor="fflags-export-value">Value</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-value" onChange={(event) => set_flag_value_input(event.target.value)} placeholder="15" value={flag_value_input} />
+              </motion.div>
+
+            ) : (
+
+              <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-json-tab" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-json" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="json" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+                <label className="sr-only" htmlFor="fflags-export-json-input">FastFlag JSON</label>
+                <textarea className="min-h-[116px] w-full resize-none rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 py-2.5 font-sans text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-json-input" onChange={(event) => set_json_input(event.target.value)} placeholder={'{\n  "FFlagDebugDisplayFPS": true\n}'} spellCheck={false} value={json_input} />
+              </motion.div>
+
+            )}
+          </AnimatePresence>
+        </div>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+          {error && <span aria-live="polite" className="mr-auto text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button label="Import" on_click={() => void import_values()} pill tone="primary" />
         </footer>
       </motion.section>
     </motion.div>
@@ -341,29 +669,6 @@ function __Value({ children }: { children: string }) {
 function __Unavailable({ label = "Unavailable" }: { label?: string }) {
 
   return <span className="text-[13px] leading-[18px] text-settings-text-tertiary">{label}</span>;
-
-}
-
-function __SaveState({ retry, snapshot }: { retry: () => Promise<void>; snapshot: settings_snapshot }) {
-
-  if (snapshot.save_state === "idle") return null;
-  if (snapshot.save_state === "failed") return (
-
-    <__Notice
-      description={snapshot.error ?? "The backend rejected the change."}
-      on_close={() => void retry()}
-      title="Settings were not saved. Select this notice to retry."
-      tone="warning"
-    />
-
-  );
-  return (
-
-    <div aria-live="polite" className="flex h-7 items-center justify-end text-[12px] leading-4 text-settings-text-tertiary">
-      {snapshot.save_state === "saving" ? "Saving..." : "Saved"}
-    </div>
-
-  );
 
 }
 
@@ -498,23 +803,36 @@ function use_runtime_performance() {
 
 }
 
-function use_fastflag_values(fallback: Record<string, unknown>, revision: number) {
+function use_fastflag_values(revision: number, custom_values: Record<string, unknown>, excluded_flags: readonly string[]) {
 
-  const [values, set_values] = useState<Record<string, unknown>>(() => get_runtime_mode() === "template" ? fallback : {});
+  const [values, set_values] = useState<Record<string, unknown>>(() => get_runtime_mode() === "template" ? __template_fastflags : {});
   const [error, set_error]    = useState<string | null>(null);
 
   const load = useCallback(async () => {
 
     if (get_runtime_mode() === "template") {
 
-      set_values(fallback);
+      const next = { ...__template_fastflags, ...custom_values };
+
+      for (const name of excluded_flags) delete next[name];
+
+      set_values(next);
       set_error(null);
       return;
 
     }
     try {
 
-      set_values(await invoke_backend<Record<string, unknown>>("get_fastflag_values"));
+      const next = {
+
+        ...await invoke_backend<Record<string, unknown>>("get_fastflag_values"),
+        ...custom_values,
+
+      };
+
+      for (const name of excluded_flags) delete next[name];
+
+      set_values(next);
       set_error(null);
 
     } catch (error) {
@@ -523,7 +841,7 @@ function use_fastflag_values(fallback: Record<string, unknown>, revision: number
 
     }
 
-  }, [fallback]);
+  }, [custom_values, excluded_flags]);
 
   useEffect(() => {
 
@@ -556,7 +874,7 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
   else if (page === "performance_runtime") content = <__PerformanceRuntimePage />;
   else if (page === "client") content = <__ClientPage {...props} />;
   else if (page === "launch") content = <__LaunchPage {...props} />;
-  else if (page === "fflags") content = <__FflagsPage state={snapshot.state} />;
+  else if (page === "fflags") content = <__FflagsPage on_notify={on_notify} state={snapshot.state} update={update} />;
   else if (page === "notifications") content = <__NotificationsPage on_notify={on_notify} {...props} />;
   else if (page === "updates") content = <__UpdatesPage />;
   else if (page === "designsystem") content = <__DesignSystemPage />;
@@ -565,7 +883,6 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
   return (
 
     <div className="flex w-full flex-col gap-4">
-      <__SaveState retry={retry} snapshot={snapshot} />
       {content}
     </div>
 
@@ -969,45 +1286,221 @@ function __LaunchPage({ state, update }: application_page_props) {
 
 }
 
-function __FflagsPage({ state }: { state: app_state }) {
+function __FflagsPage({ on_notify, state, update }: { on_notify: (notification?: a7omic_notification) => void; state: app_state; update: settings_store["update"] }) {
 
-  const [export_open, set_export_open] = useState(false);
-  const universal                     = (state.settings.universal ?? {}) as { fastflags?: Record<string, unknown> };
-  const resolved                      = use_fastflag_values(universal.fastflags ?? __empty_fastflags, state.settings_revision);
-  const flags                         = resolved.values;
-  const entries                       = useMemo(() => Object.entries(flags).sort(([left], [right]) => left.localeCompare(right)), [flags]);
-  const content                       = JSON.stringify(Object.fromEntries(entries), null, 2);
+  const [detail_flag, set_detail_flag]     = useState<readonly [string, unknown] | null>(null);
+  const [edit_flag, set_edit_flag]         = useState<readonly [string, unknown] | null>(null);
+  const [bulk_copied, set_bulk_copied]     = useState(false);
+  const [export_open, set_export_open]     = useState(false);
+  const [import_open, set_import_open]     = useState(false);
+  const [selected_flags, set_selected_flags] = useState<ReadonlySet<string>>(() => new Set());
+  const fastflag_settings                   = state.settings.universal.fastflags;
+  const resolved                            = use_fastflag_values(state.settings_revision, fastflag_settings.custom_values, fastflag_settings.excluded_flags);
+  const flags                               = resolved.values;
+  const entries                             = useMemo(() => Object.entries(flags).sort(([left], [right]) => left.localeCompare(right)), [flags]);
+  const selected_entries                    = useMemo(() => entries.filter(([name]) => selected_flags.has(name)), [entries, selected_flags]);
+  const content                             = JSON.stringify(Object.fromEntries(entries), null, 2);
+  const __modal_root                        = document.querySelector<HTMLElement>('[data-v2-frame="settings-sections"]') ?? document.body;
+  const __all_selected                      = entries.length > 0 && entries.every(([name]) => selected_flags.has(name));
+  const __some_selected                     = !__all_selected && entries.some(([name]) => selected_flags.has(name));
+  const __reduced_motion                    = useReducedMotion();
+
+  useEffect(() => {
+
+    set_bulk_copied(false);
+
+  }, [selected_flags]);
+
+  function toggle_all() {
+
+    set_selected_flags(__all_selected ? new Set() : new Set(entries.map(([name]) => name)));
+
+  }
+
+  function toggle_flag(name: string) {
+
+    set_selected_flags((current) => {
+
+      const next = new Set(current);
+
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+
+      return next;
+
+    });
+
+  }
+
+  async function copy_flags(values: readonly [string, unknown][], description: string) {
+
+    try {
+
+      await navigator.clipboard.writeText(JSON.stringify(Object.fromEntries(values), null, 2));
+      on_notify({ description, kind: "success", title: "FFlags copied" });
+      return true;
+
+    } catch {
+
+      on_notify({ description: "Clipboard access failed.", kind: "warning", title: "FFlags copy failed" });
+      return false;
+
+    }
+
+  }
+
+  async function copy_selected() {
+
+    const copied = await copy_flags(selected_entries, `${selected_entries.length} selected FFlag${selected_entries.length === 1 ? "" : "s"} copied as JSON.`);
+
+    if (!copied) return;
+
+    set_bulk_copied(true);
+
+  }
+
+  async function import_flags(values: Record<string, unknown>, mode: "edit" | "import" = "import") {
+
+    const names = new Set(Object.keys(values));
+    const receipt = await update({ universal: { fastflags: {
+
+      custom_values: { ...fastflag_settings.custom_values, ...values },
+      excluded_flags: fastflag_settings.excluded_flags.filter((name) => !names.has(name)),
+
+    } } });
+
+    if (receipt.status !== "saved") {
+
+      on_notify({ description: receipt.error ?? "The FastFlag values could not be staged.", kind: "warning", title: mode === "edit" ? "FFlag edit failed" : "FFlags import failed" });
+      return false;
+
+    }
+
+    set_import_open(false);
+    set_edit_flag(null);
+    on_notify(mode === "edit"
+      ? { description: `${Array.from(names)[0]} staged. Select Save to apply it.`, kind: "success", title: "FFlag staged" }
+      : { description: `${names.size} FastFlag${names.size === 1 ? "" : "s"} staged. Select Save to apply them.`, kind: "success", title: "FFlags staged" });
+    return true;
+
+  }
+
+  async function delete_flags(names: readonly string[]) {
+
+    const removed       = new Set(names);
+    const custom_values = { ...fastflag_settings.custom_values };
+
+    for (const name of removed) delete custom_values[name];
+
+    const receipt = await update({ universal: { fastflags: {
+
+      custom_values,
+      excluded_flags: Array.from(new Set([...fastflag_settings.excluded_flags, ...removed])).sort(),
+
+    } } });
+
+    if (receipt.status !== "saved") {
+
+      on_notify({ description: receipt.error ?? "The selected FastFlags could not be staged for deletion.", kind: "warning", title: "FFlags delete failed" });
+      return;
+
+    }
+
+    set_selected_flags((current) => new Set(Array.from(current).filter((name) => !removed.has(name))));
+    on_notify({ description: `${removed.size} FastFlag${removed.size === 1 ? "" : "s"} staged for deletion. Select Save to apply.`, kind: "success", title: "FFlags staged" });
+
+  }
 
   return (
 
     <div className="flex flex-col gap-6">
       {resolved.error ? <__Notice description={resolved.error} on_close={() => void resolved.load()} title="FFlags could not be resolved" tone="warning" /> : null}
-      <__SettingsGroup action={<__Button icon={RiDownloadCloud2Line} label="Export FFlags" on_click={() => set_export_open(true)} />} label="Configured FFlags">
-        <div className="overflow-hidden rounded-2xl bg-settings-secondary pl-3">
+      <__SettingsGroup
+        action={(
+
+          <div className="flex items-center gap-2">
+            <__Button icon={RiUploadCloud2Line} label="Import" on_click={() => set_import_open(true)} pill />
+            <__Button icon={RiFileCopyLine} label="Export" on_click={() => set_export_open(true)} pill />
+          </div>
+
+        )}
+        label="Configured FFlags"
+      >
+        <div className="overflow-hidden">
           <table aria-label="FFlags" className="w-full table-fixed border-collapse text-left">
-            <thead className="sr-only">
-              <tr><th scope="col">FFlag</th><th scope="col">Type</th><th scope="col">Value</th></tr>
+            <thead className="text-[12px] leading-4 font-normal text-white">
+              <tr className="h-9">
+                <th className="w-10 rounded-l-full bg-[#252525] pl-4 font-normal" scope="col"><__FflagsCheck checked={__all_selected} label="Select all FFlags" mixed={__some_selected} on_click={toggle_all} /></th>
+                <th className="w-[58%] bg-[#252525] px-2 font-normal" scope="col">Name</th>
+                <th className="bg-[#252525] px-3 font-normal" scope="col">Value</th>
+                <th className="w-10 rounded-r-full bg-[#252525] pr-2 font-normal" scope="col"><span className="sr-only">Details</span></th>
+              </tr>
             </thead>
             <tbody>
               {entries.length ? entries.map(([name, value]) => (
 
-                <tr className="h-[58px] border-b border-settings-separator last:border-b-0" key={name}>
-                  <th className="w-[62%] min-w-0 py-2.5 pr-3 font-normal" scope="row">
+                <tr className={`h-[46px] border-b border-settings-separator ${selected_flags.has(name) ? "bg-white/[0.025]" : ""}`} key={name}>
+                  <td className="w-10 pl-4"><__FflagsCheck checked={selected_flags.has(name)} label={`${selected_flags.has(name) ? "Deselect" : "Select"} ${name}`} on_click={() => toggle_flag(name)} /></td>
+                  <th className="min-w-0 px-2 py-2.5 font-normal" scope="row">
                     <span className="block truncate text-[14px] leading-5 text-settings-text-primary" title={name}>{name}</span>
                   </th>
-                  <td className="sr-only">{flag_type(value)}</td>
-                  <td className="w-[38%] truncate py-2.5 pr-2.5 text-right text-[14px] leading-5 text-settings-text-secondary" title={flag_value(value)}><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
+                  <td className="truncate px-3 py-2.5 text-[14px] leading-5 text-settings-text-secondary" title={flag_value(value)}><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
+                  <td className="w-10 pr-2">
+                    <__Select
+                      appearance="icon"
+                      icon_name="dot-grid-1x3-vertical-tight"
+                      icon_style="reversed"
+                      label={`Open actions for ${name}`}
+                      on_change={(action) => {
+
+                        if (action === "View") set_detail_flag([name, value]);
+                        else if (action === "Delete") void delete_flags([name]);
+                        else if (action === "Copy as JSON") void copy_flags([[name, value]], `${name} copied as JSON.`);
+                        else if (action === "Edit") set_edit_flag([name, value]);
+
+                      }}
+                      option_icons={{
+
+                        "Copy as JSON": "clipboard-2",
+                        Delete: "trash-can-simple",
+                        Edit: "pencil",
+                        View: "eye-open",
+
+                      }}
+                      options={["View", "Delete", "Copy as JSON", "Edit"]}
+                      value="Actions"
+                    />
+                  </td>
                 </tr>
 
-              )) : <tr><td className="py-7 pr-3 text-center text-[13px] text-settings-text-secondary" colSpan={3}>No FFlags configured.</td></tr>}
+              )) : <tr><td className="py-7 text-center text-[13px] text-settings-text-secondary" colSpan={4}>No FFlags configured.</td></tr>}
             </tbody>
           </table>
         </div>
+        <AnimatePresence initial={false}>
+          {selected_entries.length ? (
+
+            <motion.div animate={{ opacity: 1, y: 0 }} aria-label="FFlag bulk actions" className="mt-3 flex min-h-8 items-center justify-end" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                <__Button label="Clear selection" on_click={() => set_selected_flags(new Set())} pill />
+                <__Button animated_text_weight={bulk_copied ? "normal" : "inherit"} aria_label={bulk_copied ? "Copied to clipboard" : "Copy selected"} icon={bulk_copied ? RiCheckboxCircleFill : RiFileCopyLine} label={bulk_copied ? "Copied" : "Copy"} on_click={() => { if (!bulk_copied) void copy_selected(); }} pill press_scale={1.035} text_prefix="Cop" tone={bulk_copied ? "success" : "default"} />
+                {bulk_copied ? <__FeedbackClock on_complete={() => set_bulk_copied(false)} /> : null}
+                <__Button icon={RiDeleteBin6Line} label="Delete selected" on_click={() => void delete_flags(selected_entries.map(([name]) => name))} pill tone="danger" />
+              </div>
+            </motion.div>
+
+          ) : null}
+        </AnimatePresence>
       </__SettingsGroup>
       {createPortal(
 
-        <AnimatePresence>{export_open && <__FflagsExportModal content={content} count={entries.length} on_close={() => set_export_open(false)} />}</AnimatePresence>,
-        document.body,
+        <>
+          <AnimatePresence>{import_open && <__FflagsImportModal on_close={() => set_import_open(false)} on_import={import_flags} />}</AnimatePresence>
+          <AnimatePresence>{export_open && <__FflagsCopyModal content={content} count={entries.length} on_close={() => set_export_open(false)} on_notify={on_notify} />}</AnimatePresence>
+          <AnimatePresence>{detail_flag && <__FflagsDetailModal name={detail_flag[0]} on_close={() => set_detail_flag(null)} value={detail_flag[1]} />}</AnimatePresence>
+          <AnimatePresence>{edit_flag && <__FflagsEditModal name={edit_flag[0]} on_close={() => set_edit_flag(null)} on_save={(value) => import_flags({ [edit_flag[0]]: value }, "edit")} value={edit_flag[1]} />}</AnimatePresence>
+        </>,
+        __modal_root,
 
       )}
     </div>

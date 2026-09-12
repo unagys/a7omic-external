@@ -21,7 +21,7 @@ import {
 } from "../lib/__universal";
 
 type fastflag_key = Exclude<keyof universal_fastflag_settings,
-  "continuously_set_fastflags" | "disable_shadows_value" | "low_quality_value">;
+  "continuously_set_fastflags" | "custom_values" | "disable_shadows_value" | "excluded_flags" | "low_quality_value">;
 
 type fastflag_item = {
 
@@ -106,7 +106,7 @@ export function __UniversalFastFlags({ store }: { store?: settings_store | undef
   const __settings_ready                  = Boolean(store && __state?.settings.universal.fastflags && !__snapshot.loading);
   const __session_active                  = __mode === "template" || (
     __state?.connection === "attached"
-    && __state.selected_game === "universal"
+    && (__state.selected_game === "universal" || __state.selected_game === "hypershot")
     && __state.profile_status === "active"
   );
   const __runtime_supported               = __mode === "template" || runtime?.live_supported === true;

@@ -39,14 +39,113 @@ $metadata     = Invoke-RestMethod -UseBasicParsing -Uri $metadata_url -TimeoutSe
 $metadata_version = [string]$metadata.version
 $source_url   = "https://www.rbxoffsets.com/api/v1/windows/offsets/$metadata_version/json"
 $response     = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
-$data         = $response.Content | ConvertFrom-Json
 $fastflag_response = Invoke-WebRequest -UseBasicParsing -Uri $fastflag_url -TimeoutSec 30
 $fastflag_data = $fastflag_response.Content | ConvertFrom-Json
 $client       = Invoke-RestMethod -UseBasicParsing -Uri $client_url -TimeoutSec 30
 
+function get_content_hash {
+
+    param([Parameter(Mandatory = $true)][string]$Content)
+
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Content)
+        ([BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $sha256.Dispose()
+    }
+
+}
+
+$json_files = @($metadata.files | Where-Object { $_.format -eq "json" })
+if ($json_files.Count -ne 1 -or $json_files[0].sha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "The offset metadata does not contain one valid JSON checksum."
+}
+$expected_hash = [string]$json_files[0].sha256
+$actual_hash   = get_content_hash -Content $response.Content
+if ($actual_hash -ne $expected_hash) {
+    if (
+        $metadata.source -ne "imtheo" -or
+        $metadata.credit.url -ne "https://offsets.imtheo.lol" -or
+        $metadata_version -notmatch '^version-[0-9a-f]{16}$'
+    ) {
+        throw "The downloaded offsets checksum is invalid."
+    }
+    $source_url  = "https://offsets.imtheo.lol/$metadata_version/offsets.json"
+    $response    = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
+    $actual_hash = get_content_hash -Content $response.Content
+}
+if ($actual_hash -ne $expected_hash) {
+    throw "The downloaded offsets checksum is invalid."
+}
+$data = $response.Content | ConvertFrom-Json
+
 if (-not $data."Roblox Version" -or -not $data.Offsets) {
     throw "The downloaded offsets file has an invalid schema."
 }
+
+function add_mesh_aliases {
+
+    param([Parameter(Mandatory = $true)]$Offsets)
+
+    $provider = $Offsets.MeshContentProvider
+    $holder   = $Offsets.LRUHolder
+    $cache    = $Offsets.MemEnforcedLRUCache
+    $node     = $Offsets.LRUNode
+    $item     = $Offsets.CachedItem
+    $mesh     = $Offsets.FileMeshData
+    if (
+        $null -eq $provider -or
+        $null -eq $provider.LRUHolder -or
+        $null -eq $holder -or
+        $null -eq $holder.MemEnforcedLRUCache -or
+        $null -eq $cache -or
+        $null -eq $cache.Head -or
+        $null -eq $node -or
+        $null -eq $node.AssetID -or
+        $null -eq $node.CachedItem -or
+        $null -eq $item -or
+        $null -eq $item.FileMeshData -or
+        $null -eq $mesh -or
+        $null -eq $mesh.Vertices -or
+        $null -eq $mesh.VerticesEnd -or
+        $null -eq $mesh.Faces -or
+        $null -eq $mesh.FacesEnd
+    ) {
+        return
+    }
+
+    $cached_item_ref = [long]$node.CachedItem + 8
+    $mesh_data       = [long]$item.FileMeshData + 24
+    $aliases         = [ordered]@{
+        Cache         = [long]$provider.LRUHolder
+        LRUCache      = [long]$holder.MemEnforcedLRUCache
+        Head          = [long]$cache.Head
+        Count         = [long]$cache.Head + 8
+        CachedItem    = [long]$node.CachedItem
+        CachedItemRef = $cached_item_ref
+        MeshData      = $mesh_data
+        MeshDataRef   = $mesh_data + 8
+        ToMeshData    = $mesh_data
+        AssetID       = [long]$node.AssetID
+    }
+    foreach ($entry in $aliases.GetEnumerator()) {
+        if ($null -eq $provider.PSObject.Properties[$entry.Key]) {
+            $provider | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value
+        }
+    }
+    if ($null -eq $Offsets.MeshData) {
+        $Offsets | Add-Member -NotePropertyName "MeshData" -NotePropertyValue ([pscustomobject][ordered]@{
+            VertexStart = [long]$mesh.Vertices
+            VertexEnd   = [long]$mesh.VerticesEnd
+            FaceStart   = [long]$mesh.Faces
+            FaceEnd     = [long]$mesh.FacesEnd
+        })
+    }
+
+}
+
+add_mesh_aliases -Offsets $data.Offsets
 
 if (
     $metadata.platform -ne "windows" -or
@@ -69,23 +168,6 @@ if (
 
 if ($Version -ne "latest" -and $metadata_version -ne $Version) {
     throw "The downloaded offsets version does not match $Version."
-}
-
-$json_files = @($metadata.files | Where-Object { $_.format -eq "json" })
-if ($json_files.Count -ne 1 -or $json_files[0].sha256 -notmatch '^[0-9a-f]{64}$') {
-    throw "The offset metadata does not contain one valid JSON checksum."
-}
-$expected_hash = [string]$json_files[0].sha256
-$sha256        = [Security.Cryptography.SHA256]::Create()
-try {
-    $bytes       = [Text.Encoding]::UTF8.GetBytes($response.Content)
-    $actual_hash = ([BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
-} finally {
-    $sha256.Dispose()
-}
-
-if (-not $expected_hash -or $actual_hash -ne $expected_hash) {
-    throw "The downloaded offsets checksum is invalid."
 }
 
 if ($null -eq $data.Offsets.VisualEngine.FrameCounter) {

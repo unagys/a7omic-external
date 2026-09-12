@@ -178,6 +178,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     if !input_allowed {
         player_mods.walkspeed_enabled = false;
         player_mods.jump = PlayerJump::Disabled;
+        player_mods.infinite_jump_enabled = false;
         player_mods.noclip_enabled = false;
         player_mods.fly_enabled = false;
         player_mods.spinbot_enabled = false;
@@ -192,6 +193,8 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     let player_mods_interval = if game_demand.universal_tools
         || game_demand.full_rate_control
         || player_mods.camera_fov_enabled
+        || player_mods.infinite_jump_enabled
+        || player_mods.anti_fling_enabled
         || player_mods.fly_enabled
         || player_mods.spinbot_enabled
     {
@@ -274,6 +277,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
                     } else {
                         crate::app::notifications::NotificationKind::Success
                     },
+                    duration_ms: None,
                 },
             );
         }
@@ -302,6 +306,8 @@ fn resolve_player_mods(
     if universal.jump != PlayerJump::Disabled {
         resolved.jump = universal.jump;
     }
+    resolved.infinite_jump_enabled |= universal.infinite_jump_enabled;
+    resolved.anti_fling_enabled |= universal.anti_fling_enabled;
     resolved.clear_stun |= universal.clear_stun;
     resolved.fall_guard_enabled |= universal.fall_guard_enabled;
     if universal.camera_fov_enabled && !game_owns_camera_fov {
@@ -395,6 +401,8 @@ mod tests {
             walkspeed_enabled: true,
             walkspeed: 96.0,
             jump: PlayerJump::Power(72.0),
+            infinite_jump_enabled: true,
+            anti_fling_enabled: true,
             camera_fov_enabled: true,
             camera_fov_degrees: 108.0,
             noclip_enabled: true,
@@ -422,6 +430,8 @@ mod tests {
         assert_eq!(resolved.walkspeed, 96.0);
         assert!(!resolved.walkspeed_floor);
         assert_eq!(resolved.jump, PlayerJump::Power(72.0));
+        assert!(resolved.infinite_jump_enabled);
+        assert!(resolved.anti_fling_enabled);
         assert!(resolved.clear_stun);
         assert!(resolved.fall_guard_enabled);
         assert!(resolved.camera_fov_enabled);
@@ -435,7 +445,6 @@ mod tests {
 
     #[test]
     fn game_profile_owns_camera_fov_when_home_fov_is_active() {
-
         let universal = PlayerModsSettings {
             camera_fov_enabled: true,
             camera_fov_degrees: 120.0,
@@ -451,7 +460,6 @@ mod tests {
 
         assert!(!resolved.camera_fov_enabled);
         assert_eq!(resolved.camera_fov_degrees, 70.0);
-
     }
 
     #[test]

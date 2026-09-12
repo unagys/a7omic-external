@@ -378,7 +378,7 @@ export type app_state = {
 
   };
   profile_status: "active" | "error" | "idle" | "switching";
-  selected_game: "universal" | "violence_district" | null;
+  selected_game: "hypershot" | "universal" | "violence_district" | null;
   settings: {
 
     application: application_settings;
@@ -730,8 +730,10 @@ export type settings_receipt = {
 
 export type settings_store = {
 
+  barrier?: () => Promise<settings_receipt>;
   flush_slider: () => Promise<void>;
   get_snapshot: () => settings_snapshot;
+  install?: (state: app_state) => void;
   queue_slider: (patch: settings_patch) => void;
   retry: () => Promise<void>;
   start: () => Promise<void>;
@@ -837,6 +839,22 @@ export function create_settings_store(port: settings_port): settings_store {
   let slider_patch: settings_patch | null = null;
   let slider_frame: number | null       = null;
   const retired_epochs                 = new Set<string>();
+  const drain_waiters                  = new Set<() => void>();
+
+  function settle_drain() {
+
+    if (active || queued) return;
+    for (const resolve of drain_waiters) resolve();
+    drain_waiters.clear();
+
+  }
+
+  function wait_for_drain() {
+
+    if (!active && !queued) return Promise.resolve();
+    return new Promise<void>((resolve) => drain_waiters.add(resolve));
+
+  }
 
   function publish(next: Partial<settings_snapshot>) {
 
@@ -873,19 +891,31 @@ export function create_settings_store(port: settings_port): settings_store {
     slider_patch = null;
     if (slider_frame !== null) window.cancelAnimationFrame(slider_frame);
     slider_frame = null;
+    settle_drain();
+
+  }
+
+  function state_is_current(state: app_state, allow_equal = false) {
+
+    if (!confirmed) return true;
+    if (state.state_epoch === confirmed.state_epoch) {
+
+      if (state.state_revision < confirmed.state_revision) return false;
+      if (!allow_equal && state.state_revision === confirmed.state_revision) return false;
+
+      return true;
+
+    }
+
+    return !retired_epochs.has(state.state_epoch);
 
   }
 
   function accept_state(state: app_state, allow_equal = false) {
 
-    if (confirmed && state.state_epoch === confirmed.state_epoch) {
+    if (!state_is_current(state, allow_equal)) return false;
+    if (confirmed && state.state_epoch !== confirmed.state_epoch) {
 
-      if (state.state_revision < confirmed.state_revision) return false;
-      if (!allow_equal && state.state_revision === confirmed.state_revision) return false;
-
-    } else if (confirmed) {
-
-      if (retired_epochs.has(state.state_epoch)) return false;
       retired_epochs.add(confirmed.state_epoch);
       cancel_pending();
 
@@ -986,6 +1016,7 @@ export function create_settings_store(port: settings_port): settings_store {
 
     });
     if (active) void send(active);
+    else settle_drain();
 
   }
 
@@ -1062,6 +1093,54 @@ export function create_settings_store(port: settings_port): settings_store {
 
   }
 
+  async function barrier(): Promise<settings_receipt> {
+
+    if (stopped) return { error: "Settings store is stopped.", state: confirmed, status: "failed" };
+    if (!confirmed) return { error: "Settings are not loaded.", state: null, status: "failed" };
+    let retried = false;
+
+    while (true) {
+
+      await flush_slider();
+      await wait_for_drain();
+      if (slider_patch || active || queued) continue;
+      if (retry_patch && !retried) {
+
+        retried = true;
+        await update(retry_patch);
+        continue;
+
+      }
+      if (retry_patch) {
+
+        return {
+
+          error: snapshot.error ?? "Settings could not be saved.",
+          state: confirmed,
+          status: "failed",
+
+        };
+
+      }
+      return { error: null, state: confirmed, status: "saved" };
+
+    }
+
+  }
+
+  function install(state: app_state) {
+
+    if (!state_is_current(state, true)) return;
+    const previous_epoch = confirmed?.state_epoch;
+
+    cancel_pending();
+    if (previous_epoch && previous_epoch !== state.state_epoch) retired_epochs.add(previous_epoch);
+    retired_epochs.delete(state.state_epoch);
+    confirmed = state;
+    publish({ error: null, loading: false, save_state: "saved" });
+
+  }
+
   function stop() {
 
     stopped = true;
@@ -1074,8 +1153,10 @@ export function create_settings_store(port: settings_port): settings_store {
 
   return {
 
+    barrier,
     flush_slider,
     get_snapshot: () => snapshot,
+    install,
     queue_slider,
     retry,
     start,

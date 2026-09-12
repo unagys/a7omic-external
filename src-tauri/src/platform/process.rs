@@ -8,6 +8,6 @@ mod memory_tests;
 mod selection;
 
 pub(crate) use memory::*;
-pub(crate) use selection::{target_foreground_window, target_version};
+pub(crate) use selection::{clear_target_cache, target_foreground_window, target_version};
 
 pub const __target_exe: &str = "RobloxPlayerBeta.exe";

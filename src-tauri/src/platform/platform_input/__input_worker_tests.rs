@@ -43,7 +43,10 @@ fn earlier_release_is_not_delayed_by_a_previously_queued_long_hold() {
         .unwrap();
     let mut pending = Releases::default();
     pending.insert(ReleaseCommand::Mouse {
-        generation: 2,
+        claim: super::PrimaryClaim {
+            owner: crate::platform::platform_input::PrimaryInputOwner::Legacy,
+            generation: 2,
+        },
         deadline: now + Duration::from_millis(100),
     });
     pending.insert(ReleaseCommand::Button {

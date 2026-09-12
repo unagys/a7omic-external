@@ -8,6 +8,237 @@ use super::pulse::key_pulse_gate;
 use super::release::KeyboardRelease;
 
 #[test]
+fn post_worker_drain_retries_the_local_primary_and_preserves_a_sibling_claim() {
+    use super::primary::{PrimaryClaim, PrimaryRelease};
+    use super::{AuthControl, AuthService, PrimaryAcquireOutcome, PrimaryInputOwner};
+
+    let release = PrimaryRelease::default();
+    let observer = release.sibling();
+    let mut input = super::WindowsInput::with_primary_release(
+        AuthService::new(AuthControl::default()),
+        release,
+    );
+    let _ = input.release_sender.send(super::ReleaseCommand::Stop);
+    input.release_worker.take().unwrap().join().unwrap();
+    let PrimaryAcquireOutcome::Acquired(token) = input.primary_release.claim(PrimaryInputOwner::V2)
+    else {
+        panic!("local primary claim was not acquired");
+    };
+    assert!(input.owns_primary_claim(token));
+    let claim = PrimaryClaim {
+        owner: token.owner,
+        generation: token.generation,
+    };
+    assert_eq!(input.primary_release.begin_release(claim), Ok(()));
+    let mut attempts = 0;
+
+    input.drain_owned_after_worker_with(
+        |_| panic!("the primary claim must not use the held-input release path"),
+        |input| {
+            assert_eq!(
+                unsafe { input.Anonymous.mi }.dwFlags,
+                windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP
+            );
+            attempts += 1;
+            attempts >= 3
+        },
+    );
+
+    assert_eq!(attempts, 3);
+    assert_eq!(input.primary_release.local_current(), None);
+    assert_eq!(input.primary_release_error(PrimaryInputOwner::V2), None);
+    assert!(!observer.busy());
+
+    let foreign_release = PrimaryRelease::default();
+    let sibling = foreign_release.sibling();
+    let mut foreign_input = super::WindowsInput::with_primary_release(
+        AuthService::new(AuthControl::default()),
+        foreign_release,
+    );
+    let _ = foreign_input
+        .release_sender
+        .send(super::ReleaseCommand::Stop);
+    foreign_input.release_worker.take().unwrap().join().unwrap();
+    let PrimaryAcquireOutcome::Acquired(foreign) = sibling.claim(PrimaryInputOwner::Legacy) else {
+        panic!("sibling primary claim was not acquired");
+    };
+    let foreign_claim = PrimaryClaim {
+        owner: foreign.owner,
+        generation: foreign.generation,
+    };
+    let mut foreign_attempts = 0;
+
+    foreign_input.drain_owned_after_worker_with(
+        |_| panic!("the sibling primary claim must not use the held-input release path"),
+        |_| {
+            foreign_attempts += 1;
+            true
+        },
+    );
+
+    assert_eq!(foreign_attempts, 0);
+    assert_eq!(sibling.current(), Some(foreign_claim));
+    sibling.abandon(foreign_claim);
+}
+
+#[test]
+fn idle_client_quiesce_and_release_preserve_a_sibling_primary_claim() {
+    use super::primary::PrimaryRelease;
+    use super::{AuthControl, AuthService, InputSink, PrimaryAcquireOutcome, PrimaryInputOwner};
+
+    let first_release = PrimaryRelease::default();
+    let second_release = first_release.sibling();
+    let auth = AuthService::new(AuthControl::default());
+    let mut first = super::WindowsInput::with_primary_release(auth.clone(), first_release);
+    let second = super::WindowsInput::with_primary_release(auth, second_release);
+    let PrimaryAcquireOutcome::Acquired(token) =
+        second.primary_release.claim(PrimaryInputOwner::V2)
+    else {
+        panic!("second client primary claim was not acquired");
+    };
+    let claim = super::primary::PrimaryClaim {
+        owner: token.owner,
+        generation: token.generation,
+    };
+
+    first.release_mouse();
+    assert!(first.quiesce_owned().is_ok());
+    assert!(!first.owns_primary_claim(token));
+    assert!(second.owns_primary_claim(token));
+    assert_eq!(
+        first.release_primary(PrimaryInputOwner::V2),
+        Ok(super::PrimaryReleaseOutcome::Foreign(token))
+    );
+    assert_eq!(first.primary_release.local_current(), None);
+    assert_eq!(first.primary_release.current(), Some(claim));
+    assert_eq!(second.primary_release.local_current(), Some(claim));
+
+    second.primary_release.abandon(claim);
+}
+
+#[test]
+fn failed_macro_up_keeps_the_global_blocker_until_retry_succeeds() {
+    use super::primary::{PrimaryBlocker, PrimaryRelease};
+    use super::{AuthControl, AuthService};
+
+    let release = PrimaryRelease::default();
+    let observer = release.sibling();
+    let mut input = super::WindowsInput::with_primary_release(
+        AuthService::new(AuthControl::default()),
+        release,
+    );
+    let claim = input
+        .primary_release
+        .claim_blocker(PrimaryBlocker::MacroReplay)
+        .expect("macro replay blocker was not acquired");
+    input.replay_buttons = 1;
+
+    input.release_replay_with(|_| false);
+    assert_eq!(input.replay_buttons, 1);
+    assert!(input.primary_release.owns_blocker(claim));
+    assert!(observer.busy());
+
+    input.release_replay_with(|_| true);
+    assert_eq!(input.replay_buttons, 0);
+    assert!(!input.primary_release.owns_blocker(claim));
+    assert!(!observer.busy());
+}
+
+#[test]
+fn held_left_blocks_every_primary_down_without_weakening_owner_scoped_release() {
+    assert_eq!(
+        super::primary_down_gate(true, false),
+        Err(super::PrimaryAcquireOutcome::Held)
+    );
+    assert_eq!(
+        super::primary_down_gate(false, true),
+        Err(super::PrimaryAcquireOutcome::Held)
+    );
+    assert_eq!(super::primary_down_gate(false, false), Ok(()));
+
+    let release = super::primary::PrimaryRelease::default();
+    let super::PrimaryAcquireOutcome::Acquired(token) =
+        release.claim(super::PrimaryInputOwner::GameRuntime)
+    else {
+        panic!("game runtime claim was not acquired");
+    };
+    assert_eq!(
+        release.claim(super::PrimaryInputOwner::V2),
+        super::PrimaryAcquireOutcome::Busy(token)
+    );
+}
+
+#[test]
+fn macro_left_and_exact_primary_owners_never_disturb_each_other() {
+    use super::{PrimaryAcquireOutcome, PrimaryInputOwner};
+
+    let owners = [
+        PrimaryInputOwner::Legacy,
+        PrimaryInputOwner::V2,
+        PrimaryInputOwner::GameRuntime,
+        PrimaryInputOwner::SessionTools,
+        PrimaryInputOwner::MousePulse,
+    ];
+    let replay_buttons = 1_u8;
+    let release = super::primary::PrimaryRelease::default();
+    for owner in owners {
+        assert_eq!(
+            super::claim_primary(&release, owner, false, replay_buttons & 1 != 0,),
+            PrimaryAcquireOutcome::Held
+        );
+        assert_eq!(release.owner(), None);
+        assert_eq!(replay_buttons, 1);
+    }
+
+    for owner in owners {
+        let release = super::primary::PrimaryRelease::default();
+        let PrimaryAcquireOutcome::Acquired(token) = release.claim(owner) else {
+            panic!("primary owner was not acquired");
+        };
+        assert_eq!(
+            super::replay_left_down_gate(release.busy()),
+            Err("primary mouse input is already held")
+        );
+        assert_eq!(release.owner(), Some(owner));
+        let claim = super::primary::PrimaryClaim {
+            owner: token.owner,
+            generation: token.generation,
+        };
+        assert_eq!(release.begin_release(claim), Ok(()));
+        release.finish_release(claim, true);
+    }
+}
+
+#[test]
+fn mouse_pulse_keeps_busy_in_flight_and_replay_contention_typed() {
+    use super::{PrimaryAcquireOutcome, PrimaryInputOwner};
+
+    let release = super::primary::PrimaryRelease::default();
+    let PrimaryAcquireOutcome::Acquired(legacy) = release.claim(PrimaryInputOwner::Legacy) else {
+        panic!("legacy claim was not acquired");
+    };
+    assert_eq!(
+        super::claim_primary(&release, PrimaryInputOwner::MousePulse, false, false),
+        PrimaryAcquireOutcome::Busy(legacy)
+    );
+    let claim = super::primary::PrimaryClaim {
+        owner: legacy.owner,
+        generation: legacy.generation,
+    };
+    assert_eq!(release.begin_release(claim), Ok(()));
+    assert_eq!(
+        super::claim_primary(&release, PrimaryInputOwner::MousePulse, false, false),
+        PrimaryAcquireOutcome::InFlight(legacy)
+    );
+    release.finish_release(claim, true);
+    assert_eq!(
+        super::claim_primary(&release, PrimaryInputOwner::MousePulse, false, true),
+        PrimaryAcquireOutcome::Held
+    );
+    assert_eq!(release.owner(), None);
+}
+
+#[test]
 fn mouse_bindings_keep_their_button_and_do_not_become_keyboard_scan_codes() {
     use super::{InputRequest, MouseButton, bound_input};
     for (key, button) in [
@@ -18,8 +249,9 @@ fn mouse_bindings_keep_their_button_and_do_not_become_keyboard_scan_codes() {
         (0x06, MouseButton::Forward),
     ] {
         assert_eq!(
-            bound_input(key, 15, 100).unwrap(),
+            bound_input(key, 15, 100, super::PrimaryInputOwner::GameRuntime).unwrap(),
             InputRequest::TimedMouse {
+                owner: super::PrimaryInputOwner::GameRuntime,
                 button,
                 release_ms: 15,
                 target_hwnd: 100
@@ -27,11 +259,11 @@ fn mouse_bindings_keep_their_button_and_do_not_become_keyboard_scan_codes() {
         );
     }
     assert!(matches!(
-        bound_input(0x46, 15, 100),
+        bound_input(0x46, 15, 100, super::PrimaryInputOwner::GameRuntime),
         Ok(InputRequest::TimedKey { .. })
     ));
-    assert!(bound_input(0x02, 0, 100).is_err());
-    assert!(bound_input(0x02, 15, 0).is_err());
+    assert!(bound_input(0x02, 0, 100, super::PrimaryInputOwner::GameRuntime).is_err());
+    assert!(bound_input(0x02, 15, 0, super::PrimaryInputOwner::GameRuntime).is_err());
 }
 
 #[test]

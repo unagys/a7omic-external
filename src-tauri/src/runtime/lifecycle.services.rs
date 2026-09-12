@@ -36,10 +36,25 @@ pub(super) fn attach_session(
             });
             emit(app, state);
             emit_client_notice(app, state, true);
+            crate::diagnostics::record_output(
+                app,
+                OutputLevel::Info,
+                "runtime",
+                match place_id {
+                    Some(place_id) => {
+                        format!(
+                            "attached Roblox PID {} at place {place_id}",
+                            attached.process.pid
+                        )
+                    }
+                    None => format!("attached Roblox PID {}", attached.process.pid),
+                },
+            );
             Some(attached)
         }
         Err(error) => {
             let searching = error.contains("not found") || error.contains("window was not found");
+            let output_error = (!searching).then(|| error.clone());
             state.update(|current| {
                 current.connection = if searching {
                     ConnectionStatus::Searching
@@ -56,6 +71,14 @@ pub(super) fn attach_session(
                 current.error = (!searching).then_some(error);
             });
             emit(app, state);
+            if let Some(error) = output_error {
+                crate::diagnostics::record_output(
+                    app,
+                    OutputLevel::Warning,
+                    "runtime",
+                    format!("Roblox attach failed: {error}"),
+                );
+            }
             None
         }
     }
@@ -119,6 +142,7 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
         begin_cleanup_receipt(state, "worker_shutdown");
     }
     let cleanup_error = cleanup_profile(app, state, session, active_game, renderer).err();
+    let output_error = cleanup_error.clone();
     *renderer = None;
     sync_overlay_visibility(overlay, state, false, false, overlay_visible);
     sync_menu_visibility(menu, state, false, false, None, menu_visible);
@@ -128,6 +152,18 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
         clear_profile_state(current, cleanup_error);
     });
     emit(app, state);
+    crate::diagnostics::record_output(
+        app,
+        if output_error.is_some() {
+            OutputLevel::Warning
+        } else {
+            OutputLevel::Info
+        },
+        "runtime",
+        output_error
+            .map(|error| format!("runtime stopped with cleanup error: {error}"))
+            .unwrap_or_else(|| "runtime stopped".to_string()),
+    );
 }
 
 pub(super) fn report_worker_panic(
@@ -138,6 +174,7 @@ pub(super) fn report_worker_panic(
 ) {
     eprintln!("runtime worker panic: {}", worker_panic_reason(payload));
     let error = __public_worker_error.to_string();
+    crate::diagnostics::record_output(app, OutputLevel::Error, "runtime", error.as_str());
     state.update(|current| {
         current.profile_status = ProfileStatus::Error;
         current.profile_error = Some(error.clone());

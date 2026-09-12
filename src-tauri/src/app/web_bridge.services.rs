@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -15,6 +13,9 @@ use tauri::Manager;
 use super::commands;
 use super::v2_home::V2PlayerSelectorDto;
 use crate::configs::ConfigScope;
+use crate::services::external_luavm::{
+    ExternalLuaVmRunRequestDto, ExternalLuaVmScriptRequestDto, ExternalLuaVmScriptScanRequestDto,
+};
 use crate::settings::{PlayerModsPatch, SettingsPatch};
 use crate::state::GameProfile;
 
@@ -57,6 +58,11 @@ struct SettingsArgs {
 }
 
 #[derive(Deserialize)]
+struct EspPreviewFrameArgs {
+    request: crate::games::universal::engine::esp_preview::EspPreviewFrameRequest,
+}
+
+#[derive(Deserialize)]
 struct PlayerActionArgs {
     action: String,
     player: V2PlayerSelectorDto,
@@ -66,6 +72,65 @@ struct PlayerActionArgs {
 #[derive(Deserialize)]
 struct PlayerModsArgs {
     patch: PlayerModsPatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerListArgs {
+    target_generation: String,
+    cursor: Option<String>,
+    sort_order: Option<String>,
+    exclude_full_games: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerLaunchArgs {
+    target_generation: String,
+    server_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WaypointSaveArgs {
+    target_generation: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WaypointDeleteArgs {
+    waypoint_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WaypointTeleportArgs {
+    target_generation: String,
+    waypoint_id: String,
+    ticket: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomTeamSaveArgs {
+    team_id: Option<String>,
+    name: String,
+    allied: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomTeamDeleteArgs {
+    team_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomTeamMemberArgs {
+    team_id: String,
+    player: V2PlayerSelectorDto,
+    enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +167,12 @@ struct WorkspaceArgs {
 #[derive(Deserialize)]
 struct GenerationArgs {
     generation: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LuaVmRunArgs {
+    run_id: String,
 }
 
 pub(crate) fn start_web_bridge(app: tauri::AppHandle) -> Result<(), String> {
@@ -149,7 +220,7 @@ async fn invoke(
     headers: HeaderMap,
     Json(args): Json<Value>,
 ) -> Response {
-    if let Err(error) = authorize(&state, &headers) {
+    if let Err(error) = authorize(&state, &headers, &command) {
         return *error;
     }
 
@@ -177,6 +248,13 @@ async fn invoke(
         "clear_private_data" => json_result(commands::clear_private_data(app.state())),
         "get_app_state" => json_result(commands::get_app_state(app.state(), app.state())),
         "get_esp_preview_scene" => json_result(commands::get_esp_preview_scene(app.state())),
+        "get_esp_preview_frame" => {
+            let args = match parse::<EspPreviewFrameArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(commands::get_esp_preview_frame(args.request))
+        }
         "get_vd_radar_frame"
         | "get_vd_radar_frame_bytes"
         | "get_vd_radar_geometry"
@@ -187,10 +265,206 @@ async fn invoke(
         }
         "get_universal_state" => json_result(commands::get_universal_state(app.state())),
         "get_runtime_performance" => json_result(commands::get_runtime_performance(app.state())),
+        "get_output_log" => json_result(commands::get_output_log(app.state(), app.state())),
+        "clear_output_log" => json_result(commands::clear_output_log(app.state(), app.state())),
+        "get_external_luavm_capabilities" => {
+            json_result(commands::get_external_luavm_capabilities(app.state()))
+        }
+        "get_external_luavm_state" => {
+            json_result(commands::get_external_luavm_state(app.state(), app.state()))
+        }
+        "list_external_luavm_scripts" => {
+            let request = match parse::<ExternalLuaVmScriptScanRequestDto>(args) {
+                Ok(request) => request,
+                Err(error) => return *error,
+            };
+            json_result(
+                commands::list_external_luavm_scripts(app.state(), app.state(), request).await,
+            )
+        }
+        "get_external_luavm_script_bytecode" => {
+            let request = match parse::<ExternalLuaVmScriptRequestDto>(args) {
+                Ok(request) => request,
+                Err(error) => return *error,
+            };
+            json_result(
+                commands::get_external_luavm_script_bytecode(app.state(), app.state(), request)
+                    .await,
+            )
+        }
+        "get_external_luavm_script_hash" => {
+            let request = match parse::<ExternalLuaVmScriptRequestDto>(args) {
+                Ok(request) => request,
+                Err(error) => return *error,
+            };
+            json_result(
+                commands::get_external_luavm_script_hash(app.state(), app.state(), request).await,
+            )
+        }
+        "decompile_external_luavm_script" => {
+            let request = match parse::<ExternalLuaVmScriptRequestDto>(args) {
+                Ok(request) => request,
+                Err(error) => return *error,
+            };
+            json_result(
+                commands::decompile_external_luavm_script(app.state(), app.state(), request).await,
+            )
+        }
+        "submit_external_luavm_script" => {
+            let request = match parse::<ExternalLuaVmRunRequestDto>(args) {
+                Ok(request) => request,
+                Err(error) => return *error,
+            };
+            json_result(commands::submit_external_luavm_script(
+                app.state(),
+                app.state(),
+                app.state(),
+                request,
+            ))
+        }
+        "cancel_external_luavm_script" => {
+            let args = match parse::<LuaVmRunArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(commands::cancel_external_luavm_script(
+                app.state(),
+                app.state(),
+                args.run_id,
+            ))
+        }
+        "clear_external_luavm_history" => json_result(commands::clear_external_luavm_history(
+            app.state(),
+            app.state(),
+        )),
         "get_v2_boot_state" => json_value(super::v2_home::get_v2_boot_state(app.state())),
         "get_v2_home_state" => json_result(
             super::v2_home::get_v2_home_state(app.state(), app.state(), app.state()).await,
         ),
+        "get_v2_server_list" => {
+            let args = match parse::<ServerListArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(
+                super::v2_home::get_v2_server_list(
+                    app.state(),
+                    app.state(),
+                    app.state(),
+                    args.target_generation,
+                    args.cursor,
+                    args.sort_order,
+                    args.exclude_full_games,
+                )
+                .await,
+            )
+        }
+        "launch_v2_server" => {
+            let args = match parse::<ServerLaunchArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::launch_v2_server(
+                app.state(),
+                app.state(),
+                app.state(),
+                args.target_generation,
+                args.server_id,
+            ))
+        }
+        "get_v2_waypoints" => {
+            json_result(super::v2_home::get_v2_waypoints(app.state(), app.state()))
+        }
+        "save_v2_waypoint" => {
+            let args = match parse::<WaypointSaveArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::save_v2_waypoint(
+                app.clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+                args.target_generation,
+                args.name,
+            ))
+        }
+        "delete_v2_waypoint" => {
+            let args = match parse::<WaypointDeleteArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::delete_v2_waypoint(
+                app.clone(),
+                app.state(),
+                app.state(),
+                args.waypoint_id,
+            ))
+        }
+        "set_v2_waypoint_teleport" => {
+            let args = match parse::<WaypointTeleportArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::set_v2_waypoint_teleport(
+                app.state(),
+                app.state(),
+                app.state(),
+                args.target_generation,
+                args.waypoint_id,
+                args.ticket,
+            ))
+        }
+        "get_v2_custom_teams" => json_result(super::v2_home::get_v2_custom_teams(
+            app.state(),
+            app.state(),
+        )),
+        "save_v2_custom_team" => {
+            let args = match parse::<CustomTeamSaveArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::save_v2_custom_team(
+                app.clone(),
+                app.state(),
+                app.state(),
+                args.team_id,
+                args.name,
+                args.allied,
+            ))
+        }
+        "delete_v2_custom_team" => {
+            let args = match parse::<CustomTeamDeleteArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::delete_v2_custom_team(
+                app.clone(),
+                app.state(),
+                app.state(),
+                args.team_id,
+            ))
+        }
+        "set_v2_custom_team_member" => {
+            let args = match parse::<CustomTeamMemberArgs>(args) {
+                Ok(args) => args,
+                Err(error) => return *error,
+            };
+            json_result(super::v2_home::set_v2_custom_team_member(
+                app.clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+                args.team_id,
+                args.player,
+                args.enabled,
+            ))
+        }
+        "get_v2_overlay_data" => json_result(super::v2_home::get_v2_overlay_data(
+            app.state(),
+            app.state(),
+            app.state(),
+        )),
         "get_v2_explorer_state" => super::web_bridge_explorer::invoke(&app, args),
         "get_bladeball_combat_receipt"
         | "start_game_observer"
@@ -262,7 +536,7 @@ async fn invoke(
         }
         "rescan_game" => json_result(commands::rescan_game(app.state())),
         "eject_game" => json_result(commands::eject_game(app.state())),
-        "panic_stop" | "set_macro_action" | "set_input_capture" | "set_freecam_teleport" => {
+        "panic_stop" | "set_macro_action" | "set_input_capture" | "set_camera_teleport" => {
             web_bridge_universal::invoke(&app, command.as_str(), args)
         }
         "list_configs" => json_result(commands::list_configs(app.state())),
@@ -386,9 +660,17 @@ mod web_bridge_http {
 
     use super::*;
 
+    pub(super) fn origin_allowed(value: &str, command: &str) -> bool {
+        value == "http://localhost:1111"
+            || value == "http://127.0.0.1:1111"
+            || command == "get_esp_preview_frame"
+                && (value == "http://localhost:1120" || value == "http://127.0.0.1:1120")
+    }
+
     pub(super) fn authorize(
         state: &WebBridgeState,
         headers: &HeaderMap,
+        command: &str,
     ) -> Result<(), Box<Response>> {
         let token = headers
             .get("x-a7omic-bridge-token")
@@ -402,9 +684,7 @@ mod web_bridge_http {
         let origin = headers
             .get(header::ORIGIN)
             .and_then(|value| value.to_str().ok());
-        if origin.is_some_and(|value| {
-            value != "http://localhost:1111" && value != "http://127.0.0.1:1111"
-        }) {
+        if origin.is_some_and(|value| !origin_allowed(value, command)) {
             return Err(Box::new(
                 (StatusCode::FORBIDDEN, "invalid bridge origin").into_response(),
             ));
@@ -441,29 +721,20 @@ mod web_bridge_http {
         }
     }
 
-    pub(super) async fn logs() -> Response {
-        let Some(root) = std::env::var_os("LOCALAPPDATA") else {
-            return (StatusCode::NOT_FOUND, "LOCALAPPDATA is unavailable\n").into_response();
+    pub(super) async fn logs(State(state): State<WebBridgeState>) -> Response {
+        let Some(output) = state.app.try_state::<crate::diagnostics::OutputLog>() else {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "output log is unavailable\n",
+            )
+                .into_response();
         };
-        let path = PathBuf::from(root)
-            .join("A7OMIC")
-            .join("diagnostics")
-            .join("universal_runtime.log");
-        match tokio::fs::read_to_string(path).await {
-            Ok(text) => {
-                ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
-                StatusCode::NOT_FOUND,
-                "no runtime log has been written yet\n",
-            )
-                .into_response(),
-            Err(error) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("runtime log could not be read: {error}\n"),
-            )
-                .into_response(),
-        }
+
+        (
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            output.text(),
+        )
+            .into_response()
     }
 
     pub(super) async fn asset(State(state): State<WebBridgeState>, uri: Uri) -> Response {
@@ -536,12 +807,12 @@ mod web_bridge_universal {
                     args.captured,
                 ))
             }
-            "set_freecam_teleport" => {
+            "set_camera_teleport" => {
                 let args = match parse::<TeleportArgs>(args) {
                     Ok(args) => args,
                     Err(error) => return *error,
                 };
-                json_result(commands::set_freecam_teleport(
+                json_result(commands::set_camera_teleport(
                     app.state(),
                     args.target_generation,
                     args.ticket,

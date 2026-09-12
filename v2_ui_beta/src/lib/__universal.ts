@@ -150,7 +150,9 @@ export type universal_fov_settings = {
   glow: boolean;
   glow_color: string;
   glow_thickness: number;
+  opacity: number;
   radius: number;
+  thickness: number;
   unit: fov_unit;
 
 };
@@ -207,6 +209,7 @@ export type universal_targeting_settings = {
   fov: universal_fov_settings;
   health_check: boolean;
   hit_part_mode: hit_part_mode;
+  ignore_friends: boolean;
   motion: universal_motion_settings;
   occlusion_break_ms: number;
   prediction: universal_prediction_settings;
@@ -407,21 +410,62 @@ export type universal_trigger_settings = {
 
 export type universal_esp_settings = {
 
+  arrow_distance: number;
+  arrow_opacity: number;
+  arrow_size: number;
   box_enabled: boolean;
+  box_fill_opacity: number;
+  box_filled: boolean;
+  box_outline: boolean;
+  box_thickness: number;
+  box_type: "corner" | "full";
+  chams_enabled: boolean;
+  chams_fill: boolean;
+  chams_fill_opacity: number;
+  chams_hidden_fill_color: string;
+  chams_outline: boolean;
+  chams_outline_opacity: number;
+  chams_target_fill_color: string;
+  chams_team_fill_color: string;
+  chams_through_walls: boolean;
   display_name: boolean;
   distance: boolean;
+  direction_length: number;
+  enemy_esp: boolean;
   enabled: boolean;
+  fade_distance: number;
+  font: "inter" | "inter_medium";
+  font_size: number;
+  head_dot: boolean;
   health_bar: boolean;
   health_bar_color: string;
   health_text: boolean;
+  ignore_friends: boolean;
   indicator: boolean;
+  joint_dots: boolean;
+  look_direction: boolean;
   max_distance: number;
   name: boolean;
   not_visible_color: string;
+  offscreen_style: "avatar_chip" | "minimal_chevron" | "segmented_arc";
+  prediction_dot: boolean;
   render_bots: boolean;
   skeleton: boolean;
+  skeleton_thickness: number;
+  snapline: boolean;
+  target_color: string;
+  target_highlight: boolean;
+  target_line: boolean;
+  target_part_dot: boolean;
   team_check: boolean;
+  team_color: string;
+  team_esp: boolean;
+  team_label: boolean;
   text_color: string;
+  text_outline: boolean;
+  text_shadow: boolean;
+  tracer_origin: "bottom" | "center" | "mouse";
+  tracer_thickness: number;
   tracers: boolean;
   visible_color: string;
   wallcheck: boolean;
@@ -432,9 +476,17 @@ export type universal_esp_settings = {
 export type universal_crosshair_settings = {
 
   color: string;
+  dot: boolean;
   enabled: boolean;
   gap: number;
+  lines: boolean;
+  opacity: number;
+  outline: boolean;
+  outline_color: string;
+  rotation: number;
   size: number;
+  target_color: string;
+  target_color_enabled: boolean;
   thickness: number;
 
 };
@@ -452,9 +504,11 @@ export type universal_utilities_settings = {
 export type universal_fastflag_settings = {
 
   continuously_set_fastflags: boolean;
+  custom_values: Record<string, unknown>;
   disable_shadows: boolean;
   disable_shadows_value: number;
   display_roblox_fps: boolean;
+  excluded_flags: string[];
   force_region: boolean;
   fps_boost: boolean;
   fps_ping_boost_streamable: boolean;
@@ -567,6 +621,10 @@ export type universal_state = {
   combat_v2_dispatch: combat_dispatch_receipt | null;
   combat_v2_drop_reason: combat_drop_reason | null;
   combat_v2_mode: combat_runtime_mode;
+  requested_combat_mode?: combat_runtime_mode;
+  applied_combat_mode?: combat_runtime_mode | null;
+  combat_mode_transition_pending?: boolean;
+  combat_mode_transition_error?: string | null;
   combat_v2_shadow: combat_shadow_diff | null;
   combat_v2_telemetry: targeting_telemetry | null;
   input_allowed: boolean;
@@ -648,12 +706,15 @@ function targeting_defaults(radius = 150): universal_targeting_settings {
       glow: false,
       glow_color: "#4E8CFF",
       glow_thickness: 2,
+      opacity: 1,
       radius,
+      thickness: 1,
       unit: "pixels",
 
     },
     health_check: true,
     hit_part_mode: "fixed",
+    ignore_friends: false,
     motion: {
 
       acceleration_confidence: 0.85,
@@ -860,21 +921,62 @@ export const __universal_defaults: universal_settings = {
   },
   esp: {
 
+    arrow_distance: 18,
+    arrow_opacity: 1,
+    arrow_size: 12,
     box_enabled: true,
+    box_fill_opacity: 0.12,
+    box_filled: false,
+    box_outline: true,
+    box_thickness: 1.2,
+    box_type: "full",
+    chams_enabled: false,
+    chams_fill: true,
+    chams_fill_opacity: 0.82,
+    chams_hidden_fill_color: "#FF4D5A",
+    chams_outline: false,
+    chams_outline_opacity: 1,
+    chams_target_fill_color: "#FFD166",
+    chams_team_fill_color: "#4E8CFF",
+    chams_through_walls: true,
     display_name: false,
     distance: true,
+    direction_length: 24,
+    enemy_esp: true,
     enabled: false,
+    fade_distance: 800,
+    font: "inter_medium",
+    font_size: 10,
+    head_dot: false,
     health_bar: true,
     health_bar_color: "#38D477",
     health_text: false,
+    ignore_friends: true,
     indicator: false,
+    joint_dots: false,
+    look_direction: false,
     max_distance: 1000,
     name: true,
     not_visible_color: "#FF4D5A",
+    offscreen_style: "minimal_chevron",
+    prediction_dot: false,
     render_bots: true,
     skeleton: false,
+    skeleton_thickness: 1,
+    snapline: false,
+    target_color: "#FFD166",
+    target_highlight: false,
+    target_line: false,
+    target_part_dot: false,
     team_check: true,
+    team_color: "#4E8CFF",
+    team_esp: false,
+    team_label: false,
     text_color: "#FFFFFF",
+    text_outline: false,
+    text_shadow: false,
+    tracer_origin: "bottom",
+    tracer_thickness: 1,
     tracers: false,
     visible_color: "#FFFFFF",
     wallcheck: false,
@@ -885,9 +987,11 @@ export const __universal_defaults: universal_settings = {
   fastflags: {
 
     continuously_set_fastflags: true,
+    custom_values: {},
     disable_shadows: false,
     disable_shadows_value: 1,
     display_roblox_fps: false,
+    excluded_flags: [],
     force_region: false,
     fps_boost: false,
     fps_ping_boost_streamable: false,
@@ -975,9 +1079,17 @@ export const __universal_defaults: universal_settings = {
     crosshair: {
 
       color: "#FFFFFF",
+      dot: false,
       enabled: false,
       gap: 0,
+      lines: true,
+      opacity: 1,
+      outline: false,
+      outline_color: "#000000",
+      rotation: 0,
       size: 4,
+      target_color: "#FF4D5A",
+      target_color_enabled: false,
       thickness: 1,
 
     },

@@ -83,10 +83,11 @@ pub struct WorldScene {
     pub batches: Arc<[WorldMeshBatch]>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq)]
 pub enum TextFont {
     Inter,
     InterMedium,
+    Monospace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,6 +140,7 @@ pub enum DrawCommand {
         min: Vec2,
         max: Vec2,
         alpha: u8,
+        radius: f32,
         image: AvatarImage,
     },
     Circle {

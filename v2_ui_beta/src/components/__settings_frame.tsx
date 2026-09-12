@@ -1,11 +1,15 @@
-import { RiArrowDownSLine, RiCloseLine, type RemixiconComponentType } from "@remixicon/react";
+import type { RemixiconComponentType } from "@remixicon/react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event, type ReactNode } from "react";
+
+import { __CentralIcon } from "./__central_icon";
+
+type settings_frame_icon = RemixiconComponentType | string;
 
 export type settings_frame_link<id extends string> = {
 
   aria_label?: string;
-  icon: RemixiconComponentType;
+  icon: settings_frame_icon;
   id: id;
   label: string;
 
@@ -14,7 +18,7 @@ export type settings_frame_link<id extends string> = {
 export type settings_frame_parent<id extends string> = {
 
   children: readonly settings_frame_link<id>[];
-  icon: RemixiconComponentType;
+  icon: settings_frame_icon;
   id?: id;
   label: string;
 
@@ -36,6 +40,7 @@ type settings_frame_props<id extends string> = {
   close_label: string;
   default_width?: number;
   dialog_label: string;
+  footer?: ReactNode;
   groups: readonly settings_frame_group<id>[];
   layout_id: string;
   nav_label: string;
@@ -235,8 +240,17 @@ function first_page<id extends string>(groups: readonly settings_frame_group<id>
 
 }
 
+function render_icon(icon: settings_frame_icon, class_name: string) {
+
+  if (typeof icon === "string") return <__CentralIcon class_name={class_name} icon_name={icon} tint />;
+  const __ItemIcon = icon;
+
+  return <__ItemIcon aria-hidden="true" className={class_name} />;
+
+}
+
 /**begin settings frame */
-export function __SettingsFrame<id extends string>({ active_id, children, close_label, default_width = __frame_default_width, dialog_label, groups, layout_id, nav_label, on_close, on_navigate, overlay_label, reduced_motion = false, side_frame, title }: settings_frame_props<id>) {
+export function __SettingsFrame<id extends string>({ active_id, children, close_label, default_width = __frame_default_width, dialog_label, footer, groups, layout_id, nav_label, on_close, on_navigate, overlay_label, reduced_motion = false, side_frame, title }: settings_frame_props<id>) {
 
   const __reduced_motion                           = Boolean(useReducedMotion() || reduced_motion);
   const __side_width                               = get_side_frame_width(side_frame);
@@ -428,8 +442,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
 
   function render_link(item: settings_frame_link<id>, nested = false) {
 
-    const __active   = active_id === item.id;
-    const __ItemIcon = item.icon;
+    const __active = active_id === item.id;
 
     return (
 
@@ -452,7 +465,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           />
 
         ) : null}
-        <__ItemIcon aria-hidden="true" className={`relative z-10 shrink-0 ${nested ? "size-4" : "size-[18px]"}`} />
+        {render_icon(item.icon, `relative z-10 shrink-0 ${nested ? "size-4" : "size-[18px]"}`)}
         <span className="relative z-10 truncate">{item.label}</span>
       </motion.button>
 
@@ -513,7 +526,6 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
                       const __key           = `${group.label}/${item.label}`;
                       const __open          = open_parents.has(__key);
                       const __parent_active = item.id === active_id || item.children.some((child) => child.id === active_id);
-                      const __ItemIcon      = item.icon;
 
                       return (
 
@@ -531,7 +543,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
                             type="button"
                             whileTap={{ scale: __reduced_motion ? 1 : 0.985 }}
                           >
-                            <__ItemIcon aria-hidden="true" className="size-[18px] shrink-0" />
+                            {render_icon(item.icon, "size-[18px] shrink-0")}
                             <span className="min-w-0 flex-1 truncate">{item.label}</span>
                             <motion.span
                               animate={{ rotate: __open ? 0 : -90 }}
@@ -539,7 +551,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
                               className="grid size-5 shrink-0 place-items-center"
                               transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
                             >
-                              <RiArrowDownSLine className="size-4" />
+                              <__CentralIcon class_name="size-4" icon_name="chevron-down-small" tint />
                             </motion.span>
                           </motion.button>
                           <AnimatePresence initial={false}>
@@ -616,14 +628,15 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
               whileHover={{ backgroundColor: "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }}
               whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
             >
-              <RiCloseLine aria-hidden="true" className="size-4" />
+              <__CentralIcon class_name="size-4" icon_name="cross-small" tint />
             </motion.button>
           </header>
           <div className="relative min-h-0 flex-1">
             <AnimatePresence initial={false} mode="wait">
               <motion.div
                 animate={{ filter: "blur(0px)", opacity: 1, x: 0 }}
-                className="absolute inset-0 overflow-y-auto px-8 pb-8 [scrollbar-color:lab(27.036%_0_0)_transparent] [scrollbar-width:thin]"
+                className={`absolute inset-0 overflow-y-auto px-8 [scrollbar-color:lab(27.036%_0_0)_transparent] [scrollbar-width:thin] ${footer ? "pb-24" : "pb-8"}`}
+                data-settings-scroll="content"
                 exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, x: __reduced_motion ? 0 : -5 }}
                 initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, x: __reduced_motion ? 0 : 5 }}
                 key={active_id}
@@ -632,6 +645,22 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
               >
                 {children}
               </motion.div>
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {footer ? (
+
+                <motion.div
+                  animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
+                  className="pointer-events-none absolute right-8 bottom-8 z-20"
+                  exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : 5 }}
+                  initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : 5 }}
+                  key="settings-footer"
+                  transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {footer}
+                </motion.div>
+
+              ) : null}
             </AnimatePresence>
           </div>
         </div>

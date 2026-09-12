@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 
 use crate::services::notification::GameNotificationRequest;
 use crate::state::SharedState;
@@ -25,6 +27,9 @@ const __notification_test_address: &str = "127.0.0.1:47631";
 const __notification_width: f64 = 275.0;
 const __notification_height: f64 = 62.0;
 const __notification_max_height: f64 = 240.0;
+pub(crate) const __notification_default_duration_ms: u64 = 4_500;
+pub(crate) const __notification_min_duration_ms: u64 = 250;
+pub(crate) const __notification_max_duration_ms: u64 = 60_000;
 
 pub(crate) use crate::services::notification::GameNotificationKind as NotificationKind;
 
@@ -34,6 +39,8 @@ pub(crate) struct TestNotificationDto {
     pub(crate) description: String,
     #[serde(default)]
     pub(crate) kind: NotificationKind,
+    #[serde(default)]
+    pub(crate) duration_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -42,6 +49,7 @@ struct RenderedNotificationDto<'a> {
     title: &'a str,
     description: &'a str,
     kind: NotificationKind,
+    duration_ms: u64,
 }
 
 pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotificationDto> {
@@ -52,6 +60,9 @@ pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotification
         || description.is_empty()
         || title.chars().count() > 80
         || description.chars().count() > 160
+        || notice.duration_ms.is_some_and(|duration| {
+            !(__notification_min_duration_ms..=__notification_max_duration_ms).contains(&duration)
+        })
     {
         return None;
     }
@@ -59,6 +70,11 @@ pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotification
         title: title.to_string(),
         description: description.to_string(),
         kind: notice.kind,
+        duration_ms: Some(
+            notice
+                .duration_ms
+                .unwrap_or(__notification_default_duration_ms),
+        ),
     })
 }
 
@@ -106,6 +122,9 @@ fn submit_notice(
         title: &notice.title,
         description: &notice.description,
         kind: notice.kind,
+        duration_ms: notice
+            .duration_ms
+            .unwrap_or(__notification_default_duration_ms),
     };
     render_notice(app, &window, payload, receipt)
 }
@@ -218,7 +237,14 @@ pub(crate) fn present_notice(
 ) -> NotificationReceiptDto {
     let window = app.get_webview_window("notifications");
     let queue = app.state::<NotificationQueue>();
-    let receipt = {
+    let sounds_enabled = app
+        .state::<SharedState>()
+        .snapshot()
+        .settings
+        .application
+        .notifications
+        .sounds;
+    let (receipt, play_sound) = {
         let mut owner = queue.active.lock();
         if owner.active.as_ref().map(|active| active.id) != Some(notification_id) {
             return mismatch_receipt(&owner, notification_id);
@@ -241,28 +267,40 @@ pub(crate) fn present_notice(
         {
             Ok((visible, focused)) => {
                 active.presented = true;
-                receipt(
-                    Some(notification_id),
-                    NotificationReceiptStatus::Presented,
-                    None,
-                    active.source,
-                    visible,
-                    focused,
+                (
+                    receipt(
+                        Some(notification_id),
+                        NotificationReceiptStatus::Presented,
+                        None,
+                        active.source,
+                        visible,
+                        focused,
+                    ),
+                    true,
                 )
             }
             Err(error) => {
                 eprintln!("notification presentation failed: {error}");
-                receipt(
-                    Some(notification_id),
-                    NotificationReceiptStatus::Error,
-                    Some(NotificationReceiptReason::WindowUnavailable),
-                    active.source,
-                    false,
+                (
+                    receipt(
+                        Some(notification_id),
+                        NotificationReceiptStatus::Error,
+                        Some(NotificationReceiptReason::WindowUnavailable),
+                        active.source,
+                        false,
+                        false,
+                    ),
                     false,
                 )
             }
         }
     };
+    if play_sound && sounds_enabled {
+        // MessageBeep receives no borrowed buffers or handles.
+        if let Err(error) = unsafe { MessageBeep(MB_ICONINFORMATION) } {
+            eprintln!("notification sound failed: {error}");
+        }
+    }
     publish_receipt(app, receipt.clone());
     receipt
 }

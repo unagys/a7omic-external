@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { RiCloseLine } from "@remixicon/react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as THREE from "three";
@@ -7,14 +7,16 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 
 import { __Icon } from "../components/__icon";
 import { __SettingsSelect as __Select } from "../components/__settings_controls";
+import { build_avatar_preview, dispose_avatar_preview, load_avatar_preview_scene, load_world_preview_scene } from "../lib/__avatar_preview_scene";
 import { get_icon } from "../lib/__icon_services";
 import type { violence_district_settings } from "../lib/__settings_state";
 import { add_generator_overlay, get_generator_style } from "./__generator_esp";
 import { __VdPreviewHud, __VdPreviewIdentity, preview_opacity, type preview_health } from "./__vd_preview_hud";
 
-const __bundled_models = import.meta.glob<string>("../assets/vd_models/*.obj", { eager: true, query: "?url", import: "default" });
+const __bundled_models = import.meta.glob<string>("../assets/models/violence_district/*.obj", { eager: true, query: "?url", import: "default" });
+const __bundled_world_scenes = import.meta.glob<string>("../assets/models/violence_district/*.scene.json", { eager: true, query: "?url", import: "default" });
 
-export type preview_model_id = "exit_gate" | "generator" | "hook" | "killer" | "pallet" | "pallet_dropped" | "survivor" | "window";
+export type preview_model_id = "exit_gate" | "generator" | "hatch" | "hook" | "killer" | "pallet" | "pallet_dropped" | "survivor" | "window";
 type preview_kind = "player" | "world";
 
 type preview_model = {
@@ -161,12 +163,30 @@ const __models: Record<preview_model_id, preview_model> = {
     label: "Hook",
 
   },
+  hatch: {
+
+    color_key: "hatch_color",
+    distance: 12,
+    enabled_key: "hatch",
+    id: "hatch",
+    kind: "world",
+    label: "Hatch",
+
+  },
 
 };
 
-const __model_order: preview_model_id[] = ["survivor", "killer", "generator", "pallet", "pallet_dropped", "window", "exit_gate", "hook"];
+const __model_order: preview_model_id[] = ["survivor", "killer", "generator", "pallet", "pallet_dropped", "window", "exit_gate", "hook", "hatch"];
 const __unavailable_models = __model_order
-  .filter((id) => !__bundled_models[`../assets/vd_models/${id === "pallet_dropped" ? "pallet" : id}.obj`])
+  .filter((id) => {
+
+    const __asset_id = id === "pallet_dropped" ? "pallet" : id;
+
+    return __models[id].kind === "world"
+      && !__bundled_models[`../assets/models/violence_district/${__asset_id}.obj`]
+      && !__bundled_world_scenes[`../assets/models/violence_district/${__asset_id}.scene.json`];
+
+  })
   .map((id) => __models[id].label);
 const __unavailable_reasons = Object.fromEntries(__unavailable_models.map((label) => [label, "Preview model not captured yet"]));
 const __part_names  = ["Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"] as const;
@@ -261,20 +281,7 @@ function hex_value(hex: string) {
 
 function dispose_model(model: THREE.Group) {
 
-  const __geometries = new Set<THREE.BufferGeometry>();
-  const __materials = new Set<THREE.Material>();
-
-  model.traverse((object) => {
-
-    if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments)) return;
-    __geometries.add(object.geometry);
-    const __owned = Array.isArray(object.material) ? object.material : [object.material];
-
-    for (const __material of __owned) __materials.add(__material);
-
-  });
-  for (const __geometry of __geometries) __geometry.dispose();
-  for (const __material of __materials) __material.dispose();
+  dispose_avatar_preview(model);
 
 }
 
@@ -481,8 +488,11 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
   function reset_camera() {
 
     if (__model_id === "pallet_dropped") {
-      __camera.position.set(__distance * 0.28, __focus_y + __distance * 1.35, __distance * 0.36);
-      __controls.target.set(0, __focus_y * 0.2, 0);
+      __camera.position.set(__distance * 0.72, __focus_y + __distance * 0.92, __distance * 0.72);
+      __controls.target.set(0, __focus_y * 0.35, 0);
+    } else if (__model_id === "hatch") {
+      __camera.position.set(__distance * 0.56, __focus_y + __distance * 0.9, __distance * 0.68);
+      __controls.target.set(0, __focus_y * 0.28, 0);
     } else if (__model_id === "pallet") {
       __camera.position.set(__distance * 0.92, __focus_y + __distance * 0.1, __distance * 0.35);
       __controls.target.set(0, __focus_y, 0);
@@ -503,7 +513,9 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
     const __fit_scale = __model_id === "generator"
       ? 1.6
       : __model_id === "pallet_dropped"
-        ? 1.6
+        ? 1.75
+        : __model_id === "hatch"
+          ? 1.55
         : __model_id === "pallet"
           ? 1.5
           : 1.3;
@@ -511,7 +523,7 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
     if (!Number.isFinite(__size.y) || __size.y <= 0.01) return;
     __focus_y  = __center.y;
     __distance = clamp(
-      Math.max(__size.y, __size.x / Math.max(__camera.aspect, 0.25))
+      Math.max(__size.y, __size.x / Math.max(__camera.aspect, 0.25), __size.z)
         / (2 * Math.tan(THREE.MathUtils.degToRad(__camera.fov * 0.5)))
         * __fit_scale,
       4,
@@ -666,16 +678,39 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
       update_world_style();
 
       try {
-        const __asset = __bundled_models[`../assets/vd_models/${model.id === "pallet_dropped" ? "pallet" : model.id}.obj`];
-        if (!__asset) return false;
-        const __next = await __loader.loadAsync(__asset);
+        let __next: THREE.Group;
+        let __keep_world_materials = false;
+
+        if (model.kind === "player") {
+          const __scene = await load_avatar_preview_scene(model.id === "killer" ? "7bb_bian1" : "x28bian");
+          const __avatar = __scene?.avatars[0];
+
+          if (!__scene || !__avatar) return false;
+          __next = build_avatar_preview(__avatar, __scene.textures ?? []);
+        } else {
+          const __asset_id = model.id === "pallet_dropped" ? "pallet" : model.id;
+          const __world_scene = __asset_id === "generator" || __asset_id === "pallet"
+            ? await load_world_preview_scene(__asset_id)
+            : null;
+          const __world_model = __world_scene?.avatars[0];
+
+          if (__world_scene && __world_model) {
+            __next = build_avatar_preview(__world_model, __world_scene.textures ?? []);
+            __keep_world_materials = true;
+          } else {
+            const __asset = __bundled_models[`../assets/models/violence_district/${__asset_id}.obj`];
+
+            if (!__asset) return false;
+            __next = await __loader.loadAsync(__asset);
+          }
+        }
 
         if (__disposed || __request !== __generation) {
           dispose_model(__next);
           return false;
         }
         const __outlined = true;
-        const __silhouette = model.kind === "player" || model.id === "generator" || model.id === "exit_gate";
+        const __silhouette = model.kind === "player" || model.id === "generator";
         const __next_world_lines: THREE.LineSegments[] = [];
         const __next_world_meshes: THREE.Mesh[] = [];
 
@@ -684,12 +719,14 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_projectio
         __next.traverse((object) => {
 
           if (!(object instanceof THREE.Mesh)) return;
-          const __material = new THREE.MeshStandardMaterial({ color: model.id === "generator" ? 0x222a31 : 0xd6d9dd, metalness: 0.02, roughness: 0.72 });
+          if (model.kind === "world" && !__keep_world_materials) {
+            const __material = new THREE.MeshStandardMaterial({ color: model.id === "generator" ? 0x222a31 : 0xd6d9dd, metalness: 0.02, roughness: 0.72 });
 
-          if (Array.isArray(object.material)) {
-            for (const __old of object.material) __old.dispose();
-          } else object.material.dispose();
-          object.material = __material;
+            if (Array.isArray(object.material)) {
+              for (const __old of object.material) __old.dispose();
+            } else object.material.dispose();
+            object.material = __material;
+          }
           if (__outlined) __next_world_meshes.push(object);
 
         });
@@ -1013,6 +1050,31 @@ function __WorldHud({ model, projection, settings }: { model: preview_model; pro
 
 }
 
+function __RollingText({ value }: { value: string }) {
+
+  const __reduced_motion = useReducedMotion();
+
+  return (
+
+    <span className="grid h-4 overflow-hidden leading-4">
+      <AnimatePresence initial={false}>
+        <motion.span
+          animate={{ opacity: 1, y: 0 }}
+          className="col-start-1 row-start-1"
+          exit={{ opacity: 0, y: __reduced_motion ? 0 : -8 }}
+          initial={{ opacity: 0, y: __reduced_motion ? 0 : 8 }}
+          key={value}
+          transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+
+  );
+
+}
+
 /**begin violence district preview */
 export function __ViolenceDistrictPreview({ controls, model_id: selected_model_id, on_close, settings }: { controls?: ReactNode; model_id?: preview_model_id; on_close?: (() => void) | undefined; settings: violence_district_settings["visuals"] }) {
 
@@ -1026,6 +1088,7 @@ export function __ViolenceDistrictPreview({ controls, model_id: selected_model_i
   const [far, set_far]                 = useState(false);
   const [focused, set_focused]         = useState(true);
   const [health, set_health]           = useState<preview_health>("Healthy");
+  const [reset_turn, set_reset_turn]   = useState(0);
   const model_id                       = selected_model_id ?? local_model_id;
   const __model                        = __models[model_id];
   const __meters                       = far ? 60 : 18;
@@ -1122,22 +1185,28 @@ export function __ViolenceDistrictPreview({ controls, model_id: selected_model_i
       <div className="relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#5B5B5B]" ref={__host_ref}>
         <canvas aria-label="Violence District 3D ESP preview" className="block size-full cursor-grab active:cursor-grabbing" ref={__canvas_ref} />
         <div className="absolute top-3 right-12 z-40">
-          {controls ?? <__Select disabled_options={__unavailable_models} label="Violence District preview model" on_change={select_model} option_reasons={__unavailable_reasons} options={get_preview_model_options()} value={__model.label} />}
+          {controls ?? <__Select disabled_options={__unavailable_models} label="Violence District preview model" on_change={select_model} option_reasons={__unavailable_reasons} options={get_preview_model_options()} pill value={__model.label} />}
         </div>
         <motion.button
           aria-label="Reset preview camera"
-          className="absolute top-3 right-3 z-40 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
-          onClick={() => __scene_ref.current?.reset_camera()}
+          className="absolute top-3 right-3 z-40 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          onClick={() => {
+
+            __scene_ref.current?.reset_camera();
+            set_reset_turn((turn) => turn + 1);
+
+          }}
           type="button"
           whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
-          {...(!__reduced_motion ? { whileTap: { scale: 0.94 } } : {})}
         >
-          <__Icon class_name="size-3.5" src={__reset_icon} />
+          <motion.span animate={{ rotate: reset_turn * -360 }} className="grid size-3.5 place-items-center" transition={{ duration: __reduced_motion ? 0 : 0.42, ease: [0.22, 1, 0.36, 1] }}>
+            <__Icon class_name="size-3.5" src={__reset_icon} />
+          </motion.span>
         </motion.button>
         {!controls ? <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1">
-          {model_id === "survivor" ? <motion.button aria-label="Preview health" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_health(health === "Healthy" ? "Injured" : health === "Injured" ? "Downed" : "Healthy")} type="button" whileHover={{ color: "#FFFFFF" }}>{health}</motion.button> : null}
-          <motion.button aria-label="Preview distance" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_far(!far)} type="button" whileHover={{ color: "#FFFFFF" }}>{far ? "Far" : "Near"}</motion.button>
-          {settings.esp_preset === "focus" ? <motion.button aria-label="Preview focus" aria-pressed={focused} className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_focused(!focused)} type="button" whileHover={{ color: "#FFFFFF" }}>{focused ? "Focused" : "Unfocused"}</motion.button> : null}
+          {model_id === "survivor" ? <motion.button aria-label="Preview health" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_health(health === "Healthy" ? "Injured" : health === "Injured" ? "Downed" : "Healthy")} type="button" whileHover={{ color: "#FFFFFF" }}><__RollingText value={health} /></motion.button> : null}
+          <motion.button aria-label="Preview distance" className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_far(!far)} type="button" whileHover={{ color: "#FFFFFF" }}><__RollingText value={far ? "Far" : "Near"} /></motion.button>
+          {settings.esp_preset === "focus" ? <motion.button aria-label="Preview focus" aria-pressed={focused} className="rounded-full bg-black/25 px-2 py-1 text-[11px] text-white/60" onClick={() => set_focused(!focused)} type="button" whileHover={{ color: "#FFFFFF" }}><__RollingText value={focused ? "Focused" : "Unfocused"} /></motion.button> : null}
         </div> : null}
         {status === "ready" && projection && __model.kind === "player" ? <__PlayerHud health={health} model={{ ...__model, distance: __meters / 0.28 }} projection={projection} settings={settings} /> : null}
         {status === "ready" && projection && __detailed && __model.kind === "world" ? <__WorldHud model={{ ...__model, distance: __meters / 0.28 }} projection={projection} settings={settings} /> : null}

@@ -11,6 +11,7 @@ export type notification_kind = "critical" | "info" | "success" | "warning";
 type notification_item = {
 
   description: string;
+  duration_ms?: number;
   id: string;
   kind: notification_kind;
   notification_id?: number;
@@ -24,6 +25,7 @@ export type a7omic_notification = Omit<notification_item, "id" | "time">;
 type notification_stack_props = {
 
   notification?: a7omic_notification | null;
+  sequence?: number;
   visible: boolean;
 
 };
@@ -49,7 +51,7 @@ type notification_card_props = notification_body_props & {
 
 };
 
-type backend_notice = { description: string; kind?: notification_kind; notification_id: number; title: string };
+type backend_notice = { description: string; duration_ms?: number; kind?: notification_kind; notification_id: number; title: string };
 
 const __preview_notifications: readonly notification_item[] = [
 
@@ -59,9 +61,6 @@ const __preview_notifications: readonly notification_item[] = [
 
 ] as const;
 
-const __closed_rotations = [-8, 7, 1] as const;
-const __stack_layers     = ["z-30", "z-20", "z-10"] as const;
-const __open_transform   = "translate3d(0, 0, 0) rotate(0deg) scale(1)";
 const __desktop_timeout  = 4_500;
 const __notice_height    = 62;
 const __notice_resize_ms = 340;
@@ -89,15 +88,6 @@ function get_time() {
     minute: "2-digit",
 
   }).format(new Date());
-
-}
-
-function get_closed_transform(index: number) {
-
-  const __rotation = __closed_rotations[index] ?? 0;
-  const __offset   = index * 72 + 6;
-
-  return `translate3d(0, -${__offset}px, 0) rotate(${__rotation}deg) scale(0.94)`;
 
 }
 
@@ -256,10 +246,17 @@ export function __NotificationHost() {
         || notice.notification_id <= 0
         || !notice.title.trim()
         || !notice.description.trim()) return;
+      const duration_ms = typeof notice.duration_ms === "number"
+        && Number.isSafeInteger(notice.duration_ms)
+        && notice.duration_ms >= 250
+        && notice.duration_ms <= 60_000
+        ? notice.duration_ms
+        : __desktop_timeout;
 
       const __notification = {
 
         description: notice.description.trim(),
+        duration_ms,
         id: String(notice.notification_id),
         kind: read_notice_kind(notice.kind),
         notification_id: notice.notification_id,
@@ -372,7 +369,7 @@ export function __NotificationHost() {
 
       close_notification(__notification_id);
 
-    }, __desktop_timeout);
+    }, notification.duration_ms ?? __desktop_timeout);
 
     return () => window.clearTimeout(__timer);
 
@@ -409,6 +406,7 @@ export function __NotificationHost() {
         aria-live="polite"
         className="fixed top-0 left-0 w-[275px]"
         data-notification-kind={notification.kind}
+        data-notification-duration={notification.duration_ms ?? __desktop_timeout}
         data-v2-frame="notification-toast"
         exit={__reduced_motion
           ? { opacity: 0 }
@@ -451,21 +449,28 @@ export function __NotificationHost() {
 }
 
 /**begin notification stack */
-export function __NotificationStack({ notification = null, visible }: notification_stack_props) {
+export function __NotificationStack({ notification = null, sequence = 0, visible }: notification_stack_props) {
 
   const [notifications, set_notifications] = useState<readonly notification_item[]>(visible
     ? notification
-      ? [{ ...notification, id: "a7omic", time: "now" }]
+      ? [{ ...notification, id: `a7omic-${sequence}`, time: "now" }]
       : __preview_notifications
     : []);
-  const [open, set_open]                    = useState(visible);
-  const __reduced_motion                    = useReducedMotion();
+  const __last_sequence                     = useRef(sequence);
+  const __reduced_motion                     = useReducedMotion();
 
-  function toggle_notifications() {
+  useEffect(() => {
 
-    set_open((current) => !current);
+    if (!visible || sequence === __last_sequence.current) return;
 
-  }
+    __last_sequence.current = sequence;
+    const incoming = notification
+      ? [{ ...notification, id: `a7omic-${sequence}`, time: "now" }]
+      : __preview_notifications.map((item) => ({ ...item, id: `${item.id}-${sequence}` }));
+
+    set_notifications((current) => [...current, ...incoming]);
+
+  }, [notification, sequence, visible]);
 
   function dismiss_notification(id: string) {
 
@@ -478,69 +483,36 @@ export function __NotificationStack({ notification = null, visible }: notificati
   return (
 
     <aside aria-label="Notifications" aria-live="polite" className="pointer-events-none fixed top-5 right-5 z-[100] w-[275px] max-w-[calc(100vw-32px)]" data-v2-frame="notifications">
-      <motion.button
-        animate={{ opacity: 1, transform: "translate3d(0, 0, 0)" }}
-        aria-controls="notification-preview-list"
-        aria-expanded={open}
-        aria-label={open ? "Close notifications" : "Open notifications"}
-        className="pointer-events-auto ml-auto flex h-5 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[14px] leading-5 font-normal tracking-[-0.02em] text-[#999999] outline-none hover:text-[#cccccc] focus-visible:ring-2 focus-visible:ring-[#478af7]"
-        initial={__reduced_motion ? false : { opacity: 0, transform: "translate3d(0, -4px, 0)" }}
-        onClick={toggle_notifications}
-        transition={__reduced_motion ? { duration: 0 } : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        type="button"
-        whileTap={{ transform: __reduced_motion ? "translate3d(0, 0, 0)" : "translate3d(0, 0, 0) scale(0.97)" }}
-      >
-        <span>notifications</span>
+      <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.span
-            animate={{ opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }}
-            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] bg-[#242424] px-1 text-[12px] leading-none text-[#999999]"
-            exit={__reduced_motion
-              ? { opacity: 0, transform: "translate3d(0, 0, 0) scale(1)" }
-              : { opacity: 0, transform: "translate3d(0, -3px, 0) scale(0.75)" }}
-            initial={__reduced_motion
-              ? { opacity: 0, transform: "translate3d(0, 0, 0) scale(1)" }
-              : { opacity: 0, transform: "translate3d(0, 3px, 0) scale(0.75)" }}
-            key={notifications.length}
-            transition={__reduced_motion ? { duration: 0.15, ease: "easeOut" } : { bounce: 0.18, duration: 0.26, type: "spring" }}
-          >
-            {notifications.length}
-          </motion.span>
-        </AnimatePresence>
-      </motion.button>
-      <ol aria-hidden={!open} className="mt-2 mb-0 flex list-none flex-col gap-2.5 p-0" id="notification-preview-list">
-        <AnimatePresence initial>
-          {notifications.map((notification, index) => (
+          {notifications.map((notification) => (
 
             <motion.li
-              animate={open
-                ? { opacity: 1, transform: __open_transform }
-                : { opacity: 0, transform: __reduced_motion ? __open_transform : get_closed_transform(index) }}
-              className={`relative w-full origin-top-right ${__stack_layers[index] ?? "z-0"}`}
+              animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
+              className="relative w-full origin-top-right"
               exit={__reduced_motion
-                ? { opacity: 0, transform: __open_transform }
-                : { opacity: 0, transform: "translate3d(28px, 0, 0) rotate(0deg) scale(0.97)" }}
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.97, x: 28 }}
               initial={__reduced_motion
-                ? { opacity: 0, transform: __open_transform }
-                : { opacity: 0, transform: get_closed_transform(index) }}
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.97, x: 16, y: -6 }}
               key={notification.id}
               layout={__reduced_motion ? false : "position"}
               transition={__reduced_motion
                 ? { duration: 0.16, ease: [0.23, 1, 0.32, 1] }
-                : open
-                  ? {
-                    opacity: { delay: index * 0.04, duration: 0.18, ease: "easeOut" },
-                    transform: { bounce: 0.16, delay: index * 0.045, duration: 0.28, type: "spring" },
-                  }
-                  : { delay: (notifications.length - index - 1) * 0.025, duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                : {
+                  opacity: { duration: 0.18, ease: "easeOut" },
+                  scale: { bounce: 0.12, duration: 0.3, type: "spring" },
+                  x: { bounce: 0.12, duration: 0.3, type: "spring" },
+                  y: { bounce: 0.12, duration: 0.3, type: "spring" },
+                }}
             >
               <__NotificationCard
                 aria_label={`Dismiss ${notification.title}`}
-                class_name={`${open ? "pointer-events-auto" : "pointer-events-none"} bg-[#292929] shadow-[0_0_1px_rgba(0,0,0,0.05)] hover:bg-[#494949]`}
+                class_name="pointer-events-auto bg-[#292929] shadow-[0_0_1px_rgba(0,0,0,0.05)] hover:bg-[#494949]"
                 description={notification.description}
                 icon={<__NotificationIcon kind={notification.kind} />}
                 on_click={() => dismiss_notification(notification.id)}
-                tab_index={open ? 0 : -1}
                 time={notification.time}
                 title={notification.title}
               />

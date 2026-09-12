@@ -1,5 +1,6 @@
 import {
   RiCloseLine,
+  RiCodeSSlashLine,
   RiCrosshair2Line,
   RiEyeLine,
   RiFocus3Line,
@@ -9,27 +10,37 @@ import {
   RiToolsLine,
   RiUser3Line,
 } from "@remixicon/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   __SettingsFrame,
   type settings_frame_group,
 } from "../components/__settings_frame";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
-import type { settings_store } from "../lib/__settings_state";
+import type { hotkey_batch_request } from "../lib/__hotkeys";
+import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
 import type { bladeball_combat_page } from "./__bladeball_combat";
 import type { bladeball_profile_page } from "./__bladeball_profile";
 import { __GamePreviewSwitcher, type preview_game_id } from "./__game_preview_switcher";
 import type { universal_combat_page } from "./__universal_combat";
+import type { universal_configs_page } from "./__universal_configs";
+import type { universal_misc_page } from "./__universal_utilities";
+import type { universal_player_page } from "./__universal_player";
+import type { universal_settings_page } from "./__universal_settings";
+import type { universal_visual_page } from "./__universal_visuals";
+import type { universal_world_page } from "./__universal_world";
 import type { violence_district_page } from "./__violence_district";
 
 const __BladeBallCombat = lazy(() => import("./__bladeball_combat").then((module) => ({ default: module.__BladeBallCombat })));
 const __BladeBallProfile = lazy(() => import("./__bladeball_profile").then((module) => ({ default: module.__BladeBallProfile })));
 const __BladeBallVisuals = lazy(() => import("./__bladeball_visuals").then((module) => ({ default: module.__BladeBallVisuals })));
 const __UniversalCombat = lazy(() => import("./__universal_combat").then((module) => ({ default: module.__UniversalCombat })));
+const __UniversalConfigs = lazy(() => import("./__universal_configs").then((module) => ({ default: module.__UniversalConfigs })));
 const __UniversalFastFlags = lazy(() => import("./__universal_fastflags").then((module) => ({ default: module.__UniversalFastFlags })));
+const __UniversalLuaVm = lazy(() => import("./__universal_luavm").then((module) => ({ default: module.__UniversalLuaVm })));
 const __UniversalPlayer = lazy(() => import("./__universal_player").then((module) => ({ default: module.__UniversalPlayer })));
+const __UniversalSettings = lazy(() => import("./__universal_settings").then((module) => ({ default: module.__UniversalSettings })));
 const __UniversalUtilities = lazy(() => import("./__universal_utilities").then((module) => ({ default: module.__UniversalUtilities })));
 const __UniversalVisuals = lazy(() => import("./__universal_visuals").then((module) => ({ default: module.__UniversalVisuals })));
 const __UniversalWorld = lazy(() => import("./__universal_world").then((module) => ({ default: module.__UniversalWorld })));
@@ -38,6 +49,7 @@ const __ViolenceDistrict = lazy(() => import("./__violence_district").then((modu
 type features_props = {
 
   on_close: () => void;
+  on_hotkey_batch_change?: ((request: hotkey_batch_request) => void) | undefined;
   preview_active?: boolean;
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   store?: settings_store | undefined;
@@ -63,26 +75,21 @@ type feature_section =
   | "blade_player_movement"
   | "blade_ranked_tracker"
   | "blade_triggerbot"
-  | "universal_aimbot"
+  | universal_combat_page
+  | universal_configs_page
   | "universal_fastflags"
-  | "universal_player"
-  | "universal_silent_aim"
-  | "universal_trigger_bot"
-  | "universal_utilities"
-  | "universal_visuals"
-  | "universal_world"
+  | "universal_luavm"
+  | universal_misc_page
+  | universal_player_page
+  | universal_settings_page
+  | universal_visual_page
+  | universal_world_page
   | violence_district_page;
 
 type feature_home_state = {
 
   game_name: string | null;
   thumbnail_url: string | null;
-
-};
-
-type profile_selection_state = {
-
-  selected_game: "universal" | "violence_district" | null;
 
 };
 
@@ -93,7 +100,7 @@ type detected_game = {
 
 };
 
-const __feature_groups: Record<game_id, readonly settings_frame_group<feature_section>[]> = {
+const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly settings_frame_group<feature_section>[]> = {
 
   blade_ball: [
 
@@ -197,32 +204,103 @@ const __feature_groups: Record<game_id, readonly settings_frame_group<feature_se
       label: "Universal",
       items: [
 
-        { icon: RiFocus3Line, id: "universal_aimbot", label: "Aimbot" },
-        { icon: RiGhost2Line, id: "universal_silent_aim", label: "Silent Aim" },
-        { icon: RiRadarLine, id: "universal_trigger_bot", label: "Trigger Bot" },
-        { icon: RiEyeLine, id: "universal_visuals", label: "Visuals" },
-        { icon: RiSettings3Line, id: "universal_world", label: "World" },
+        {
 
-      ],
+          children: [
 
-    },
-    {
+            { icon: RiFocus3Line, id: "universal_aimbot", label: "Aimbot" },
+            { icon: RiGhost2Line, id: "universal_silent_aim", label: "Silent Aim" },
+            { icon: RiCrosshair2Line, id: "universal_trigger_bot", label: "Triggerbot" },
 
-      label: "Player",
-      items: [
+          ],
+          icon: RiFocus3Line,
+          label: "Aiming",
 
-        { icon: RiUser3Line, id: "universal_player", label: "Player Mods" },
+        },
+        {
 
-      ],
+          children: [
 
-    },
-    {
+            { icon: RiEyeLine, id: "universal_player_esp", label: "Player ESP" },
+            { icon: RiEyeLine, id: "universal_chams", label: "Chams" },
+            { icon: RiFocus3Line, id: "universal_indicators", label: "Indicators" },
+            { icon: RiRadarLine, id: "universal_radar", label: "Radar" },
+            { icon: RiCrosshair2Line, id: "universal_crosshair", label: "Crosshair" },
 
-      label: "Utilities",
-      items: [
+          ],
+          icon: RiEyeLine,
+          label: "Visuals",
 
-        { icon: RiToolsLine, id: "universal_fastflags", label: "FastFlags" },
-        { icon: RiCrosshair2Line, id: "universal_utilities", label: "Utilities" },
+        },
+        {
+
+          children: [
+
+            { icon: RiEyeLine, id: "universal_lighting", label: "Lighting" },
+            { icon: RiFocus3Line, id: "universal_camera", label: "Camera" },
+
+          ],
+          icon: RiRadarLine,
+          label: "World",
+
+        },
+        {
+
+          children: [
+
+            { icon: RiUser3Line, id: "universal_movement", label: "Movement" },
+            { icon: RiUser3Line, id: "universal_character", label: "Character" },
+            { icon: RiUser3Line, id: "universal_player_list", label: "Player List" },
+
+          ],
+          icon: RiUser3Line,
+          label: "Player",
+
+        },
+        {
+
+          children: [
+
+            { icon: RiToolsLine, id: "universal_automation", label: "Automation" },
+            { icon: RiCodeSSlashLine, id: "universal_luavm", label: "LuaVM" },
+            { icon: RiRadarLine, id: "universal_server", label: "Server" },
+            { icon: RiToolsLine, id: "universal_utility", label: "Utility" },
+
+          ],
+          icon: RiToolsLine,
+          label: "Misc",
+
+        },
+        {
+
+          children: [
+
+            { icon: RiSettings3Line, id: "universal_configs", label: "Configs" },
+            { icon: RiFocus3Line, id: "universal_presets", label: "Presets" },
+            { icon: RiCrosshair2Line, id: "universal_keybinds", label: "Keybinds" },
+            { icon: RiToolsLine, id: "universal_fastflags", label: "FastFlags" },
+
+          ],
+          icon: RiCrosshair2Line,
+          label: "Configs",
+
+        },
+        {
+
+          children: [
+
+            { icon: RiSettings3Line, id: "universal_settings_general", label: "General" },
+            { icon: RiEyeLine, id: "universal_settings_appearance", label: "Appearance" },
+            { icon: RiEyeLine, id: "universal_settings_overlay", label: "Overlay" },
+            { icon: RiToolsLine, id: "universal_settings_performance", label: "Performance" },
+            { icon: RiRadarLine, id: "universal_settings_compatibility", label: "Compatibility" },
+            { icon: RiToolsLine, id: "universal_settings_diagnostics", label: "Diagnostics" },
+
+          ],
+          icon: RiSettings3Line,
+          label: "Settings",
+
+        },
 
       ],
 
@@ -251,9 +329,17 @@ const __feature_groups: Record<game_id, readonly settings_frame_group<feature_se
 
 };
 
+const __feature_groups: Record<game_id, readonly settings_frame_group<feature_section>[]> = {
+
+  ...__feature_groups_base,
+  hypershot: __feature_groups_base.universal.map((group) => ({ ...group, label: group.label === "Universal" ? "Hypershot" : group.label })),
+
+};
+
 const __game_labels: Record<game_id, string> = {
 
   blade_ball: "Blade Ball",
+  hypershot: "Hypershot",
   universal: "Universal",
   violence_district: "Violence District",
 
@@ -261,10 +347,29 @@ const __game_labels: Record<game_id, string> = {
 
 const __universal_preview_frame = "universal-visuals-preview";
 const __vd_preview_frame        = "vd-visuals-preview";
+const __universal_preview_pages = new Set<feature_section>([
+
+  "universal_player_esp",
+  "universal_chams",
+  "universal_indicators",
+
+]);
+
+const __empty_features_snapshot: settings_snapshot = {
+
+  error: null,
+  loading: false,
+  pending_fields: [],
+  revision: 0,
+  save_state: "idle",
+  state: null,
+
+};
 
 const __game_thumbnails: Record<supported_game_id, string> = {
 
   blade_ball: "https://tr.rbxcdn.com/180DAY-be150ba07c74cd57deb31791c2675323/768/432/Image/Webp/noFilter",
+  hypershot: "",
   universal: "",
   violence_district: "https://tr.rbxcdn.com/180DAY-2864a58c935a65e12f5c662fa877c21a/768/432/Image/Webp/noFilter",
 
@@ -275,6 +380,11 @@ const __game_meta: Record<supported_game_id, { description: string }> = {
   blade_ball: {
 
     description: "Supported game detected: Blade Ball. Run its profile to continue.",
+
+  },
+  hypershot: {
+
+    description: "Supported game detected: Hypershot. Run its Universal-based profile to continue.",
 
   },
   universal: {
@@ -290,9 +400,78 @@ const __game_meta: Record<supported_game_id, { description: string }> = {
 
 };
 
+type game_notice_motion = {
+
+  index: number;
+  reduced: boolean;
+
+};
+
+const __game_notice_frame: Variants = {
+
+  exit: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(3px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.975,
+    transition: reduced ? { duration: 0 } : { duration: 0.24, ease: [0.4, 0, 0.2, 1] },
+    y: reduced ? 0 : -28,
+
+  }),
+  hidden: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(4px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.97,
+    y: reduced ? 0 : -34,
+
+  }),
+  visible: (reduced: boolean) => ({
+
+    filter: "blur(0px)",
+    opacity: 1,
+    scale: 1,
+    transition: reduced ? { duration: 0 } : { damping: 27, mass: 0.82, stiffness: 245, type: "spring" },
+    y: 0,
+
+  }),
+
+};
+
+const __game_notice_item: Variants = {
+
+  exit: ({ index, reduced }: game_notice_motion) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(3px)",
+    opacity: 0,
+    transition: reduced ? { duration: 0 } : { delay: Math.max(0, 4 - index) * 0.025, duration: 0.16, ease: [0.4, 0, 1, 1] },
+    y: reduced ? 0 : -9,
+
+  }),
+  hidden: ({ reduced }: game_notice_motion) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(3px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.96,
+    y: reduced ? 0 : -13,
+
+  }),
+  visible: ({ index, reduced }: game_notice_motion) => ({
+
+    filter: "blur(0px)",
+    opacity: 1,
+    scale: 1,
+    transition: reduced ? { duration: 0 } : { delay: 0.1 + index * 0.065, duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+    y: 0,
+
+  }),
+
+};
+
 const __profile_first: Record<game_id, feature_section> = {
 
   blade_ball: "blade_auto_parry",
+  hypershot: "universal_aimbot",
   universal: "universal_aimbot",
   violence_district: "vd_combat",
 
@@ -317,13 +496,32 @@ const __section_labels: Record<feature_section, string> = {
   blade_ranked_tracker: "Ranked Tracker",
   blade_triggerbot: "Triggerbot",
   universal_aimbot: "Aimbot",
+  universal_automation: "Automation",
+  universal_camera: "Camera",
+  universal_chams: "Chams",
+  universal_character: "Character",
+  universal_configs: "Configs",
+  universal_crosshair: "Crosshair",
   universal_fastflags: "FastFlags",
-  universal_player: "Player Mods",
+  universal_indicators: "Indicators",
+  universal_keybinds: "Keybinds",
+  universal_lighting: "Lighting",
+  universal_luavm: "LuaVM",
+  universal_movement: "Movement",
+  universal_player_esp: "Player ESP",
+  universal_player_list: "Player List",
+  universal_presets: "Presets",
+  universal_radar: "Radar",
+  universal_server: "Server",
+  universal_settings_appearance: "Appearance",
+  universal_settings_compatibility: "Compatibility",
+  universal_settings_diagnostics: "Diagnostics",
+  universal_settings_general: "General",
+  universal_settings_overlay: "Overlay",
+  universal_settings_performance: "Performance",
   universal_silent_aim: "Silent Aim",
-  universal_trigger_bot: "Trigger Bot",
-  universal_utilities: "Utilities",
-  universal_visuals: "Visuals",
-  universal_world: "World",
+  universal_trigger_bot: "Triggerbot",
+  universal_utility: "Utility",
   vd_combat: "Combat",
   vd_misc: "Misc",
   vd_player: "Player",
@@ -338,6 +536,7 @@ function resolve_game(game_name: string | null): game_id {
   const __name = game_name?.trim().toLowerCase() ?? "";
 
   if (__name.includes("blade ball")) return "blade_ball";
+  if (__name.includes("hypershot")) return "hypershot";
   if (__name.includes("violence district")) return "violence_district";
 
   return "universal";
@@ -350,9 +549,31 @@ function error_text(error: unknown) {
 
 }
 
+function empty_subscribe() {
+
+  return () => undefined;
+
+}
+
+function empty_snapshot() {
+
+  return __empty_features_snapshot;
+
+}
+
+function runtime_profile(game: game_id) {
+
+  if (game === "hypershot") return "hypershot";
+  if (game === "violence_district") return "violence_district";
+
+  return "universal";
+
+}
+
 function resolve_preview_game(value: string | null): preview_game_id {
 
   if (value === "vd" || value === "violence_district") return "violence_district";
+  if (value === "hypershot") return "hypershot";
   if (value === "universal") return "universal";
 
   return "blade_ball";
@@ -365,6 +586,7 @@ function set_preview_game_url(game: preview_game_id) {
   const __game_param: Record<preview_game_id, string> = {
 
     blade_ball: "bb",
+    hypershot: "hypershot",
     universal: "universal",
     violence_district: "vd",
 
@@ -376,12 +598,18 @@ function set_preview_game_url(game: preview_game_id) {
 }
 
 /**begin features */
-export function __Features({ on_close, on_hotkey_change, preview_active = true, store }: features_props) {
+export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change, preview_active = true, store }: features_props) {
 
   const __mode                         = get_runtime_mode();
   const __backend                      = __mode !== "template";
+  const __snapshot                     = useSyncExternalStore(
+    store?.subscribe ?? empty_subscribe,
+    store?.get_snapshot ?? empty_snapshot,
+    store?.get_snapshot ?? empty_snapshot,
+  );
   const __template_param               = new URLSearchParams(window.location.search).get("game");
   const __template_game                = resolve_preview_game(__template_param);
+  const __profile_request              = useRef(0);
   const [profile, set_profile]         = useState<game_id | null>(null);
   const [section, set_section]         = useState<feature_section | null>(null);
   const [show_prompt, set_show_prompt] = useState(true);
@@ -410,7 +638,7 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
         set_detected({
 
           game: __supported,
-          thumbnail_url: __supported === "universal" ? "" : state.thumbnail_url ?? __game_thumbnails[__supported],
+          thumbnail_url: state.thumbnail_url ?? __game_thumbnails[__supported],
 
         });
         set_show_prompt(true);
@@ -426,22 +654,48 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
 
   }, [__backend]);
 
+  useLayoutEffect(() => {
+
+    if (!__backend || !store || profile === null) return;
+    if (__snapshot.state?.selected_game === runtime_profile(profile)) return;
+
+    __profile_request.current += 1;
+    set_vd_preview_open(false);
+    set_profile(null);
+    set_section(null);
+    set_show_prompt(true);
+    set_run_error(__snapshot.state?.profile_error ?? null);
+    set_running(false);
+
+  }, [__backend, __snapshot.state?.profile_error, __snapshot.state?.selected_game, __snapshot.state?.state_epoch, __snapshot.state?.state_revision, profile, store]);
+
+  useEffect(() => () => {
+
+    __profile_request.current += 1;
+
+  }, []);
+
   async function run_game(game: game_id | null) {
 
     if (game === null) return;
+    const __request = ++__profile_request.current;
 
     set_run_error(null);
     set_running(true);
 
     if (__backend) {
 
-      const __runtime_profile = game === "violence_district" ? "violence_district" : "universal";
+      const __runtime_profile = runtime_profile(game);
 
       try {
 
-        const __state = await invoke_backend<profile_selection_state>("select_game_profile", { profile: __runtime_profile });
+        const __state = await invoke_backend<app_state>("select_game_profile", { profile: __runtime_profile });
 
-        if (__state.selected_game !== __runtime_profile) {
+        if (__request !== __profile_request.current) return;
+        store?.install?.(__state);
+        const __current = store?.get_snapshot().state ?? __state;
+
+        if (__current?.selected_game !== __runtime_profile) {
 
           throw new Error("The backend did not confirm the selected game profile.");
 
@@ -449,6 +703,7 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
 
       } catch (error) {
 
+        if (__request !== __profile_request.current) return;
         set_run_error(error_text(error));
         set_running(false);
         return;
@@ -457,6 +712,7 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
 
     }
 
+    if (__request !== __profile_request.current) return;
     set_profile(game);
     set_section(__profile_first[game]);
     set_show_prompt(false);
@@ -466,17 +722,25 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
 
   async function unselect_game() {
 
+    const __request = ++__profile_request.current;
+
     set_run_error(null);
     set_running(true);
     if (__backend) {
 
       try {
 
-        const __state = await invoke_backend<profile_selection_state>("select_game_profile", { profile: null });
-        if (__state.selected_game !== null) throw new Error("The backend did not confirm that the game profile was unselected.");
+        const __state = await invoke_backend<app_state>("select_game_profile", { profile: null });
+
+        if (__request !== __profile_request.current) return;
+        store?.install?.(__state);
+        const __current = store?.get_snapshot().state ?? __state;
+
+        if (__current?.selected_game !== null) throw new Error("The backend did not confirm that the game profile was unselected.");
 
       } catch (error) {
 
+        if (__request !== __profile_request.current) return;
         set_run_error(error_text(error));
         set_running(false);
         return;
@@ -484,6 +748,7 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
       }
 
     }
+    if (__request !== __profile_request.current) return;
     set_vd_preview_open(false);
     set_profile(null);
     set_section(null);
@@ -520,11 +785,12 @@ export function __Features({ on_close, on_hotkey_change, preview_active = true, 
           on_navigate={(next) => { set_vd_preview_open(false); set_section(next); }}
           overlay_label="Features overlay"
           title={__section_labels[section]}
-          {...(section === "universal_visuals" ? { side_frame: { id: __universal_preview_frame, label: "Universal visuals preview" } } : section === "vd_visuals" && vd_preview_open && preview_active ? { side_frame: { id: __vd_preview_frame, label: "Violence District visuals preview" } } : {})}
+          {...(__universal_preview_pages.has(section) ? { side_frame: { id: __universal_preview_frame, label: `${__game_labels[profile]} visuals preview` } } : section === "vd_visuals" && vd_preview_open && preview_active ? { side_frame: { id: __vd_preview_frame, label: "Violence District visuals preview" } } : {})}
         >
           <Suspense fallback={null}>
             <__FeaturePage
               key={`feature-page-${section}`}
+              on_hotkey_batch_change={on_hotkey_batch_change}
               on_hotkey_change={on_hotkey_change}
               on_unselect_game={() => void unselect_game()}
               preview_active={preview_active}
@@ -571,20 +837,22 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
 
 }) {
 
-  const __reduced_motion = useReducedMotion();
+  const __reduced_motion = Boolean(useReducedMotion());
   const __meta           = __game_meta[detected.game];
   const __label          = __game_labels[detected.game];
 
   return (
 
     <motion.aside
-      animate={{ opacity: 1, scale: 1, y: 0 }}
+      animate="visible"
       aria-label={`${__label} supported game`}
       className="absolute top-4 left-1/2 z-40 h-[150px] w-[480px] max-w-[calc(100vw-36px)] -translate-x-1/2 overflow-hidden rounded-2xl bg-[#090a0c] shadow-[0_18px_48px_rgba(0,0,0,0.48)]"
+      custom={__reduced_motion}
+      data-motion-stage="vertical-stagger"
       data-v2-frame="game-notice"
-      exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.985, y: __reduced_motion ? 0 : -22 }}
-      initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.985, y: __reduced_motion ? 0 : -22 }}
-      transition={{ damping: 28, mass: 0.82, stiffness: 270, type: "spring" }}
+      exit="exit"
+      initial="hidden"
+      variants={__game_notice_frame}
     >
       {detected.thumbnail_url ? <img
         alt=""
@@ -595,15 +863,20 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
       <div aria-hidden="true" className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
 
       <div className="relative z-10 flex h-full flex-col px-6 py-5 pr-20 [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
-        <h2 className="m-0 text-[22px] leading-7 font-medium tracking-[-0.03em] text-white">{__label}</h2>
-        <p className="mt-1 mb-0 max-w-[400px] text-[14px] leading-5 font-medium tracking-[-0.01em] text-white/78">{__meta.description}</p>
-        {error ? <p className="mt-1 mb-0 max-w-[340px] truncate text-[12px] leading-4 text-red-300" role="alert">{error}</p> : null}
+        <motion.h2 className="m-0 text-[22px] leading-7 font-medium tracking-[-0.03em] text-white" custom={{ index: 0, reduced: __reduced_motion }} data-motion-item="title" variants={__game_notice_item}>{__label}</motion.h2>
+        <motion.p className="mt-1 mb-0 max-w-[400px] text-[14px] leading-5 font-medium tracking-[-0.01em] text-white/78" custom={{ index: 1, reduced: __reduced_motion }} data-motion-item="description" variants={__game_notice_item}>{__meta.description}</motion.p>
+        <AnimatePresence initial={false}>
+          {error ? <motion.p className="mt-1 mb-0 max-w-[340px] truncate text-[12px] leading-4 text-red-300" custom={{ index: 2, reduced: __reduced_motion }} data-motion-item="error" exit="exit" initial="hidden" role="alert" variants={__game_notice_item}>{error}</motion.p> : null}
+        </AnimatePresence>
       </div>
       <motion.button
         aria-label={`Dismiss ${__label} prompt`}
         className="absolute top-4 right-5 z-20 grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-white/72 outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+        custom={{ index: 2, reduced: __reduced_motion }}
+        data-motion-item="close"
         onClick={on_close}
         type="button"
+        variants={__game_notice_item}
         whileHover={{ color: "rgba(255,255,255,1)" }}
         whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
       >
@@ -611,9 +884,12 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
       </motion.button>
       {detected.game !== "universal" && <motion.button
         className="absolute right-[132px] bottom-4 z-20 h-10 cursor-pointer rounded-full border border-white/24 bg-black/24 px-4 text-[14px] font-medium text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
+        custom={{ index: 3, reduced: __reduced_motion }}
+        data-motion-item="run-universal"
         disabled={running}
         onClick={on_universal}
         type="button"
+        variants={__game_notice_item}
         whileHover={__reduced_motion ? {} : { scale: 1.025 }}
         whileTap={__reduced_motion ? {} : { scale: 0.97 }}
       >
@@ -621,13 +897,27 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
       </motion.button>}
       <motion.button
         className="absolute right-5 bottom-4 z-20 h-10 min-w-[96px] cursor-pointer rounded-full border border-white/24 bg-black/24 px-6 text-[15px] font-semibold text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
+        custom={{ index: 4, reduced: __reduced_motion }}
+        data-motion-item="run"
         disabled={running}
         onClick={on_run}
         type="button"
+        variants={__game_notice_item}
         whileHover={__reduced_motion ? {} : { scale: 1.025 }}
         whileTap={__reduced_motion ? {} : { scale: 0.97 }}
       >
-        {running ? "Running..." : "Run"}
+        <AnimatePresence initial={false} mode="wait">
+          <motion.span
+            animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
+            className="block"
+            exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -4 }}
+            initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 4 }}
+            key={running ? "running" : "run"}
+            transition={{ duration: __reduced_motion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {running ? "Running..." : "Run"}
+          </motion.span>
+        </AnimatePresence>
       </motion.button>
     </motion.aside>
 
@@ -635,8 +925,9 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
 
 }
 
-function __FeaturePage({ on_hotkey_change, on_unselect_game, on_vd_preview_change, preview_active, section, store, unselect_error, unselecting, vd_preview_open }: {
+function __FeaturePage({ on_hotkey_batch_change, on_hotkey_change, on_unselect_game, on_vd_preview_change, preview_active, section, store, unselect_error, unselecting, vd_preview_open }: {
 
+  on_hotkey_batch_change?: ((request: hotkey_batch_request) => void) | undefined;
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_unselect_game: () => void;
   preview_active: boolean;
@@ -661,10 +952,25 @@ function __FeaturePage({ on_hotkey_change, on_unselect_game, on_vd_preview_chang
     return <__UniversalCombat on_hotkey_change={on_hotkey_change} page={section as universal_combat_page} store={store} />;
   }
   if (section === "universal_fastflags") return <__UniversalFastFlags store={store} />;
-  if (section === "universal_player") return <__UniversalPlayer on_hotkey_change={on_hotkey_change} store={store} />;
-  if (section === "universal_visuals") return <__UniversalVisuals preview_active={preview_active} preview_host_id={__universal_preview_frame} store={store} />;
-  if (section === "universal_world") return <__UniversalWorld store={store} />;
-  if (section === "universal_utilities") return <__UniversalUtilities on_hotkey_change={on_hotkey_change} store={store} />;
+  if (section === "universal_luavm") return <__UniversalLuaVm store={store} />;
+  if (["universal_chams", "universal_crosshair", "universal_indicators", "universal_player_esp", "universal_radar"].includes(section)) {
+    return <__UniversalVisuals page={section as universal_visual_page} preview_active={preview_active} preview_host_id={__universal_preview_frame} store={store} />;
+  }
+  if (["universal_camera", "universal_lighting"].includes(section)) {
+    return <__UniversalWorld on_hotkey_change={on_hotkey_change} page={section as universal_world_page} store={store} />;
+  }
+  if (["universal_character", "universal_movement", "universal_player_list"].includes(section)) {
+    return <__UniversalPlayer on_hotkey_change={on_hotkey_change} page={section as universal_player_page} store={store} />;
+  }
+  if (["universal_automation", "universal_server", "universal_utility"].includes(section)) {
+    return <__UniversalUtilities on_hotkey_change={on_hotkey_change} page={section as universal_misc_page} store={store} />;
+  }
+  if (["universal_configs", "universal_keybinds", "universal_presets"].includes(section)) {
+    return <__UniversalConfigs on_hotkey_batch_change={on_hotkey_batch_change} on_hotkey_change={on_hotkey_change} page={section as universal_configs_page} store={store} />;
+  }
+  if (section.startsWith("universal_settings_")) {
+    return <__UniversalSettings on_hotkey_change={on_hotkey_change} page={section as universal_settings_page} store={store} />;
+  }
 
   return null;
 

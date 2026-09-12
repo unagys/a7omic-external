@@ -121,6 +121,7 @@ fn exact_scene_settings(visuals: &ViolenceDistrictVisualSettings) -> UniversalEs
     UniversalEspSettings {
         enabled: visuals.esp && (visuals.survivor_esp || visuals.killer_esp),
         team_check: false,
+        team_esp: true,
         wallcheck: true,
         render_bots: true,
         max_distance: __visibility::player_limit(visuals),

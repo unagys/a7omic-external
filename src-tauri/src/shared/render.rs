@@ -1,7 +1,7 @@
 use crate::process::WindowBounds;
 use crate::services::players::PlayerSnapshot;
 use crate::shared::frame::DrawCommand;
-use crate::shared::shared_math::{Mat4, Vec2, world_to_screen};
+use crate::shared::shared_math::{Mat4, Vec2, Vec3, world_to_screen};
 
 mod color;
 pub(crate) mod icons;
@@ -17,6 +17,15 @@ pub(crate) fn draw_crosshair(
     bounds: WindowBounds,
     settings: &crate::settings::UniversalCrosshairSettings,
 ) {
+    draw_crosshair_with_target(frame, bounds, settings, false);
+}
+
+pub(crate) fn draw_crosshair_with_target(
+    frame: &mut crate::shared::frame::RenderFrame,
+    bounds: WindowBounds,
+    settings: &crate::settings::UniversalCrosshairSettings,
+    targeted: bool,
+) {
     if !settings.enabled {
         return;
     }
@@ -24,8 +33,23 @@ pub(crate) fn draw_crosshair(
         x: bounds.width as f32 * 0.5,
         y: bounds.height as f32 * 0.5,
     };
-    let color = parse_color(&settings.color);
-    for (start, end) in [
+    let alpha = (settings.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let color = with_alpha(
+        parse_color(if targeted && settings.target_color_enabled {
+            &settings.target_color
+        } else {
+            &settings.color
+        }),
+        alpha,
+    );
+    let radians = settings.rotation.to_radians();
+    let sin = radians.sin();
+    let cos = radians.cos();
+    let rotate = |point: Vec2| Vec2 {
+        x: center.x + (point.x - center.x) * cos - (point.y - center.y) * sin,
+        y: center.y + (point.x - center.x) * sin + (point.y - center.y) * cos,
+    };
+    let lines = [
         (
             Vec2 {
                 x: center.x - settings.gap - settings.size,
@@ -66,12 +90,37 @@ pub(crate) fn draw_crosshair(
                 y: center.y + settings.gap + settings.size,
             },
         ),
-    ] {
-        frame.commands.push(DrawCommand::Line {
-            start,
-            end,
+    ];
+    if settings.lines {
+        for (start, end) in lines {
+            if settings.outline {
+                frame.commands.push(DrawCommand::Line {
+                    start: rotate(start),
+                    end: rotate(end),
+                    color: with_alpha(parse_color(&settings.outline_color), alpha),
+                    thickness: settings.thickness + 2.0,
+                });
+            }
+            frame.commands.push(DrawCommand::Line {
+                start: rotate(start),
+                end: rotate(end),
+                color,
+                thickness: settings.thickness,
+            });
+        }
+    }
+    if settings.dot {
+        if settings.outline {
+            frame.commands.push(DrawCommand::FilledCircle {
+                center,
+                radius: settings.thickness + 1.5,
+                color: with_alpha(parse_color(&settings.outline_color), alpha),
+            });
+        }
+        frame.commands.push(DrawCommand::FilledCircle {
+            center,
+            radius: settings.thickness.max(1.0),
             color,
-            thickness: settings.thickness,
         });
     }
 }
@@ -238,6 +287,199 @@ pub(crate) const __skeleton_bones: &[(&str, &str)] = &[
     ("Torso", "Right Leg"),
 ];
 
+#[derive(Clone, Copy)]
+pub(crate) struct SkeletonBone {
+    pub(crate) from_name: &'static str,
+    pub(crate) from: Vec3,
+    pub(crate) to_name: &'static str,
+    pub(crate) to: Vec3,
+}
+
+fn part_ends(player: &PlayerSnapshot, name: &str) -> Option<(Vec3, Vec3)> {
+    let center = *player.parts.get(name)?;
+    let height = player.part_sizes.get(name)?.y.abs() * 0.5;
+    let up = player
+        .part_rotations
+        .get(name)
+        .map(|rotation| Vec3 {
+            x: rotation.data[1],
+            y: rotation.data[4],
+            z: rotation.data[7],
+        })
+        .filter(|axis| {
+            let length = (axis.x * axis.x + axis.y * axis.y + axis.z * axis.z).sqrt();
+            length.is_finite() && length > 0.001
+        })
+        .unwrap_or(Vec3 {
+            x: 0.0,
+            y: 1.0,
+            z: 0.0,
+        });
+    let length = (up.x * up.x + up.y * up.y + up.z * up.z).sqrt();
+    let offset = Vec3 {
+        x: up.x / length * height,
+        y: up.y / length * height,
+        z: up.z / length * height,
+    };
+
+    Some((
+        Vec3 {
+            x: center.x + offset.x,
+            y: center.y + offset.y,
+            z: center.z + offset.z,
+        },
+        Vec3 {
+            x: center.x - offset.x,
+            y: center.y - offset.y,
+            z: center.z - offset.z,
+        },
+    ))
+}
+
+pub(crate) fn skeleton_bones(player: &PlayerSnapshot) -> Vec<SkeletonBone> {
+    let mut bones = Vec::new();
+    if let (Some(torso), Some((derived_top, derived_bottom))) = (
+        player.parts.get("Torso").copied(),
+        part_ends(player, "Torso"),
+    ) {
+        let torso_top = player
+            .parts
+            .get("Torso Top")
+            .copied()
+            .unwrap_or(derived_top);
+        let torso_bottom = player
+            .parts
+            .get("Torso Bottom")
+            .copied()
+            .unwrap_or(derived_bottom);
+
+        if let Some(head) = player.parts.get("Head").copied() {
+            bones.push(SkeletonBone {
+                from_name: "Head",
+                from: head,
+                to_name: "Torso Top",
+                to: torso_top,
+            });
+        }
+        bones.extend([
+            SkeletonBone {
+                from_name: "Torso Top",
+                from: torso_top,
+                to_name: "Torso",
+                to: torso,
+            },
+            SkeletonBone {
+                from_name: "Torso",
+                from: torso,
+                to_name: "Torso Bottom",
+                to: torso_bottom,
+            },
+        ]);
+        for (name, top_name, bottom_name, hub_name, hub) in [
+            (
+                "Left Arm",
+                "Left Arm Top",
+                "Left Arm Bottom",
+                "Torso Top",
+                torso_top,
+            ),
+            (
+                "Right Arm",
+                "Right Arm Top",
+                "Right Arm Bottom",
+                "Torso Top",
+                torso_top,
+            ),
+            (
+                "Left Leg",
+                "Left Leg Top",
+                "Left Leg Bottom",
+                "Torso Bottom",
+                torso_bottom,
+            ),
+            (
+                "Right Leg",
+                "Right Leg Top",
+                "Right Leg Bottom",
+                "Torso Bottom",
+                torso_bottom,
+            ),
+        ] {
+            let Some((derived_top, derived_bottom)) = part_ends(player, name) else {
+                continue;
+            };
+            let center = player.parts[name];
+            let top = player.parts.get(top_name).copied().unwrap_or(derived_top);
+            let bottom = player
+                .parts
+                .get(bottom_name)
+                .copied()
+                .unwrap_or(derived_bottom);
+            let (middle_name, middle) = match name {
+                "Left Arm" => player
+                    .parts
+                    .get("Left Arm Elbow")
+                    .copied()
+                    .map(|point| ("Left Arm Elbow", point))
+                    .unwrap_or(("Left Arm", center)),
+                "Right Arm" => player
+                    .parts
+                    .get("Right Arm Elbow")
+                    .copied()
+                    .map(|point| ("Right Arm Elbow", point))
+                    .unwrap_or(("Right Arm", center)),
+                "Left Leg" => ("Left Leg", center),
+                _ => ("Right Leg", center),
+            };
+
+            bones.extend([
+                SkeletonBone {
+                    from_name: hub_name,
+                    from: hub,
+                    to_name: top_name,
+                    to: top,
+                },
+                SkeletonBone {
+                    from_name: top_name,
+                    from: top,
+                    to_name: middle_name,
+                    to: middle,
+                },
+                SkeletonBone {
+                    from_name: middle_name,
+                    from: middle,
+                    to_name: bottom_name,
+                    to: bottom,
+                },
+            ]);
+        }
+        return bones;
+    }
+    for (from_name, to_name) in &__skeleton_bones[..14] {
+        let (Some(from), Some(to)) = (
+            player.parts.get(*from_name).copied(),
+            player.parts.get(*to_name).copied(),
+        ) else {
+            continue;
+        };
+
+        bones.push(SkeletonBone {
+            from_name,
+            from,
+            to_name,
+            to,
+        });
+    }
+    bones
+}
+
+pub(crate) fn skeleton_joints(player: &PlayerSnapshot) -> Vec<(&'static str, Vec3)> {
+    skeleton_bones(player)
+        .into_iter()
+        .flat_map(|bone| [(bone.from_name, bone.from), (bone.to_name, bone.to)])
+        .collect()
+}
+
 pub(crate) fn draw_skeleton_with_thickness(
     commands: &mut Vec<DrawCommand>,
     player: &PlayerSnapshot,
@@ -246,15 +488,14 @@ pub(crate) fn draw_skeleton_with_thickness(
     color: [u8; 4],
     thickness: f32,
 ) {
-    for (from, to) in __skeleton_bones {
-        let Some(from) = player.parts.get(*from).and_then(|position| {
-            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
-        }) else {
+    for bone in skeleton_bones(player) {
+        let Some(from) =
+            world_to_screen(bone.from, matrix, bounds.width as f32, bounds.height as f32)
+        else {
             continue;
         };
-        let Some(to) = player.parts.get(*to).and_then(|position| {
-            world_to_screen(*position, matrix, bounds.width as f32, bounds.height as f32)
-        }) else {
+        let Some(to) = world_to_screen(bone.to, matrix, bounds.width as f32, bounds.height as f32)
+        else {
             continue;
         };
         commands.push(DrawCommand::Line {

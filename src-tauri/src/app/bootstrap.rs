@@ -13,18 +13,18 @@ use super::windows::{
     V2DockState, apply_stealth, apply_streamproof, is_v2_dock, start_v2_dock_visibility,
 };
 use crate::auth_services::{AuthControl, AuthService};
+use crate::diagnostics::{OutputLevel, OutputLog};
 use crate::runtime::RuntimeControl;
+use crate::services::external_luavm::ExternalLuaVmControl;
 use crate::state::SharedState;
 
 fn auth_service(auth: &AuthControl) -> AuthService {
-
     #[cfg(debug_assertions)]
     if std::env::var("A7MC_DEV_NO_AUTH").as_deref() == Ok("1") {
         return AuthService::development(auth.clone());
     }
 
     AuthService::new(auth.clone())
-
 }
 
 pub(crate) fn run() {
@@ -39,6 +39,8 @@ pub(crate) fn run() {
     let auth_service = auth_service(&auth);
     let notification_queue = NotificationQueue::default();
     let v2_dock_state = V2DockState::default();
+    let output_log = OutputLog::default();
+    output_log.record(OutputLevel::Info, "app", "A7OMIC is starting");
     tauri::Builder::default()
         .manage(single_instance)
         .manage(state.clone())
@@ -47,6 +49,7 @@ pub(crate) fn run() {
         .manage(bootstrap_health)
         .manage(notification_queue.clone())
         .manage(v2_dock_state.clone())
+        .manage(output_log.clone())
         .on_page_load(|webview, _| {
             let app = webview.app_handle();
             if let Some(state) = app.try_state::<SharedState>() {
@@ -137,12 +140,20 @@ pub(crate) fn run() {
                 overlay,
                 !v2_dock,
             ));
+            app.manage(ExternalLuaVmControl::start(app.handle().clone()));
             start_web_bridge(app.handle().clone())?;
+            crate::diagnostics::record_output(
+                app.handle(),
+                OutputLevel::Info,
+                "app",
+                "application services are ready",
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             get_esp_preview_scene,
+            get_esp_preview_frame,
             super::radar_window::get_vd_radar_frame,
             super::radar_window::get_vd_radar_frame_bytes,
             super::radar_window::get_vd_radar_geometry,
@@ -153,8 +164,30 @@ pub(crate) fn run() {
             get_universal_state,
             get_runtime_performance,
             get_runtime_trace,
+            get_output_log,
+            clear_output_log,
+            get_external_luavm_capabilities,
+            get_external_luavm_state,
+            list_external_luavm_scripts,
+            get_external_luavm_script_bytecode,
+            get_external_luavm_script_hash,
+            decompile_external_luavm_script,
+            submit_external_luavm_script,
+            cancel_external_luavm_script,
+            clear_external_luavm_history,
             get_v2_boot_state,
             get_v2_home_state,
+            get_v2_server_list,
+            launch_v2_server,
+            get_v2_waypoints,
+            save_v2_waypoint,
+            delete_v2_waypoint,
+            set_v2_waypoint_teleport,
+            get_v2_custom_teams,
+            save_v2_custom_team,
+            delete_v2_custom_team,
+            set_v2_custom_team_member,
+            get_v2_overlay_data,
             get_v2_explorer_state,
             set_v2_player_action,
             update_v2_home_mods,
@@ -175,7 +208,7 @@ pub(crate) fn run() {
             eject_game,
             panic_stop,
             set_macro_action,
-            set_freecam_teleport,
+            set_camera_teleport,
             set_input_capture,
             list_configs,
             save_config,

@@ -67,21 +67,45 @@ export async function invoke_backend<T>(command: string, args: Record<string, un
   if (__mode === "native") return invoke_tauri<T>(command, args);
   if (__mode === "template") throw new Error("The template route has no backend connection.");
 
-  const __token    = await get_token();
-  const __response = await fetch(`/api/invoke/${encodeURIComponent(command)}`, {
+  return invoke_local_backend(command, args);
 
-    body: JSON.stringify(args),
-    cache: "no-store",
-    credentials: "same-origin",
-    headers: {
+}
 
-      "content-type": "application/json",
-      "x-a7omic-bridge-token": __token,
+async function invoke_local(command: string, args: Record<string, unknown>) {
 
-    },
-    method: "POST",
+  const __send = async () => {
 
-  });
+    const __token = await get_token();
+
+    return fetch(`/api/invoke/${encodeURIComponent(command)}`, {
+
+      body: JSON.stringify(args),
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+
+        "content-type": "application/json",
+        "x-a7omic-bridge-token": __token,
+
+      },
+      method: "POST",
+
+    });
+
+  };
+  const __response = await __send();
+
+  if (__response.status !== 401) return __response;
+
+  __bridge_token = null;
+
+  return __send();
+
+}
+
+async function invoke_local_backend<T>(command: string, args: Record<string, unknown>) {
+
+  const __response = await invoke_local(command, args);
 
   if (!__response.ok) throw new Error(await __response.text() || `Backend command failed (${__response.status}).`);
   if (__response.status === 204) return undefined as T;
@@ -92,22 +116,22 @@ export async function invoke_backend<T>(command: string, args: Record<string, un
 
 }
 
+/**begin invoke preview renderer */
+export async function invoke_preview_backend<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+
+  if (get_runtime_mode() === "native") return invoke_tauri<T>(command, args);
+
+  return invoke_local_backend(command, args);
+
+}
+
 /**begin invoke raw backend response */
 export async function invoke_backend_buffer(command: string, args: Record<string, unknown> = {}): Promise<ArrayBuffer> {
 
   const mode = get_runtime_mode();
   if (mode === "native") return invoke_tauri<ArrayBuffer>(command, args);
   if (mode === "template") throw new Error("The template route has no backend connection.");
-  const token = await get_token();
-  const response = await fetch(`/api/invoke/${encodeURIComponent(command)}`, {
-
-    body: JSON.stringify(args),
-    cache: "no-store",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json", "x-a7omic-bridge-token": token },
-    method: "POST",
-
-  });
+  const response = await invoke_local(command, args);
   if (!response.ok) throw new Error(await response.text() || `Backend command failed (${response.status}).`);
   return response.arrayBuffer();
 

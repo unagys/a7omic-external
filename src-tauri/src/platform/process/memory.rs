@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+    GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
 };
 
 use crate::auth_services::{AuthService, CoreCapability};
@@ -438,7 +438,11 @@ impl TargetProcess {
     }
 
     pub fn client_bounds(&self) -> Option<WindowBounds> {
-        if !self.identity_current() {
+        if !window_presentable(
+            self.identity_current(),
+            unsafe { IsWindowVisible(self.hwnd).as_bool() },
+            unsafe { IsIconic(self.hwnd).as_bool() },
+        ) {
             return None;
         }
         let mut rect = RECT::default();
@@ -463,7 +467,11 @@ impl TargetProcess {
     }
 
     pub fn should_show_overlay(&self) -> bool {
-        if !self.identity_current() {
+        if !window_presentable(
+            self.identity_current(),
+            unsafe { IsWindowVisible(self.hwnd).as_bool() },
+            unsafe { IsIconic(self.hwnd).as_bool() },
+        ) {
             return false;
         }
         let foreground = unsafe { GetForegroundWindow() };
@@ -471,7 +479,7 @@ impl TargetProcess {
         unsafe {
             GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
         }
-        unsafe { !IsIconic(self.hwnd).as_bool() && foreground_pid == self.pid }
+        foreground_pid == self.pid
     }
 
     fn identity_current(&self) -> bool {
@@ -482,6 +490,23 @@ impl TargetProcess {
             &self.identity_manifest,
             self.process_start_time_100ns,
         ) && self.account.is_none_or(|account| account.current(self))
+    }
+}
+
+fn window_presentable(identity_current: bool, visible: bool, iconic: bool) -> bool {
+    identity_current && visible && !iconic
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_presentable;
+
+    #[test]
+    fn hidden_or_minimized_target_never_owns_the_overlay() {
+        assert!(window_presentable(true, true, false));
+        assert!(!window_presentable(true, false, false));
+        assert!(!window_presentable(true, true, true));
+        assert!(!window_presentable(false, true, false));
     }
 }
 

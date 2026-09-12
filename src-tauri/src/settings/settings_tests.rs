@@ -598,6 +598,26 @@ fn applies_universal_visual_settings_atomically() {
         .apply(SettingsPatch {
             universal: Some(UniversalPatch {
                 esp: Some(UniversalEspPatch {
+                    box_fill_opacity: Some(0.25),
+                    box_filled: Some(true),
+                    box_thickness: Some(2.5),
+                    box_type: Some("corner".to_string()),
+                    chams_enabled: Some(true),
+                    chams_fill_opacity: Some(0.7),
+                    chams_hidden_fill_color: Some("#AA1020".to_string()),
+                    chams_through_walls: Some(false),
+                    enemy_esp: Some(true),
+                    fade_distance: Some(600.0),
+                    font: Some("inter".to_string()),
+                    font_size: Some(14.0),
+                    ignore_friends: Some(false),
+                    offscreen_style: Some("avatar_chip".to_string()),
+                    target_highlight: Some(true),
+                    team_check: Some(false),
+                    team_color: Some("#3040BB".to_string()),
+                    team_esp: Some(true),
+                    tracer_origin: Some("mouse".to_string()),
+                    tracer_thickness: Some(2.0),
                     wallcheck: Some(true),
                     display_name: Some(true),
                     tracers: Some(true),
@@ -610,7 +630,16 @@ fn applies_universal_visual_settings_atomically() {
                         color: Some("#DDEEFF".to_string()),
                         size: Some(8.0),
                         gap: Some(4.0),
+                        dot: Some(true),
+                        lines: Some(false),
+                        opacity: Some(0.75),
+                        outline: Some(true),
+                        outline_color: Some("#101010".to_string()),
+                        rotation: Some(45.0),
+                        target_color: Some("#FFCC00".to_string()),
+                        target_color_enabled: Some(true),
                         thickness: Some(2.0),
+                        ..Default::default()
                     }),
                     ..Default::default()
                 }),
@@ -623,12 +652,28 @@ fn applies_universal_visual_settings_atomically() {
     assert!(settings.universal.esp.wallcheck);
     assert!(settings.universal.esp.display_name);
     assert!(settings.universal.esp.tracers);
+    assert!(!settings.universal.esp.ignore_friends);
+    assert_eq!(settings.universal.esp.offscreen_style, "avatar_chip");
+    assert!(!settings.universal.esp.team_check);
+    assert!(settings.universal.esp.team_esp);
+    assert!(settings.universal.esp.box_filled);
+    assert_eq!(settings.universal.esp.box_type, "corner");
+    assert_eq!(settings.universal.esp.fade_distance, 600.0);
+    assert!(settings.universal.esp.chams_enabled);
+    assert!(!settings.universal.esp.chams_through_walls);
+    assert_eq!(settings.universal.esp.chams_hidden_fill_color, "#AA1020");
+    assert_eq!(settings.universal.esp.tracer_origin, "mouse");
     assert_eq!(settings.universal.esp.visible_color, "#202122");
     assert!(settings.universal.utilities.crosshair.enabled);
     assert_eq!(settings.universal.utilities.crosshair.color, "#DDEEFF");
     assert_eq!(settings.universal.utilities.crosshair.size, 8.0);
     assert_eq!(settings.universal.utilities.crosshair.gap, 4.0);
     assert_eq!(settings.universal.utilities.crosshair.thickness, 2.0);
+    assert!(settings.universal.utilities.crosshair.dot);
+    assert!(!settings.universal.utilities.crosshair.lines);
+    assert_eq!(settings.universal.utilities.crosshair.opacity, 0.75);
+    assert_eq!(settings.universal.utilities.crosshair.rotation, 45.0);
+    assert!(settings.universal.utilities.crosshair.target_color_enabled);
 
     let before = settings.universal.clone();
     assert!(
@@ -640,6 +685,23 @@ fn applies_universal_visual_settings_atomically() {
                             size: Some(31.0),
                             ..Default::default()
                         }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert_eq!(settings.universal, before);
+
+    let before = settings.universal.clone();
+    assert!(
+        settings
+            .apply(SettingsPatch {
+                universal: Some(UniversalPatch {
+                    esp: Some(UniversalEspPatch {
+                        offscreen_style: Some("unknown".to_string()),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -676,6 +738,11 @@ fn applies_universal_world_settings_without_replacing_player_mods() {
                         enabled: Some(true),
                         start: Some(25.0),
                         end: Some(2_500.0),
+                        color: Some("#405060".to_string()),
+                    }),
+                    exposure: Some(UniversalWorldValuePatch {
+                        enabled: Some(true),
+                        value: Some(1.5),
                     }),
                 }),
                 ..Default::default()
@@ -693,6 +760,9 @@ fn applies_universal_world_settings_without_replacing_player_mods() {
     assert!(settings.universal.world.fog.enabled);
     assert_eq!(settings.universal.world.fog.start, 25.0);
     assert_eq!(settings.universal.world.fog.end, 2_500.0);
+    assert_eq!(settings.universal.world.fog.color, "#405060");
+    assert!(settings.universal.world.exposure.enabled);
+    assert_eq!(settings.universal.world.exposure.value, 1.5);
     assert!(settings.universal.player_mods.walkspeed.binding.enabled);
 }
 
@@ -708,6 +778,7 @@ fn invalid_universal_world_patch_does_not_mutate_settings() {
                     enabled: Some(true),
                     start: Some(900.0),
                     end: Some(100.0),
+                    color: None,
                 }),
                 ..Default::default()
             }),
@@ -750,6 +821,39 @@ fn invalid_universal_patch_does_not_mutate_settings() {
 }
 
 #[test]
+fn custom_fastflags_round_trip_and_reject_invalid_values_atomically() {
+    let mut settings = AppSettings::default();
+    let patch = serde_json::from_value(serde_json::json!({
+        "universal": { "fastflags": {
+            "custom_values": { "DFIntClientPacketMaxFrameMicroseconds": 333 },
+            "excluded_flags": ["FFlagDebugGraphicsPreferD3D11"]
+        } }
+    }))
+    .unwrap();
+
+    settings.apply(patch).unwrap();
+    let encoded = serde_json::to_value(&settings).unwrap();
+    assert_eq!(
+        encoded["universal"]["fastflags"]["custom_values"]["DFIntClientPacketMaxFrameMicroseconds"],
+        333
+    );
+    assert_eq!(
+        encoded["universal"]["fastflags"]["excluded_flags"][0],
+        "FFlagDebugGraphicsPreferD3D11"
+    );
+
+    let before = settings.clone();
+    let invalid = serde_json::from_value(serde_json::json!({
+        "universal": { "fastflags": {
+            "custom_values": { "DFIntClientPacketMaxFrameMicroseconds": "fast" }
+        } }
+    }))
+    .unwrap();
+    assert!(settings.apply(invalid).is_err());
+    assert_eq!(settings, before);
+}
+
+#[test]
 fn legacy_universal_aim_values_still_migrate_once() {
     let raw = serde_json::json!({
         "universal": {
@@ -768,4 +872,33 @@ fn legacy_universal_aim_values_still_migrate_once() {
         settings.universal.aimbot.output_mode,
         UniversalOutputMode::CameraSmooth
     );
+}
+
+#[test]
+fn waypoint_persistence_rejects_duplicate_ids_and_invalid_positions() {
+    let mut settings = AppSettings::default();
+    let waypoint = UniversalWaypointSettings {
+        id: "abcdef12-3456-4789-abcd-ef1234567890".to_string(),
+        name: "spawn".to_string(),
+        place_id: 1818,
+        position: crate::shared::shared_math::Vec3 {
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+        },
+        created_at_ms: 5,
+    };
+    settings
+        .universal
+        .utilities
+        .waypoints
+        .push(waypoint.clone());
+    assert!(settings.validate_for_persistence().is_ok());
+
+    let mut duplicate = settings.clone();
+    duplicate.universal.utilities.waypoints.push(waypoint);
+    assert!(duplicate.validate_for_persistence().is_err());
+
+    settings.universal.utilities.waypoints[0].position.x = f32::NAN;
+    assert!(settings.validate_for_persistence().is_err());
 }

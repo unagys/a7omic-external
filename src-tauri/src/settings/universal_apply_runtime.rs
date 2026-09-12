@@ -12,6 +12,8 @@ impl UniversalFovSettings {
         set(&mut self.glow, patch.glow);
         set_color(&mut self.glow_color, patch.glow_color)?;
         set(&mut self.glow_thickness, patch.glow_thickness);
+        set(&mut self.thickness, patch.thickness);
+        set(&mut self.opacity, patch.opacity);
         set(&mut self.break_scale, patch.break_scale);
         let maximum = match self.unit {
             UniversalFovUnit::Pixels => 2_000.0,
@@ -24,6 +26,8 @@ impl UniversalFovSettings {
             0.0,
             12.0,
         )?;
+        validate_float("Universal FOV thickness", self.thickness, 0.5, 8.0)?;
+        validate_float("Universal FOV opacity", self.opacity, 0.0, 1.0)?;
         validate_float("Universal FOV break scale", self.break_scale, 1.0, 4.0)?;
         Ok(())
     }

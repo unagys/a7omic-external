@@ -8127,6 +8127,7 @@ mod worker {
                 }
             }
             BladeBallParryType::Mouse => InputRequest::MousePulse {
+                owner: crate::platform::platform_input::PrimaryInputOwner::MousePulse,
                 target_hwnd: process.hwnd.0 as usize,
             },
         };

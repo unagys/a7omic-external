@@ -1,6 +1,12 @@
 #[path = "services/fastflags.services.rs"]
 pub(crate) mod fastflags;
 
+#[path = "services/__external_luavm.rs"]
+pub(crate) mod external_luavm;
+
+#[path = "services/__luau_decompiler.rs"]
+pub(crate) mod luau_decompiler;
+
 pub(crate) mod hub {
     use crate::services::players::PlayerService;
     use crate::services::world::WorldService;

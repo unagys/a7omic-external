@@ -23,13 +23,18 @@ pub struct LoadedConfig {
 }
 
 impl LoadedConfig {
-    fn migrate_universal(&mut self, aimbot: Option<&Value>) {
+    fn migrate_universal(&mut self, aimbot: Option<&Value>, esp: Option<&Value>) {
         let ConfigPayload::Universal(universal) = &mut self.payload;
         universal.migrate_legacy_aimbot(aimbot);
+        universal.migrate_legacy_esp(esp);
     }
 
-    fn migrate_runtime_v2(&mut self, universal_aimbot: Option<&Value>) {
-        self.migrate_universal(universal_aimbot);
+    fn migrate_runtime_v2(
+        &mut self,
+        universal_aimbot: Option<&Value>,
+        universal_esp: Option<&Value>,
+    ) {
+        self.migrate_universal(universal_aimbot, universal_esp);
     }
 
     pub fn apply_to(self, settings: &mut AppSettings) {
@@ -179,6 +184,8 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
         loaded.migrate_runtime_v2(
             raw.as_ref()
                 .and_then(|value| value.pointer("/payload/settings/aimbot")),
+            raw.as_ref()
+                .and_then(|value| value.pointer("/payload/settings/esp")),
         );
         return Ok(loaded);
     }
@@ -190,6 +197,8 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
         loaded.migrate_runtime_v2(
             raw.as_ref()
                 .and_then(|value| value.pointer("/settings/universal/aimbot")),
+            raw.as_ref()
+                .and_then(|value| value.pointer("/settings/universal/esp")),
         );
         return Ok(loaded);
     }
@@ -202,6 +211,8 @@ fn read_config(path: &Path, fallback_profile: GameProfile) -> Result<LoadedConfi
             loaded.migrate_runtime_v2(
                 raw.as_ref()
                     .and_then(|value| value.pointer("/universal/aimbot")),
+                raw.as_ref()
+                    .and_then(|value| value.pointer("/universal/esp")),
             );
             loaded
         })

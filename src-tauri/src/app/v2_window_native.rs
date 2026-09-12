@@ -1,5 +1,6 @@
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
 };
@@ -7,7 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ClipCursor, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow,
     GetWindowLongW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowLongW, SetWindowPos, WS_EX_TRANSPARENT,
+    SetForegroundWindow, SetWindowLongW, SetWindowPos, WS_EX_TRANSPARENT,
 };
 
 use super::v2_window_state::V2DockState;
@@ -59,10 +60,62 @@ pub(super) fn release_cursor() {
 }
 
 pub(super) fn focus_menu(window: &WebviewWindow) -> tauri::Result<()> {
+    let window = window.clone();
+    window.clone().run_on_main_thread(move || {
+        if let Err(error) = focus_menu_now(&window) {
+            eprintln!("v2 menu activation failed: {error}");
+        }
+    })
+}
+
+fn focus_menu_now(window: &WebviewWindow) -> tauri::Result<()> {
     set_v2_cursor_ignore(window, false)?;
-    window.set_focus()?;
+    if let Err(error) = activate_menu(window.hwnd()?) {
+        let _ = set_v2_cursor_ignore(window, true);
+        return Err(error.into());
+    }
     // roblox must lose focus before its cursor confinement is released.
     unsafe { ClipCursor(None) }.map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
+
+fn activate_menu(hwnd: HWND) -> std::io::Result<()> {
+    // activation must run on the window thread without attaching it to our polling thread.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        let current_thread = GetCurrentThreadId();
+        let foreground_thread = if foreground.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, None)
+        };
+        if GetWindowThreadProcessId(hwnd, None) == 0 {
+            return Err(std::io::Error::other("failed to resolve v2 window thread"));
+        }
+
+        let attach_foreground = foreground_thread != 0 && foreground_thread != current_thread;
+        if attach_foreground
+            && !AttachThreadInput(current_thread, foreground_thread, true).as_bool()
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+
+        let foreground_set = SetForegroundWindow(hwnd).as_bool();
+        if attach_foreground
+            && !AttachThreadInput(current_thread, foreground_thread, false).as_bool()
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        if GetForegroundWindow() != hwnd {
+            let message = if foreground_set {
+                "v2 window did not become the foreground window"
+            } else {
+                "Windows rejected the v2 foreground activation"
+            };
+            return Err(std::io::Error::other(message));
+        }
+    }
+
     Ok(())
 }
 

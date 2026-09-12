@@ -18,6 +18,17 @@ pub(super) struct PendingTransition {
     terminal_cleanup_error: Option<String>,
 }
 
+fn transition_reason(action: &TransitionAction, cancelled: bool) -> &'static str {
+    match action {
+        TransitionAction::Panic(_) => "panic",
+        TransitionAction::Select(..) => "profile_switch",
+        TransitionAction::Detach(..) if cancelled => "unload",
+        TransitionAction::Detach(true, _) => "reconnect",
+        TransitionAction::Detach(false, _) => "detach",
+        TransitionAction::Failed => "runtime_error",
+    }
+}
+
 impl PendingTransition {
     fn finish_receipt(&self, receipt: &mut CleanupReceiptDto) {
         receipt.pending.clear();
@@ -101,15 +112,9 @@ pub(super) fn begin_transition(
     if let Some(previous) = pending.as_mut() {
         previous.fail("game transition was cancelled".to_string());
     }
+    let reason = transition_reason(&action, state.is_cancelled());
+    let output_error = error.clone();
     state.update(|current| {
-        let reason = match &action {
-            TransitionAction::Panic(_) => "panic",
-            TransitionAction::Select(..) => "profile_switch",
-            TransitionAction::Detach(..) if state.is_cancelled() => "unload",
-            TransitionAction::Detach(true, _) => "reconnect",
-            TransitionAction::Detach(false, _) => "detach",
-            TransitionAction::Failed => "runtime_error",
-        };
         current.cleanup_receipt = CleanupReceiptDto {
             sequence: current.cleanup_receipt.sequence.saturating_add(1),
             reason: reason.to_string(),
@@ -139,6 +144,19 @@ pub(super) fn begin_transition(
         terminal_cleanup_error: None,
     });
     emit(app, state);
+    crate::diagnostics::record_output(
+        app,
+        if output_error.is_some() {
+            OutputLevel::Warning
+        } else {
+            OutputLevel::Info
+        },
+        "runtime",
+        output_error
+            .as_deref()
+            .map(|error| format!("{reason} started: {error}"))
+            .unwrap_or_else(|| format!("{reason} started")),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -220,6 +238,7 @@ pub(super) fn poll_transition(
         }
     }
     let mut transition = pending.take().expect("transition is pending");
+    let reason = transition_reason(&transition.action, state.is_cancelled());
     *feature_keys = FeatureKeys::default();
     transition.expire(Instant::now());
     if matches!(&transition.action, TransitionAction::Select(..))
@@ -279,6 +298,9 @@ pub(super) fn poll_transition(
         TransitionAction::Detach(reconnect, reply) => {
             *session = None;
             *workspace.write() = None;
+            if *reconnect {
+                crate::platform::process::clear_target_cache();
+            }
             *attach_enabled = *reconnect && auth.is_active() && !state.is_cancelled();
             *profile_stopped = !*attach_enabled;
             state.update(|current| {
@@ -350,6 +372,19 @@ pub(super) fn poll_transition(
         }
     }
     emit(app, state);
+    let error = state.read(|current| current.profile_error.clone());
+    crate::diagnostics::record_output(
+        app,
+        if error.is_some() {
+            OutputLevel::Warning
+        } else {
+            OutputLevel::Info
+        },
+        "runtime",
+        error
+            .map(|error| format!("{reason} finished: {error}"))
+            .unwrap_or_else(|| format!("{reason} finished")),
+    );
 }
 
 fn quiesce_session(session: &mut EngineSession) -> Result<(), String> {

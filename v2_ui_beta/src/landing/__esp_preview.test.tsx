@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as three from "three";
 import type { preview_view } from "./__esp_preview";
@@ -24,6 +24,7 @@ const __texture = {
 
   colorSpace: "",
   dispose: vi.fn(),
+  isTexture: true,
 
 };
 
@@ -32,6 +33,9 @@ const __texture_loader = {
   load: vi.fn(() => __texture),
 
 };
+
+const __invoke_backend = vi.fn();
+const __invoke_preview_backend = vi.fn();
 
 let __intersection_callback: IntersectionObserverCallback | null = null;
 let __resize_callback: ResizeObserverCallback | null = null;
@@ -67,7 +71,8 @@ vi.doMock("three", async (import_original) => {
 vi.doMock("../lib/__bridge", () => ({
 
   has_backend: () => false,
-  invoke_backend: vi.fn(),
+  invoke_backend: __invoke_backend,
+  invoke_preview_backend: __invoke_preview_backend,
 
 }));
 
@@ -108,6 +113,7 @@ function scene() {
         color: [234, 184, 146, 255],
         index_count: 3,
         indices: encoded(new Uint32Array([0, 1, 2])),
+        name: undefined as string | undefined,
         normals: encoded(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])),
         positions: encoded(new Float32Array([-1, 0, 0, 1, 0, 0, 0, 2, 0])),
         texture: "face",
@@ -116,13 +122,14 @@ function scene() {
         vertex_count: 3,
 
       }],
-      user_id: 7,
-      username: "Local player",
+      display_name: "7IAN",
+      user_id: 8131952550,
+      username: "x28bian",
       weapon: null,
 
     }],
-    format: 2,
-    source: "exact_local_cache",
+    format: 3,
+    source: "static_asset",
     textures: [{
 
       data: "iVBORw0KGgo=",
@@ -135,11 +142,37 @@ function scene() {
 
 }
 
+function rig_scene() {
+
+  const __scene = scene();
+  const __mesh  = __scene.avatars[0]!.meshes[0]!;
+
+  __scene.avatars[0]!.meshes = [
+
+    ["Head", [[-0.1, 4.4, -0.3], [0.1, 4.4, 0.7], [0, 4.7, 0.2]]],
+    ["Torso", [[-0.1, 2.8, 0], [0.1, 2.8, 0], [0, 3.2, 0]]],
+    ["Left_Arm", [[1.05, 3.9, 0], [1.1, 2.8, 0], [1.7, 1.7, 0]]],
+    ["Right_Arm", [[-1.05, 3.9, 0], [-1.1, 2.8, 0], [-1.7, 1.7, 0]]],
+    ["Left_Leg", [[0.55, 1.6, 0], [0.75, 1.6, 0], [0.65, 0.8, 0]]],
+    ["Right_Leg", [[-0.55, 1.6, 0], [-0.75, 1.6, 0], [-0.65, 0.8, 0]]],
+
+  ].map(([name, points]) => ({
+
+    ...__mesh,
+    name: name as string,
+    positions: encoded(new Float32Array((points as number[][]).flat())),
+
+  }));
+  return __scene;
+
+}
+
 describe("3D preview resource lifetime", () => {
 
   beforeEach(() => {
 
     vi.clearAllMocks();
+    __invoke_preview_backend.mockRejectedValue(new Error("preview renderer unavailable"));
     __texture.colorSpace = "";
     __intersection_callback = null;
     __resize_callback       = null;
@@ -189,7 +222,8 @@ describe("3D preview resource lifetime", () => {
     expect(__reset.classList.contains("bg-settings-primary")).toBe(true);
     expect(__reset.classList.contains("border-settings-border")).toBe(true);
     expect(__reset.classList.contains("bg-black/42")).toBe(false);
-    expect(screen.getByText("Used ur avatar")).toBeVisible();
+    expect(screen.queryByText("x28bian static avatar")).toBeNull();
+    expect(__invoke_backend).not.toHaveBeenCalled();
     expect(screen.queryByText("Drag to rotate")).toBeNull();
     expect(screen.queryByText("ESP off")).toBeNull();
     expect(container.querySelector("header > span")).toBeNull();
@@ -220,6 +254,310 @@ describe("3D preview resource lifetime", () => {
     expect(__texture.dispose).toHaveBeenCalledOnce();
     expect(__shadow_dispose).toHaveBeenCalledTimes(1);
     expect(__scene.children).toHaveLength(0);
+
+  });
+
+  it("renders the selected Universal box type instead of a fixed full box", async () => {
+
+    const { container, rerender } = render(<__UniversalPreview settings={{ ...__universal_defaults.esp, box_type: "corner", enabled: true }} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    act(__gpu.set_animation_loop.mock.calls.at(-1)?.[0] as () => void);
+    const __overlay = container.querySelector("[aria-label='ESP overlay preview']") as HTMLDivElement;
+
+    expect(__overlay.querySelector("svg[data-esp-box='corner']")).not.toBeNull();
+    expect(__overlay.querySelector("[data-esp-box='full']")).toBeNull();
+
+    rerender(<__UniversalPreview settings={{ ...__universal_defaults.esp, box_type: "full", enabled: true }} />);
+
+    expect(__overlay.querySelector("svg[data-esp-box='corner']")).toBeNull();
+    expect(__overlay.querySelector("[data-esp-box='full']")).not.toBeNull();
+
+  });
+
+  it("paints commands produced by the real ESP renderer instead of the local HUD", async () => {
+
+    __invoke_preview_backend.mockResolvedValue({
+
+      commands: [
+
+        { color: [255, 96, 72, 255], end: { x: 180, y: 130 }, kind: "line", start: { x: 120, y: 80 }, thickness: 2 },
+        { alpha: 255, center: { x: 120, y: 64 }, fallback_color: [255, 255, 255, 180], kind: "avatar_circle", radius: 8 },
+
+      ],
+      height: 300,
+      width: 400,
+
+    });
+    const { container } = render(<__UniversalPreview settings={{ ...__universal_defaults.esp, box_enabled: true, enabled: true }} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const __host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(__host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    act(() => __resize_callback?.([], {} as ResizeObserver));
+
+    const __frame = await screen.findByTestId("native-esp-frame");
+
+    expect(__frame.querySelector("[data-draw-command='line']")).not.toBeNull();
+    expect(__frame.querySelector("image[data-esp-avatar]")?.getAttribute("href")).toContain("fuckin_mock.av.png");
+    expect(container.querySelector("[data-esp-box]")).toBeNull();
+    expect(__invoke_preview_backend).toHaveBeenLastCalledWith("get_esp_preview_frame", expect.objectContaining({
+
+      request: expect.objectContaining({ height: 300, state: "enemy", width: 400 }),
+
+    }));
+
+  });
+
+  it("requests a fresh real-renderer frame whenever ESP settings change", async () => {
+
+    __invoke_preview_backend.mockResolvedValue({
+
+      commands: [{ color: [255, 96, 72, 255], end: { x: 180, y: 130 }, kind: "line", start: { x: 120, y: 80 }, thickness: 2 }],
+      height: 300,
+      width: 400,
+
+    });
+    const { container, rerender } = render(<__UniversalPreview settings={{ ...__universal_defaults.esp, box_type: "full", enabled: true }} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const __host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(__host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    act(() => __resize_callback?.([], {} as ResizeObserver));
+    await screen.findByTestId("native-esp-frame");
+
+    __invoke_preview_backend.mockClear();
+    __invoke_preview_backend.mockResolvedValue({
+
+      commands: [{ color: [45, 220, 110, 255], end: { x: 180, y: 130 }, kind: "line", start: { x: 120, y: 80 }, thickness: 2 }],
+      height: 300,
+      width: 400,
+
+    });
+    rerender(<__UniversalPreview settings={{ ...__universal_defaults.esp, box_type: "corner", enabled: true }} />);
+
+    await waitFor(() => expect(__invoke_preview_backend).toHaveBeenCalledWith("get_esp_preview_frame", expect.objectContaining({
+
+      request: expect.objectContaining({ settings: expect.objectContaining({ box_type: "corner" }) }),
+
+    })));
+    await waitFor(() => expect(screen.getByTestId("native-esp-frame").querySelector("[data-draw-command='line']")?.getAttribute("stroke")).toBe("rgba(45, 220, 110, 1)"));
+
+  });
+
+  it("projects the skeleton and look direction from the static avatar parts", async () => {
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => rig_scene() }));
+    const __settings = {
+
+      ...__universal_defaults.esp,
+      direction_length: 36,
+      enabled: true,
+      joint_dots: true,
+      look_direction: true,
+      skeleton: true,
+
+    };
+    const { container } = render(<__UniversalPreview settings={__settings} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const __host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(__host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    act(() => __resize_callback?.([], {} as ResizeObserver));
+    act(__gpu.set_animation_loop.mock.calls.at(-1)?.[0] as () => void);
+    const __scene  = __gpu.render.mock.calls.at(-1)?.[0] as three.Scene;
+    const __camera = __gpu.render.mock.calls.at(-1)?.[1] as three.PerspectiveCamera;
+    const __rig    = container.querySelector("[data-esp-rig]") as SVGElement;
+    const __lines  = __rig.querySelectorAll("[data-esp-skeleton] line");
+
+    function project_point(point: three.Vector3) {
+
+      point.project(__camera);
+      return [(0.5 + point.x * 0.5) * 400, (0.5 - point.y * 0.5) * 300] as const;
+
+    }
+
+    function project(name: string, offset_z = 0) {
+
+      const __object = __scene.getObjectByName(name)!;
+      const __point  = new THREE.Box3().setFromObject(__object).getCenter(new THREE.Vector3());
+
+      __point.z += offset_z;
+      return project_point(__point);
+
+    }
+
+    expect(__lines).toHaveLength(15);
+    expect(__rig.querySelector("[data-esp-skeleton] line[data-from='Torso'][data-to='Left Arm']")).toBeNull();
+    const __head_to_torso = __rig.querySelector("[data-esp-skeleton] line[data-from='Head'][data-to='Torso Top']")!;
+    const __left_shoulder = __rig.querySelector("[data-esp-skeleton] line[data-from='Torso Top'][data-to='Left Arm Top']")!;
+    const __left_upper    = __rig.querySelector("[data-esp-skeleton] line[data-from='Left Arm Top'][data-to='Left Arm Elbow']")!;
+    const __left_lower    = __rig.querySelector("[data-esp-skeleton] line[data-from='Left Arm Elbow'][data-to='Left Arm Bottom']")!;
+    const __head          = project("Head");
+    const __torso_bounds  = new THREE.Box3().setFromObject(__scene.getObjectByName("Torso")!);
+    const __torso_top     = project_point(new THREE.Vector3(
+
+      (__torso_bounds.min.x + __torso_bounds.max.x) * 0.5,
+      __torso_bounds.max.y,
+      (__torso_bounds.min.z + __torso_bounds.max.z) * 0.5,
+
+    ));
+
+    expect(Number(__head_to_torso.getAttribute("x1"))).toBeCloseTo(__head[0], 3);
+    expect(Number(__head_to_torso.getAttribute("y1"))).toBeCloseTo(__head[1], 3);
+    expect(Number(__head_to_torso.getAttribute("x2"))).toBeCloseTo(__torso_top[0], 3);
+    expect(Number(__head_to_torso.getAttribute("y2"))).toBeCloseTo(__torso_top[1], 3);
+    expect(__left_shoulder).not.toBeNull();
+    expect(__left_upper).not.toBeNull();
+    expect(__left_lower).not.toBeNull();
+    const __upper_x = Number(__left_upper.getAttribute("x2")) - Number(__left_upper.getAttribute("x1"));
+    const __upper_y = Number(__left_upper.getAttribute("y2")) - Number(__left_upper.getAttribute("y1"));
+    const __lower_x = Number(__left_lower.getAttribute("x2")) - Number(__left_lower.getAttribute("x1"));
+    const __lower_y = Number(__left_lower.getAttribute("y2")) - Number(__left_lower.getAttribute("y1"));
+
+    expect(Math.abs(__upper_x * __lower_y - __upper_y * __lower_x)).toBeGreaterThan(10);
+    const __direction = __rig.querySelector("[data-esp-look-direction]")!;
+    const __head_bounds = new THREE.Box3().setFromObject(__scene.getObjectByName("Head")!);
+    const __front       = project_point(new THREE.Vector3(0, (__head_bounds.min.y + __head_bounds.max.y) * 0.5, __head_bounds.max.z));
+    const __forward     = project_point(new THREE.Vector3(0, (__head_bounds.min.y + __head_bounds.max.y) * 0.5, __head_bounds.max.z + 1));
+    const __delta_x     = __forward[0] - __front[0];
+    const __delta_y     = __forward[1] - __front[1];
+    const __length    = Math.hypot(__delta_x, __delta_y);
+
+    expect(Number(__direction.getAttribute("x1"))).toBeCloseTo(__front[0], 3);
+    expect(Number(__direction.getAttribute("y1"))).toBeCloseTo(__front[1], 3);
+    expect(Number(__direction.getAttribute("x2"))).toBeCloseTo(__front[0] + __delta_x / __length * 36, 3);
+    expect(Number(__direction.getAttribute("y2"))).toBeCloseTo(__front[1] + __delta_y / __length * 36, 3);
+    expect(__invoke_preview_backend.mock.calls.at(-1)?.[1].request.parts).toEqual(expect.arrayContaining([
+
+      expect.objectContaining({ name: "Left Arm Elbow" }),
+      expect.objectContaining({ name: "__PreviewLookOrigin" }),
+
+    ]));
+
+  });
+
+  it("renders the complete static ESP sandbox without a Roblox session", async () => {
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => rig_scene() }));
+    const __settings = {
+
+      ...__universal_defaults.esp,
+      box_filled: true,
+      chams_enabled: true,
+      chams_outline: true,
+      display_name: true,
+      enabled: true,
+      head_dot: true,
+      health_text: true,
+      joint_dots: true,
+      look_direction: true,
+      prediction_dot: true,
+      skeleton: true,
+      snapline: true,
+      target_highlight: true,
+      target_line: true,
+      target_part_dot: true,
+      team_label: true,
+      text_outline: true,
+      text_shadow: true,
+      tracers: true,
+      weapons: true,
+
+    };
+    const { container, rerender } = render(<__UniversalPreview preview_state="target" settings={__settings} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const __host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(__host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    act(() => __resize_callback?.([], {} as ResizeObserver));
+    act(__gpu.set_animation_loop.mock.calls.at(-1)?.[0] as () => void);
+    const __overlay = container.querySelector("[aria-label='ESP overlay preview']") as HTMLDivElement;
+    const __scene   = __gpu.render.mock.calls.at(-1)?.[0] as three.Scene;
+
+    for (const __selector of [
+
+      "[data-esp-box-fill]",
+      "[data-esp-box='full']",
+      "[data-esp-target-highlight]",
+      "[data-esp-skeleton]",
+      "[data-esp-joint-dots]",
+      "[data-esp-head-dot]",
+      "[data-esp-look-direction]",
+      "[data-esp-target-part-dot]",
+      "[data-esp-prediction-dot]",
+      "[data-esp-tracer]",
+      "[data-esp-snapline]",
+      "[data-esp-target-line]",
+      "[data-esp-health-bar]",
+      "[data-esp-top-labels]",
+      "[data-esp-bottom-labels]",
+
+    ]) expect(__overlay.querySelector(__selector)).not.toBeNull();
+    const __identity_avatar = __overlay.querySelector("[data-esp-avatar]") as HTMLImageElement;
+    const __identity_pill   = __identity_avatar?.closest("[data-esp-identity]");
+
+    expect(__identity_avatar).not.toBeNull();
+    expect(__identity_avatar.getAttribute("src")).toContain("fuckin_mock.av.png");
+    expect(__identity_pill?.firstElementChild).toBe(__identity_avatar);
+    expect(__identity_pill).toHaveTextContent("7IAN");
+    expect(screen.getByText("7IAN")).toBeVisible();
+    expect(screen.getByText("@x28bian")).toBeVisible();
+    expect(screen.getByText("100")).toBeVisible();
+    expect(screen.getByText("19 studs")).toBeVisible();
+    expect(screen.getByText("Unarmed")).toBeVisible();
+    expect(screen.getByText("Target")).toBeVisible();
+    expect(__scene.getObjectByName("esp_chams_fill")).toBeDefined();
+    expect(__scene.getObjectByName("esp_chams_outline")).toBeDefined();
+    expect(__invoke_backend).not.toHaveBeenCalled();
+
+    const offscreen_settings = (offscreen_style: string) => ({
+
+      ...__settings,
+      indicator: true,
+      offscreen_style,
+
+    } as typeof __settings);
+
+    rerender(<__UniversalPreview preview_state="offscreen" settings={offscreen_settings("minimal_chevron")} />);
+
+    expect(container.querySelector("[data-esp-offscreen-arrow]")).not.toBeNull();
+    expect(container.querySelector("[data-esp-offscreen-minimal]")).not.toBeNull();
+    expect(container.querySelector("[data-esp-box='full']")).toBeNull();
+
+    rerender(<__UniversalPreview preview_state="offscreen" settings={offscreen_settings("avatar_chip")} />);
+
+    expect(container.querySelector("[data-esp-offscreen-avatar]")).not.toBeNull();
+    expect(container.querySelector("[data-esp-offscreen-health]")).not.toBeNull();
+    expect(container.querySelector("[data-esp-offscreen-avatar] img")?.getAttribute("src")).toContain("fuckin_mock.av.png");
+
+    rerender(<__UniversalPreview preview_state="offscreen" settings={offscreen_settings("segmented_arc")} />);
+
+    expect(container.querySelector("[data-esp-offscreen-segments]")?.children).toHaveLength(9);
 
   });
 

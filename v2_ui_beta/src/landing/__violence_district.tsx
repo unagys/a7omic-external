@@ -260,6 +260,7 @@ function __Preview({ settings }: { settings: persisted_violence_district_setting
     option_descriptions={__vd_preview_descriptions}
     option_reasons={__vd_preview_reasons}
     options={[...__vd_preview_choices]}
+    pill
     value={choice}
   />;
 

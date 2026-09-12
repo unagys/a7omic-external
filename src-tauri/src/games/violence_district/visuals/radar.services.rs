@@ -299,24 +299,14 @@ pub(crate) mod __radar {
         }
 
         impl MapIdentity {
-            fn new(
-                key: &str,
-                entities: impl Iterator<Item = WorldEntityKey>,
-            ) -> Self {
-
+            fn new(key: &str, entities: impl Iterator<Item = WorldEntityKey>) -> Self {
                 Self {
                     key: key.to_owned(),
                     entities: entities.collect(),
                 }
-
             }
 
-            fn matches(
-                &self,
-                key: &str,
-                entities: impl Iterator<Item = WorldEntityKey>,
-            ) -> bool {
-
+            fn matches(&self, key: &str, entities: impl Iterator<Item = WorldEntityKey>) -> bool {
                 if self.key == key {
                     return true;
                 }
@@ -328,13 +318,10 @@ pub(crate) mod __radar {
                 }
                 let comparable = observed.min(self.entities.len());
                 overlap >= 3 && overlap.saturating_mul(2) >= comparable
-
             }
 
             fn merge(&mut self, entities: impl Iterator<Item = WorldEntityKey>) {
-
                 self.entities.extend(entities);
-
             }
         }
 
@@ -343,7 +330,6 @@ pub(crate) mod __radar {
             where
                 I: Clone + Iterator<Item = WorldEntityKey>,
             {
-
                 let Some((candidate, sequence)) = candidate.filter(|(_, sequence)| *sequence != 0)
                 else {
                     return self.current.as_ref().map(|current| current.key.as_str());
@@ -383,7 +369,6 @@ pub(crate) mod __radar {
                     self.current = self.pending.take().map(|(identity, _, _)| identity);
                 }
                 self.current.as_ref().map(|current| current.key.as_str())
-
             }
         }
 
@@ -787,7 +772,7 @@ pub(crate) mod __radar {
                     .players
                     .iter()
                     .filter(|player| {
-                        player.key != local.key
+                        super::actor_included(player, local.key, request.settings.enemies_only)
                             && current_player(&request.source.roster, player, now_ms)
                     })
                     .filter(|player| player.position.is_some_and(finite))
@@ -915,7 +900,6 @@ pub(crate) mod __radar {
 
             #[test]
             fn map_selection_holds_the_current_map_through_unstable_world_observations() {
-
                 let mut selection = MapSelection::default();
                 let current = [1, 2, 3, 4].map(|address| WorldEntityKey {
                     address,
@@ -950,14 +934,10 @@ pub(crate) mod __radar {
                         generation: 1,
                     });
                     assert_eq!(
-                        selection.update(
-                            Some((candidate, sequence)),
-                            replacement.iter().copied()
-                        ),
+                        selection.update(Some((candidate, sequence)), replacement.iter().copied()),
                         Some(expected)
                     );
                 }
-
             }
 
             #[test]
@@ -1412,6 +1392,7 @@ pub(crate) mod __radar {
         auto_floor: bool,
         floor_y: f32,
         style: crate::settings::ViolenceDistrictRadarStyle,
+        enemies_only: bool,
     }
 
     struct Hub {
@@ -1481,6 +1462,7 @@ pub(crate) mod __radar {
         geometry: Option<&WorldGeometry>,
         settings: &ViolenceDistrictRadarSettings,
         sources: Sources,
+        enemies_only: bool,
     ) {
         if !settings.enabled {
             clear();
@@ -1513,11 +1495,20 @@ pub(crate) mod __radar {
                 auto_floor: settings.auto_floor,
                 floor_y: settings.floor_y,
                 style: settings.style,
+                enemies_only,
             },
             sources,
         });
         *hub.latest_request.lock() = Some(Arc::clone(&request));
         hub.input.publish(Some(request));
+    }
+
+    fn actor_included(
+        player: &crate::services::players::PlayerSnapshot,
+        local: crate::services::players::PlayerKey,
+        enemies_only: bool,
+    ) -> bool {
+        player.key != local && (!enemies_only || !player.teammate)
     }
 
     pub(crate) fn clear() {
@@ -1687,6 +1678,49 @@ pub(crate) mod __radar {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::services::players::{PlayerKey, PlayerSnapshot};
+
+        #[test]
+        fn universal_enemy_filter_excludes_the_local_player_and_teammates_only() {
+            let local = PlayerKey {
+                player_address: 1,
+                generation: 7,
+            };
+            let players = [
+                PlayerSnapshot {
+                    key: local,
+                    ..Default::default()
+                },
+                PlayerSnapshot {
+                    key: PlayerKey {
+                        player_address: 2,
+                        generation: 7,
+                    },
+                    teammate: true,
+                    ..Default::default()
+                },
+                PlayerSnapshot {
+                    key: PlayerKey {
+                        player_address: 3,
+                        generation: 7,
+                    },
+                    ..Default::default()
+                },
+            ];
+            let enemies = players
+                .iter()
+                .filter(|player| actor_included(player, local, true))
+                .map(|player| player.key)
+                .collect::<Vec<_>>();
+            let all = players
+                .iter()
+                .filter(|player| actor_included(player, local, false))
+                .map(|player| player.key)
+                .collect::<Vec<_>>();
+
+            assert_eq!(enemies, vec![players[2].key]);
+            assert_eq!(all, vec![players[1].key, players[2].key]);
+        }
 
         #[test]
         fn geometry_freshness_never_accepts_future_or_expired_samples() {
@@ -1906,10 +1940,9 @@ mod __radar_types {
                 actor(&unavailable, ViolenceDistrictRadarStyle::Markers, 1)
                     .user_id
                     .is_empty()
-                );
-            }
+            );
         }
-
+    }
 }
 
 mod __radar_geometry {

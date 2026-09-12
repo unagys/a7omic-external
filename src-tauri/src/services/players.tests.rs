@@ -543,3 +543,43 @@ fn remote_motion_rejects_older_samples_without_publishing() {
     assert_eq!(before.updated_at_ms, after.updated_at_ms);
     assert!(Arc::ptr_eq(&before.players, &after.players));
 }
+
+#[test]
+fn manual_player_status_updates_the_current_generation_immediately() {
+    let mut service = PlayerService::default();
+    service.commit_roster(vec![player(10, 100)], 200).unwrap();
+    let key = service.snapshot().players[0].key;
+
+    assert!(service.set_player_status(key, true, false, 210));
+    let priority = service.snapshot();
+    assert!(priority.players[0].control.priority);
+    assert!(!priority.players[0].control.ignored);
+    assert_eq!(priority.updated_at_ms, 210);
+
+    assert!(service.set_player_status(key, false, true, 220));
+    let ignored = service.snapshot();
+    assert!(!ignored.players[0].control.priority);
+    assert!(ignored.players[0].control.ignored);
+    assert!(!service.set_player_status(
+        PlayerKey {
+            generation: key.generation + 1,
+            ..key
+        },
+        false,
+        false,
+        230,
+    ));
+}
+
+#[test]
+fn custom_allies_extend_team_filtering_without_hiding_profile_actors_by_default() {
+    let mut player = player(10, 100);
+    player.teammate = false;
+    player.control.custom_ally = true;
+    assert!(player.filtered_teammate());
+
+    player.control.custom_ally = false;
+    player.teammate = true;
+    player.control.profile_actor = true;
+    assert!(!player.filtered_teammate());
+}

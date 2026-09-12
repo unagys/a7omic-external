@@ -13,6 +13,8 @@ mod bladeball_profile_types;
 mod bladeball_types;
 #[path = "settings/core.services.rs"]
 mod core_services;
+#[path = "settings/__custom_teams.rs"]
+mod custom_teams;
 mod profile_types;
 mod settings_apply;
 #[path = "settings/settings_tests.rs"]
@@ -45,9 +47,10 @@ pub(crate) use bladeball_profile_types::*;
 pub(crate) use bladeball_types::*;
 pub(crate) use core_services::{
     AppSettings, BoundFeaturePatch, PlayerModsPatch, SettingsPatch, apply_bound,
-    validate_fastflag_values,
+    validate_custom_fastflags, validate_fastflag_values,
 };
 use core_services::{set, set_color, validate_float, validate_key, validate_optional_key};
+pub(crate) use custom_teams::normalize_custom_team_text;
 pub(crate) use profile_types::*;
 pub(crate) use settings_types::*;
 use universal_apply_legacy::*;

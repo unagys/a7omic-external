@@ -17,11 +17,12 @@ vi.mock("../lib/__bridge", () => ({
 
 describe("desktop notifications", () => {
 
-  function submit_notice(notification_id: number, title: string, description: string, kind = "info") {
+  function submit_notice(notification_id: number, title: string, description: string, kind = "info", duration_ms?: number) {
 
     document.documentElement.setAttribute("data-a7mc-notification", JSON.stringify({
 
       description,
+      duration_ms,
       kind,
       notification_id,
       title,
@@ -105,6 +106,30 @@ describe("desktop notifications", () => {
 
     expect(screen.getByRole("button", { name: "Dismiss Configs could not be loaded" }).textContent).toContain("The config service is unavailable.");
     expect(screen.queryByRole("button", { name: "Dismiss Roblox connected" })).toBeNull();
+
+  });
+
+  it("uses the duration carried by the backend notice", async () => {
+
+    render(<__NotificationHost />);
+    act(() => submit_notice(44, "LuaVM", "Script notification", "info", 1_250));
+
+    expect((await screen.findByRole("status", { name: "Desktop notification" })).dataset.notificationDuration).toBe("1250");
+
+  });
+
+  it("renders plain notifications and appends each new one below", () => {
+
+    const { rerender } = render(<__NotificationStack notification={{ description: "First copy", kind: "success", title: "First" }} sequence={1} visible />);
+
+    expect(screen.queryByRole("button", { name: "Close notifications" })).toBeNull();
+    rerender(<__NotificationStack notification={{ description: "Second copy", kind: "info", title: "Second" }} sequence={2} visible />);
+
+    const __items = screen.getAllByRole("listitem");
+
+    expect(__items).toHaveLength(2);
+    expect(__items[0]?.textContent).toContain("First");
+    expect(__items[1]?.textContent).toContain("Second");
 
   });
 

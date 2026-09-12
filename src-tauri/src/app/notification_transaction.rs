@@ -286,6 +286,19 @@ mod tests {
         assert_eq!(notice.title, "Universal Aimbot");
         assert_eq!(notice.description, "Enabled");
         assert_eq!(notice.kind, NotificationKind::Info);
+        assert_eq!(notice.duration_ms, Some(4_500));
+
+        let timed = parse_test_notification(
+            br#"{"title":"LuaVM","description":"Script notice","duration_ms":1250}"#,
+        )
+        .expect("valid timed notification");
+        assert_eq!(timed.duration_ms, Some(1_250));
+        assert!(
+            parse_test_notification(
+                br#"{"title":"LuaVM","description":"Script notice","duration_ms":0}"#,
+            )
+            .is_none()
+        );
 
         let mut owner = NotificationOwner::default();
         let (notification_id, submitted) = reserve_notice(&mut owner, None).unwrap();

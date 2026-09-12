@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
+  __SettingsRangeSlider as __RangeSlider,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
@@ -318,8 +319,7 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
       <__SettingsGroup label="Curve Randomization">
         <__Card>
           <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one timing multiplier per ball pass and keep it steady until the next return" disabled={__disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
-          <__SettingRow description="Lowest multiplier available to the randomized window" label="Minimum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Minimum curve multiplier" max={settings.max_curve_multiplier} min={0.1} on_change={(min_curve_multiplier) => save({ min_curve_multiplier })} step={0.01} suffix="x" value={settings.min_curve_multiplier} /></__SettingRow>
-          <__SettingRow description="Highest multiplier available to the randomized window" label="Maximum Multiplier"><__Slider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Maximum curve multiplier" max={3} min={settings.min_curve_multiplier} on_change={(max_curve_multiplier) => save({ max_curve_multiplier })} step={0.01} suffix="x" value={settings.max_curve_multiplier} /></__SettingRow>
+          <__SettingRow description="Lowest and highest multipliers available to the randomized window" label="Multiplier Range"><__RangeSlider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Curve multiplier range" max={3} min={0.1} on_change={([min_curve_multiplier, max_curve_multiplier]) => save({ min_curve_multiplier, max_curve_multiplier })} step={0.01} suffix="x" value={[settings.min_curve_multiplier, settings.max_curve_multiplier]} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
     </div>

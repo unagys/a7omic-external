@@ -32,6 +32,7 @@ mod catalog {
         LowQuality,
         DisplayRobloxFps,
         FpsPingBoostStreamable,
+        Custom,
     }
 
     #[derive(Clone, Copy)]
@@ -205,6 +206,9 @@ mod catalog {
             output.extend(values.clone());
         }
 
+        output.extend(settings.custom_values.clone());
+        output.retain(|name, _| !settings.excluded_flags.contains(name));
+
         Ok(output)
     }
 }
@@ -216,6 +220,10 @@ mod fastflag_engine {
         target_version: String,
         current: [bool; 10],
         previous: [bool; 10],
+        custom_values: Map<String, Value>,
+        custom_applied: bool,
+        custom_error: Option<String>,
+        excluded_flags: Vec<String>,
         pub(super) values: [i32; 2],
         applied: [bool; 10],
         errors: [Option<String>; 10],
@@ -244,6 +252,10 @@ mod fastflag_engine {
                 target_version,
                 current: [false; 10],
                 previous: [false; 10],
+                custom_values: Map::new(),
+                custom_applied: false,
+                custom_error: None,
+                excluded_flags: Vec::new(),
                 values: [1, 44],
                 applied: [false; 10],
                 errors: std::array::from_fn(|_| None),
@@ -261,8 +273,12 @@ mod fastflag_engine {
         ) -> FastFlagStateDto {
             self.current = enabled(settings);
             let next_values = [settings.disable_shadows_value, settings.low_quality_value];
+            let profile_changed = self.custom_values != settings.custom_values
+                || self.excluded_flags != settings.excluded_flags;
             let values_changed = self.values != next_values;
             self.values = next_values;
+            self.custom_values = settings.custom_values.clone();
+            self.excluded_flags = settings.excluded_flags.clone();
             self.state = FastFlagStateDto {
                 status: "idle".to_string(),
                 assets_ready: self.parsed.iter().all(Result::is_ok),
@@ -270,9 +286,12 @@ mod fastflag_engine {
                 target_version: self.target_version.clone(),
                 rollback_status: "idle".to_string(),
                 presets: self.preset_states(),
-                last_error: self.errors.iter().enumerate().find_map(|(index, error)| {
-                    self.current[index].then(|| error.clone()).flatten()
-                }),
+                last_error: self
+                    .errors
+                    .iter()
+                    .enumerate()
+                    .find_map(|(index, error)| self.current[index].then(|| error.clone()).flatten())
+                    .or_else(|| self.custom_error.clone()),
                 updated_at_ms: unix_ms(),
                 ..Default::default()
             };
@@ -288,7 +307,7 @@ mod fastflag_engine {
             let dynamic_active =
                 self.current[4] || self.previous[4] || self.current[7] || self.previous[7];
             let mut edge_seen = values_changed && dynamic_active;
-            if edge_seen {
+            if values_changed || profile_changed {
                 if self.port.has_backups() || self.applied.iter().any(|applied| *applied) {
                     self.restore_all(process, "restore_changed_values");
                 }
@@ -297,6 +316,7 @@ mod fastflag_engine {
                         self.apply_one(process, index, "reapply_changed_values");
                     }
                 }
+                edge_seen = true;
             } else {
                 for index in 0..__assets.len() {
                     if self.current[index] == self.previous[index] {
@@ -315,6 +335,9 @@ mod fastflag_engine {
                     }
                 }
             }
+            if edge_seen {
+                self.apply_custom(process, "apply_custom_values");
+            }
             self.previous = self.current;
             if edge_seen {
                 self.last_refresh = Some(now);
@@ -328,16 +351,22 @@ mod fastflag_engine {
                         self.apply_one(process, index, "periodic_reapply");
                     }
                 }
+                self.apply_custom(process, "periodic_reapply_custom");
                 self.last_refresh = Some(now);
             }
 
             self.state.presets = self.preset_states();
-            let any_enabled = self.current.iter().any(|enabled| *enabled);
+            let any_custom = self
+                .custom_values
+                .keys()
+                .any(|name| !self.excluded_flags.contains(name));
+            let any_enabled = self.current.iter().any(|enabled| *enabled) || any_custom;
             let missing_apply = self
                 .current
                 .iter()
                 .enumerate()
-                .any(|(index, enabled)| *enabled && !self.applied[index]);
+                .any(|(index, enabled)| *enabled && !self.applied[index])
+                || (any_custom && !self.custom_applied);
             if any_enabled && !self.state.live_supported {
                 self.state.status = "unsupported_version".to_string();
                 self.state.last_error = self.port.unavailable_reason();
@@ -367,6 +396,8 @@ mod fastflag_engine {
             }
             self.current = [false; 10];
             self.previous = [false; 10];
+            self.custom_applied = false;
+            self.custom_error = None;
             self.last_refresh = None;
             self.state.presets = self.preset_states();
             self.state.status = if self.state.actions.iter().all(|action| action.success) {
@@ -381,9 +412,13 @@ mod fastflag_engine {
 
         fn apply_one(&mut self, process: &dyn ProcessMemory, index: usize, action: &str) {
             let asset = __assets[index];
-            let result = self
-                .preset_values(index)
-                .and_then(|value| self.port.apply(process, asset.preset, &value));
+            let result = self.preset_values(index).and_then(|value| {
+                if value.as_object().is_some_and(Map::is_empty) {
+                    Ok(())
+                } else {
+                    self.port.apply(process, asset.preset, &value)
+                }
+            });
             match &result {
                 Ok(()) => {
                     self.applied[index] = true;
@@ -397,6 +432,24 @@ mod fastflag_engine {
             self.push_action(action, Some(asset.preset), result);
         }
 
+        fn apply_custom(&mut self, process: &dyn ProcessMemory, action: &str) {
+            let mut values = self.custom_values.clone();
+
+            values.retain(|name, _| !self.excluded_flags.contains(name));
+            if values.is_empty() {
+                self.custom_applied = false;
+                self.custom_error = None;
+                return;
+            }
+
+            let result = self
+                .port
+                .apply(process, FastFlagPreset::Custom, &Value::Object(values));
+            self.custom_applied = result.is_ok();
+            self.custom_error = result.as_ref().err().cloned();
+            self.push_action(action, Some(FastFlagPreset::Custom), result);
+        }
+
         pub(super) fn preset_values(&self, index: usize) -> Result<Value, String> {
             let asset = __assets[index];
             let mut value = self
@@ -407,6 +460,11 @@ mod fastflag_engine {
                 .ok_or_else(|| format!("{} could not be parsed", asset.file))?;
 
             apply_dynamic_values(asset, &mut value, self.values)?;
+
+            let values = value
+                .as_object_mut()
+                .ok_or_else(|| format!("{} must contain a JSON object", asset.file))?;
+            values.retain(|name, _| !self.excluded_flags.contains(name));
 
             Ok(value)
         }
@@ -421,6 +479,8 @@ mod fastflag_engine {
             if result.is_ok() {
                 self.applied = [false; 10];
                 self.errors = std::array::from_fn(|_| None);
+                self.custom_applied = false;
+                self.custom_error = None;
             }
             self.push_action(action, None, result);
         }

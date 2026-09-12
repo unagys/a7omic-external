@@ -48,6 +48,23 @@ impl RuntimeControl {
             .map_err(|_| "workspace scan timed out".to_string())?
     }
 
+    pub(crate) fn external_luavm_target(
+        &self,
+        target_generation: String,
+    ) -> Result<ExternalLuaVmTarget, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::ExternalLuaVmTarget(
+                target_generation,
+                reply_tx,
+            ))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(3))
+            .map_err(|_| "external LuaVM target acquisition timed out".to_string())?
+    }
+
     pub fn rescan_game(&self) -> Result<(), String> {
         self.auth.require_active()?;
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -147,15 +164,15 @@ impl RuntimeControl {
         Ok(self.runtime_metrics.trace_snapshot())
     }
 
-    pub(crate) fn freecam_teleport(
+    pub(crate) fn camera_teleport(
         &self,
         ticket: Option<String>,
         generation: String,
-    ) -> Result<FreecamTeleportDto, String> {
+    ) -> Result<CameraTeleportDto, String> {
         self.auth.require_active()?;
         let (reply_tx, reply_rx) = mpsc::channel();
         self.requests
-            .send(RuntimeRequest::FreecamTeleport(
+            .send(RuntimeRequest::CameraTeleport(
                 ticket,
                 generation,
                 Instant::now() + Duration::from_secs(2),
@@ -165,6 +182,50 @@ impl RuntimeControl {
         reply_rx
             .recv_timeout(Duration::from_secs(2))
             .map_err(|_| "teleport request timed out".to_string())?
+    }
+
+    pub(crate) fn waypoint_position(
+        &self,
+        generation: String,
+    ) -> Result<WaypointPositionDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::WaypointPosition(
+                generation,
+                Instant::now() + Duration::from_secs(2),
+                reply_tx,
+            ))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "waypoint position timed out".to_string())?
+    }
+
+    pub(crate) fn waypoint_teleport(
+        &self,
+        waypoint_id: String,
+        place_id: u64,
+        position: crate::shared::shared_math::Vec3,
+        ticket: Option<String>,
+        generation: String,
+    ) -> Result<WaypointTeleportDto, String> {
+        self.auth.require_active()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.requests
+            .send(RuntimeRequest::WaypointTeleport(
+                waypoint_id,
+                place_id,
+                position,
+                ticket,
+                generation,
+                Instant::now() + Duration::from_secs(2),
+                reply_tx,
+            ))
+            .map_err(|_| "runtime worker is unavailable".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "waypoint teleport timed out".to_string())?
     }
 
     pub(crate) fn home_snapshot(&self) -> Result<HomeSnapshot, String> {

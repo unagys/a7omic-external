@@ -1,6 +1,5 @@
 import {
   RiArrowDownSLine,
-  RiCheckLine,
   RiCheckboxCircleLine,
   RiCloseLine,
   RiErrorWarningLine,
@@ -13,15 +12,22 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as rea
 import { createPortal } from "react-dom";
 
 import { format_key_code, get_key_code, get_mouse_code } from "../lib/__keybind";
+import type { icon_style } from "../lib/__icon_services";
 import { __CentralIcon } from "./__central_icon";
 
 type button_props = {
 
+  animated_text_weight?: "inherit" | "normal";
+  aria_label?: string;
   disabled?: boolean;
   icon?: RemixiconComponentType;
   label: string;
   on_click?: () => void;
-  tone?: "danger" | "default";
+  pill?: boolean;
+  press_scale?: number;
+  text_prefix?: string;
+  text_suffix?: string;
+  tone?: "danger" | "default" | "primary" | "success";
 
 };
 
@@ -75,13 +81,21 @@ type notify_props = {
 
 type select_props = {
 
+  appearance?: "default" | "icon";
+  context_position?: { x: number; y: number };
   disabled?: boolean;
   disabled_options?: readonly string[];
+  icon_name?: string;
+  icon_style?: icon_style;
   label: string;
   on_change?: (value: string) => void;
+  on_close?: () => void;
   option_descriptions?: Readonly<Record<string, string>>;
+  option_icon_style?: icon_style;
+  option_icons?: Readonly<Record<string, string>>;
   option_reasons?: Readonly<Record<string, string>>;
   options?: readonly string[];
+  pill?: boolean;
   size?: "md" | "sm";
   value?: string;
 
@@ -99,6 +113,15 @@ type slider_props = {
   step?: number;
   suffix?: string;
   value: number;
+
+};
+
+export type settings_range_value = readonly [number, number];
+
+type range_slider_props = Omit<slider_props, "on_change" | "value"> & {
+
+  on_change: (value: settings_range_value) => void;
+  value: settings_range_value;
 
 };
 
@@ -258,24 +281,88 @@ function get_picker_position(button: HTMLButtonElement | null, panel: HTMLDivEle
 }
 
 /**begin settings button */
-export function __SettingsButton({ disabled = false, icon: __ButtonIcon, label, on_click, tone = "default" }: button_props) {
+export function __SettingsButton({ animated_text_weight = "inherit", aria_label, disabled = false, icon: __ButtonIcon, label, on_click, pill = false, press_scale = 0.98, text_prefix = "", text_suffix = "", tone = "default" }: button_props) {
 
-  const __reduced_motion = useReducedMotion();
-  const __tone            = tone === "danger" ? "text-[#e77777]" : "text-settings-text-primary";
+  const [settled_label, set_settled_label] = useState(label);
+  const __reduced_motion  = useReducedMotion();
+  const __split_start     = label.startsWith(text_prefix) ? text_prefix.length : 0;
+  const __split_end       = text_suffix && label.endsWith(text_suffix) ? label.length - text_suffix.length : label.length;
+  const __prefix          = label.slice(0, __split_start);
+  const __animated_text   = label.slice(__split_start, Math.max(__split_start, __split_end));
+  const __animated_weight = animated_text_weight === "normal" ? "font-normal" : "";
+  const __suffix          = label.slice(Math.max(__split_start, __split_end));
+  const __animating_text  = settled_label !== label;
+  const __tone            = tone === "primary"
+    ? "border-white bg-white text-[#171717]"
+    : tone === "success"
+      ? "border-[#4fbd59] bg-[#4fbd59] text-white"
+      : `border-settings-border bg-settings-primary ${tone === "danger" ? "text-[#e77777]" : "text-settings-text-primary"}`;
+  const __surface         = tone === "primary"
+    ? { backgroundColor: "#ffffff", borderColor: "#ffffff", color: "#171717" }
+    : tone === "success"
+      ? { backgroundColor: "#4fbd59", borderColor: "#4fbd59", color: "#ffffff" }
+      : { backgroundColor: "#252525", borderColor: "#404040", color: tone === "danger" ? "#e77777" : "#fafafa" };
+  const __hover           = tone === "primary"
+    ? { backgroundColor: "#e8e8e8", borderColor: "#e8e8e8" }
+    : tone === "success"
+      ? { backgroundColor: "#58c562", borderColor: "#58c562" }
+      : { backgroundColor: "#404040", borderColor: "#747474" };
 
   return (
 
     <motion.button
-      className={`flex h-8 items-center gap-1 rounded-lg border border-settings-border bg-settings-primary px-2 py-1.5 text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__tone}`}
+      animate={__surface}
+      aria-label={aria_label ?? label}
+      className={`flex h-8 shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-1.5 text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${pill ? "rounded-full" : "rounded-lg"} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__tone}`}
       disabled={disabled}
+      layout="size"
       onClick={on_click}
-      transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+      transition={{ duration: __reduced_motion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1], layout: { duration: __reduced_motion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] } }}
       type="button"
-      whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
-      whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+      whileHover={__hover}
+      whileTap={{ scale: __reduced_motion ? 1 : press_scale }}
     >
-      {__ButtonIcon && <__ButtonIcon aria-hidden="true" className="size-4" />}
-      <span>{label}</span>
+      {__ButtonIcon ? (
+
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            animate={{ filter: "blur(0px)", opacity: 1, scale: 1 }}
+            className="grid size-4 shrink-0 place-items-center"
+            exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(9px)", opacity: 0, scale: __reduced_motion ? 1 : 0.72 }}
+            initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(9px)", opacity: 0, scale: __reduced_motion ? 1 : 0.72 }}
+            key={label}
+            transition={{ duration: __reduced_motion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <__ButtonIcon aria-hidden="true" className="size-4" />
+          </motion.span>
+        </AnimatePresence>
+
+      ) : null}
+      <span className="flex items-center">
+        {__prefix}<AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            className={`inline-block origin-left ${__animated_weight}`}
+            exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(8px)", opacity: 0, scale: __reduced_motion ? 1 : 0.9, y: __reduced_motion ? 0 : -5 }}
+            key={__animated_text}
+            transition={{ duration: __reduced_motion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {__animating_text ? Array.from(__animated_text).map((character, index, characters) => (
+
+              <motion.span
+                animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
+                className="inline-block origin-center"
+                initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(8px)", opacity: 0, scale: __reduced_motion ? 1 : 0.9, y: __reduced_motion ? 0 : 5 }}
+                key={`${character}-${index}`}
+                transition={{ delay: __reduced_motion ? 0 : index * 0.055, duration: __reduced_motion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+                {...(index === characters.length - 1 ? { onAnimationComplete: () => set_settled_label(label) } : {})}
+              >
+                {character}
+              </motion.span>
+
+            )) : __animated_text}
+          </motion.span>
+        </AnimatePresence>{__suffix ? <span className="whitespace-pre">{__suffix}</span> : null}
+      </span>
     </motion.button>
 
   );
@@ -309,7 +396,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
 }
 
 /**begin settings select */
-export function __SettingsSelect({ disabled = false, disabled_options = [], label, on_change, option_descriptions = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], size = "sm", value }: select_props) {
+export function __SettingsSelect({ appearance = "default", context_position, disabled = false, disabled_options = [], icon_name, icon_style = "fill", label, on_change, on_close, option_descriptions = {}, option_icon_style = "fill", option_icons = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], pill = false, size = "sm", value }: select_props) {
 
   const [open, set_open]                 = useState(false);
   const [uncontrolled, set_uncontrolled] = useState(value ?? label);
@@ -317,8 +404,28 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
   const __selected                       = value ?? uncontrolled;
   const __button_ref                     = useRef<HTMLButtonElement>(null);
   const __menu_ref                       = useRef<HTMLDivElement>(null);
+  const __context                        = context_position !== undefined;
+  const __icon_only                      = appearance === "icon";
+  const __open                           = __context || open;
   const __reduced_motion                 = useReducedMotion();
-  const __size                           = size === "md" ? "h-[38px] rounded-[10px] px-2.5 py-2" : "h-8 rounded-lg px-2 py-1.5";
+  const __size                           = __icon_only ? "size-7 justify-center rounded-full p-0" : size === "md" ? `h-[38px] px-2.5 py-2 ${pill ? "rounded-full" : "rounded-[10px]"}` : `h-8 px-2 py-1.5 ${pill ? "rounded-full" : "rounded-lg"}`;
+  const __surface                        = __icon_only ? "border-0 bg-transparent text-settings-text-tertiary" : "border border-settings-border bg-settings-primary text-settings-text-primary";
+  const __context_position               = context_position ? {
+
+    above: false,
+    max_height: Math.max(0, window.innerHeight - context_position.y - 16),
+    x: Math.min(Math.max(16, context_position.x), Math.max(16, window.innerWidth - __select_menu_width - 16)),
+    y: Math.min(Math.max(16, context_position.y), Math.max(16, window.innerHeight - 44)),
+
+  } : null;
+  const __menu_position                  = __context_position ?? position;
+
+  function close_menu() {
+
+    set_open(false);
+    if (__context) on_close?.();
+
+  }
 
   function update_position() {
 
@@ -330,9 +437,9 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
   function toggle_menu() {
 
-    if (open) {
+    if (__open) {
 
-      set_open(false);
+      close_menu();
       return;
 
     }
@@ -348,17 +455,18 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
   useLayoutEffect(() => {
 
-    if (open) update_position();
+    if (__open && !__context) update_position();
 
-  }, [open]);
+  }, [__context, __open]);
 
   useEffect(() => {
 
-    if (!open) return;
+    if (!__open) return;
 
     function handle_resize() {
 
-      update_position();
+      if (__context) close_menu();
+      else update_position();
 
     }
 
@@ -368,70 +476,94 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
       if (__button_ref.current?.contains(__target) || __menu_ref.current?.contains(__target)) return;
 
-      set_open(false);
+      close_menu();
+
+    }
+
+    function handle_key(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close_menu();
 
     }
 
     window.addEventListener("resize", handle_resize);
     window.addEventListener("scroll", handle_resize, true);
+    window.addEventListener("keydown", handle_key);
     document.addEventListener("pointerdown", handle_pointer);
 
     return () => {
 
       window.removeEventListener("resize", handle_resize);
       window.removeEventListener("scroll", handle_resize, true);
+      window.removeEventListener("keydown", handle_key);
       document.removeEventListener("pointerdown", handle_pointer);
 
     };
 
-  }, [open]);
+  }, [__context, __open, on_close]);
+
+  useEffect(() => {
+
+    if (!__context || !__open) return;
+    __menu_ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+
+  }, [__context, __open]);
 
   return (
 
     <>
-      <motion.button
-        aria-expanded={open}
+      {!__context ? <motion.button
+        aria-expanded={__open}
         aria-label={label}
-        className={`flex items-center gap-1 border border-settings-border bg-settings-primary font-sans text-[14px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__size}`}
+        className={`flex items-center gap-1 font-sans text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__size} ${__surface}`}
         disabled={disabled}
         onClick={toggle_menu}
         ref={__button_ref}
         transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
         type="button"
-        whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
+        {...(!__icon_only ? { whileHover: { backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" } } : {})}
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
-        <span>{__selected}</span>
-        <motion.span animate={{ rotate: open ? 180 : 0 }} aria-hidden="true" className="grid size-4 place-items-center text-settings-text-secondary" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}><RiArrowDownSLine className="size-4" /></motion.span>
-      </motion.button>
+        {__icon_only && icon_name ? <__CentralIcon class_name="size-[17px]" icon_name={icon_name} icon_style={icon_style} tint /> : (
+
+          <>
+            <span>{__selected}</span>
+            <motion.span animate={{ rotate: __open ? 180 : 0 }} aria-hidden="true" className="grid size-4 place-items-center opacity-65" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}><__CentralIcon class_name="size-4" icon_name="chevron-down-small" /></motion.span>
+          </>
+
+        )}
+      </motion.button> : null}
       {createPortal(
 
         <AnimatePresence>
-          {open && position && (
+          {__open && __menu_position && (
 
             <motion.div
               animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: __reduced_motion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] } }}
-              aria-label={`${label} options`}
-              className={`fixed z-[120] w-[218px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] border-0 bg-[#242424] p-[3px] font-sans shadow-[0_12px_30px_rgba(0,0,0,0.3)] ring-1 ring-[rgba(255,255,255,0.08)] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${position.above ? "origin-bottom-right" : "origin-top-right"}`}
-              exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : position.above ? 2 : -2, transition: { duration: __reduced_motion ? 0 : 0.13, ease: [0.4, 0, 0.2, 1] } }}
-              initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : position.above ? 5 : -5 }}
+              aria-label={__context ? label : `${label} options`}
+              className={`fixed z-[120] w-[218px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] border-0 bg-[rgba(36,36,36,0.94)] p-[3px] font-sans shadow-[0_12px_30px_rgba(0,0,0,0.3)] ring-1 ring-[rgba(255,255,255,0.08)] backdrop-blur-xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${__context ? "origin-top-left" : __menu_position.above ? "origin-bottom-right" : "origin-top-right"}`}
+              exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : __menu_position.above ? 2 : -2, transition: { duration: __reduced_motion ? 0 : 0.13, ease: [0.4, 0, 0.2, 1] } }}
+              initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : __menu_position.above ? 5 : -5 }}
               ref={__menu_ref}
-              role="listbox"
-              style={{ bottom: position.above ? position.y : undefined, left: position.x, maxHeight: position.max_height, top: position.above ? undefined : position.y }}
+              role={__context ? "menu" : "listbox"}
+              style={{ bottom: __menu_position.above ? __menu_position.y : undefined, left: __menu_position.x, maxHeight: __menu_position.max_height, top: __menu_position.above ? undefined : __menu_position.y }}
             >
               <div className="flex w-full flex-col">
                 {options.map((option) => {
 
                   const __active          = __selected === option;
-                  const __description     = option_reasons[option] ?? option_descriptions[option];
                   const __option_disabled = disabled_options.includes(option);
+                  const __description     = __option_disabled ? option_reasons[option] ?? option_descriptions[option] : option_descriptions[option];
+                  const __option_icon     = option_icons[option];
 
                   return (
 
                     <motion.button
                       aria-disabled={__option_disabled}
                       aria-label={option}
-                      aria-selected={__active}
+                      aria-selected={__context ? undefined : __active}
                       className={`flex w-full items-center justify-between gap-1.5 rounded-[11px] border-0 bg-transparent px-[7px] text-left text-[#f5f5f5] ${__description ? "h-auto py-1.5" : "min-h-7 py-0.5"} ${__option_disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
                       disabled={__option_disabled}
                       {...(!__option_disabled ? { whileHover: { backgroundColor: "rgba(255,255,255,0.055)" } } : {})}
@@ -440,18 +572,21 @@ export function __SettingsSelect({ disabled = false, disabled_options = [], labe
 
                         set_uncontrolled(option);
                         on_change?.(option);
-                        set_open(false);
+                        close_menu();
 
                       }}
-                      role="option"
-                      title={option_reasons[option]}
+                      role={__context ? "menuitem" : "option"}
+                      title={__option_disabled ? option_reasons[option] : undefined}
                       type="button"
                     >
-                      <span className="flex min-w-0 flex-col">
-                        <span className="text-[13px] leading-4 font-normal">{option}</span>
-                        {__description && <span className="text-[12px] leading-[15px] font-normal text-[#b2b2b2]">{__description}</span>}
+                      <span className="flex min-w-0 items-center gap-2">
+                        {__option_icon && <__CentralIcon class_name="size-4 opacity-80" icon_name={__option_icon} icon_style={option_icon_style} tint />}
+                        <span className="flex min-w-0 flex-col">
+                          <span className="text-[13px] leading-4 font-normal">{option}</span>
+                          {__description && <span className="text-[12px] leading-[15px] font-normal text-[#b2b2b2]">{__description}</span>}
+                        </span>
                       </span>
-                      {__active && <RiCheckLine aria-hidden="true" className="size-3 shrink-0 text-[#f5f5f5]" />}
+                      {__active && !__context ? <__CentralIcon class_name="size-3" icon_name="checkmark-1-small" /> : null}
                     </motion.button>
 
                   );
@@ -880,23 +1015,376 @@ export function __SettingsNotify({ checked, disabled = false, label, on_change }
 
 }
 
+function slider_precision(step: number) {
+
+  const __text = step.toString();
+
+  return __text.includes(".") ? __text.split(".")[1]?.length ?? 0 : 0;
+
+}
+
+function clamp_slider(value: number, min: number, max: number, step: number) {
+
+  const __precision = slider_precision(step);
+  const __clamped   = Math.min(max, Math.max(min, value));
+  const __stepped   = min + Math.round((__clamped - min) / step) * step;
+
+  return Number(__stepped.toFixed(__precision));
+
+}
+
+function slider_value_text(value: number, step: number) {
+
+  const __precision = slider_precision(step);
+
+  return __precision === 0 ? Math.round(value).toString() : Number(value.toFixed(__precision)).toString();
+
+}
+
+function slider_progress(value: number, min: number, max: number) {
+
+  if (max <= min) return 0;
+
+  return Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+
+}
+
+function slider_thumb_position(progress: number) {
+
+  return `calc(7px + ${progress}% - ${progress * 0.14}px)`;
+
+}
+
+function slider_fill_inset(progress: number) {
+
+  return `calc(${progress}% - ${progress * 0.14}px)`;
+
+}
+
+function slider_pointer_value(client_x: number, element: HTMLElement | null, min: number, max: number, step: number) {
+
+  const __rect     = element?.getBoundingClientRect();
+  const __progress = !__rect || __rect.width <= 0 ? 0 : (client_x - __rect.left) / __rect.width;
+
+  return clamp_slider(min + Math.min(1, Math.max(0, __progress)) * (max - min), min, max, step);
+
+}
+
+function parse_slider_value(value: string) {
+
+  const __parsed = Number.parseFloat(value.trim().replace(",", "."));
+
+  return Number.isFinite(__parsed) ? __parsed : null;
+
+}
+
+function parse_slider_range(value: string) {
+
+  const __matches = value.replaceAll(",", ".").match(/\d*\.?\d+/g);
+
+  if (!__matches || __matches.length < 2) return null;
+
+  const __first  = Number.parseFloat(__matches[0] ?? "");
+  const __second = Number.parseFloat(__matches[1] ?? "");
+
+  if (!Number.isFinite(__first) || !Number.isFinite(__second)) return null;
+
+  return [__first, __second] as const;
+
+}
+
 /**begin settings slider */
 export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, on_change, step = 1, suffix = "%", value }: slider_props) {
 
+  const [editing, set_editing] = useState(false);
+  const [draft, set_draft]     = useState("");
   const __reduced_motion = useReducedMotion();
-  const __progress       = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+  const __editor_ref     = useRef<HTMLInputElement>(null);
+  const __value_drag     = useRef<{ pointer_id: number; start_x: number } | null>(null);
+  const __value          = clamp_slider(value, min, max, step);
+  const __progress       = slider_progress(__value, min, max);
+  const __thumb_position = slider_thumb_position(__progress);
+  const __fill_inset     = slider_fill_inset(100 - __progress);
+
+  useEffect(() => {
+
+    if (!editing) return;
+
+    __editor_ref.current?.focus();
+    __editor_ref.current?.select();
+
+  }, [editing]);
+
+  function begin_edit() {
+
+    if (disabled) return;
+
+    set_draft(slider_value_text(__value, step));
+    set_editing(true);
+
+  }
+
+  function commit_edit() {
+
+    const __next = parse_slider_value(draft);
+
+    if (__next !== null) on_change(clamp_slider(__next, min, max, step));
+    set_editing(false);
+
+  }
+
+  function edit_key(event: react_keyboard_event<HTMLInputElement>) {
+
+    if (event.key === "Enter") commit_edit();
+    if (event.key === "Escape") set_editing(false);
+
+  }
+
+  function start_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    if (disabled || event.button !== 0) return;
+
+    __value_drag.current = { pointer_id: event.pointerId, start_x: event.clientX };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+
+  }
+
+  function move_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    const __drag = __value_drag.current;
+
+    if (!__drag || __drag.pointer_id !== event.pointerId || Math.abs(event.clientX - __drag.start_x) < 3) return;
+
+    on_change(slider_pointer_value(event.clientX, event.currentTarget.parentElement, min, max, step));
+
+  }
+
+  function stop_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    if (__value_drag.current?.pointer_id === event.pointerId) __value_drag.current = null;
+
+    event.stopPropagation();
+
+  }
 
   return (
 
-    <div className={`flex items-center gap-2.5 ${disabled ? "opacity-40" : ""}`}>
-      <div className="relative h-6 w-[142px]">
-        <span className="absolute top-1/2 right-0 left-0 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-settings-tertiary">
-          <motion.span animate={{ width: `${__progress}%` }} className="block h-full rounded-full bg-settings-accent-500" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+    <div className={`relative h-8 w-[218px] overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-white/[0.06] ${disabled ? "opacity-40" : ""}`} data-slider-kind="single">
+      <motion.span animate={{ right: __fill_inset }} className="pointer-events-none absolute inset-y-0 left-0 rounded-[10px] bg-white/[0.14]" data-slider-fill transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+      <motion.span animate={{ left: __thumb_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="single" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+      <input aria-label={label} className={`absolute inset-0 z-20 size-full opacity-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`} disabled={disabled} max={max} min={min} onChange={(event) => on_change(Number(event.target.value))} step={step} type="range" value={__value} />
+      {editing ? (
+
+        <span className="absolute inset-y-0 right-2.5 z-30 flex w-[92px] items-center justify-end text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary" onPointerDown={(event) => event.stopPropagation()}>
+          <input
+            aria-label={`${label} custom value`}
+            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right font-sans text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none"
+            inputMode="decimal"
+            onBlur={commit_edit}
+            onChange={(event) => set_draft(event.target.value)}
+            onKeyDown={edit_key}
+            ref={__editor_ref}
+            spellCheck={false}
+            type="text"
+            value={draft}
+          />
+          <span className="shrink-0">{suffix.startsWith(" ") ? `\u00a0${suffix.trimStart()}` : suffix}</span>
         </span>
-        <motion.span animate={{ left: `${__progress}%` }} className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.35)]" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
-        <input aria-label={label} className={`absolute inset-0 size-full opacity-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`} disabled={disabled} max={max} min={min} onChange={(event) => on_change(Number(event.target.value))} step={step} type="range" value={value} />
-      </div>
-      <output className="w-10 text-right text-[13px] leading-[18px] tabular-nums text-settings-text-secondary">{value}{suffix}</output>
+
+      ) : (
+
+        <button aria-label={`Set ${label} custom value`} className="absolute inset-y-0 right-2.5 z-30 max-w-[92px] cursor-ew-resize truncate border-0 bg-transparent p-0 text-right text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none" disabled={disabled} onDoubleClick={begin_edit} onPointerCancel={stop_value_drag} onPointerDown={start_value_drag} onPointerMove={move_value_drag} onPointerUp={stop_value_drag} title="Drag to adjust; double-click to enter a custom value" type="button">{slider_value_text(__value, step)}{suffix}</button>
+
+      )}
+    </div>
+
+  );
+
+}
+
+/**begin settings range slider */
+export function __SettingsRangeSlider({ disabled = false, label, max = 100, min = 0, on_change, step = 1, suffix = "%", value }: range_slider_props) {
+
+  const [editing, set_editing]       = useState(false);
+  const [draft, set_draft]           = useState("");
+  const __reduced_motion             = useReducedMotion();
+  const __active_thumb               = useRef<"lower" | "upper" | null>(null);
+  const __editor_ref                 = useRef<HTMLInputElement>(null);
+  const __value_drag                 = useRef<{ pointer_id: number; start_x: number; thumb: "lower" | "upper" | null } | null>(null);
+  const __first                      = clamp_slider(value[0], min, max, step);
+  const __second                     = clamp_slider(value[1], min, max, step);
+  const __lower                      = Math.min(__first, __second);
+  const __upper                      = Math.max(__first, __second);
+  const __lower_progress             = slider_progress(__lower, min, max);
+  const __upper_progress             = slider_progress(__upper, min, max);
+  const __lower_position             = slider_thumb_position(__lower_progress);
+  const __upper_position             = slider_thumb_position(__upper_progress);
+  const __lower_fill_inset           = slider_fill_inset(__lower_progress);
+  const __upper_fill_inset           = slider_fill_inset(100 - __upper_progress);
+  const __transition                 = { duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] } as const;
+
+  useEffect(() => {
+
+    if (!editing) return;
+
+    __editor_ref.current?.focus();
+    __editor_ref.current?.select();
+
+  }, [editing]);
+
+  function begin_edit() {
+
+    if (disabled) return;
+
+    set_draft(`${slider_value_text(__lower, step)} - ${slider_value_text(__upper, step)}`);
+    set_editing(true);
+
+  }
+
+  function commit_edit() {
+
+    const __next = parse_slider_range(draft);
+
+    if (__next) {
+
+      const __next_first  = clamp_slider(__next[0], min, max, step);
+      const __next_second = clamp_slider(__next[1], min, max, step);
+
+      on_change([Math.min(__next_first, __next_second), Math.max(__next_first, __next_second)]);
+
+    }
+
+    set_editing(false);
+
+  }
+
+  function edit_key(event: react_keyboard_event<HTMLInputElement>) {
+
+    if (event.key === "Enter") commit_edit();
+    if (event.key === "Escape") set_editing(false);
+
+  }
+
+  function pointer_value(event: react_pointer_event<HTMLDivElement>) {
+
+    return slider_pointer_value(event.clientX, event.currentTarget, min, max, step);
+
+  }
+
+  function change_thumb(thumb: "lower" | "upper", next: number) {
+
+    if (thumb === "lower") on_change([Math.min(next, __upper), __upper]);
+    else on_change([__lower, Math.max(next, __lower)]);
+
+  }
+
+  function start_pointer(event: react_pointer_event<HTMLDivElement>) {
+
+    if (disabled) return;
+
+    const __next           = pointer_value(event);
+    const __lower_distance = Math.abs(__next - __lower);
+    const __upper_distance = Math.abs(__next - __upper);
+    const __thumb          = __lower_distance === __upper_distance ? (__next <= __lower ? "lower" : "upper") : __lower_distance < __upper_distance ? "lower" : "upper";
+
+    __active_thumb.current = __thumb;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    change_thumb(__thumb, __next);
+
+  }
+
+  function move_pointer(event: react_pointer_event<HTMLDivElement>) {
+
+    if (disabled || __active_thumb.current === null) return;
+
+    change_thumb(__active_thumb.current, pointer_value(event));
+
+  }
+
+  function stop_pointer() {
+
+    __active_thumb.current = null;
+
+  }
+
+  function start_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    if (disabled || event.button !== 0) return;
+
+    __value_drag.current = { pointer_id: event.pointerId, start_x: event.clientX, thumb: null };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+
+  }
+
+  function move_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    const __drag = __value_drag.current;
+
+    if (!__drag || __drag.pointer_id !== event.pointerId || Math.abs(event.clientX - __drag.start_x) < 3) return;
+
+    const __next = slider_pointer_value(event.clientX, event.currentTarget.parentElement, min, max, step);
+
+    if (__drag.thumb === null) {
+
+      const __lower_distance = Math.abs(__next - __lower);
+      const __upper_distance = Math.abs(__next - __upper);
+
+      __drag.thumb = __lower_distance < __upper_distance ? "lower" : "upper";
+
+    }
+
+    change_thumb(__drag.thumb, __next);
+
+  }
+
+  function stop_value_drag(event: react_pointer_event<HTMLButtonElement>) {
+
+    if (__value_drag.current?.pointer_id === event.pointerId) __value_drag.current = null;
+
+    event.stopPropagation();
+
+  }
+
+  return (
+
+    <div
+      className={`relative h-8 w-[218px] touch-none overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-white/[0.06] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+      data-slider-kind="range"
+      onPointerCancel={stop_pointer}
+      onPointerDown={start_pointer}
+      onPointerMove={move_pointer}
+      onPointerUp={stop_pointer}
+    >
+      <motion.span animate={{ left: __lower_fill_inset, right: __upper_fill_inset }} className="pointer-events-none absolute inset-y-0 rounded-[10px] bg-white/[0.14]" data-slider-fill transition={__transition} />
+      <motion.span animate={{ left: __lower_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="lower" transition={__transition} />
+      <motion.span animate={{ left: __upper_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="upper" transition={__transition} />
+      <input aria-label={`${label} minimum`} className="pointer-events-none absolute inset-0 size-full opacity-0" disabled={disabled} max={max} min={min} onChange={(event) => change_thumb("lower", Number(event.target.value))} step={step} type="range" value={__lower} />
+      <input aria-label={`${label} maximum`} className="pointer-events-none absolute inset-0 size-full opacity-0" disabled={disabled} max={max} min={min} onChange={(event) => change_thumb("upper", Number(event.target.value))} step={step} type="range" value={__upper} />
+      {editing ? (
+
+        <span className="absolute inset-y-0 right-2.5 z-30 flex w-[116px] items-center justify-end text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary" onPointerDown={(event) => event.stopPropagation()}>
+          <input
+            aria-label={`${label} custom range`}
+            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right font-sans text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none"
+            inputMode="decimal"
+            onBlur={commit_edit}
+            onChange={(event) => set_draft(event.target.value)}
+            onKeyDown={edit_key}
+            ref={__editor_ref}
+            spellCheck={false}
+            type="text"
+            value={draft}
+          />
+          <span className="shrink-0">{suffix.startsWith(" ") ? `\u00a0${suffix.trimStart()}` : suffix}</span>
+        </span>
+
+      ) : (
+
+        <button aria-label={`Set ${label} custom range`} className="absolute inset-y-0 right-2.5 z-30 max-w-[116px] cursor-ew-resize truncate border-0 bg-transparent p-0 text-right text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none" disabled={disabled} onDoubleClick={begin_edit} onPointerCancel={stop_value_drag} onPointerDown={start_value_drag} onPointerMove={move_value_drag} onPointerUp={stop_value_drag} title="Drag to adjust; double-click to enter a custom range" type="button">{slider_value_text(__lower, step)} – {slider_value_text(__upper, step)}{suffix}</button>
+
+      )}
     </div>
 
   );

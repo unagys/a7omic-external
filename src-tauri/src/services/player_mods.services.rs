@@ -9,6 +9,9 @@ use crate::shared::shared_math::{Mat3, Vec3};
 use crate::shared::time::unix_ms;
 
 const __verify_interval: Duration = Duration::from_millis(500);
+const __anti_fling_linear_speed: f32 = 350.0;
+const __anti_fling_angular_speed: f32 = 80.0;
+const __anti_fling_settle_speed: f32 = 1.0;
 
 mod fall_guard {
     use std::time::{Duration, Instant};
@@ -157,6 +160,7 @@ mod player_mods_engine {
                 ..Default::default()
             };
             if !foreground {
+                self.infinite_jump_key_down = false;
                 self.restore(process);
                 self.state.foreground = false;
                 self.state.requested_jump = requested_jump;
@@ -164,6 +168,8 @@ mod player_mods_engine {
             }
             let needs_update = settings.walkspeed_enabled
                 || settings.jump != PlayerJump::Disabled
+                || settings.infinite_jump_enabled
+                || settings.anti_fling_enabled
                 || settings.clear_stun
                 || settings.fall_guard_enabled
                 || settings.camera_fov_enabled
@@ -172,6 +178,8 @@ mod player_mods_engine {
                 || settings.spinbot_enabled
                 || self.previous_walkspeed
                 || self.previous_jump != PlayerJump::Disabled
+                || self.last_settings.infinite_jump_enabled
+                || self.last_settings.anti_fling_enabled
                 || self.previous_stun
                 || self.previous_fall_guard
                 || self.previous_fov
@@ -221,6 +229,7 @@ mod player_mods_engine {
             if character_changed {
                 self.collision_originals.clear();
                 self.previous_noclip = false;
+                self.infinite_jump_key_down = false;
             }
             self.last_character = addresses.character;
             self.last_humanoid = addresses.humanoid;
@@ -238,6 +247,8 @@ mod player_mods_engine {
 
             self.update_static(process, &addresses, settings, demand.static_due);
             self.update_fall_guard(process, &addresses, settings.fall_guard_enabled, now);
+            self.update_infinite_jump(process, &addresses, settings.infinite_jump_enabled, keys.up);
+            self.update_anti_fling(process, &addresses, settings.anti_fling_enabled);
 
             if settings.noclip_enabled && (demand.noclip_due || character_changed) {
                 self.state.noclip_applied = self.apply_noclip(process, addresses.character);
@@ -305,6 +316,8 @@ mod player_mods_engine {
                 self.state.status = "error".to_string();
             } else if settings.walkspeed_enabled
                 || settings.jump != PlayerJump::Disabled
+                || settings.infinite_jump_enabled
+                || settings.anti_fling_enabled
                 || settings.clear_stun
                 || settings.fall_guard_enabled
                 || settings.camera_fov_enabled
@@ -319,6 +332,7 @@ mod player_mods_engine {
         }
 
         pub fn restore(&mut self, process: &dyn ProcessMemory) -> PlayerModsStateDto {
+            self.infinite_jump_key_down = false;
             self.state = PlayerModsStateDto {
                 status: "restoring".to_string(),
                 foreground: true,
@@ -385,6 +399,113 @@ mod player_mods_engine {
             wrote_any && all_written
         }
 
+        fn update_infinite_jump(
+            &mut self,
+            process: &TargetProcess,
+            addresses: &PlayerAddresses,
+            enabled: bool,
+            jump_down: bool,
+        ) {
+            if !enabled {
+                self.infinite_jump_key_down = false;
+                return;
+            }
+            self.state.infinite_jump_ready = true;
+            let pressed = jump_down && !self.infinite_jump_key_down;
+            self.infinite_jump_key_down = jump_down;
+            if !pressed {
+                return;
+            }
+            let address = addresses.humanoid + offsets::humanoid::__jump;
+            if !self.write(process, address, &1_u8) {
+                self.state.infinite_jump_ready = false;
+                return;
+            }
+            match process.read::<u8>(address) {
+                Ok(1) => self.state.infinite_jump_pulsed = true,
+                Ok(_) => {
+                    self.state.infinite_jump_ready = false;
+                    self.fail("infinite jump pulse was rejected".to_string());
+                }
+                Err(error) => {
+                    self.state.infinite_jump_ready = false;
+                    self.fail(error.to_string());
+                }
+            }
+        }
+
+        fn update_anti_fling(
+            &mut self,
+            process: &TargetProcess,
+            addresses: &PlayerAddresses,
+            enabled: bool,
+        ) {
+            if !enabled {
+                return;
+            }
+            let linear_address =
+                addresses.root_primitive + offsets::primitive::__assembly_linear_velocity;
+            let angular_address =
+                addresses.root_primitive + offsets::primitive::__assembly_angular_velocity;
+            let linear = match process.read::<Vec3>(linear_address) {
+                Ok(value) if velocity_valid(value) => value,
+                Ok(_) => {
+                    self.fail("anti-fling linear velocity is invalid".to_string());
+                    return;
+                }
+                Err(error) => {
+                    self.fail(error.to_string());
+                    return;
+                }
+            };
+            let angular = match process.read::<Vec3>(angular_address) {
+                Ok(value) if velocity_valid(value) => value,
+                Ok(_) => {
+                    self.fail("anti-fling angular velocity is invalid".to_string());
+                    return;
+                }
+                Err(error) => {
+                    self.fail(error.to_string());
+                    return;
+                }
+            };
+            self.state.anti_fling_ready = true;
+            let linear_bad = magnitude(linear) > __anti_fling_linear_speed;
+            let angular_bad = magnitude(angular) > __anti_fling_angular_speed;
+            if !linear_bad && !angular_bad {
+                return;
+            }
+            let mut applied = true;
+            if linear_bad {
+                applied &= self.clear_fling_velocity(process, linear_address);
+            }
+            if angular_bad {
+                applied &= self.clear_fling_velocity(process, angular_address);
+            }
+            self.state.anti_fling_applied = applied;
+        }
+
+        fn clear_fling_velocity(&mut self, process: &TargetProcess, address: usize) -> bool {
+            if !self.write(process, address, &Vec3::default()) {
+                return false;
+            }
+            match process.read::<Vec3>(address) {
+                Ok(value)
+                    if velocity_valid(value) && magnitude(value) <= __anti_fling_settle_speed =>
+                {
+                    true
+                }
+                Ok(_) => {
+                    self.fail("anti-fling velocity read-back did not settle".to_string());
+                    false
+                }
+                Err(error) => {
+                    self.fail(error.to_string());
+                    false
+                }
+            }
+        }
+
         fn restore_collision(&mut self, process: &dyn ProcessMemory) -> bool {
             let originals = std::mem::take(&mut self.collision_originals);
             let mut remaining = HashMap::new();
@@ -445,6 +566,8 @@ mod player_mods_engine {
             noclip_due: (settings.noclip_enabled || previous.noclip_enabled) && (changed || verify),
             dynamic: settings.fall_guard_enabled
                 || settings.camera_fov_enabled
+                || settings.infinite_jump_enabled
+                || settings.anti_fling_enabled
                 || settings.fly_enabled
                 || settings.spinbot_enabled,
         }
@@ -592,6 +715,10 @@ mod player_mods_math {
     pub(super) fn magnitude(value: Vec3) -> f32 {
         (value.x * value.x + value.y * value.y + value.z * value.z).sqrt()
     }
+
+    pub(super) fn velocity_valid(value: Vec3) -> bool {
+        [value.x, value.y, value.z].into_iter().all(f32::is_finite)
+    }
 }
 
 mod player_mods_types {
@@ -634,6 +761,10 @@ mod player_mods_types {
         pub stun_applied: bool,
         pub fall_guard_ready: bool,
         pub jump_power_applied: bool,
+        pub infinite_jump_ready: bool,
+        pub infinite_jump_pulsed: bool,
+        pub anti_fling_ready: bool,
+        pub anti_fling_applied: bool,
         pub camera_fov_applied: bool,
         pub noclip_applied: bool,
         pub fly_applied: bool,
@@ -654,6 +785,7 @@ mod player_mods_types {
         pub(super) previous_fly: bool,
         pub(super) previous_noclip: bool,
         pub(super) previous_spinbot: bool,
+        pub(super) infinite_jump_key_down: bool,
         pub(super) collision_originals: HashMap<usize, u8>,
         pub(super) walkspeed: ValueLease<f32>,
         pub(super) walkspeed_check: ValueLease<f32>,
