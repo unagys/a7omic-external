@@ -601,7 +601,7 @@ describe("Universal v2 Combat", () => {
 
     expect(screen.getByRole("button", { expanded: true, name: "Auto Parry" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Ability Detection" })).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { expanded: false, name: "TriggerBot" }));
+    fireEvent.click(screen.getByRole("button", { expanded: false, name: "Triggerbot" }));
     expect(screen.getByRole("button", { name: "Ability Triggerbot" })).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ability Triggerbot" }));
     expect(screen.getByRole("heading", { name: "Ability Triggerbot" })).not.toBeNull();
@@ -668,7 +668,38 @@ describe("Universal v2 Combat", () => {
       value: vi.fn(),
 
     });
-    render(<__Features on_close={vi.fn()} />);
+    const update = vi.fn().mockResolvedValue(undefined);
+    const snapshot = {
+
+      error: null,
+      loading: false,
+      pending_fields: [],
+      revision: 1,
+      save_state: "idle",
+      state: {
+
+        settings: {
+
+          blade_ball: {
+
+            esp: { ability_esp: false, ability_esp_color: "#FFFFFF", enabled: false },
+
+          },
+
+        },
+
+      },
+
+    } as const;
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      update,
+
+    } as unknown as settings_store;
+
+    render(<__Features on_close={vi.fn()} store={store} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     fireEvent.click(screen.getByRole("button", { name: "Ability ESP" }));
@@ -679,6 +710,8 @@ describe("Universal v2 Combat", () => {
       expect(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" })).not.toBeNull();
 
     });
+    fireEvent.click(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { esp: { ability_esp: true, enabled: true } } }));
     expect(screen.queryByRole("button", { name: "Combat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Automation" })).toBeNull();
 

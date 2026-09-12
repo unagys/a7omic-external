@@ -131,7 +131,7 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
 
           ],
           icon: RiFocus3Line,
-          label: "TriggerBot",
+          label: "Triggerbot",
 
         },
         {
