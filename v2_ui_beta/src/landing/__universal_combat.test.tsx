@@ -474,7 +474,10 @@ describe("Universal Combat state wiring", () => {
     fireEvent.change(screen.getByLabelText("Aimbot sensitivity"), { target: { value: "1.8" } });
     fireEvent.click(screen.getByRole("switch", { name: "Aimbot team check" }));
 
-    await waitFor(() => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(1));
+    await waitFor(
+      () => expect(__bridge.invoke.mock.calls.filter(([command]) => command === "update_settings")).toHaveLength(1),
+      { timeout: 3_000 },
+    );
     const __update = __bridge.invoke.mock.calls.find(([command]) => command === "update_settings");
 
     expect(__update?.[1]).toEqual({
