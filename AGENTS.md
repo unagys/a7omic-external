@@ -6,26 +6,36 @@ Everything written to the repository must be in English, including source code, 
 
 ## Project layout
 
-This repository contains the Atomic desktop interface in a custom Tauri shell. Keep reusable UI separate from application composition:
+This repository contains the A7OMIC Windows application, its active V2 control panel, native runtime, release tools, and explicitly archived reference code:
 
 ```text
-src/
-  components/
-  landing/
-  lib/
+v2_ui_beta/       active React/TypeScript control panel
+src-tauri/        active Tauri host, runtime, overlay, and game domains
+crates/           shared Rust crates
+bootstrapper/     installer and launcher
+tools/            release and repository tooling
+scripts/          repository automation
+docs/             maintained documentation
+archive/          retired code and reference snapshots only
 ```
 
-* Put reusable visual components in `components`.
-* Put Atomic application and screen composition in `landing`.
-* Put navigation data, types, and helpers in `lib`.
-* Keep a feature in one file until it genuinely needs a folder. The existing `landing/features` boundary is allowed for multi-file flows.
+* Treat `v2_ui_beta` as the only active frontend. Root UI V1 is archived under `archive/ui_v1` and must never be imported or built.
+* Keep reusable UI in `v2_ui_beta/src/components`, page composition in `v2_ui_beta/src/landing`, and shared data or helpers in `v2_ui_beta/src/lib`.
+* Keep game-specific Rust behavior under `src-tauri/src/games/<profile>` and shared runtime behavior under `src-tauri/src/runtime` or `src-tauri/src/shared`.
+* Do not add new active source roots at the repository top level. Retired implementations belong in `archive`, never beside production modules.
+* Do not use `archive` code as a build input or runtime dependency.
 
 ## Naming
 
 * Use lowercase `snake_case` for folders and source filenames.
+* Consolidated Rust domain files may use `<domain>.services.rs`, `<domain>.static.rs`, and `<domain>.tests.rs`. Use `#[path]` to preserve their logical module names.
+* Game folders must use one complete `.services.rs` owner per feature or engine concern. Keep private helpers and focused tests inside that owner instead of creating a file for each function, reader, worker, or test case.
+* Keep game entry files as short ownership maps. Use `#[path]` for one logical module per owner and root-level `include!` only when one physical feature owner must preserve several existing sibling module names.
 * Prefix feature and component source files with two underscores, for example `__hero.tsx` and `__navigation.ts`.
-* Prefix exported React components with `__` and keep the remainder PascalCase, for example `__AtomicPanel`.
+* Prefix exported React components with `__` and keep the remainder PascalCase, for example `__NorthstarHero`.
 * Use module-level `__double_underscore` prefixes for constants.
+* Name project-owned Rust constants and statics in lowercase `__snake_case`. Preserve external library identifiers and upstream trait contracts.
+* Keep cohesive services together instead of creating files for individual types, events, or short helpers. Extract shared behavior when real callers reuse it, and keep implementation details private.
 * All function names must be lowercase.
 * Prefer lowercase `snake_case` for functions, for example `load_config`, `get_user`, `handle_click`, and `__render_dock`.
 * Never use PascalCase or camelCase for regular function names.
@@ -52,9 +62,9 @@ Good:
 
 ```ts
 function __callback() {}
-function handle_request() {}
-function load_config() {}
-function setup_nav() {}
+function ____handle_request() {}
+function _load_config() {}
+function ___setup_nav() {}
 function update_state() {}
 ```
 
@@ -72,163 +82,12 @@ Rule of thumb: if a function name looks like it was generated to make simple cod
 * Skip filler, slurs, and jokes that make the code harder to maintain. Mild profanity is fine when it fits naturally.
 * Do not use separator-style comments.
 
-## Comment style (unfiltered dev mode)
-
-### Core rule
-
-Comments can sound like a developer running on fumes.
-
-Keep them short, honest, and human.
-
-Explain why, not what.
-
-### Never
-
-* Do not explain obvious code.
-* Do not write tutorial comments.
-* Do not sound like ChatGPT.
-* Do not over-document.
-* Do not write corporate comments.
-* Never use verbose `/** @description ... @param ... @returns ... */` blocks. Leave a short lowercase comment instead.
-
-Bad:
-
-```ts
-// calculate the total price.
-```
-
-```ts
-// loop through the array.
-```
-
-```ts
-// return the result.
-```
-
-### Personality
-
-Comments may contain:
-
-* sarcasm
-* frustration
-* jokes
-* mild profanity
-* self-notes
-* "future me" messages
-
-Understandable is enough. Do not polish the life out of it.
-
-Examples:
-
-```ts
-// fuck this API
-
-// why the hell does this work
-
-// don't touch this shit
-
-// future me, good luck
-
-// this is cursed
-
-// somehow this fixes it
-
-// no idea why this works
-
-// blame safari
-
-// windows being windows
-
-// thanks apple
-
-// thanks chrome
-
-// backend moment
-
-// legacy garbage
-
-// cursed but stable
-
-// ugly as fuck
-
-// this ain't pretty
-
-// not worth rewriting
-
-// todo: unfuck this
-
-// fixme: race condition from hell
-
-// hack: third-party bullshit
-
-// yes... this is intentional
-
-// trust me bro
-
-// please don't optimize this
-
-// if you remove this, everything dies
-
-// one more edge case...
-
-// another edge case...
-
-// this api lies
-
-// don't ask
-
-// ask backend
-
-// ask god
-
-// welcome to hell
-
-// survived another refactor
-
-// todo: kill this later
-
-// temporary... probably forever
-
-// tech debt++
-```
-
-### Optional slang
-
-Use sparingly:
-
-```ts
-// bruh
-
-// bro...
-
-// lmao
-
-// tf?
-
-// wtf
-
-// ffs
-
-// yikes
-
-// rip
-
-// gg
-
-// welp
-```
-
-### Avoid
-
-Do not force profanity into every comment. Use it only when it feels natural.
-
-A codebase with one funny comment every few hundred lines feels human. A codebase where every comment says "fuck" feels generated.
-
-### Final rule
-
-If the code is obvious, write no comment.
-
-If the code is confusing, write the comment you would leave for your future self at 2 AM.
+## Comment style
+
+* Explain non-obvious reasons and invariants, not obvious operations.
+* Keep comments short, lowercase, blunt, and English-only.
+* Mild profanity is optional; never force jokes, slurs, or filler.
+* Avoid tutorial blocks and verbose JSDoc. Keep required safety invariants precise.
 
 Use this shape for style constants:
 
@@ -240,111 +99,201 @@ const __styles = {
 } as const;
 ```
 
-## Styling
-
-* Use Tailwind CSS utility classes for all layout, spacing, typography, color, responsive behavior, and component states.
-* Keep `src/styles.css` limited to Tailwind imports, shared `@theme` tokens, and small global resets. Keep shared token files under `src/styles`. Do not add component stylesheets, CSS modules, styled-components, inline `style` props, or ad hoc `<style>` blocks.
-* Prefer shared Tailwind theme tokens over repeated arbitrary values. Use an arbitrary value only when the design value is genuinely one-off.
-* Tailwind handles static states such as `hover`, `focus`, and `disabled`; it must not be used to create timed motion.
-
-## Design handoff
-
-These rules are the tool-independent design contract for future sessions. They apply even when the developer is on Windows or does not have the same Codex skills, MCP servers, browser tooling, or local memory that produced the current interface.
-
-### Source of truth
-
-* Read the existing implementation before designing. Start with `src/landing/__design_playground.tsx`, the reusable controls in `src/components`, `src/landing/__app.tsx`, and `src/landing/features/login/__login_page.tsx`.
-* Treat the current source and a running build as more authoritative than generated `dist` files, screenshots from an older revision, or remembered design advice.
-* Missing design skills or MCP tools are not a reason to substitute a different design system. Use normal file search, browser developer tools, screenshots, and the rules in this document.
-* This is an evolution of an existing product, not a greenfield redesign. Preserve approved composition, interaction patterns, copy tone, and brand assets unless the user explicitly asks for an overhaul.
-* Before a visual change, state the design read in one sentence: what surface is changing, who uses it, and whether the change preserves or replaces the current pattern.
-
-### Product character
-
-* Read Atomic as a premium, compact desktop utility: dark, calm, precise, tactile, and fast. It should feel native-adjacent without copying a stock component library.
-* The application shell is deliberately macOS-inspired. A Windows development host must not silently replace the traffic-light controls, titlebar composition, iconography, spacing, or surface language with Fluent UI or Windows chrome.
-* Do not add another design system such as Fluent, Material, shadcn, or a default component theme unless an explicit product decision replaces the current custom system.
-* Avoid generic AI styling: purple mesh gradients, neon glows, excessive glass, gradient headings, oversized marketing type, decorative status dots, equal card grids, and animation added only to look impressive.
-
-### Visual system
-
-* Keep the main application dark. Use the existing near-black neutral ladder: shell around `rgb(31 32 34)`, canvas around `rgb(25 26 27)`, grouped surfaces around `#242526`, and controls around `#2c2c2e`.
-* Mint is the single application accent. Existing values around `#20c99b`, `#35d7b3`, and `#3be0bc` communicate active, selected, or positive state. Do not introduce a competing accent inside the application.
-* Cobalt and soft blue belong to the login and onboarding artwork. Red is destructive or error, amber is warning or key-capture state, and the red/yellow/green circles are reserved for window controls. Semantic colors must not become decoration.
-* Prefer off-white text over pure white and layered charcoal over pure black. Preserve the current hierarchy: bright heading, medium label, muted description, quiet metadata.
-* Use Inter Variable for this product. The compact neutral typography is intentional; do not swap fonts just to make a screen look redesigned.
-* Follow the established type ramp in product screens: approximately `28/34` for page headings, `13/17` for row labels, `11` for descriptions and compact controls, `12/16` for section labels, and `9-10` for metadata. Use `tabular-nums` for values that change.
-* Keep copy short, literal, sentence case, and useful. Product screens are not marketing pages. Do not add fake precision, cute filler, poetic labels, or enterprise-sounding descriptions.
-* Preserve the radius hierarchy: about `24px` for the app shell, `20px` for the main canvas, `14-16px` for groups and dialogs, `9-11px` for controls, and full pills only for toggles, round actions, and traffic lights.
-* Nested corners must be concentric. The outer radius should equal the inner radius plus the visible padding between them.
-* Use low-alpha structural borders, restrained inset highlights, and layered background-tinted shadows. Blur belongs on the outer shell, modal backdrops, and floating notices, not every row or control.
-* Cards and borders must communicate grouping, elevation, or state. Prefer spacing and one shared group surface over wrapping every setting in its own card.
-
-### Authentication visual contract
-
-* Keep authentication visually distinct from the utility shell: an editorial portrait card over atmospheric artwork, not a generic centered form dialog.
-* Preserve the portrait card proportions and hierarchy: roughly `0.64` aspect ratio, up to `680px` tall, `42px` radius, brand at the top, and the current action at the bottom.
-* The native login uses soft white and cobalt artwork. The web preview may use the warm pixelated landscape as the outer stage, but the inner card remains the blue-white Atomic composition.
-* Keep authentication copy large and sparse. Each stage should have one clear message, one primary action, and only the secondary controls needed to continue or go back.
-
-### Layout and density
-
-* Design first for the configured `1180x760` Tauri window, then verify the `720x560` minimum. Also inspect the existing compact breakpoint near `850px`.
-* Preserve the shell geometry unless the task targets it: `52px` titlebar, `232px` expanded sidebar, inset main canvas, and centered content near `82%` width with a `760px` maximum.
-* Keep dense controls visually compact, normally `28-32px` tall, while providing a larger non-overlapping pointer target when space allows. Never shrink text, focus rings, or click targets merely to fit more rows.
-* Setting rows use a consistent information pattern: label and one short explanation on the left, one aligned control cluster on the right.
-* Long labels and values must truncate or wrap deliberately. Test realistic long text and Windows font rendering; do not rely on macOS metrics.
-* The shell stays fixed while the active canvas owns scrolling. Do not introduce page-level horizontal scrolling or nested vertical scrollers without a clear interaction reason.
-
-### Components and icons
-
-* Build a reusable control in `src/components` before duplicating it in a screen. Page-specific values and copy are props, not component internals.
-* Add or update reusable control examples in `src/landing/__design_playground.tsx` so later developers can inspect the component's normal, hover, active, focus, disabled, open, and error behavior in one place.
-* Reuse `__Icon` and the established icon assets. Keep one optical weight and one visual family on a surface; do not mix unrelated icon libraries, emojis, or hand-drawn paths.
-* Align icons optically, not only mathematically. Match icon weight to nearby text and use one recolorable asset for state changes when the source asset supports it.
-* Keep buttons and controls fully specified for hover, focus-visible, active, disabled, selected, open, loading, and error states when those states are relevant.
-
-### Interaction and motion
-
-* Every animation must communicate feedback, hierarchy, spatial relationship, or a state change. If it only looks cool, remove it.
-* High-frequency actions such as sidebar navigation, keyboard shortcuts, and repeated toggles should feel instant or finish within about `150ms`. Popovers and selects should normally finish within `150-200ms`; canvas changes within `200-240ms`; the deliberate login fade may reach about `380ms`.
-* Reuse a small motion vocabulary. The existing `[0.4, 0, 0.2, 1]` curve is the default for compact state changes. Use a stronger ease-out only for a clear entrance or exit; do not invent a different curve in every component.
-* Press feedback should usually scale to `0.96-0.985`. Never animate an entrance from `scale: 0`, and never use exaggerated bounce in this product.
-* Keep routine movement short: normally `4-14px`. Exits should be slightly faster and quieter than entrances.
-* Animate `transform`, `opacity`, color, and small filters when possible. Avoid animating layout properties; the established sidebar width transition is an intentional exception and must be tested for interruption and resize behavior.
-* Popovers should visually originate from their trigger. Centered dialogs stay centered. Use `AnimatePresence initial={false}` unless a first-load entrance is explicitly part of the experience.
-* Do not animate keyboard-initiated actions just because the pointer version animates. Keyboard operation must remain immediate.
-* Keep the root `MotionConfig reducedMotion="user"`. Reduced motion must remove travel, parallax, and decorative movement while preserving clear static state feedback.
-
-### Accessibility and behavior
-
-* All interactive elements require an accessible name and visible focus state. Use correct state attributes such as `aria-current`, `aria-pressed`, `aria-checked`, `aria-expanded`, and `aria-selected`.
-* Menus, selects, key capture, dialogs, and popovers must support keyboard use, Escape to cancel or close, outside-click behavior where appropriate, and sensible focus restoration.
-* Do not communicate state through color or motion alone. Pair it with copy, an icon, a control position, or an ARIA state.
-* Maintain WCAG AA contrast for text, controls, placeholders, and focus indicators. Destructive and disabled states still need readable labels.
-* Use inline errors for form problems, contextual notices for transient results, and skeletons shaped like final content for meaningful loading states. Do not rely on a generic spinner for every wait.
-* Support both `Control` and `Meta` shortcuts when the command is intended to work on Windows and macOS.
-
-### Design verification
-
-* Verify visual work in the browser preview and in the native Tauri window when the change touches window chrome, transparency, dragging, resize behavior, or native commands.
-* On Windows, verify the actual Tauri build before claiming Windows parity. A Vite browser preview alone does not prove WebView2 rendering, transparent-window behavior, native drag regions, or window controls.
-* Inspect at `1180x760`, `720x560`, and one intermediate width. Check for clipped copy, accidental wrapping, horizontal overflow, incorrect scroll ownership, and popovers escaping the window.
-* Walk the relevant interaction states manually: hover, focus, active, disabled, selected, open, close, Escape, outside click, loading, empty, and error.
-* Review motion at reduced speed when timing or easing changed. Check interruption by reversing or repeating the action before the animation finishes.
-* Capture before and after screenshots for material visual changes. Compare the exact same window size and state.
-* If a platform, viewport, interaction, or native state was not tested, say so plainly. Do not infer visual completion from typecheck or build output.
-
 ## Animation
 
-* Always use Motion.dev through `motion/react` for every animation and transition, including route entrances, hover and tap feedback, shared-layout indicators, and presence changes.
-* Wrap the application in `MotionConfig` with `reducedMotion="user"` so user accessibility preferences are respected.
-* Do not implement animation with CSS keyframes, CSS `transition-*` utilities, `scroll-behavior: smooth`, timers, or another animation library.
+* Always use Motion/Framer Motion through `motion/react` for every animation and transition, including shared-layout selection indicators.
+* Do not implement animations with CSS keyframes, CSS transitions, or another animation library.
+
+## Runtime cadence contract
+
+This contract applies to every visible surface: native overlays, ESP, game profiles, React/WebView UI, previews, indicators, animations, transitions, and every control-to-presentation pipeline.
+
+* Render and present at the full native refresh rate of the display hosting the visible surface. When a surface can move between displays or span displays, target the highest refresh rate among the displays it can occupy.
+* Re-enumerate display topology and modes while attached. A monitor move, hot-plug, resolution change, or refresh-rate change must update the target cadence without requiring an application restart.
+* Do not add intentional presentation delay. Fixed `16ms`, `8ms`, or `4ms` throttles, arbitrary sleeps, timer-based frame caps, render-path debounce, FIFO frame queues, and buffering stale visual states are invalid.
+* Apply input and visible state changes on the next eligible display frame. Long-running work must never block that frame; publish the latest completed state and replace stale pending work.
+* Drive React/WebView animation through `motion/react` and the browser animation frame clock. Do not throttle visible animation with `setTimeout`, `setInterval`, polling cadence, or CSS transitions.
+* Keep presentation running at full display cadence even when source data updates more slowly. Re-present the latest valid snapshot instead of lowering render frequency or waiting for fresh data.
+* Use one shared player projection and presentation contract. Blade Ball Ability ESP must reuse Universal's player snapshot, projection, and full-refresh presentation path; any future game-specific extension must do the same.
+* Sample motion for every tracked player as one latest-state generation. Round-robin player sampling is invalid because it divides per-player update rate by player count.
+* Keep process scans, motion reads, asset discovery, avatar pose reads, mesh parsing, and other blocking work off the control and presentation hot paths. Use bounded latest-only workers and replace stale requests or frames instead of queueing them.
+* Run the following live cadence validation when changing rendering, motion sampling, scheduling, or the control-to-presentation pipeline, or when claiming smoothness. Documentation-only changes do not require gameplay validation.
+* A build or configured target rate is not smoothness evidence. Validate a focused, attached, active profile against the highest detected display for at least 10 seconds and record `refresh_hz`, `present_fps`, present p50/p95, render p95, control p95, maintenance p95, snapshot age, and dropped-frame delta.
+* The live cadence gate is red when rounded `present_fps` is below rounded `refresh_hz`, present p50 exceeds the frame budget by more than `1us`, present p95 exceeds `1.10x` the frame budget, any hot-path p95 exceeds the frame budget, or dropped frames increase during the validation window. A lower target requires the user's explicit approval.
 
 ## Change discipline
 
 * Match existing patterns before introducing a new one.
-* Keep reusable components independent from Atomic copy and data; pass screen-specific values through props.
-* Run `bun run typecheck` and `bun run build` after source changes.
-* Run `bun run test` when behavior, state, keyboard interaction, or reusable controls change.
-* Run `bun run app:build` when Tauri configuration, native commands, window behavior, or release packaging changes and the required native toolchain is available.
+* Keep reusable components independent from page-specific copy and data; pass page-specific values through props.
+* Run `bun.cmd run typecheck` and `bun.cmd run build` from the affected frontend package after source changes.
+
+## Research and Tool Routing
+
+For this Rust + Windows project:
+
+### Local codebase
+
+Use Serena when semantic understanding is useful, including:
+
+* symbol lookup
+* references
+* implementations
+* trait relationships
+* struct/function relationships
+* cross-file navigation
+* architectural exploration
+* semantic refactoring
+
+Use normal local Codex tools for simple file reads, grep-style search, edits, Cargo commands, and Git operations.
+
+Do not invoke Serena unnecessarily for trivial operations.
+
+### Terminal output efficiency
+
+Use the installed `rtk` CLI for routine, noisy command output when its deterministic filter preserves the evidence needed for the task, such as `rtk git status`, `rtk git log`, `rtk cargo check`, `rtk cargo build`, `rtk cargo clippy`, and `rtk cargo test`.
+
+Treat RTK as an output view, not a source-of-truth layer. Do not use filtered reads, summaries, or search modes as a substitute for raw source when reasoning depends on surrounding code, ownership, lifetimes, unsafe code, concurrency, synchronization, macros, traits, generics, call sites, IPC, serialization, security, or architecture. Use Serena for semantic retrieval, then raw local reads and searches for whatever context is needed.
+
+For Rust warnings, errors, or uncertain results, retrieve the complete raw diagnostic through RTK's printed recovery path or rerun the native Cargo command. Never infer a fix from a compact diagnostic alone. Preserve exit status and relevant stderr, and use native commands for machine-readable, structured, or interactive output. For Bun commands, use the repository's native `bun.cmd` invocation unless RTK explicitly supports the exact command.
+
+Save tokens by avoiding irrelevant information, never by making necessary evidence inaccessible. Expand context whenever uncertainty exists.
+
+### Rust libraries / crates
+
+For current APIs of Rust crates and third-party libraries:
+
+1. use Context7 first when supported
+2. inspect the crate's official documentation/source if additional precision is needed
+3. check GitHub issues/PRs when behavior may involve a regression or unreleased fix
+
+Never confidently invent a crate API.
+
+### Windows APIs
+
+For Win32 or other Microsoft Windows APIs:
+
+1. Microsoft Learn is the primary authority for Windows semantics
+2. Context7/crate docs may be used to understand the Rust binding
+3. distinguish between:
+   * native Win32 behavior
+   * the Rust binding/API exposed by windows-rs or another crate
+
+For example:
+
+Microsoft Learn:
+
+what `OpenProcess` actually does, flags, failure behavior, compatibility, lifetime rules.
+
+Rust documentation:
+
+how `windows-rs` exposes `OpenProcess`, Rust types, feature flags, and return wrappers.
+
+### GitHub
+
+Use GitHub MCP when investigating:
+
+* upstream bugs
+* recent pull requests
+* regressions
+* unreleased fixes
+* dependency source
+* release history
+* CI problems
+* implementation details not obvious from documentation
+
+Before assuming a strange dependency behavior is our own bug, check upstream when reasonable.
+
+### Live web
+
+Use live web search for information that is:
+
+* new
+* obscure
+* time-sensitive
+* poorly documented elsewhere
+
+Prefer primary sources over articles whenever possible.
+
+### Exa
+
+Use Exa only when broader/deeper source discovery is beneficial.
+
+Do not query Exa automatically if official documentation or GitHub already provides the answer.
+
+### X
+
+Use X only as an early-warning/discovery source for very recent community signals.
+
+Do not treat X as authoritative technical documentation.
+
+Never use a tweet as sufficient evidence for an important technical implementation decision.
+
+Verify important claims found on X against official documentation, upstream source, GitHub issues/PRs/releases, or another primary source.
+
+## Rust-Specific Engineering Behavior
+
+When working on this repository:
+
+* respect Rust ownership and lifetime semantics rather than working around them unnecessarily
+* avoid unnecessary `unsafe`
+* if `unsafe` is necessary, document the invariant that makes it safe
+* minimize unnecessary allocations in hot paths
+* watch lock contention
+* watch long-held mutex/RwLock guards
+* identify blocking work inside async contexts
+* avoid blindly cloning large structures to satisfy borrow-checker errors
+* keep hot loops efficient
+* avoid unnecessary polling
+* inspect CPU-sensitive code carefully
+* use strongly typed errors where useful
+* preserve existing architecture unless there is a strong reason to change it
+
+When interacting with Windows APIs:
+
+* check return values
+* correctly handle Windows errors
+* verify structure initialization
+* verify flags
+* verify handle ownership/lifetime
+* close/release resources correctly
+* check Unicode/UTF-16 requirements
+* verify architecture assumptions such as x64 vs x86
+* verify OS-version requirements
+
+## Debugging / Research Workflow
+
+When a difficult Rust/Windows bug needs investigation, generally follow this workflow when relevant:
+
+```text
+problem
+   ↓
+inspect local code
+   ↓
+Serena semantic analysis if needed
+   ↓
+cargo check / clippy / tests
+   ↓
+Context7 for third-party Rust APIs
+   ↓
+Microsoft Learn for native Windows behavior
+   ↓
+GitHub for upstream regressions/issues/PRs
+   ↓
+live web if still unresolved
+   ↓
+Exa for deeper discovery if necessary
+   ↓
+X only for very recent community signals
+   ↓
+verify evidence
+   ↓
+implement smallest correct fix
+   ↓
+fmt + check + clippy + tests
+   ↓
+verify regression is actually fixed
+```
+
+Do not mechanically invoke every research tool for every problem.
+
+Use judgment.

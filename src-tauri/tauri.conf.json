@@ -1,44 +1,41 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Fatomic",
-  "version": "1.0.0",
-  "identifier": "com.fatomic.desktop",
+  "productName": "A7OMIC External",
+  "identifier": "com.a7omic.external",
   "build": {
-    "beforeDevCommand": "bun run dev",
-    "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
-    "frontendDist": "../dist"
+    "beforeDevCommand": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_v2.ps1",
+    "devUrl": "http://localhost:1111/app",
+    "beforeBuildCommand": "bun run --cwd v2_ui_beta build",
+    "frontendDist": "../v2_ui_beta/dist"
   },
   "app": {
-    "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.rbxcdn.com; font-src 'self'; connect-src ipc: http://ipc.localhost"
-    },
     "windows": [
       {
         "label": "main",
-        "title": "Fatomic",
-        "width": 940,
-        "height": 650,
-        "minWidth": 720,
-        "minHeight": 560,
+        "title": "A7OMIC External",
+        "width": 776,
+        "height": 496,
         "center": true,
         "decorations": false,
-        "resizable": true,
+        "resizable": false,
         "transparent": true,
         "backgroundColor": "#00000000",
         "shadow": false,
-        "alwaysOnTop": true,
+        "alwaysOnTop": false,
         "skipTaskbar": true,
         "visible": false
       }
     ]
   },
   "bundle": {
-    "active": false,
     "resources": [
-      "assets/fastflags/*.json",
       "assets/a7mc/releases/*/core.bin"
     ],
-    "targets": "nsis"
+    "icon": [
+      "icons_v2/32x32.png",
+      "icons_v2/128x128.png",
+      "icons_v2/128x128@2x.png",
+      "icons_v2/icon.icns",
+      "icons_v2/icon.ico"
+    ]
   }
 }

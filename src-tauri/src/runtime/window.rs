@@ -1,51 +1,47 @@
 use super::*;
 
+pub(crate) fn poll_runtime_menu(manage_menu: bool, poll: impl FnOnce() -> Option<bool>) -> bool {
+    manage_menu.then(poll).flatten().unwrap_or(false)
+}
+
 pub(crate) fn toggle_menu(
     app: &AppHandle,
     state: &SharedState,
     allowed: bool,
-    key: &mut MenuKey,
+    settings: &AppSettings,
+    sample: HotkeySample,
 ) -> Option<bool> {
-    let (enabled, keybind, mode, notify) = state.read(|current| {
-        (
-            current.settings.misc.menu_key_enabled,
-            current.settings.misc.menu_keybind,
-            current.settings.misc.menu_key_mode,
-            current.settings.misc.menu_key_notify,
-        )
-    });
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = false;
-    }
-    let down = enabled && keybind != 0 && key_down(keybind);
-    let pressed = down && !key.down;
-    key.down = down;
-    if !allowed || !enabled {
+    let keybinds = &settings.application.preferences.keybinds;
+    if !allowed
+        || state.input_captured()
+        || !keybinds.global_shortcuts
+        || !keybinds.menu_key_enabled
+    {
         return None;
     }
-    let open = match mode {
-        FeatureMode::Toggle if pressed => state.update(|current| {
+    let open = match keybinds.menu_key_mode {
+        FeatureMode::Toggle if sample.menu_pressed => state.update(|current| {
             current.menu_open = !current.menu_open;
             current.menu_open
         }),
         FeatureMode::Hold => {
             let changed = state.update(|current| {
-                let changed = current.menu_open != down;
-                current.menu_open = down;
+                let changed = current.menu_open != sample.menu_down;
+                current.menu_open = sample.menu_down;
                 changed
             });
             if !changed {
                 return None;
             }
-            down
+            sample.menu_down
         }
         FeatureMode::Toggle => return None,
     };
     emit(app, state);
-    if notify {
-        let _ = app.emit(
-            "app://feature-notice",
+    if keybinds.menu_key_notify {
+        emit_feature_notice(
+            app,
+            state,
             FeatureNoticeDto {
                 label: "Menu".to_string(),
                 enabled: open,
@@ -78,7 +74,7 @@ pub(crate) fn update_focus_gate(
         *focus_lost_at = None;
     } else if *armed {
         let lost_at = focus_lost_at.get_or_insert(now);
-        if now.duration_since(*lost_at) >= __FOCUS_GRACE {
+        if now.duration_since(*lost_at) >= __focus_grace {
             *armed = false;
             *focus_lost_at = None;
         }
@@ -96,7 +92,7 @@ pub(crate) fn sync_menu_visibility(
 ) {
     let should_show = allowed
         && state.read(|current| {
-            let requested = current.settings.misc.stream_proof;
+            let requested = current.settings.application.security.stream_proof;
             current.menu_open && capture_ready(requested, &current.streamproof.menu)
         });
     let Some(window) = window else {
@@ -137,7 +133,9 @@ pub(crate) fn sync_menu_visibility(
 
 pub(crate) fn restore_game_focus(target: HWND) {
     unsafe {
-        let _ = ShowWindow(target, SW_RESTORE);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
         let _ = SetForegroundWindow(target);
     }
 }
@@ -164,13 +162,14 @@ pub(crate) fn sync_overlay_visibility(
     window: &Window,
     state: &SharedState,
     requested_visible: bool,
+    renderer_ready: bool,
     visible: &mut bool,
 ) {
-    let should_show = requested_visible
-        && state.read(|current| {
-            let requested = current.settings.misc.stream_proof;
-            capture_ready(requested, &current.streamproof.overlay)
-        });
+    let capture_ready = state.read(|current| {
+        let requested = current.settings.application.security.stream_proof;
+        capture_ready(requested, &current.streamproof.overlay)
+    });
+    let should_show = should_show_overlay_surface(requested_visible, capture_ready, renderer_ready);
     if should_show == *visible {
         return;
     }
@@ -182,6 +181,14 @@ pub(crate) fn sync_overlay_visibility(
     if result.is_ok() {
         *visible = should_show;
     }
+}
+
+fn should_show_overlay_surface(
+    requested_visible: bool,
+    capture_ready: bool,
+    renderer_ready: bool,
+) -> bool {
+    requested_visible && capture_ready && renderer_ready
 }
 
 pub(crate) fn capture_ready(requested: bool, status: &AffinityStatus) -> bool {
@@ -209,6 +216,7 @@ pub(crate) fn sample_fps(
 
 pub(crate) fn sync_staff_notices(
     app: &AppHandle,
+    state: &SharedState,
     session: &EngineSession,
     enabled: bool,
     announced: &mut HashSet<String>,
@@ -219,10 +227,21 @@ pub(crate) fn sync_staff_notices(
     }
     let current = session.staff_names().into_iter().collect::<HashSet<_>>();
     for name in current.difference(announced) {
-        let _ = app.emit(
-            "app://feature-notice",
+        let hide_identity = state.read(|current| {
+            let security = &current.settings.application.security;
+            security.streamer_mode
+                || security.hide_player_identity
+                || !security.sensitive_notification_previews
+        });
+        emit_feature_notice(
+            app,
+            state,
             FeatureNoticeDto {
-                label: format!("Staff signal detected: {name}"),
+                label: if hide_identity {
+                    "Staff signal detected".to_string()
+                } else {
+                    format!("Staff signal detected: {name}")
+                },
                 enabled: true,
             },
         );
@@ -237,24 +256,13 @@ pub(crate) fn record_runtime_result(
 ) {
     match result {
         Ok(()) => {
-            let changed = state.update(|current| {
-                let changed =
-                    current.connection != ConnectionStatus::Attached || current.error.is_some();
-                current.connection = ConnectionStatus::Attached;
-                current.error = None;
-                changed
-            });
+            let changed = state.set_connection(ConnectionStatus::Attached, None);
             if changed {
                 emit(app, state);
             }
         }
         Err(error) => {
-            let changed = state.update(|current| {
-                let changed = current.error.as_deref() != Some(&error);
-                current.connection = ConnectionStatus::Error;
-                current.error = Some(error);
-                changed
-            });
+            let changed = state.set_connection(ConnectionStatus::Error, Some(error));
             if changed {
                 emit(app, state);
             }
@@ -264,4 +272,86 @@ pub(crate) fn record_runtime_result(
 
 pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
     let _ = app.emit("app://state", state.snapshot());
+}
+
+pub(crate) fn emit_player_mods(app: &AppHandle, receipt: &PlayerModsStateDto) {
+    let state = app.state::<SharedState>();
+    let changed = state.set_player_mods(receipt);
+    if changed {
+        emit(app, &state);
+    }
+    let _ = app.emit("app://player-mods-state", receipt);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v2_window_does_not_compete_for_the_menu_key() {
+        let mut polls = 0;
+
+        let focused = poll_runtime_menu(false, || {
+            polls += 1;
+            Some(true)
+        });
+
+        assert!(!focused);
+        assert_eq!(polls, 0);
+
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 46;
+        let mut hotkeys = HotkeyState::default();
+        let mut keys = Vec::new();
+
+        let first = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            false
+        });
+        assert_eq!(keys, vec![46]);
+        assert!(!first.menu_pressed);
+        assert!(!first.panic_pressed);
+
+        let pressed = hotkeys.sample_with(&settings, false, |key| {
+            keys.push(key);
+            key == 46
+        });
+
+        assert_eq!(keys, vec![46, 46]);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn v2_owned_menu_still_samples_a_matching_panic_key() {
+        let mut settings = AppSettings::default();
+        let keybinds = &mut settings.application.preferences.keybinds;
+        keybinds.menu_keybind = 45;
+        keybinds.panic_keybind = 45;
+        let mut hotkeys = HotkeyState::default();
+        let mut polls = 0;
+
+        hotkeys.sample_with(&settings, false, |_| {
+            polls += 1;
+            false
+        });
+        let pressed = hotkeys.sample_with(&settings, false, |_| {
+            polls += 1;
+            true
+        });
+
+        assert_eq!(polls, 2);
+        assert!(!pressed.menu_pressed);
+        assert!(pressed.panic_pressed);
+    }
+
+    #[test]
+    fn overlay_stays_hidden_until_a_matching_frame_was_presented() {
+        assert!(!should_show_overlay_surface(true, true, false));
+        assert!(!should_show_overlay_surface(true, false, true));
+        assert!(should_show_overlay_surface(true, true, true));
+        assert!(!should_show_overlay_surface(false, true, true));
+    }
 }

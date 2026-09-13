@@ -1,30 +1,56 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, PhysicalPosition};
+use tauri::Manager;
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 
-const __NOTIFICATION_TEST_ADDRESS: &str = "127.0.0.1:47631";
-const __NOTIFICATION_OFFSET: i32 = 28;
-const __NOTIFICATION_IN_MS: u64 = 220;
-const __NOTIFICATION_HOLD_MS: u64 = 3_550;
-const __NOTIFICATION_OUT_MS: u64 = 180;
-const __NOTIFICATION_GLASS_RETRIES: usize = 24;
-const __NOTIFICATION_GLASS_DELAY_MS: u64 = 16;
-const __NOTIFICATION_BACKDROP_PADDING: i32 = 20;
+use crate::services::notification::GameNotificationRequest;
+use crate::state::SharedState;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[path = "notification_transaction.rs"]
+mod transaction;
+
+pub(crate) use transaction::NotificationQueue;
+pub use transaction::{
+    NotificationReceiptDto, NotificationReceiptReason, NotificationReceiptStatus,
+};
+use transaction::{
+    NotificationSource, fail_render, mismatch_receipt, publish_if_idle, publish_receipt, receipt,
+    reserve_notice,
+};
+
+const __notification_test_address: &str = "127.0.0.1:47631";
+const __notification_width: f64 = 275.0;
+const __notification_height: f64 = 62.0;
+const __notification_max_height: f64 = 240.0;
+pub(crate) const __notification_default_duration_ms: u64 = 4_500;
+pub(crate) const __notification_min_duration_ms: u64 = 250;
+pub(crate) const __notification_max_duration_ms: u64 = 60_000;
+
+pub(crate) use crate::services::notification::GameNotificationKind as NotificationKind;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub(crate) struct TestNotificationDto {
     pub(crate) title: String,
     pub(crate) description: String,
+    #[serde(default)]
+    pub(crate) kind: NotificationKind,
+    #[serde(default)]
+    pub(crate) duration_ms: Option<u64>,
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct NotificationQueue(pub(crate) Arc<parking_lot::Mutex<Vec<TestNotificationDto>>>);
+#[derive(Serialize)]
+struct RenderedNotificationDto<'a> {
+    notification_id: u64,
+    title: &'a str,
+    description: &'a str,
+    kind: NotificationKind,
+    duration_ms: u64,
+}
 
 pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotificationDto> {
     let notice = serde_json::from_slice::<TestNotificationDto>(payload).ok()?;
@@ -34,26 +60,102 @@ pub(crate) fn parse_test_notification(payload: &[u8]) -> Option<TestNotification
         || description.is_empty()
         || title.chars().count() > 80
         || description.chars().count() > 160
+        || notice.duration_ms.is_some_and(|duration| {
+            !(__notification_min_duration_ms..=__notification_max_duration_ms).contains(&duration)
+        })
     {
         return None;
     }
     Some(TestNotificationDto {
         title: title.to_string(),
         description: description.to_string(),
+        kind: notice.kind,
+        duration_ms: Some(
+            notice
+                .duration_ms
+                .unwrap_or(__notification_default_duration_ms),
+        ),
     })
 }
 
+pub(crate) fn show_notice(
+    app: &tauri::AppHandle,
+    notice: TestNotificationDto,
+) -> Result<NotificationReceiptDto, String> {
+    let notice =
+        parse_test_notification(&serde_json::to_vec(&notice).map_err(|error| error.to_string())?)
+            .ok_or_else(|| "notification payload is invalid".to_string())?;
+    Ok(submit_notice(app, notice, None))
+}
+
+#[path = "__notification_game.rs"]
+mod game;
+pub(crate) use game::submit_game_notice;
+
+fn submit_notice(
+    app: &tauri::AppHandle,
+    notice: TestNotificationDto,
+    source: Option<NotificationSource>,
+) -> NotificationReceiptDto {
+    let Some(window) = app.get_webview_window("notifications") else {
+        let receipt = receipt(
+            None,
+            NotificationReceiptStatus::Error,
+            Some(NotificationReceiptReason::WindowUnavailable),
+            source,
+            false,
+            false,
+        );
+        publish_if_idle(app, receipt.clone());
+        return receipt;
+    };
+    let queue = app.state::<NotificationQueue>();
+    let (notification_id, receipt) = {
+        let mut owner = queue.active.lock();
+        match reserve_notice(&mut owner, source) {
+            Ok(value) => value,
+            Err(receipt) => return receipt,
+        }
+    };
+    let payload = RenderedNotificationDto {
+        notification_id,
+        title: &notice.title,
+        description: &notice.description,
+        kind: notice.kind,
+        duration_ms: notice
+            .duration_ms
+            .unwrap_or(__notification_default_duration_ms),
+    };
+    render_notice(app, &window, payload, receipt)
+}
+
+fn render_notice(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    payload: RenderedNotificationDto<'_>,
+    receipt: NotificationReceiptDto,
+) -> NotificationReceiptDto {
+    let notification_id = payload.notification_id;
+    let Ok(payload) = serde_json::to_string(&payload) else {
+        return fail_render(app, notification_id);
+    };
+    let script = format!(
+        "document.documentElement.setAttribute('data-a7mc-notification', JSON.stringify({payload}));"
+    );
+    publish_receipt(app, receipt.clone());
+    if let Err(error) = window.eval(&script) {
+        eprintln!("notification render failed: {error}");
+        return fail_render(app, notification_id);
+    }
+    receipt
+}
+
 #[cfg(debug_assertions)]
-pub(crate) fn start_notification_test_server(
-    app: tauri::AppHandle,
-    queue: NotificationQueue,
-    position: PhysicalPosition<i32>,
-) {
-    let generation = Arc::new(AtomicU64::new(0));
+pub(crate) fn start_notification_test_server(app: tauri::AppHandle, queue: NotificationQueue) {
     let _ = thread::Builder::new()
         .name("a7mc-notifications".to_string())
         .spawn(move || {
-            let Ok(listener) = TcpListener::bind(__NOTIFICATION_TEST_ADDRESS) else {
+            let Ok(listener) = TcpListener::bind(__notification_test_address) else {
                 return;
             };
             for stream in listener.incoming() {
@@ -70,223 +172,203 @@ pub(crate) fn start_notification_test_server(
                     let _ = stream.write_all(b"invalid\n");
                     continue;
                 };
-                if !crate::platform::process::is_target_foreground() {
-                    let _ = stream.write_all(b"roblox_inactive\n");
-                    continue;
-                }
-                queue.0.lock().push(notice.clone());
-                let Some(window) = app.get_webview_window("notifications") else {
-                    let _ = stream.write_all(b"unavailable\n");
-                    continue;
-                };
-                let Ok(payload) = serde_json::to_string(&notice) else {
-                    let _ = stream.write_all(b"invalid\n");
-                    continue;
-                };
-                let script = format!(
-                    "document.documentElement.setAttribute('data-a7mc-notification', JSON.stringify({{ ...{payload}, nonce: Date.now() }}));"
-                );
-                if window.eval(&script).is_err() {
+                queue.tests.lock().push(notice.clone());
+                if show_notice(&app, notice).is_err() {
                     let _ = stream.write_all(b"unavailable\n");
                     continue;
                 }
-                let current = generation.fetch_add(1, Ordering::Relaxed) + 1;
-                let hide_generation = generation.clone();
-                let hide_window = window.clone();
-                let start_position = PhysicalPosition::new(position.x + __NOTIFICATION_OFFSET, position.y);
-                if !prepare_window(&app, &window, start_position, position) {
-                    let _ = stream.write_all(b"unavailable\n");
-                    continue;
-                }
-                let Ok(size) = window.outer_size() else {
-                    let _ = window.hide();
-                    let _ = stream.write_all(b"unavailable\n");
-                    continue;
-                };
-                let Ok(live_backdrop) = crate::platform::glass::start_live_backdrop(
-                    window.clone(),
-                    position,
-                    size,
-                    __NOTIFICATION_BACKDROP_PADDING,
-                    generation.clone(),
-                    current,
-                ) else {
-                    let _ = window.hide();
-                    let _ = stream.write_all(b"backdrop_unavailable\n");
-                    continue;
-                };
-                let _ = thread::Builder::new()
-                    .name("a7mc-notification-hide".to_string())
-                    .spawn(move || {
-                        let _live_backdrop = live_backdrop;
-
-                        if !animate_window(
-                            &hide_window,
-                            position,
-                            __NOTIFICATION_OFFSET,
-                            0,
-                            __NOTIFICATION_IN_MS,
-                            &hide_generation,
-                            current,
-                        ) {
-                            return;
-                        }
-                        let deadline = Instant::now() + Duration::from_millis(__NOTIFICATION_HOLD_MS);
-                        while Instant::now() < deadline {
-                            if hide_generation.load(Ordering::Relaxed) != current {
-                                return;
-                            }
-                            if !crate::platform::process::is_target_foreground() {
-                                let _ = hide_window.hide();
-                                let _ = hide_window.set_position(position);
-                                return;
-                            }
-                            thread::sleep(Duration::from_millis(50));
-                        }
-                        if !animate_window(
-                            &hide_window,
-                            position,
-                            0,
-                            __NOTIFICATION_OFFSET,
-                            __NOTIFICATION_OUT_MS,
-                            &hide_generation,
-                            current,
-                        ) {
-                            return;
-                        }
-                        if hide_generation.load(Ordering::Relaxed) == current {
-                            let _ = hide_window.hide();
-                            let _ = hide_window.set_position(position);
-                        }
-                    });
                 let _ = stream.write_all(b"ok\n");
             }
         });
 }
 
-#[cfg(debug_assertions)]
-fn prepare_window(
-    app: &tauri::AppHandle,
-    window: &tauri::WebviewWindow,
-    start_position: PhysicalPosition<i32>,
-    final_position: PhysicalPosition<i32>,
-) -> bool {
-    let (position_sender, position_receiver) = mpsc::sync_channel(1);
-    let position_window = window.clone();
-    if app
-        .run_on_main_thread(move || {
-            let result = position_window
-                .set_position(start_position)
-                .map_err(|error| error.to_string());
-            let _ = position_sender.send(result);
-        })
-        .is_err()
+fn show_window(window: &tauri::WebviewWindow) -> Result<(bool, bool), String> {
+    resize_window(window, __notification_height)?;
+    window
+        .set_always_on_top(true)
+        .map_err(|error| format!("notification topmost setup failed: {error}"))?;
+    window
+        .set_ignore_cursor_events(false)
+        .map_err(|error| format!("notification cursor setup failed: {error}"))?;
+    window
+        .show()
+        .map_err(|error| format!("notification show failed: {error}"))?;
+    let visible = window
+        .is_visible()
+        .map_err(|error| format!("notification visibility read failed: {error}"))?;
+    let focused = window
+        .is_focused()
+        .map_err(|error| format!("notification focus read failed: {error}"))?;
+    if !visible || focused {
+        let _ = window.hide();
+        return Err(
+            "notification window did not reach the required presentation state".to_string(),
+        );
+    }
+    Ok((visible, focused))
+}
+
+fn hide_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .hide()
+        .map_err(|error| format!("notification hide failed: {error}"))?;
+    if window
+        .is_visible()
+        .map_err(|error| format!("notification visibility read failed: {error}"))?
     {
-        return false;
+        return Err("notification window remained visible after hide".to_string());
     }
-    if !matches!(
-        position_receiver.recv_timeout(Duration::from_millis(500)),
-        Ok(Ok(()))
-    ) {
-        return false;
-    }
+    Ok(())
+}
 
-    let Ok(size) = window.outer_size() else {
-        return false;
-    };
-    let Ok(backdrop) = crate::platform::glass::capture_backdrop(
-        final_position.x,
-        final_position.y,
-        size.width as i32,
-        size.height as i32,
-        __NOTIFICATION_BACKDROP_PADDING,
-    ) else {
-        return false;
-    };
-    if crate::platform::glass::set_backdrop(window, &backdrop).is_err() {
-        return false;
+fn resize_window(window: &tauri::WebviewWindow, height: f64) -> Result<(), String> {
+    if !height.is_finite() {
+        return Err("notification height must be finite".to_string());
     }
+    let height = height.clamp(__notification_height, __notification_max_height);
+    window
+        .set_size(tauri::LogicalSize::new(__notification_width, height))
+        .map_err(|error| format!("notification resize failed: {error}"))
+}
 
-    for _ in 0..__NOTIFICATION_GLASS_RETRIES {
-        let (glass_sender, glass_receiver) = mpsc::sync_channel(1);
-        let glass_window = window.clone();
-        if app
-            .run_on_main_thread(move || {
-                let _ = glass_sender.send(crate::platform::glass::apply(&glass_window));
-            })
-            .is_err()
-        {
-            return false;
+pub(crate) fn present_notice(
+    app: &tauri::AppHandle,
+    notification_id: u64,
+) -> NotificationReceiptDto {
+    let window = app.get_webview_window("notifications");
+    let queue = app.state::<NotificationQueue>();
+    let sounds_enabled = app
+        .state::<SharedState>()
+        .snapshot()
+        .settings
+        .application
+        .notifications
+        .sounds;
+    let (receipt, play_sound) = {
+        let mut owner = queue.active.lock();
+        if owner.active.as_ref().map(|active| active.id) != Some(notification_id) {
+            return mismatch_receipt(&owner, notification_id);
         }
-        if matches!(
-            glass_receiver.recv_timeout(Duration::from_millis(250)),
-            Ok(Ok(()))
-        ) {
-            let (show_sender, show_receiver) = mpsc::sync_channel(1);
-            let show_window = window.clone();
-            if app
-                .run_on_main_thread(move || {
-                    let _ = show_sender.send(show_window.show().map_err(|error| error.to_string()));
-                })
-                .is_err()
-            {
-                return false;
-            }
-
-            return matches!(
-                show_receiver.recv_timeout(Duration::from_millis(500)),
-                Ok(Ok(()))
+        let active = owner.active.as_mut().expect("active token was checked");
+        if active.presented {
+            return receipt(
+                Some(notification_id),
+                NotificationReceiptStatus::Presented,
+                None,
+                active.source,
+                true,
+                false,
             );
         }
-        thread::sleep(Duration::from_millis(__NOTIFICATION_GLASS_DELAY_MS));
-    }
-
-    let _ = window.hide();
-    false
-}
-
-#[cfg(debug_assertions)]
-fn animate_window(
-    window: &tauri::WebviewWindow,
-    position: PhysicalPosition<i32>,
-    from: i32,
-    to: i32,
-    duration_ms: u64,
-    generation: &AtomicU64,
-    current: u64,
-) -> bool {
-    let started = Instant::now();
-    loop {
-        if generation.load(Ordering::Relaxed) != current
-            || !crate::platform::process::is_target_foreground()
+        match window
+            .as_ref()
+            .ok_or_else(|| "notification window is unavailable".to_string())
+            .and_then(show_window)
         {
-            return false;
+            Ok((visible, focused)) => {
+                active.presented = true;
+                (
+                    receipt(
+                        Some(notification_id),
+                        NotificationReceiptStatus::Presented,
+                        None,
+                        active.source,
+                        visible,
+                        focused,
+                    ),
+                    true,
+                )
+            }
+            Err(error) => {
+                eprintln!("notification presentation failed: {error}");
+                (
+                    receipt(
+                        Some(notification_id),
+                        NotificationReceiptStatus::Error,
+                        Some(NotificationReceiptReason::WindowUnavailable),
+                        active.source,
+                        false,
+                        false,
+                    ),
+                    false,
+                )
+            }
         }
-        let progress = (started.elapsed().as_secs_f64() * 1_000.0 / duration_ms as f64).min(1.0);
-        let eased = 1.0 - (1.0 - progress).powi(3);
-        let offset = from as f64 + (to - from) as f64 * eased;
-        let _ = window.set_position(PhysicalPosition::new(
-            position.x + offset.round() as i32,
-            position.y,
-        ));
-        if progress >= 1.0 {
-            return true;
+    };
+    if play_sound && sounds_enabled {
+        // MessageBeep receives no borrowed buffers or handles.
+        if let Err(error) = unsafe { MessageBeep(MB_ICONINFORMATION) } {
+            eprintln!("notification sound failed: {error}");
         }
-        thread::sleep(Duration::from_millis(16));
     }
+    publish_receipt(app, receipt.clone());
+    receipt
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) fn dismiss_notice(
+    app: &tauri::AppHandle,
+    notification_id: u64,
+) -> NotificationReceiptDto {
+    let window = app.get_webview_window("notifications");
+    let queue = app.state::<NotificationQueue>();
+    let receipt = {
+        let mut owner = queue.active.lock();
+        let Some(active) = owner
+            .active
+            .as_ref()
+            .filter(|active| active.id == notification_id)
+        else {
+            return mismatch_receipt(&owner, notification_id);
+        };
+        let source = active.source;
+        match window
+            .as_ref()
+            .ok_or_else(|| "notification window is unavailable".to_string())
+            .and_then(hide_window)
+        {
+            Ok(()) => {
+                owner.active = None;
+                receipt(
+                    Some(notification_id),
+                    NotificationReceiptStatus::Unavailable,
+                    Some(NotificationReceiptReason::Cancelled),
+                    source,
+                    false,
+                    false,
+                )
+            }
+            Err(error) => {
+                eprintln!("notification hide failed: {error}");
+                receipt(
+                    Some(notification_id),
+                    NotificationReceiptStatus::Error,
+                    Some(NotificationReceiptReason::WindowUnavailable),
+                    source,
+                    true,
+                    false,
+                )
+            }
+        }
+    };
+    publish_receipt(app, receipt.clone());
+    receipt
+}
 
-    #[test]
-    fn parses_bounded_notification_payloads() {
-        let notice = parse_test_notification(br#"{"title":"Auto Parry","description":"Enabled"}"#)
-            .expect("valid notification");
-        assert_eq!(notice.title, "Auto Parry");
-        assert_eq!(notice.description, "Enabled");
-        assert!(parse_test_notification(br#"{"title":"","description":"Enabled"}"#).is_none());
-        assert!(parse_test_notification(b"not-json").is_none());
+pub(crate) fn resize_notice(
+    app: &tauri::AppHandle,
+    notification_id: u64,
+    height: f64,
+) -> Result<(), String> {
+    let queue = app.state::<NotificationQueue>();
+    let owner = queue.active.lock();
+    if owner.active.as_ref().map(|active| active.id) != Some(notification_id) {
+        return Err("notification token is stale".to_string());
     }
+    let window = app
+        .get_webview_window("notifications")
+        .ok_or_else(|| "notification window is unavailable".to_string())?;
+    resize_window(&window, height).map_err(|error| {
+        eprintln!("notification resize failed: {error}");
+        "notification resize is unavailable".to_string()
+    })
 }

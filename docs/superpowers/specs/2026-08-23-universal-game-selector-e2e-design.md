@@ -2,7 +2,7 @@
 
 ## Objective
 
-Add the recovered Universal dispatcher from Roblox_External (2).exe to Fatomic while preserving the existing Blade Ball implementation. The application must no longer enter Blade Ball automatically after login. Every application launch starts with no selected game and exposes only Game Selector and Settings until the user selects Universal or Blade Ball.
+Add the recovered Universal dispatcher from Roblox_External (2).exe to A7OMIC while preserving the existing Blade Ball implementation. The application must no longer enter Blade Ball automatically after login. Every application launch starts with no selected game and exposes only Game Selector and Settings until the user selects Universal or Blade Ball.
 
 The Universal profile covers every runtime feature represented by the recovered Universal feature catalog:
 
@@ -73,7 +73,7 @@ Navigation is profile-derived:
 | Universal | Game Selector, Aimbot, Triggerbot, ESP, Player Mods, FastFlags, Configs, Settings |
 | Blade Ball | Game Selector, all existing Blade Ball feature panels, Configs, Settings |
 
-The startup state is not restored from the previous process. Closing and reopening Fatomic always returns to the selector even when Universal or Blade Ball was selected previously. Persisted feature values remain available and are reactivated only after that profile is selected again.
+The startup state is not restored from the previous process. Closing and reopening A7OMIC always returns to the selector even when Universal or Blade Ball was selected previously. Persisted feature values remain available and are reactivated only after that profile is selected again.
 
 Game Selector contains two explicit cards or rows:
 
@@ -84,10 +84,10 @@ Selecting a card sends a backend profile-transition command. The frontend does n
 
 The title breadcrumb is profile-aware:
 
-    Atomic > Game Selector
-    Atomic > Universal > Aimbot
-    Atomic > Blade Ball > Autoparry
-    Atomic > Settings
+    A7OMIC > Game Selector
+    A7OMIC > Universal > Aimbot
+    A7OMIC > Blade Ball > Autoparry
+    A7OMIC > Settings
 
 Game Selector remains available after a profile is selected so the user can return to the unselected state or switch profiles. Settings is global and remains available in every state.
 
@@ -146,7 +146,7 @@ An attached process with selected_game equal to null is observational only:
 - no feature hotkey activation;
 - no ranked or game-specific worker behavior.
 
-The existing auto_select_game setting must not select a Fatomic game profile. Its current process-reconnect meaning may be retained or renamed to Auto Reconnect, but it cannot bypass the startup selector.
+The existing auto_select_game setting must not select a A7OMIC game profile. Its current process-reconnect meaning may be retained or renamed to Auto Reconnect, but it cannot bypass the startup selector.
 
 ## Profile transition transaction
 
@@ -179,7 +179,7 @@ Eject, logout, authorization loss, runtime shutdown, target replacement, and nor
 
 ## Shared runtime architecture
 
-Fatomic keeps one scheduler. The migration must not recreate the legacy executable's detached worker collection.
+A7OMIC keeps one scheduler. The migration must not recreate the legacy executable's detached worker collection.
 
 The shared runtime owns:
 
@@ -260,7 +260,7 @@ A target is eligible only when all required checks pass:
 - Wallcheck permits the target when enabled;
 - bot policy permits the target;
 - the current profile is Universal;
-- Roblox is foreground and the Fatomic menu is not focused.
+- Roblox is foreground and the A7OMIC menu is not focused.
 
 Unknown data fails closed for the filter that requested it. Disabling that filter removes only its own requirement.
 
@@ -551,15 +551,15 @@ Settings shows:
 
 ## Frontend composition
 
-Reusable UI remains under src/components. Game Selector and page composition remain under src/landing. Navigation data, profile filtering, types, and helpers remain under src/lib.
+Reusable UI remains under v2_ui_beta/src/components. Game Selector and page composition remain under v2_ui_beta/src/landing. Navigation data, profile filtering, types, and helpers remain under v2_ui_beta/src/lib.
 
 Planned frontend responsibilities:
 
-- src/lib/__types.ts: GameProfile, Universal settings, patches, and runtime DTOs;
-- src/lib/__navigation.ts: base, Universal, and Blade Ball navigation maps;
-- src/lib/__api.ts: profile selection command and Universal runtime listener;
-- src/landing/__app.tsx: null startup profile, acknowledged navigation, profile switching state, and panel composition;
-- src/landing/__game_selector.tsx: selector UI and transition errors;
+- v2_ui_beta/src/lib/__universal.ts: Universal settings and runtime DTOs;
+- v2_ui_beta/src/lib/__navigation.ts: base, Universal, and Blade Ball navigation maps;
+- v2_ui_beta/src/lib/__bridge.ts: commands and runtime event listeners;
+- v2_ui_beta/src/landing/__app.tsx: null startup profile, acknowledged navigation, profile switching state, and panel composition;
+- v2_ui_beta/src/landing/__features.tsx: selector UI and transition errors;
 - focused Universal panels for Aimbot, Triggerbot, ESP, Player Mods, and FastFlags;
 - shared compact controls reused from existing Blade Ball panels.
 
@@ -571,18 +571,18 @@ The breadcrumb, back/forward history, sidebar active item, and keyboard navigati
 
 Planned backend responsibilities:
 
-- settings.rs: Universal settings, patches, validation, and migration;
-- state.rs: selected profile and transition status;
-- runtime.rs: profile request, transition transaction, profile gate, cadence, hotkeys, events, and cleanup;
-- features/mod.rs: shared cache and per-session ownership;
-- features/universal/aimbot.rs: pure target selection, prediction, smoothing, shake, and trace;
-- features/universal/triggerbot.rs: target hit testing, delay, hitchance, latch, and trace;
-- features/universal/mod.rs: Universal engine orchestration and state DTO;
-- features/player_cache/mod.rs: coherent target samples and additional metadata;
-- features/esp/mod.rs or a reusable overlay primitive module: generic Universal drawing;
-- features/player_mods/mod.rs: profile-gated bindings and existing restoration engine;
-- features/fastflags/mod.rs: profile-specific intent over one session-wide rollback map;
-- frame.rs and overlay.rs: reusable primitive commands required by Universal ESP.
+- src-tauri/src/settings.rs: Universal settings, patches, validation, and migration;
+- src-tauri/src/app/app_state.rs: selected profile and transition status;
+- src-tauri/src/runtime.rs: profile request, transition transaction, profile gate, cadence, hotkeys, events, and cleanup;
+- src-tauri/src/runtime/session.rs and src-tauri/src/services/hub.rs: shared cache and per-session ownership;
+- src-tauri/src/games/universal/engine/targeting/target_selection.rs: pure target selection, prediction, smoothing, shake, and trace;
+- src-tauri/src/games/universal/engine/combat/control.rs: target hit testing, delay, hitchance, latch, and trace;
+- src-tauri/src/games/universal/engine.rs: Universal engine orchestration and state DTO;
+- src-tauri/src/runtime/session/player_cache.rs: coherent target samples and additional metadata;
+- src-tauri/src/games/esp.rs and src-tauri/src/shared/render.rs: generic Universal drawing and reusable overlay primitives;
+- src-tauri/src/services/player_mods.rs: profile-gated bindings and existing restoration engine;
+- src-tauri/src/services/fastflags.rs: profile-specific intent over one session-wide rollback map;
+- src-tauri/src/shared/frame.rs and src-tauri/src/platform/overlay.rs: reusable primitive commands required by Universal ESP.
 
 Exact filenames may be adjusted to match nearby code, but responsibilities must not be collapsed into one oversized runtime or React file.
 
@@ -624,7 +624,7 @@ Final numeric bounds must match existing component ranges and tests. Frontend li
 
 ## Offline verification
 
-The legacy executable is not launched. Verification uses the reconstructed source as a readable oracle, extracted configuration inventory, pure model tests, and the current Fatomic build.
+The legacy executable is not launched. Verification uses the reconstructed source as a readable oracle, extracted configuration inventory, pure model tests, and the current A7OMIC build.
 
 Rust coverage must include:
 

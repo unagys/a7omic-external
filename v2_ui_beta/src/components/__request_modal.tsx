@@ -11,11 +11,11 @@ const __ease = [0.22, 1, 0.36, 1] as const;
 
 const __styles = {
 
-  __backdrop: "fixed inset-0 z-[200] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]",
-  __button: "absolute right-[11px] bottom-[11px] inline-flex h-[30px] min-w-[53px] cursor-pointer items-center justify-center rounded-full border border-black/10 bg-[#f9f9f9] px-2.5 text-[12px] leading-none font-medium tracking-[-0.025em] text-[#080808] outline-none shadow-[0_2px_4px_rgba(0,0,0,0.52)] focus-visible:ring-2 focus-visible:ring-white/45",
-  __copy: "mt-4 max-w-[450px] text-[14px] leading-[1.48] font-normal tracking-[-0.022em] text-[#cdcdcd]",
-  __dialog: "relative h-[178px] max-h-[calc(100dvh-32px)] w-full max-w-[482px] overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] px-[14px] pt-3 pb-[14px] shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)]",
-  __title: "m-0 text-[14px] leading-[1.28] font-normal tracking-[-0.025em] text-[#f4f4f4]",
+  __backdrop: "fixed inset-0 z-[200] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]",
+  __button: "absolute right-[11px] bottom-[11px] inline-flex h-[30px] min-w-[53px] cursor-pointer items-center justify-center rounded-full border border-settings-border bg-settings-primary px-2.5 text-[12px] leading-none font-medium tracking-[-0.025em] text-settings-text-primary outline-none shadow-[0_2px_4px_rgba(0,0,0,0.18)] focus-visible:ring-2 focus-visible:ring-settings-accent-500",
+  __copy: "mt-4 max-w-[450px] text-[14px] leading-[1.48] font-normal tracking-[-0.022em] text-settings-text-secondary",
+  __dialog: "relative h-[178px] max-h-[calc(100dvh-32px)] w-full max-w-[482px] overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel px-[14px] pt-3 pb-[14px] shadow-[0_28px_90px_rgba(0,0,0,0.34)]",
+  __title: "m-0 text-[14px] leading-[1.28] font-normal tracking-[-0.025em] text-settings-text-primary",
 
 } as const;
 
@@ -58,6 +58,7 @@ export function __RequestModal({ on_close }: request_modal_props) {
         aria-labelledby="request-modal-title"
         aria-modal="true"
         className={__styles.__dialog}
+        data-v2-frame="request-modal"
         exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98, transition: { duration: __reduced_motion ? 0 : 0.15, ease: __ease } }}
         initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.96 }}
         role="dialog"
@@ -74,7 +75,7 @@ export function __RequestModal({ on_close }: request_modal_props) {
           ref={__button_ref}
           transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }}
           type="button"
-          whileHover={{ backgroundColor: "#ffffff" }}
+          whileHover={{ backgroundColor: "var(--color-settings-primary-hover)" }}
           whileTap={{ scale: __reduced_motion ? 1 : 0.97 }}
         >
           Got it

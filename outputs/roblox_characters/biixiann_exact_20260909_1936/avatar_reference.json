@@ -1,0 +1,113 @@
+{
+  "scales": {
+    "height": 0.95,
+    "width": 0.8,
+    "head": 1.0,
+    "depth": 0.9,
+    "proportion": 1.0,
+    "bodyType": 0.66
+  },
+  "playerAvatarType": "R15",
+  "bodyColors": {
+    "headColorId": 125,
+    "torsoColorId": 125,
+    "rightArmColorId": 125,
+    "leftArmColorId": 125,
+    "rightLegColorId": 125,
+    "leftLegColorId": 125
+  },
+  "assets": [
+    {
+      "id": 10546832797,
+      "name": "Heart Boxers",
+      "assetType": {
+        "id": 12,
+        "name": "Pants"
+      },
+      "currentVersionId": 13205213594
+    },
+    {
+      "id": 13433353255,
+      "name": "Messy Curly Hair(Pink)",
+      "assetType": {
+        "id": 41,
+        "name": "HairAccessory"
+      },
+      "currentVersionId": 17373176214,
+      "meta": {
+        "order": 13,
+        "puffiness": 1.0,
+        "version": 1
+      }
+    },
+    {
+      "id": 14315043500,
+      "name": "Glasses",
+      "assetType": {
+        "id": 42,
+        "name": "FaceAccessory"
+      },
+      "currentVersionId": 18633927331
+    },
+    {
+      "id": 14618207727,
+      "name": "Default Mood",
+      "assetType": {
+        "id": 78,
+        "name": "MoodAnimation"
+      },
+      "currentVersionId": 19059427142
+    },
+    {
+      "id": 17013631047,
+      "name": "yabujin",
+      "assetType": {
+        "id": 11,
+        "name": "Shirt"
+      },
+      "currentVersionId": 22521813458
+    },
+    {
+      "id": 17725090842,
+      "name": "white cute cat pink bow paw on head ragdoll kitty",
+      "assetType": {
+        "id": 8,
+        "name": "Hat"
+      },
+      "currentVersionId": 23621175142
+    },
+    {
+      "id": 109457593852612,
+      "name": "Giggle - Dynamic Head",
+      "assetType": {
+        "id": 79,
+        "name": "DynamicHead"
+      },
+      "currentVersionId": 6341865485530
+    }
+  ],
+  "defaultShirtApplied": false,
+  "defaultPantsApplied": false,
+  "emotes": [
+    {
+      "assetId": 3576686446,
+      "assetName": "Hello",
+      "position": 1
+    },
+    {
+      "assetId": 3360686498,
+      "assetName": "Stadium",
+      "position": 2
+    },
+    {
+      "assetId": 3576823880,
+      "assetName": "Point2",
+      "position": 3
+    },
+    {
+      "assetId": 3576968026,
+      "assetName": "Shrug",
+      "position": 4
+    }
+  ]
+}

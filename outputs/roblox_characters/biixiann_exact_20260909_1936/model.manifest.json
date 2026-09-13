@@ -1,0 +1,1685 @@
+{
+  "format": 3,
+  "status": "ready",
+  "source": "exact typed resident Roblox meshes reconstructed in a neutral attachment pose",
+  "selector": "biixiann",
+  "source_model": "biixiann",
+  "source_path": "Workspace/biixiann",
+  "pid": 70036,
+  "place_id": 111471342435471,
+  "root_localized": true,
+  "pose": {
+    "mode": "neutral",
+    "source": "captured exact R15 rig and accessory attachments",
+    "rotations": "identity",
+    "joints": [
+      {
+        "parent": "HumanoidRootPart",
+        "child": "LowerTorso",
+        "attachment": "RootRigAttachment"
+      },
+      {
+        "parent": "LowerTorso",
+        "child": "UpperTorso",
+        "attachment": "WaistRigAttachment"
+      },
+      {
+        "parent": "UpperTorso",
+        "child": "Head",
+        "attachment": "NeckRigAttachment"
+      },
+      {
+        "parent": "UpperTorso",
+        "child": "LeftUpperArm",
+        "attachment": "LeftShoulderRigAttachment"
+      },
+      {
+        "parent": "LeftUpperArm",
+        "child": "LeftLowerArm",
+        "attachment": "LeftElbowRigAttachment"
+      },
+      {
+        "parent": "LeftLowerArm",
+        "child": "LeftHand",
+        "attachment": "LeftWristRigAttachment"
+      },
+      {
+        "parent": "UpperTorso",
+        "child": "RightUpperArm",
+        "attachment": "RightShoulderRigAttachment"
+      },
+      {
+        "parent": "RightUpperArm",
+        "child": "RightLowerArm",
+        "attachment": "RightElbowRigAttachment"
+      },
+      {
+        "parent": "RightLowerArm",
+        "child": "RightHand",
+        "attachment": "RightWristRigAttachment"
+      },
+      {
+        "parent": "LowerTorso",
+        "child": "LeftUpperLeg",
+        "attachment": "LeftHipRigAttachment"
+      },
+      {
+        "parent": "LeftUpperLeg",
+        "child": "LeftLowerLeg",
+        "attachment": "LeftKneeRigAttachment"
+      },
+      {
+        "parent": "LeftLowerLeg",
+        "child": "LeftFoot",
+        "attachment": "LeftAnkleRigAttachment"
+      },
+      {
+        "parent": "LowerTorso",
+        "child": "RightUpperLeg",
+        "attachment": "RightHipRigAttachment"
+      },
+      {
+        "parent": "RightUpperLeg",
+        "child": "RightLowerLeg",
+        "attachment": "RightKneeRigAttachment"
+      },
+      {
+        "parent": "RightLowerLeg",
+        "child": "RightFoot",
+        "attachment": "RightAnkleRigAttachment"
+      },
+      {
+        "parent": "Head",
+        "child": "biixiann/RoundGlasses/Handle",
+        "attachment": "FaceFrontAttachment"
+      },
+      {
+        "parent": "Head",
+        "child": "biixiann/Accessory (cat)/Handle",
+        "attachment": "HatAttachment"
+      },
+      {
+        "parent": "Head",
+        "child": "biixiann/Messy Curly Hair/Handle",
+        "attachment": "HairAttachment"
+      }
+    ]
+  },
+  "up_axis": "+Y",
+  "front_axis": "+Z",
+  "canonical_yaw_degrees": 180,
+  "visible_source_part_count": 18,
+  "exported_part_count": 18,
+  "unresolved_mesh_parts": 0,
+  "vertices": 22900,
+  "faces": 27795,
+  "obj": "model.obj",
+  "mtl": "model.mtl",
+  "snapshot": "model.snapshot.json",
+  "resident_manifest": "resident_meshes.json",
+  "asset_references": [
+    {
+      "path": "biixiann/Shirt",
+      "class": "Shirt",
+      "property": "template",
+      "value": "http://www.roblox.com/asset/?id=17013631000",
+      "asset_id": "17013631000"
+    },
+    {
+      "path": "biixiann/Animate/cheer/CheerAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507770677",
+      "asset_id": "507770677"
+    },
+    {
+      "path": "biixiann/Animate/climb/ClimbAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507765644",
+      "asset_id": "507765644"
+    },
+    {
+      "path": "biixiann/Animate/dance/Animation1",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507771019",
+      "asset_id": "507771019"
+    },
+    {
+      "path": "biixiann/Animate/dance/Animation2",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507771955",
+      "asset_id": "507771955"
+    },
+    {
+      "path": "biixiann/Animate/dance/Animation3",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507772104",
+      "asset_id": "507772104"
+    },
+    {
+      "path": "biixiann/Animate/dance2/Animation1",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507776043",
+      "asset_id": "507776043"
+    },
+    {
+      "path": "biixiann/Animate/dance2/Animation2",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507776720",
+      "asset_id": "507776720"
+    },
+    {
+      "path": "biixiann/Animate/dance2/Animation3",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507776879",
+      "asset_id": "507776879"
+    },
+    {
+      "path": "biixiann/Animate/dance3/Animation1",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507777268",
+      "asset_id": "507777268"
+    },
+    {
+      "path": "biixiann/Animate/dance3/Animation2",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507777451",
+      "asset_id": "507777451"
+    },
+    {
+      "path": "biixiann/Animate/dance3/Animation3",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507777623",
+      "asset_id": "507777623"
+    },
+    {
+      "path": "biixiann/Animate/fall/FallAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507767968",
+      "asset_id": "507767968"
+    },
+    {
+      "path": "biixiann/Animate/idle/Animation1",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507766388",
+      "asset_id": "507766388"
+    },
+    {
+      "path": "biixiann/Animate/idle/Animation2",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507766666",
+      "asset_id": "507766666"
+    },
+    {
+      "path": "biixiann/Animate/jump/JumpAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507765000",
+      "asset_id": "507765000"
+    },
+    {
+      "path": "biixiann/Animate/laugh/LaughAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507770818",
+      "asset_id": "507770818"
+    },
+    {
+      "path": "biixiann/Animate/point/PointAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507770453",
+      "asset_id": "507770453"
+    },
+    {
+      "path": "biixiann/Animate/sit/SitAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=2506281703",
+      "asset_id": "2506281703"
+    },
+    {
+      "path": "biixiann/Animate/toollunge/ToolLungeAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=522638767",
+      "asset_id": "522638767"
+    },
+    {
+      "path": "biixiann/Animate/toolnone/ToolNoneAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507768375",
+      "asset_id": "507768375"
+    },
+    {
+      "path": "biixiann/Animate/toolslash/ToolSlashAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=522635514",
+      "asset_id": "522635514"
+    },
+    {
+      "path": "biixiann/Animate/wave/WaveAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=507770239",
+      "asset_id": "507770239"
+    },
+    {
+      "path": "biixiann/Animate/run/RunAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=913376220",
+      "asset_id": "913376220"
+    },
+    {
+      "path": "biixiann/Animate/swim/Swim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=913384386",
+      "asset_id": "913384386"
+    },
+    {
+      "path": "biixiann/Animate/swimidle/SwimIdle",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=913389285",
+      "asset_id": "913389285"
+    },
+    {
+      "path": "biixiann/Animate/walk/WalkAnim",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "http://www.roblox.com/asset/?id=913402848",
+      "asset_id": "913402848"
+    },
+    {
+      "path": "biixiann/Animate/mood/Animation1",
+      "class": "Animation",
+      "property": "animation_id",
+      "value": "rbxassetid://14618196485",
+      "asset_id": "14618196485"
+    },
+    {
+      "path": "biixiann/RoundGlasses/Handle",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "rbxassetid://14307177709",
+      "asset_id": "14307177709"
+    },
+    {
+      "path": "biixiann/RoundGlasses/Handle",
+      "class": "MeshPart",
+      "property": "texture_id",
+      "value": "rbxassetid://14309098873",
+      "asset_id": "14309098873"
+    },
+    {
+      "path": "biixiann/Accessory (cat)/Handle",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "rbxassetid://17717451124",
+      "asset_id": "17717451124"
+    },
+    {
+      "path": "biixiann/Accessory (cat)/Handle",
+      "class": "MeshPart",
+      "property": "texture_id",
+      "value": "http://www.roblox.com/asset/?id=17717470414",
+      "asset_id": "17717470414"
+    },
+    {
+      "path": "biixiann/Messy Curly Hair/Handle",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "rbxassetid://13433172589",
+      "asset_id": "13433172589"
+    },
+    {
+      "path": "biixiann/Messy Curly Hair/Handle",
+      "class": "MeshPart",
+      "property": "texture_id",
+      "value": "http://www.roblox.com/asset/?id=12824499088",
+      "asset_id": "12824499088"
+    },
+    {
+      "path": "biixiann/LeftUpperArm",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+      "asset_id": "7430071044"
+    },
+    {
+      "path": "biixiann/LeftHand",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+      "asset_id": "7430070991"
+    },
+    {
+      "path": "biixiann/Head",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "rbxassetid://99768533974565",
+      "asset_id": "99768533974565"
+    },
+    {
+      "path": "biixiann/Head/SurfaceAppearance",
+      "class": "SurfaceAppearance",
+      "property": "color_map",
+      "value": "rbxassetid://78443815752991",
+      "asset_id": "78443815752991"
+    },
+    {
+      "path": "biixiann/LeftUpperLeg",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+      "asset_id": "7430071065"
+    },
+    {
+      "path": "biixiann/RightLowerArm",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+      "asset_id": "7430071013"
+    },
+    {
+      "path": "biixiann/RightFoot",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+      "asset_id": "7430071082"
+    },
+    {
+      "path": "biixiann/LeftLowerLeg",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+      "asset_id": "7430071049"
+    },
+    {
+      "path": "biixiann/RightHand",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+      "asset_id": "7430070997"
+    },
+    {
+      "path": "biixiann/UpperTorso",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+      "asset_id": "7430071038"
+    },
+    {
+      "path": "biixiann/LeftLowerArm",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+      "asset_id": "7430071005"
+    },
+    {
+      "path": "biixiann/RightUpperArm",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+      "asset_id": "7430071041"
+    },
+    {
+      "path": "biixiann/RightUpperLeg",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+      "asset_id": "7430071119"
+    },
+    {
+      "path": "biixiann/LeftFoot",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+      "asset_id": "7430071039"
+    },
+    {
+      "path": "biixiann/LowerTorso",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+      "asset_id": "7430071109"
+    },
+    {
+      "path": "biixiann/RightLowerLeg",
+      "class": "MeshPart",
+      "property": "mesh_id",
+      "value": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+      "asset_id": "7430071105"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Climbing",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_footsteps_plastic.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Died",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/uuhhh.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/GettingUp",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_get_up.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Swimming",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_swim.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Jumping",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_jump.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Landing",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_jump_land.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Splash",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/impact_water.mp3",
+      "asset_id": "3"
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/FreeFalling",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_falling.ogg",
+      "asset_id": null
+    },
+    {
+      "path": "biixiann/HumanoidRootPart/Running",
+      "class": "Sound",
+      "property": "sound_id",
+      "value": "rbxasset://sounds/action_footsteps_plastic.mp3",
+      "asset_id": "3"
+    }
+  ],
+  "appearance": [
+    {
+      "kind": "shirt",
+      "asset_id": "17013631000",
+      "catalog_item_id": "17013631047",
+      "source": "exact_cache",
+      "cache_key": "380d07b2e65bdd21c513a088036b1fec",
+      "payload_file": "cache_payloads/380d07b2e65bdd21c513a088036b1fec/payload.png",
+      "payload_sha256": "9cd0dd398dc91fe72909dfb692d1b981884d8837b48e8f7f8a2b2fff15a05357",
+      "raw_file": "cache_payloads/380d07b2e65bdd21c513a088036b1fec/raw.rbxcache",
+      "raw_sha256": "f4338e23eecc73a9f124d919d2cd7e99b26ed311b1436b7bebe4bbb10a729cbb",
+      "body_materials": [
+        "body_torso",
+        "body_left_arm",
+        "body_right_arm"
+      ]
+    },
+    {
+      "kind": "pants",
+      "asset_id": "10546832792",
+      "catalog_item_id": "10546832797",
+      "source": "exact_cache",
+      "cache_key": "868174a0fc1f2e8a677ba6378331a981",
+      "payload_file": "cache_payloads/868174a0fc1f2e8a677ba6378331a981/payload.png",
+      "payload_sha256": "3c5dd2914658bcea61b04d5016a6e7962b13ce2f7a0ab5bf86e626811a48f4b7",
+      "raw_file": "cache_payloads/868174a0fc1f2e8a677ba6378331a981/raw.rbxcache",
+      "raw_sha256": "a1d2de5e124aec4bec38f631e723aef5cff9eb56accc940f5a1a60cb38f2d0d9",
+      "body_materials": [
+        "body_torso",
+        "body_left_leg",
+        "body_right_leg"
+      ]
+    },
+    {
+      "kind": "face",
+      "asset_id": "78443815752991",
+      "source": "exact_cache",
+      "cache_key": "18138c30230914d847b3e6fc0a6b7254",
+      "payload_file": "cache_payloads/18138c30230914d847b3e6fc0a6b7254/payload.png",
+      "payload_sha256": "4ba0706db829fd5902da7ae87603d9ce05258f999df4a31bdac35d0e564ef2d0",
+      "body_materials": [
+        "asset_78443815752991"
+      ]
+    }
+  ],
+  "body_color": {
+    "brick_color_id": 125,
+    "rgb_srgb": [
+      0.9176470588235294,
+      0.7215686274509804,
+      0.5725490196078431
+    ],
+    "source": "official_avatar_state_matching_captured_assets"
+  },
+  "compositor_meshes": [
+    {
+      "file": "compositor/R15CompositTorsoBase.mesh",
+      "sha256": "d2f0a5051c3ed995c943856f50a6c03617886c33f7adfe25d5e642df4b9b9754"
+    },
+    {
+      "file": "compositor/R15CompositLeftArmBase.mesh",
+      "sha256": "7461a4b26713a88e9ab7ef25a7b7f562d32941656e2f70479537d02874bb2cdc"
+    },
+    {
+      "file": "compositor/R15CompositRightArmBase.mesh",
+      "sha256": "7f9c5d05f775f17e045aa932104c14db76637878b9d7180229f9bd9c659a4743"
+    }
+  ],
+  "parts": [
+    {
+      "name": "Handle",
+      "path": "biixiann/RoundGlasses/Handle",
+      "asset_id": "14307177709",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=14307177709",
+      "status": "exact_resident",
+      "material": "asset_14309098873",
+      "texture_asset_id": "14309098873",
+      "neutral_position": [
+        -0.0001279253782440204,
+        1.6369003939437903,
+        -0.20636025915155187
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "Head/FaceFrontAttachment->biixiann/RoundGlasses/Handle/FaceFrontAttachment",
+      "vertices": 2526,
+      "triangles": 6092,
+      "source_bounds": {
+        "minimum": [
+          -0.6472877860069275,
+          -0.2338334321975708,
+          -0.41272085905075073
+        ],
+        "maximum": [
+          0.6472877860069275,
+          0.2338334321975708,
+          0.41272085905075073
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.294575572013855,
+          0.4676668643951416,
+          0.8254417181015015
+        ]
+      },
+      "fit_scale": [
+        0.9315508817150991,
+        0.9617200057913768,
+        0.9315508396724755
+      ],
+      "vertices_sha256": "7f1a8c9ccb9b3224b2da93aa101a2272ca74c087d7108564dd5ab8da5509b006",
+      "faces_sha256": "5e545c7330ed8c9b1a7b4a5b0e5c3d45b75e5186490e9b5904150cb480fbf73b",
+      "vertices_file": "geometry/14307177709_handle.vertices.bin",
+      "faces_file": "geometry/14307177709_handle.faces.bin",
+      "resident_obj": "geometry/14307177709_handle.resident.obj"
+    },
+    {
+      "name": "Handle",
+      "path": "biixiann/Accessory (cat)/Handle",
+      "asset_id": "17717451124",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=17717451124",
+      "status": "exact_resident",
+      "material": "asset_17717470414",
+      "texture_asset_id": "17717470414",
+      "neutral_position": [
+        0.034689207245256704,
+        2.8770498782396317,
+        0.00621166592463851
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "Head/HatAttachment->biixiann/Accessory (cat)/Handle/HatAttachment",
+      "vertices": 6928,
+      "triangles": 7252,
+      "source_bounds": {
+        "minimum": [
+          -0.45569750666618347,
+          -0.5823825001716614,
+          -0.6914390325546265
+        ],
+        "maximum": [
+          0.45569750666618347,
+          0.5823825597763062,
+          0.6914390325546265
+        ],
+        "center": [
+          0.0,
+          2.9802322387695312e-08,
+          0.0
+        ],
+        "extent": [
+          0.9113950133323669,
+          1.1647650599479675,
+          1.382878065109253
+        ]
+      },
+      "fit_scale": [
+        0.9315508783100493,
+        0.961720009937817,
+        0.9315508522017562
+      ],
+      "vertices_sha256": "2fec47c21c49b1bef98e5aa3935389570041c328cd2e18e29c8dea35bf45d85d",
+      "faces_sha256": "9bb0751bb2fbc8909a7d02271a1188e73c85497941bf2382a50aa5c30c20d268",
+      "vertices_file": "geometry/17717451124_handle.vertices.bin",
+      "faces_file": "geometry/17717451124_handle.faces.bin",
+      "resident_obj": "geometry/17717451124_handle.resident.obj"
+    },
+    {
+      "name": "Handle",
+      "path": "biixiann/Messy Curly Hair/Handle",
+      "asset_id": "13433172589",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=13433172589",
+      "status": "exact_resident",
+      "material": "asset_12824499088",
+      "texture_asset_id": "12824499088",
+      "neutral_position": [
+        0.0022201099532059843,
+        1.8299911469221115,
+        -0.08230457454919815
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "Head/HairAttachment->biixiann/Messy Curly Hair/Handle/HairAttachment",
+      "vertices": 7787,
+      "triangles": 7173,
+      "source_bounds": {
+        "minimum": [
+          -1.0372425317764282,
+          -0.9326565265655518,
+          -0.9187289476394653
+        ],
+        "maximum": [
+          1.0372425317764282,
+          0.9326562881469727,
+          0.9187289476394653
+        ],
+        "center": [
+          0.0,
+          -1.1920928955078125e-07,
+          0.0
+        ],
+        "extent": [
+          2.0744850635528564,
+          1.8653128147125244,
+          1.8374578952789307
+        ]
+      },
+      "fit_scale": [
+        0.9315508490325446,
+        0.9617199763436405,
+        0.93155089033052
+      ],
+      "vertices_sha256": "8ff3ff6d41fb84a82daf0da19038fdcb79fe81747142e328700434a833dba038",
+      "faces_sha256": "4d81ab1eb62995554524cdc49b63ecec655fa5578791fafe71e8e0b5260510ea",
+      "vertices_file": "geometry/13433172589_handle.vertices.bin",
+      "faces_file": "geometry/13433172589_handle.faces.bin",
+      "resident_obj": "geometry/13433172589_handle.resident.obj"
+    },
+    {
+      "name": "LeftUpperArm",
+      "path": "biixiann/LeftUpperArm",
+      "asset_id": "7430071044",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071044",
+      "status": "exact_resident",
+      "material": "body_left_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -1.150961741803716,
+        0.474524661898613,
+        -8.0796716872486e-08
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "UpperTorso/LeftShoulderRigAttachment->LeftUpperArm/LeftShoulderRigAttachment",
+      "vertices": 377,
+      "triangles": 488,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5843496322631836,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5843496322631836,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.1686992645263672,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8018773198127747,
+        1.080366308436763,
+        0.9036959409713745
+      ],
+      "vertices_sha256": "2f91ce3d5a43d8a096a6b72f8f1d3829f5aa85cc3cd85ef5afffca721c135288",
+      "faces_sha256": "f97a0665a75df779c0322db3db3212a604e261cb12b2aa97c5ff8dae1b667a3c",
+      "vertices_file": "geometry/7430071044_leftupperarm.vertices.bin",
+      "faces_file": "geometry/7430071044_leftupperarm.faces.bin",
+      "resident_obj": "geometry/7430071044_leftupperarm.resident.obj"
+    },
+    {
+      "name": "LeftHand",
+      "path": "biixiann/LeftHand",
+      "asset_id": "7430070991",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430070991",
+      "status": "exact_resident",
+      "material": "body_left_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -1.1509473880564691,
+        -0.8394784927368164,
+        -5.6980127283098854e-08
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LeftLowerArm/LeftWristRigAttachment->LeftHand/LeftWristRigAttachment",
+      "vertices": 193,
+      "triangles": 164,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.15005016326904297,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.15005016326904297,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          0.30010032653808594,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.7723093032836914,
+        1.0590980105059775,
+        0.955967903137207
+      ],
+      "vertices_sha256": "cf01863deeeadaa29982f4898d1e9009484b57a23d1db8c478584025841ff949",
+      "faces_sha256": "4254f6a42f310cab55bb26b09eec367aa6b6899c0c4cf48b7fcf27ab1bff76c8",
+      "vertices_file": "geometry/7430070991_lefthand.vertices.bin",
+      "faces_file": "geometry/7430070991_lefthand.faces.bin",
+      "resident_obj": "geometry/7430070991_lefthand.resident.obj"
+    },
+    {
+      "name": "Head",
+      "path": "biixiann/Head",
+      "asset_id": "99768533974565",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset?id=99768533974565",
+      "status": "exact_resident",
+      "material": "asset_78443815752991",
+      "texture_asset_id": "78443815752991",
+      "neutral_position": [
+        0.0,
+        1.6369007378816605,
+        0.0002536093234084547
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "UpperTorso/NeckRigAttachment->Head/NeckRigAttachment",
+      "vertices": 1146,
+      "triangles": 1740,
+      "source_bounds": {
+        "minimum": [
+          -0.597507655620575,
+          -0.5976153612136841,
+          -0.5992767810821533
+        ],
+        "maximum": [
+          0.597507655620575,
+          0.5976152420043945,
+          0.5992767810821533
+        ],
+        "center": [
+          0.0,
+          -5.960464477539063e-08,
+          0.0
+        ],
+        "extent": [
+          1.19501531124115,
+          1.1952306032180786,
+          1.1985535621643066
+        ]
+      },
+      "fit_scale": [
+        0.9315509029613902,
+        0.9617199569014397,
+        0.9315508669216315
+      ],
+      "vertices_sha256": "bc782f92f03ebaf7843170e8ea776a880db8934af96a2c7afcaeb955488a2b05",
+      "faces_sha256": "8019a2c307eb293587a9da79dc4d8547ad2c438d8148632050f0e4c0d95563c1",
+      "vertices_file": "geometry/99768533974565_head.vertices.bin",
+      "faces_file": "geometry/99768533974565_head.faces.bin",
+      "resident_obj": "geometry/99768533974565_head.resident.obj"
+    },
+    {
+      "name": "LeftUpperLeg",
+      "path": "biixiann/LeftUpperLeg",
+      "asset_id": "7430071065",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071065",
+      "status": "exact_resident",
+      "material": "body_left_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -0.3962214411806535,
+        -1.4555205702781677,
+        1.3869382087250415e-07
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LowerTorso/LeftHipRigAttachment->LeftUpperLeg/LeftHipRigAttachment",
+      "vertices": 371,
+      "triangles": 614,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.6083002090454102,
+          -0.49994945526123047
+        ],
+        "maximum": [
+          0.5,
+          0.6083002090454102,
+          0.49994945526123047
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.2166004180908203,
+          0.9998989105224609
+        ]
+      },
+      "fit_scale": [
+        0.7874045968055725,
+        1.2013831839510605,
+        0.8461439645388041
+      ],
+      "vertices_sha256": "415ea8c3b2103e24dfbebc0b97b2e2ec96532c7e4690ccd59bc451d7cfc06cbf",
+      "faces_sha256": "9ef7c2e966db921177b010ed3d2ac66df5124aa1ce056501012c43b1fa6ed588",
+      "vertices_file": "geometry/7430071065_leftupperleg.vertices.bin",
+      "faces_file": "geometry/7430071065_leftupperleg.faces.bin",
+      "resident_obj": "geometry/7430071065_leftupperleg.resident.obj"
+    },
+    {
+      "name": "RightLowerArm",
+      "path": "biixiann/RightLowerArm",
+      "asset_id": "7430071013",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071013",
+      "status": "exact_resident",
+      "material": "body_right_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        1.1509614662823147,
+        -0.16585667431354523,
+        3.1763735522036263e-22
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "RightUpperArm/RightElbowRigAttachment->RightLowerArm/RightElbowRigAttachment",
+      "vertices": 397,
+      "triangles": 470,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5259494781494141,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5259494781494141,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.0518989562988281,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8018773198127747,
+        1.0803663385905298,
+        0.9036959409713745
+      ],
+      "vertices_sha256": "e637963cf9ec44bb0327b09997e8461e3c728092c7b50e9b5fa43b1b1ce938f3",
+      "faces_sha256": "3c60f098bb30dfd43d1350742383bf28afcda88de6b76406392d672f1b22519f",
+      "vertices_file": "geometry/7430071013_rightlowerarm.vertices.bin",
+      "faces_file": "geometry/7430071013_rightlowerarm.faces.bin",
+      "resident_obj": "geometry/7430071013_rightlowerarm.resident.obj"
+    },
+    {
+      "name": "RightFoot",
+      "path": "biixiann/RightFoot",
+      "asset_id": "7430071082",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071082",
+      "status": "exact_resident",
+      "material": "body_right_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        0.39622137456449735,
+        -3.097130700945854,
+        -5.459840394905768e-06
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "RightLowerLeg/RightAnkleRigAttachment->RightFoot/RightAnkleRigAttachment",
+      "vertices": 169,
+      "triangles": 164,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.14999961853027344,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.14999961853027344,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          0.2999992370605469,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8156183362007141,
+        1.033562566757372,
+        0.9021119475364685
+      ],
+      "vertices_sha256": "777666ac95d6aa79a42cde4aec3a259e88735b908d123c1fbc9508ca44655354",
+      "faces_sha256": "dec9041551ace29f673d1186ea0d456f5044762cfd4fc9a8225013bcdc8883b2",
+      "vertices_file": "geometry/7430071082_rightfoot.vertices.bin",
+      "faces_file": "geometry/7430071082_rightfoot.faces.bin",
+      "resident_obj": "geometry/7430071082_rightfoot.resident.obj"
+    },
+    {
+      "name": "LeftLowerLeg",
+      "path": "biixiann/LeftLowerLeg",
+      "asset_id": "7430071049",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071049",
+      "status": "exact_resident",
+      "material": "body_left_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -0.39622139424768044,
+        -2.3688822090625763,
+        -8.825969644021825e-08
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LeftUpperLeg/LeftKneeRigAttachment->LeftLowerLeg/LeftKneeRigAttachment",
+      "vertices": 501,
+      "triangles": 542,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5965499877929688,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5965499877929688,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.1930999755859375,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.7874045968055725,
+        1.1384248586793877,
+        0.8461440205574036
+      ],
+      "vertices_sha256": "3f167d004b3b54f5be46bbdc880219467e75afc1c0f0b5f19c1c898d8a282b8c",
+      "faces_sha256": "c14b5b9a2d01ca4d9f8fe040482bfadf9f58274651190049eae2fe3b4c877fd2",
+      "vertices_file": "geometry/7430071049_leftlowerleg.vertices.bin",
+      "faces_file": "geometry/7430071049_leftlowerleg.faces.bin",
+      "resident_obj": "geometry/7430071049_leftlowerleg.resident.obj"
+    },
+    {
+      "name": "RightHand",
+      "path": "biixiann/RightHand",
+      "asset_id": "7430070997",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430070997",
+      "status": "exact_resident",
+      "material": "body_right_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        1.1509612856742102,
+        -0.8394785225391388,
+        -5.6980127289369505e-08
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "RightLowerArm/RightWristRigAttachment->RightHand/RightWristRigAttachment",
+      "vertices": 193,
+      "triangles": 164,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.15005016326904297,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.15005016326904297,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          0.30010032653808594,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.7723093032836914,
+        1.0590980105059775,
+        0.955967903137207
+      ],
+      "vertices_sha256": "6458a380d1868446bd87aee3ed12d2234685fde1046b7edc61708ab7962334d8",
+      "faces_sha256": "d26bb1fce7ae67228abf9d2b71b69122aeb5743f9bcd53caf026d46ec8bc0042",
+      "vertices_file": "geometry/7430070997_righthand.vertices.bin",
+      "faces_file": "geometry/7430070997_righthand.faces.bin",
+      "resident_obj": "geometry/7430070997_righthand.resident.obj"
+    },
+    {
+      "name": "UpperTorso",
+      "path": "biixiann/UpperTorso",
+      "asset_id": "7430071038",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071038",
+      "status": "exact_resident",
+      "material": "body_torso",
+      "texture_asset_id": null,
+      "neutral_position": [
+        4.470484427088195e-08,
+        0.29357947409152985,
+        -1.0823249851903137e-07
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LowerTorso/WaistRigAttachment->UpperTorso/WaistRigAttachment",
+      "vertices": 312,
+      "triangles": 500,
+      "source_bounds": {
+        "minimum": [
+          -1.0,
+          -0.8000001907348633,
+          -0.5
+        ],
+        "maximum": [
+          1.0,
+          0.8000001907348633,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          2.0,
+          1.6000003814697266,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.750022828578949,
+        1.0780533813110873,
+        0.9079200029373169
+      ],
+      "vertices_sha256": "c621666574af14e09b36955cabba6e7ae11261633459efec9e18624e0cafb74d",
+      "faces_sha256": "5c49486affa7b6e5476819fd95c50f7ba94f2933e536fbe31de7f04ce721e994",
+      "vertices_file": "geometry/7430071038_uppertorso.vertices.bin",
+      "faces_file": "geometry/7430071038_uppertorso.faces.bin",
+      "resident_obj": "geometry/7430071038_uppertorso.resident.obj"
+    },
+    {
+      "name": "LeftLowerArm",
+      "path": "biixiann/LeftLowerArm",
+      "asset_id": "7430071005",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071005",
+      "status": "exact_resident",
+      "material": "body_left_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -1.1509612638315083,
+        -0.16585664451122284,
+        3.1763735522036263e-22
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LeftUpperArm/LeftElbowRigAttachment->LeftLowerArm/LeftElbowRigAttachment",
+      "vertices": 394,
+      "triangles": 470,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5259494781494141,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5259494781494141,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.0518989562988281,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8018773198127747,
+        1.0803663385905298,
+        0.9036959409713745
+      ],
+      "vertices_sha256": "abc833023019f30a94c84b0ed2e3b3c3256ce60973bc96d6772bfe9b2d1f1bce",
+      "faces_sha256": "cd4ad9dcb0360732ce5982f315b28694c8900378cea2358723427113934833fc",
+      "vertices_file": "geometry/7430071005_leftlowerarm.vertices.bin",
+      "faces_file": "geometry/7430071005_leftlowerarm.faces.bin",
+      "resident_obj": "geometry/7430071005_leftlowerarm.resident.obj"
+    },
+    {
+      "name": "RightUpperArm",
+      "path": "biixiann/RightUpperArm",
+      "asset_id": "7430071041",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071041",
+      "status": "exact_resident",
+      "material": "body_right_arm",
+      "texture_asset_id": null,
+      "neutral_position": [
+        1.1509620398296612,
+        0.474524661898613,
+        -8.0796716872486e-08
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "UpperTorso/RightShoulderRigAttachment->RightUpperArm/RightShoulderRigAttachment",
+      "vertices": 383,
+      "triangles": 490,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5843496322631836,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5843496322631836,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.1686992645263672,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8018773198127747,
+        1.080366308436763,
+        0.9036959409713745
+      ],
+      "vertices_sha256": "e8a7da90cc7cdfeedcc27acc303040b2808d79cc12c959a9f53e02162cf70c86",
+      "faces_sha256": "3374d11a5c90656a40f0a68d24bc8ba31c55323189c88b6b9a752d650b8054d1",
+      "vertices_file": "geometry/7430071041_rightupperarm.vertices.bin",
+      "faces_file": "geometry/7430071041_rightupperarm.faces.bin",
+      "resident_obj": "geometry/7430071041_rightupperarm.resident.obj"
+    },
+    {
+      "name": "RightUpperLeg",
+      "path": "biixiann/RightUpperLeg",
+      "asset_id": "7430071119",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071119",
+      "status": "exact_resident",
+      "material": "body_right_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        0.39622137456449735,
+        -1.4555206894874573,
+        3.9103035305743106e-05
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LowerTorso/RightHipRigAttachment->RightUpperLeg/RightHipRigAttachment",
+      "vertices": 374,
+      "triangles": 614,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.6083002090454102,
+          -0.49994945526123047
+        ],
+        "maximum": [
+          0.5,
+          0.6083002090454102,
+          0.49994945526123047
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.2166004180908203,
+          0.9998989105224609
+        ]
+      },
+      "fit_scale": [
+        0.7874045968055725,
+        1.2013831839510605,
+        0.8461439645388041
+      ],
+      "vertices_sha256": "835ff10b42a4b6bec2263e202f673b09a4d55a3dacb32faa989915611f11d1da",
+      "faces_sha256": "e1bfbb0accd4eef3046cdf1601b29ba8cd7ac76a79ca0f91d7b06584db1b36d6",
+      "vertices_file": "geometry/7430071119_rightupperleg.vertices.bin",
+      "faces_file": "geometry/7430071119_rightupperleg.faces.bin",
+      "resident_obj": "geometry/7430071119_rightupperleg.resident.obj"
+    },
+    {
+      "name": "LeftFoot",
+      "path": "biixiann/LeftFoot",
+      "asset_id": "7430071039",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071039",
+      "status": "exact_resident",
+      "material": "body_left_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        -0.39622134226969585,
+        -3.0971405133605003,
+        -4.0794890310280607e-07
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "LeftLowerLeg/LeftAnkleRigAttachment->LeftFoot/LeftAnkleRigAttachment",
+      "vertices": 174,
+      "triangles": 164,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.14999961853027344,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.14999961853027344,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          0.2999992370605469,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.8156183362007141,
+        1.033562566757372,
+        0.9021119475364685
+      ],
+      "vertices_sha256": "83886c48a68afb762f4f00112ddfd87914f3cc97ab55ad44c48f9dbdf72513f2",
+      "faces_sha256": "cb29bbf80035aead4e1172de2c54a211b0a30b0383873abb04802f3932a7f5fc",
+      "vertices_file": "geometry/7430071039_leftfoot.vertices.bin",
+      "faces_file": "geometry/7430071039_leftfoot.faces.bin",
+      "resident_obj": "geometry/7430071039_leftfoot.resident.obj"
+    },
+    {
+      "name": "LowerTorso",
+      "path": "biixiann/LowerTorso",
+      "asset_id": "7430071109",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071109",
+      "status": "exact_resident",
+      "material": "body_torso",
+      "texture_asset_id": null,
+      "neutral_position": [
+        9.446653592704024e-08,
+        -0.7594489902257919,
+        0.0
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "HumanoidRootPart/RootRigAttachment->LowerTorso/RootRigAttachment",
+      "vertices": 172,
+      "triangles": 152,
+      "source_bounds": {
+        "minimum": [
+          -1.0,
+          -0.20005035400390625,
+          -0.5
+        ],
+        "maximum": [
+          1.0,
+          0.20005035400390625,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          2.0,
+          0.4001007080078125,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.7924427390098572,
+        0.9528871628418062,
+        0.9079200029373169
+      ],
+      "vertices_sha256": "cdfd4a9702789e829dd3e3d72d506370c70021ff62d2307bd1b78649d03e8e6f",
+      "faces_sha256": "7c60ec88fd0ebaffff5107cc5fb59e7b11ca4c8191bc302d20130a0023367b22",
+      "vertices_file": "geometry/7430071109_lowertorso.vertices.bin",
+      "faces_file": "geometry/7430071109_lowertorso.faces.bin",
+      "resident_obj": "geometry/7430071109_lowertorso.resident.obj"
+    },
+    {
+      "name": "RightLowerLeg",
+      "path": "biixiann/RightLowerLeg",
+      "asset_id": "7430071105",
+      "asset_key": "https://assetdelivery.roblox.com/v1/asset/?id=7430071105",
+      "status": "exact_resident",
+      "material": "body_right_leg",
+      "texture_asset_id": null,
+      "neutral_position": [
+        0.39622137456449735,
+        -2.3688725233078003,
+        -1.0299099812982604e-06
+      ],
+      "neutral_rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "pose_source": "RightUpperLeg/RightKneeRigAttachment->RightLowerLeg/RightKneeRigAttachment",
+      "vertices": 503,
+      "triangles": 542,
+      "source_bounds": {
+        "minimum": [
+          -0.5,
+          -0.5965499877929688,
+          -0.5
+        ],
+        "maximum": [
+          0.5,
+          0.5965499877929688,
+          0.5
+        ],
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extent": [
+          1.0,
+          1.1930999755859375,
+          1.0
+        ]
+      },
+      "fit_scale": [
+        0.7874045968055725,
+        1.1384248586793877,
+        0.8461440205574036
+      ],
+      "vertices_sha256": "5014e791819790c4286fed22a04f50fa8aade1ae25a369d3e1fa626bb4626ff9",
+      "faces_sha256": "31865a072c7cb99b511f9155fe7ec0e1a60fb8337036e988c32ec666b1b7496d",
+      "vertices_file": "geometry/7430071105_rightlowerleg.vertices.bin",
+      "faces_file": "geometry/7430071105_rightlowerleg.faces.bin",
+      "resident_obj": "geometry/7430071105_rightlowerleg.resident.obj"
+    }
+  ]
+}

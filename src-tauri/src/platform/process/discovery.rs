@@ -1,43 +1,16 @@
 use std::mem::size_of;
-use std::path::Path;
-
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W,
     Process32FirstW, Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_INFORMATION, QueryFullProcessImageNameW,
-};
+use windows::Win32::System::Threading::{PROCESS_NAME_FORMAT, QueryFullProcessImageNameW};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
 use windows::core::PWSTR;
 
 use super::ProcessError;
-use super::TARGET_EXE;
-
-pub(crate) fn target_version() -> Option<String> {
-    let pids = find_processes(TARGET_EXE).ok()?;
-    let candidates = pids
-        .into_iter()
-        .filter(|pid| find_window(*pid).is_some())
-        .collect::<Vec<_>>();
-    let [pid] = candidates.as_slice() else {
-        return None;
-    };
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, false, *pid).ok()? };
-    let path = process_path(handle);
-    unsafe {
-        let _ = CloseHandle(handle);
-    }
-    path.and_then(|path| {
-        Path::new(&path)
-            .parent()
-            .and_then(Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned())
-    })
-}
 
 pub(super) fn find_processes(executable: &str) -> Result<Vec<u32>, ProcessError> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? };
@@ -102,7 +75,7 @@ unsafe extern "system" fn enum_window(hwnd: HWND, parameter: LPARAM) -> windows:
 
     let mut title = [0u16; 256];
     let length = unsafe { GetWindowTextW(hwnd, &mut title) };
-    if length > 0 && wide(&title).eq_ignore_ascii_case("Roblox") {
+    if length > 0 && wide(&title) == state.title {
         state.hwnd = Some(hwnd);
         return false.into();
     }
@@ -112,11 +85,16 @@ unsafe extern "system" fn enum_window(hwnd: HWND, parameter: LPARAM) -> windows:
 
 struct WindowSearch {
     pid: u32,
+    title: String,
     hwnd: Option<HWND>,
 }
 
-pub(super) fn find_window(pid: u32) -> Option<HWND> {
-    let mut state = WindowSearch { pid, hwnd: None };
+pub(super) fn find_window(pid: u32, title: &str) -> Option<HWND> {
+    let mut state = WindowSearch {
+        pid,
+        title: title.to_string(),
+        hwnd: None,
+    };
     unsafe {
         let _ = EnumWindows(
             Some(enum_window),

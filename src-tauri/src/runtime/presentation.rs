@@ -1,31 +1,36 @@
 use super::*;
 
+const __frame_due_tolerance: Duration = Duration::from_micros(300);
+
+pub(super) fn frame_due(now: Instant, last: &mut Instant, interval: Duration) -> bool {
+    let deadline = *last + interval;
+    if now < deadline && deadline.duration_since(now) > __frame_due_tolerance {
+        return false;
+    }
+    *last = if now > deadline && now.duration_since(deadline) > interval {
+        now
+    } else {
+        deadline
+    };
+    true
+}
+
 pub(super) struct PresentationContext<'a> {
     pub(super) app: &'a AppHandle,
     pub(super) state: &'a SharedState,
     pub(super) active: &'a mut EngineSession,
     pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
-    pub(super) capabilities: GameCapabilities,
-    pub(super) combat_settings: &'a AppSettings,
-    pub(super) ability_esp_active: bool,
-    pub(super) game_active: bool,
-    pub(super) target_focused: bool,
+    pub(super) settings: &'a AppSettings,
+    pub(super) surface_focused: bool,
     pub(super) now: Instant,
-    pub(super) last_ranked_update: &'a mut Instant,
     pub(super) last_players: &'a mut Instant,
-    pub(super) last_player_motion: &'a mut Instant,
     pub(super) last_render: &'a mut Instant,
     pub(super) last_metrics: &'a mut Instant,
-    pub(super) last_rendered_at: &'a mut Option<Instant>,
-    pub(super) smoothed_fps: &'a mut Option<f32>,
-    pub(super) renderer: &'a mut Option<OverlayRenderer>,
+    pub(super) renderer: &'a mut Option<PresentationWorker>,
     pub(super) bounds: WindowBounds,
-    pub(super) recorder: &'a mut GameplayRecorder,
-    pub(super) last_recorder_sample: &'a mut Instant,
-    pub(super) last_recorder_emit: &'a mut Instant,
-    pub(super) last_telemetry: &'a BallTelemetryDto,
-    pub(super) auto_parry_settings: &'a AutoParrySettings,
     pub(super) announced_staff: &'a mut HashSet<String>,
+    pub(super) cadence: RuntimeCadence,
+    pub(super) runtime_metrics: &'a RuntimeMetrics,
 }
 
 pub(super) fn update_presentation(context: PresentationContext<'_>) {
@@ -34,108 +39,113 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         state,
         active,
         active_game,
-        capabilities,
-        combat_settings,
-        ability_esp_active,
-        game_active,
-        target_focused,
+        settings,
+        surface_focused,
         now,
-        last_ranked_update,
         last_players,
-        last_player_motion,
         last_render,
         last_metrics,
-        last_rendered_at,
-        smoothed_fps,
         renderer,
         bounds,
-        recorder,
-        last_recorder_sample,
-        last_recorder_emit,
-        last_telemetry,
-        auto_parry_settings,
         announced_staff,
+        cadence,
+        runtime_metrics,
     } = context;
-    if capabilities.ranked && now.duration_since(*last_ranked_update) >= Duration::from_millis(500)
-    {
-        *last_ranked_update = now;
-        let ranked = active.update_ranked_tracker(combat_settings);
-        let _ = app.emit("app://ranked-tracker-state", ranked);
+    let mut presentation_error = None;
+    if let Some(renderer) = renderer.as_ref() {
+        while let Some(event) = renderer.poll_event() {
+            match event {
+                PresentationEvent::Presented(fps) => active.set_render_fps(fps),
+                PresentationEvent::Failed(error) => {
+                    presentation_error = Some(error);
+                    break;
+                }
+            }
+        }
     }
-
-    let update_players = game_active && now.duration_since(*last_players) >= ROSTER_POLL_INTERVAL;
-    let update_player_motion =
-        game_active && now.duration_since(*last_player_motion) >= MOTION_POLL_INTERVAL;
-    let render = game_active
-        && target_focused
-        && now.duration_since(*last_render) >= Duration::from_millis(16);
-    if now.duration_since(*last_metrics) >= Duration::from_millis(250) {
+    if let Some(error) = presentation_error {
+        renderer.take();
+        record_runtime_result(app, state, Err(format!("overlay render failed: {error}")));
+    }
+    if now.duration_since(*last_metrics) >= __live_metric_interval {
         *last_metrics = now;
         active.update_metrics();
     }
-    if !target_focused {
-        *last_rendered_at = None;
-        *smoothed_fps = None;
+    match active.poll_player_scan() {
+        Ok(Some(snapshot)) => {
+            if let Some(game) = active_game.as_mut() {
+                if let Err(error) = game.player_roster_committed(settings, &snapshot) {
+                    record_runtime_result(app, state, Err(error));
+                }
+            }
+            sync_staff_notices(
+                app,
+                state,
+                active,
+                settings.application.preferences.behavior.staff_detection,
+                announced_staff,
+            );
+        }
+        Ok(None) => {}
+        Err(error) => record_runtime_result(app, state, Err(error)),
+    }
+    let update_players = now.duration_since(*last_players) >= __roster_poll_interval;
+    let render = surface_focused && frame_due(now, last_render, cadence.render_interval());
+    if !surface_focused {
         active.set_render_fps(0.0);
+        if let Some(renderer) = renderer.as_mut() {
+            record_runtime_result(app, state, renderer.clear().map(|_| ()));
+        }
     }
-    if update_players || update_player_motion || render {
-        let mut settings = state.read(|current| current.settings.clone());
-        settings.esp.ability_esp = ability_esp_active;
-        if recorder.is_recording() {
-            settings.esp.ability_esp = true;
+    if render {
+        let target_generation = state.read(|current| current.target_generation.clone());
+        if let Some(generation) = target_generation.as_deref() {
+            crate::services::external_luavm::tick_scheduler_frame(generation, now);
         }
-        if update_players {
-            *last_players = now;
-            let result = active.update_players(&settings);
-            if result.is_ok() {
-                sync_staff_notices(app, active, settings.misc.staff_detection, announced_staff);
-            }
-            record_runtime_result(app, state, result);
-        }
-        if update_player_motion {
-            *last_player_motion = now;
-            active.refresh_positions();
-        }
-        if render {
-            *last_render = now;
-            let result = if let Some(renderer) = renderer.as_mut() {
-                let frame = match active_game.as_mut() {
-                    Some(game) => game.render(active, &settings, bounds),
-                    None => Ok(RenderFrame::default()),
-                };
-                frame.and_then(|frame| renderer.render(&frame))
-            } else {
-                Ok(())
+        if let Some(renderer) = renderer.as_mut() {
+            let frame = match active_game.as_mut() {
+                Some(game) => game
+                    .scene(active, settings, bounds)
+                    .map(|scene| scene.frame),
+                None => Ok(RenderFrame::default()),
             };
-            if result.is_ok()
-                && renderer.is_some()
-                && let Some(fps) = sample_fps(last_rendered_at, smoothed_fps, Instant::now())
-            {
-                active.set_render_fps(fps);
-            }
+            let result = frame.and_then(|mut frame| {
+                if let Some(generation) = target_generation.as_deref() {
+                    crate::services::external_luavm::append_external_drawings(
+                        &mut frame, generation, bounds,
+                    );
+                }
+                runtime_metrics.record_frame(&frame);
+                renderer.submit(frame)
+            });
             record_runtime_result(app, state, result);
         }
     }
-    if capabilities.recorder
-        && recorder.is_recording()
-        && now.duration_since(*last_recorder_sample) >= Duration::from_millis(8)
-    {
-        *last_recorder_sample = now;
-        if let Err(error) = recorder.observe(
-            last_telemetry,
-            active.recorder_world(),
-            target_focused,
-            auto_parry_settings.game_parry_key,
-            auto_parry_settings.parry_type == ParryType::Mouse,
-        ) {
-            let _ = recorder.stop(Some(active));
-            recorder.set_error(error.clone());
-            state.update(|current| current.error = Some(format!("recording failed: {error}")));
-            emit(app, state);
-        }
+    if update_players {
+        *last_players = now;
+        let profile = active_game.as_ref().map(|game| game.profile());
+        let enrichment = active_game
+            .as_ref()
+            .and_then(|game| game.player_enrichment(settings));
+        active.request_player_scan(settings, profile, enrichment);
     }
-    if now.duration_since(*last_recorder_emit) >= Duration::from_millis(250) {
-        *last_recorder_emit = now;
-        let _ = app.emit("app://recorder-state", recorder.state());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_due_keeps_the_phase_inside_the_final_spin_tolerance() {
+        let origin = Instant::now();
+        let interval = Duration::from_nanos(2_083_333);
+        let mut last = origin;
+
+        assert!(frame_due(
+            origin + interval - Duration::from_micros(70),
+            &mut last,
+            interval,
+        ));
+        assert_eq!(last, origin + interval);
     }
 }

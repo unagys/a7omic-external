@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document is the readable implementation map for the Universal profile migrated from `Roblox_External (2).exe`. It records what was statically recovered, how the behavior maps into Fatomic, and where runtime truth is reported.
+This document is the readable implementation map for the Universal profile migrated from `Roblox_External (2).exe`. It records what was statically recovered, how the behavior maps into A7OMIC, and where runtime truth is reported.
 
 The legacy executable was not launched. Static evidence came from the unpacked PE, extracted strings, readable reconstruction, and targeted Ghidra decompilation. The executable SHA-256 used for the reconstruction is:
 
@@ -14,7 +14,7 @@ This is a behavioral reconstruction. It is not the original source tree and does
 
 ## Runtime ownership
 
-Fatomic keeps one target attachment, player cache, overlay renderer, input path, settings store, player-modifier engine, and FastFlag rollback engine. The Universal profile does not create a second process scanner or overlay.
+A7OMIC keeps one target attachment, player cache, overlay renderer, input path, settings store, player-modifier engine, and FastFlag rollback engine. The Universal profile does not create a second process scanner or overlay.
 
 The active route is:
 
@@ -219,7 +219,32 @@ The Universal binding surface maps into the existing process-write engine:
 | Fly | normalized camera-relative velocity; idle `(0, 2.6, 0)` | stop applying velocity |
 | Spinbot | rotate cached initial root basis by elapsed time and speed | stop applying transform |
 
-Every modifier has enabled, keybind, Hold/Toggle mode, and notification state. Writes require Universal profile, authorization, Roblox foreground ownership, and a closed Fatomic menu. Profile switch, eject, target loss, logout, and shutdown use the shared restoration path.
+Every modifier has enabled, keybind, Hold/Toggle mode, and notification state. Writes require Universal profile, authorization, Roblox foreground ownership, and a closed A7OMIC menu. Profile switch, eject, target loss, logout, and shutdown use the shared restoration path.
+
+## Extended Universal features
+
+| Feature | Runtime behavior | Safety and restoration |
+| --- | --- | --- |
+| Desync | Always-server-sided pulse using the three reserved Universal network FastFlags and a bounded root-position transform; optional walk-animation removal and server-position marker | Exact target/version checks, flag readback, captured-value restoration, and reset on disable, profile change, or target loss |
+| Timer | Integer world-step override from 1 through 8 | Supported client/hash gate, writable-page check, readback, and exact captured-value restoration |
+| Backtrack | Samples all remote-player poses into one bounded history generation and supplies the requested historical pose to the shared target resolver | Local actors are excluded; respawn or generation change discards history; no round-robin sampling |
+| Hitbox Extender | Changes the selected remote-player primitive size and can render its bounds | Local, ally, dead, stale, or replaced actors fail closed; each original size is leased and restored |
+| Target Hovering | Selects the closest eligible on-screen enemy and orbits the local root around it at the configured radius and angular speed | Sticky identity checks, bounded transforms, readback, and exact local-position restoration |
+| Click TP | Converts one fresh cursor sample into a camera ray, intersects current oriented world geometry, adds root clearance, and performs one teleport | Exact viewport and geometry generation are required; stale clicks, invalid roots, and misses do nothing; the write uses rollback |
+| Custom Sky | Applies six existing `Sky` texture strings under Lighting | Asset IDs are canonicalized, every field is verified, and all captured strings restore as one group |
+| Custom NPCs | Bounded editor profiles select NPC roots by canonical path, name, distance, player exclusion, and multiplicity; matching actors feed NPC ESP and chams | At most 32 validated profiles; bounded traversal; stale or player-owned instances are rejected |
+| Custom Teams | Named teams contain unique validated player identities and feed the shared ally filter | Atomic settings updates prevent a member from belonging to multiple custom teams |
+| Server Browser | Uses Roblox's public server endpoint for canonical server IDs, occupancy, ping, FPS, sort order, full-server filtering, pagination, and ten-second auto refresh | Responses are generation checked. The current session region is read from the target's `ServerRegion` or `CountryCode` attribute. Roblox's public list does not expose other servers' regions, so the UI does not invent them or read account cookies |
+| Rejoin and Server Hop | Builds a canonical `roblox://experiences/start` URI for the current Job ID or the best listed joinable server, then runs a bounded two-minute reattach monitor | Place ID, UUID, target generation, current session, and exact target identity are revalidated; rescans are spaced by two seconds and still pass the exact-account guard |
+| Player Teleport and Fling | Teleport copies the selected current root position; Fling runs a short bounded position, linear-velocity, and angular-velocity state machine | User ID, name, player generation, target generation, character, and root are rechecked; local leases restore after the action |
+| Music Player | Plays user-selected browser-local audio with play, pause, seek, and volume controls | Uses an in-memory object URL only; no arbitrary filesystem path or network fetch is exposed |
+| Array List | Displays the currently enabled Universal features on the overlay | Derived from confirmed settings and removed when disabled or detached |
+| Lag Notifier | Raises a notification from native runtime performance and ping evidence | Requires current non-normal evidence; stale or absent metrics do not create an alert |
+| Damage Reticles | Detects same-generation health loss and draws a fading world-space damage marker | Health increases, stale generations, disable, and expired lifetimes clear or suppress events |
+
+### Characterless roster behavior
+
+The Player service remains an identity source while a server temporarily exposes `Player` instances without `Character` children. Those rows keep the verified user ID, username, display name, avatar, and custom-team metadata, but omit `player_generation`, position, distance, health, and every retained world address. The home UI renders the identities and withholds Teleport, Fling, Spectate, and Track until a current character generation exists. The native action command independently rejects a request without the same current player generation.
 
 ## Universal FastFlags
 
@@ -227,7 +252,7 @@ The recovered Universal preset families are:
 
 1. FPS Boost
 2. Gray Sky
-3. Force Region
+3. Region selection is owned by Server Browser. The old Force Region FastFlag preset was removed because its bundled values only changed loading and preloading behavior.
 4. Lag Ball
 5. Disable Shadows
 6. Ping Boost
@@ -243,21 +268,25 @@ The FastFlag engine requires the exact supported Roblox version, captures origin
 
 | Concern | Main implementation |
 | --- | --- |
-| profile state and DTO | `src-tauri/src/state.rs` |
+| profile state and DTO | `src-tauri/src/app/app_state.rs` |
 | transition and profile gates | `src-tauri/src/runtime.rs` |
 | settings, patches, validation | `src-tauri/src/settings.rs` |
-| player cache | `src-tauri/src/features/player_cache/mod.rs` |
-| Universal Aimbot, Triggerbot, ESP | `src-tauri/src/features/universal/mod.rs` |
-| player writes and rollback | `src-tauri/src/features/player_mods/mod.rs` |
-| FastFlag writes and rollback | `src-tauri/src/features/fastflags/mod.rs` |
-| render command contract | `src-tauri/src/frame.rs` |
+| player cache | `src-tauri/src/runtime/session/player_cache.rs` |
+| Universal Aimbot, Triggerbot, ESP | `src-tauri/src/games/universal/engine.rs` |
+| extended Universal runtime | `src-tauri/src/games/universal/backtrack.services.rs`, `click_tp.services.rs`, `desync.services.rs`, `hitbox.services.rs`, `target_hovering.services.rs`, `timer.services.rs` |
+| player writes and rollback | `src-tauri/src/services/player_mods.services.rs`, `src-tauri/src/runtime/session/home.rs` |
+| FastFlag writes and rollback | `src-tauri/src/services/fastflags.services.rs` |
+| external LuaVM | `src-tauri/src/services/__external_luavm.rs`, `src-tauri/src/services/external_luavm/` |
+| render command contract | `src-tauri/src/shared/frame.rs` |
 | profile-specific configs | `src-tauri/src/configs.rs` |
-| frontend types and API | `src/lib/__types.ts`, `src/lib/__api.ts` |
-| profile navigation | `src/lib/__navigation.ts` |
-| selector and panels | `src/landing/__game_selector_panel.tsx`, `src/landing/__universal_panels.tsx` |
+| frontend types and API | `v2_ui_beta/src/lib/__universal.ts`, `v2_ui_beta/src/lib/__bridge.ts` |
+| profile navigation | `v2_ui_beta/src/lib/__navigation.ts` |
+| selector and panels | `v2_ui_beta/src/landing/__features.tsx`, `v2_ui_beta/src/landing/__universal_combat.tsx`, `v2_ui_beta/src/landing/__universal_visuals.tsx` |
 
 ## Truth boundary
 
 Offline unit tests prove deterministic formulas, settings wiring, state gates, rollback state machines, and render-command generation. They do not prove current Roblox compatibility, game-side acceptance, server hit registration, or visual quality in a live match.
 
-No DLL injection, Luau execution, Roblox remote invocation, or internal executor is used. Native input success means Windows accepted the dispatch request. Memory-write success means the target write and local verification path succeeded. Neither is authoritative server telemetry.
+No DLL injection, Roblox-native Luau injection, Roblox remote invocation, or internal executor is used. The external LuaVM runs Luau in A7OMIC's sandboxed host process. Native input success means Windows accepted the dispatch request. Memory-write success means the target write and local verification path succeeded. Neither is authoritative server telemetry.
+
+The live receipt at `work/__universal_characterless_roster_live_result.json` was captured on the exact guarded `biixiann` account, user ID `9138945623`, Roblox PID `80096`, and target generation `7362df62-ffee-4e6d-9e88-2450c8d811d6`. The native runtime was attached and the roster was ready with 34 remote identities. Roblox exposed no current character for the local player or those roster entries, so all world fields and action generations were absent and the UI exposed no character-dependent player actions. The running place was auto-detected as Hypershot; the Universal template UI was validated separately in preview mode. This receipt proves the identity-only fail-closed path, not character-dependent gameplay behavior in a live Universal session.

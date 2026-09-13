@@ -1,0 +1,668 @@
+name: a7mc-update-release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/CODEOWNERS
+      - .github/workflows/a7mc_update_release.yml
+      - package.json
+      - bun.lock
+      - rust-toolchain.toml
+      - index.html
+      - vite.config.*
+      - tsconfig*.json
+      - crates/**
+      - bootstrapper/**
+      - src/**
+      - v2_ui_beta/**
+      - src-tauri/**
+      - tools/a7mc_pack/**
+      - scripts/__a7mc_core_ceremony.md
+      - scripts/__build_a7mc_update.ps1
+      - scripts/__qualify_a7mc_update.ps1
+      - scripts/__check_a7mc_update_payload.ps1
+      - scripts/__run_a7mc_update_e2e.ps1
+      - scripts/__test_a7mc_update_e2e.ps1
+      - scripts/__a7mc_update_e2e.md
+      - scripts/__prepare_a7mc_core_release.ps1
+      - scripts/__promote_a7mc_core_release.ps1
+      - scripts/__publish_a7mc_core_candidate.ps1
+      - scripts/__publish_a7mc_update.ps1
+      - scripts/__reserve_a7mc_update.ps1
+      - scripts/__verify_a7mc_core_candidate.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a7mc-update-release-main
+  cancel-in-progress: false
+
+jobs:
+  qualification:
+    name: qualify protected main
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      app_build_id: ${{ steps.release.outputs.app_build_id }}
+      bootstrapper_relevant: ${{ steps.release.outputs.bootstrapper_relevant }}
+      bootstrapper_build_id: ${{ steps.release.outputs.bootstrapper_build_id }}
+      bootstrapper_version: ${{ steps.release.outputs.bootstrapper_version }}
+      core_build_id: ${{ steps.release.outputs.core_build_id }}
+      release_relevant: ${{ steps.release.outputs.release_relevant }}
+      runtime_auth_build_id: ${{ steps.release.outputs.runtime_auth_build_id }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      version: ${{ steps.release.outputs.version }}
+      version_label: ${{ steps.release.outputs.version_label }}
+
+    steps:
+      - name: Check out the exact main commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun 1.3.14
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+
+      - name: Set up Rust 1.97.1
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.97.1
+
+      - name: Parse release scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            'scripts/__build_a7mc_update.ps1',
+            'scripts/__qualify_a7mc_update.ps1',
+            'scripts/__check_a7mc_update_payload.ps1',
+            'scripts/__run_a7mc_update_e2e.ps1',
+            'scripts/__test_a7mc_update_e2e.ps1',
+            'scripts/__prepare_a7mc_core_release.ps1',
+            'scripts/__promote_a7mc_core_release.ps1',
+            'scripts/__publish_a7mc_core_candidate.ps1',
+            'scripts/__publish_a7mc_update.ps1',
+            'scripts/__reserve_a7mc_update.ps1',
+            'scripts/__verify_a7mc_core_candidate.ps1'
+          )
+
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $script).Path,
+              [ref]$tokens,
+              [ref]$errors
+            )
+
+            if ($errors.Count -ne 0) {
+              throw "PowerShell parse failed for $script`: $($errors -join '; ')"
+            }
+          }
+
+      - name: Verify the multi-commit push range gate
+        shell: pwsh
+        run: ./scripts/__qualify_a7mc_update.ps1 -RangeFixture
+
+      - name: Run the credential-free update contract E2E
+        shell: pwsh
+        run: ./scripts/__test_a7mc_update_e2e.ps1
+
+      - name: Scan tracked credentials and derive immutable release identity
+        id: release
+        shell: pwsh
+        run: |
+          $release_params = @{
+            RepositoryRoot = $env:GITHUB_WORKSPACE
+            Repository     = '${{ github.repository }}'
+            BaseSha        = '${{ github.event.before }}'
+            CommitSha      = '${{ github.sha }}'
+            Ref            = '${{ github.ref }}'
+            RunId          = '${{ github.run_id }}'
+            OutputPath     = $env:GITHUB_OUTPUT
+          }
+
+          & ./scripts/__qualify_a7mc_update.ps1 @release_params
+
+      - name: Install Bun dependencies without scripts
+        shell: pwsh
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install V2 Bun dependencies without scripts
+        shell: pwsh
+        working-directory: v2_ui_beta
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Run frozen Bun checks
+        shell: pwsh
+        run: |
+          bun run typecheck
+          bun run test
+          bun run build
+          bun audit
+
+      - name: Run frozen V2 Bun checks
+        shell: pwsh
+        working-directory: v2_ui_beta
+        run: |
+          bun run typecheck
+          bun run test
+          bun run build
+          bun audit
+
+      - name: Run frozen Cargo checks
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --lib
+          cargo test --locked --manifest-path tools/a7mc_pack/Cargo.toml
+          cargo clippy --locked --manifest-path tools/a7mc_pack/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path crates/a7mc_client/Cargo.toml
+          cargo clippy --locked --manifest-path crates/a7mc_client/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path bootstrapper/Cargo.toml
+          cargo clippy --locked --manifest-path bootstrapper/Cargo.toml --all-targets -- -D warnings
+
+      - name: Audit locked dependencies
+        shell: pwsh
+        run: |
+          cargo install cargo-audit --version 0.22.2 --locked
+          cargo audit --file src-tauri/Cargo.lock
+          cargo audit --file tools/a7mc_pack/Cargo.lock
+          cargo audit --file crates/a7mc_client/Cargo.lock
+          cargo audit --file bootstrapper/Cargo.lock
+
+      - name: Check generated diffs
+        shell: pwsh
+        run: |
+          git diff --check
+          if (git status --porcelain=v1 --untracked-files=no) {
+            throw 'qualification changed tracked files'
+          }
+
+      - name: Summarize qualification
+        shell: pwsh
+        run: |
+          @(
+            '## A7MC update qualification'
+            ''
+            "- app build id: `${{ steps.release.outputs.app_build_id }}`"
+            "- runtime auth build id: `${{ steps.release.outputs.runtime_auth_build_id }}`"
+            "- core build id: `${{ steps.release.outputs.core_build_id }}`"
+            "- version: `${{ steps.release.outputs.version_label }}`"
+            "- source: `${{ steps.release.outputs.source_sha }}`"
+            "- release relevant: `${{ steps.release.outputs.release_relevant }}`"
+            "- bootstrapper relevant: `${{ steps.release.outputs.bootstrapper_relevant }}`"
+            "- bootstrapper build id: `${{ steps.release.outputs.bootstrapper_build_id }}`"
+            '- tracked credential scan: passed'
+            '- secrets: none exposed to this job'
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  reserve_release:
+    name: reserve immutable release identities
+    needs: qualification
+    if: ${{ needs.qualification.outputs.release_relevant == 'true' && vars.A7MC_UPDATE_RELEASE_ENABLED == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: a7mc-release
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      app_deployment_reservation_id: ${{ steps.reserve.outputs.app_deployment_reservation_id }}
+      bootstrap_deployment_reservation_id: ${{ steps.reserve.outputs.bootstrap_deployment_reservation_id }}
+      bootstrapper_auth_release_id: ${{ steps.reserve.outputs.bootstrapper_auth_release_id }}
+      bootstrapper_release_id: ${{ steps.reserve.outputs.bootstrapper_release_id }}
+      release_id: ${{ steps.reserve.outputs.release_id }}
+      runtime_auth_release_id: ${{ steps.reserve.outputs.runtime_auth_release_id }}
+
+    steps:
+      - name: Check out only the reservation client
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ needs.qualification.outputs.source_sha }}
+          sparse-checkout: scripts/__reserve_a7mc_update.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Parse the reservation client
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath 'scripts/__reserve_a7mc_update.ps1').Path,
+            [ref]$tokens,
+            [ref]$errors
+          )
+
+          if ($errors.Count -ne 0) {
+            throw "PowerShell parse failed for the reservation client: $($errors -join '; ')"
+          }
+
+      - name: Reserve the canonical release UUID through Luaegis
+        id: reserve
+        shell: pwsh
+        env:
+          A7MC_BROKER_URL: ${{ vars.LUAEGIS_RELEASE_BROKER_URL }}
+          A7MC_MIN_BOOTSTRAP_VERSION: ${{ vars.A7MC_MIN_BOOTSTRAP_VERSION }}
+          A7MC_OIDC_AUDIENCE: ${{ vars.LUAEGIS_RELEASE_OIDC_AUDIENCE }}
+          A7MC_PUBLISHER_POLICY: ${{ vars.A7MC_WINDOWS_PUBLISHER_POLICY }}
+          A7MC_SCRIPT_ID: ${{ vars.A7MC_SCRIPT_ID }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_BROKER_URL)) {
+            throw 'LUAEGIS_RELEASE_BROKER_URL is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_OIDC_AUDIENCE)) {
+            throw 'LUAEGIS_RELEASE_OIDC_AUDIENCE is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_SCRIPT_ID)) {
+            throw 'A7MC_SCRIPT_ID is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_MIN_BOOTSTRAP_VERSION)) {
+            throw 'A7MC_MIN_BOOTSTRAP_VERSION is not configured'
+          }
+
+          $publisher_policy = if ([string]::IsNullOrWhiteSpace($env:A7MC_PUBLISHER_POLICY)) {
+            'free'
+          } else {
+            $env:A7MC_PUBLISHER_POLICY
+          }
+
+          if ($publisher_policy -cnotin @('free', 'trusted_publisher')) {
+            throw 'A7MC_WINDOWS_PUBLISHER_POLICY must be free or trusted_publisher'
+          }
+
+          $reserve_params = @{
+            BrokerUrl          = $env:A7MC_BROKER_URL
+            OidcAudience       = $env:A7MC_OIDC_AUDIENCE
+            ScriptId           = $env:A7MC_SCRIPT_ID
+            AppBuildId         = '${{ needs.qualification.outputs.app_build_id }}'
+            RuntimeAuthBuildId = '${{ needs.qualification.outputs.runtime_auth_build_id }}'
+            CoreBuildId        = '${{ needs.qualification.outputs.core_build_id }}'
+            BootstrapperRelevant = '${{ needs.qualification.outputs.bootstrapper_relevant }}'
+            BootstrapperBuildId = '${{ needs.qualification.outputs.bootstrapper_build_id }}'
+            BootstrapperVersion = '${{ needs.qualification.outputs.bootstrapper_version }}'
+            Version            = '${{ needs.qualification.outputs.version }}'
+            VersionLabel       = '${{ needs.qualification.outputs.version_label }}'
+            MinBootstrapSemver = $env:A7MC_MIN_BOOTSTRAP_VERSION
+            PublisherPolicy    = $publisher_policy
+            SourceSha          = '${{ needs.qualification.outputs.source_sha }}'
+            Repository         = '${{ github.repository }}'
+            WorkflowRef        = '${{ github.workflow_ref }}'
+            RunId              = '${{ github.run_id }}'
+            RunAttempt         = '${{ github.run_attempt }}'
+            OutputPath         = $env:GITHUB_OUTPUT
+          }
+
+          & ./scripts/__reserve_a7mc_update.ps1 @reserve_params
+
+  build_payload:
+    name: build and validate without credentials
+    needs:
+      - qualification
+      - reserve_release
+    runs-on: windows-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+
+    steps:
+
+      - name: Check out the qualified source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ needs.qualification.outputs.source_sha }}
+
+      - name: Set up Bun 1.3.14 for the isolated build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+
+      - name: Set up Rust 1.97.1 for the isolated build
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+
+      - name: Parse release scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            'scripts/__build_a7mc_update.ps1',
+            'scripts/__check_a7mc_update_payload.ps1',
+            'scripts/__publish_a7mc_update.ps1'
+          )
+
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $script).Path,
+              [ref]$tokens,
+              [ref]$errors
+            )
+
+            if ($errors.Count -ne 0) {
+              throw "PowerShell parse failed for $script`: $($errors -join '; ')"
+            }
+          }
+
+      - name: Build the protected payload with the reserved UUID
+        shell: pwsh
+        env:
+          A7MC_CERTIFICATE_THUMBPRINT: ${{ vars.A7MC_WINDOWS_SIGNER_THUMBPRINT }}
+          A7MC_CURRENT_SERVER_SPKI: ${{ vars.A7MC_SERVER_SPKI_CURRENT_B64 }}
+          A7MC_NEXT_SERVER_SPKI: ${{ vars.A7MC_SERVER_SPKI_NEXT_B64 }}
+          A7MC_PUBLISHER_POLICY: ${{ vars.A7MC_WINDOWS_PUBLISHER_POLICY }}
+          A7MC_SCRIPT_ID: ${{ vars.A7MC_SCRIPT_ID }}
+          A7MC_TIMESTAMP_URL: ${{ vars.A7MC_WINDOWS_TIMESTAMP_URL }}
+          A7MC_UPDATE_ROOT_CURRENT_SPKI_B64: ${{ vars.A7MC_UPDATE_ROOT_CURRENT_SPKI_B64 }}
+          A7MC_UPDATE_ROOT_NEXT_SPKI_B64: ${{ vars.A7MC_UPDATE_ROOT_NEXT_SPKI_B64 }}
+        run: |
+          $required = @(
+            'A7MC_CURRENT_SERVER_SPKI',
+            'A7MC_NEXT_SERVER_SPKI',
+            'A7MC_SCRIPT_ID',
+            'A7MC_UPDATE_ROOT_CURRENT_SPKI_B64'
+          )
+
+          foreach ($name in $required) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "$name is not configured"
+            }
+          }
+
+          $publisher_policy = if ([string]::IsNullOrWhiteSpace($env:A7MC_PUBLISHER_POLICY)) {
+            'free'
+          } else {
+            $env:A7MC_PUBLISHER_POLICY
+          }
+
+          if ($publisher_policy -ceq 'trusted_publisher') {
+            if (
+              [string]::IsNullOrWhiteSpace($env:A7MC_CERTIFICATE_THUMBPRINT) -or
+              [string]::IsNullOrWhiteSpace($env:A7MC_TIMESTAMP_URL)
+            ) {
+              throw 'trusted publisher mode requires signer thumbprint and timestamp URL'
+            }
+          }
+
+          $payload_parent = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'a7mc-update-payload'
+          [void][System.IO.Directory]::CreateDirectory($payload_parent)
+          $payload_root = Join-Path -Path $payload_parent -ChildPath '${{ needs.qualification.outputs.app_build_id }}'
+          $build_params = @{
+            ReleaseId             = '${{ needs.reserve_release.outputs.release_id }}'
+            RuntimeAuthReleaseId  = '${{ needs.reserve_release.outputs.runtime_auth_release_id }}'
+            ScriptId              = $env:A7MC_SCRIPT_ID
+            AppBuildId            = '${{ needs.qualification.outputs.app_build_id }}'
+            RuntimeAuthBuildId    = '${{ needs.qualification.outputs.runtime_auth_build_id }}'
+            CoreBuildId           = '${{ needs.qualification.outputs.core_build_id }}'
+            BootstrapperBuildId   = '${{ needs.qualification.outputs.bootstrapper_build_id }}'
+            SourceSha             = '${{ needs.qualification.outputs.source_sha }}'
+            RunId                 = '${{ github.run_id }}'
+            CurrentServerSpkiB64  = $env:A7MC_CURRENT_SERVER_SPKI
+            NextServerSpkiB64     = $env:A7MC_NEXT_SERVER_SPKI
+            UpdateRootCurrentSpkiB64 = $env:A7MC_UPDATE_ROOT_CURRENT_SPKI_B64
+            UpdateRootNextSpkiB64 = $env:A7MC_UPDATE_ROOT_NEXT_SPKI_B64
+            PayloadRoot           = $payload_root
+            AuthenticodePolicy    = $publisher_policy
+            CertificateThumbprint = $env:A7MC_CERTIFICATE_THUMBPRINT
+            TimestampUrl          = $env:A7MC_TIMESTAMP_URL
+          }
+
+          if ('${{ needs.qualification.outputs.bootstrapper_relevant }}' -ceq 'true') {
+            $build_params.BootstrapperReleaseId = '${{ needs.reserve_release.outputs.bootstrapper_release_id }}'
+            $build_params.BootstrapperAuthReleaseId = '${{ needs.reserve_release.outputs.bootstrapper_auth_release_id }}'
+            $build_params.IncludeBootstrapper = $true
+          }
+
+          & ./scripts/__build_a7mc_update.ps1 @build_params
+
+      - name: Validate signed payload without credentials
+        shell: pwsh
+        env:
+          A7MC_MIN_BOOTSTRAP_VERSION: ${{ vars.A7MC_MIN_BOOTSTRAP_VERSION }}
+          A7MC_PUBLISHER_POLICY: ${{ vars.A7MC_WINDOWS_PUBLISHER_POLICY }}
+          A7MC_SIGNER_THUMBPRINT: ${{ vars.A7MC_WINDOWS_SIGNER_THUMBPRINT }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_MIN_BOOTSTRAP_VERSION)) {
+            throw 'A7MC_MIN_BOOTSTRAP_VERSION is not configured'
+          }
+
+          $publisher_policy = if ([string]::IsNullOrWhiteSpace($env:A7MC_PUBLISHER_POLICY)) {
+            'free'
+          } else {
+            $env:A7MC_PUBLISHER_POLICY
+          }
+
+          $payload_parent = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'a7mc-update-payload'
+          $payload_root  = Join-Path -Path $payload_parent -ChildPath '${{ needs.qualification.outputs.app_build_id }}'
+          $manifest_path = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'a7mc_update_manifest.json'
+          $payload_params = @{
+            PayloadRoot      = $payload_root
+            ManifestPath     = $manifest_path
+            ReleaseId       = '${{ needs.reserve_release.outputs.release_id }}'
+            RuntimeAuthReleaseId = '${{ needs.reserve_release.outputs.runtime_auth_release_id }}'
+            AppBuildId       = '${{ needs.qualification.outputs.app_build_id }}'
+            BootstrapperBuildId = '${{ needs.qualification.outputs.bootstrapper_build_id }}'
+            BootstrapperVersion = '${{ needs.qualification.outputs.bootstrapper_version }}'
+            RuntimeAuthBuildId = '${{ needs.qualification.outputs.runtime_auth_build_id }}'
+            CoreBuildId      = '${{ needs.qualification.outputs.core_build_id }}'
+            Version          = '${{ needs.qualification.outputs.version }}'
+            VersionLabel     = '${{ needs.qualification.outputs.version_label }}'
+            SourceSha        = '${{ needs.qualification.outputs.source_sha }}'
+            Repository       = '${{ github.repository }}'
+            WorkflowRef      = '${{ github.workflow_ref }}'
+            RunId            = '${{ github.run_id }}'
+            RunAttempt       = '${{ github.run_attempt }}'
+            MinBootstrapVersion = $env:A7MC_MIN_BOOTSTRAP_VERSION
+            AuthenticodePolicy = $publisher_policy
+            SignerThumbprint = $env:A7MC_SIGNER_THUMBPRINT
+          }
+
+          & ./scripts/__check_a7mc_update_payload.ps1 @payload_params
+
+      - name: Transfer only the validated binary payload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: a7mc-update-${{ needs.qualification.outputs.app_build_id }}
+          path: |
+            ${{ runner.temp }}/a7mc-update-payload/${{ needs.qualification.outputs.app_build_id }}
+            ${{ runner.temp }}/a7mc_update_manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: false
+          include-hidden-files: false
+
+  publish_canary:
+    name: upload and finalize owner canary
+    needs:
+      - qualification
+      - reserve_release
+      - build_payload
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment: a7mc-release
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      app_deployment_id: ${{ steps.publish.outputs.deployment_id }}
+      app_deployment_seq: ${{ steps.publish.outputs.deployment_seq }}
+      bootstrapper_auth_release_id: ${{ steps.publish.outputs.bootstrapper_auth_release_id }}
+      bootstrapper_deployment_id: ${{ steps.publish.outputs.bootstrapper_deployment_id }}
+      bootstrapper_deployment_seq: ${{ steps.publish.outputs.bootstrapper_deployment_seq }}
+      bootstrapper_manifest_kid: ${{ steps.publish.outputs.bootstrapper_manifest_kid }}
+      bootstrapper_release_id: ${{ steps.publish.outputs.bootstrapper_release_id }}
+      cert_root_kid: ${{ steps.publish.outputs.cert_root_kid }}
+      manifest_kid: ${{ steps.publish.outputs.manifest_kid }}
+      release_id: ${{ steps.publish.outputs.release_id }}
+      runtime_auth_release_id: ${{ steps.publish.outputs.runtime_auth_release_id }}
+
+    steps:
+      - name: Check out only the credentialed publisher
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ needs.qualification.outputs.source_sha }}
+          sparse-checkout: scripts/__publish_a7mc_update.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Parse the credentialed publisher
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath 'scripts/__publish_a7mc_update.ps1').Path,
+            [ref]$tokens,
+            [ref]$errors
+          )
+
+          if ($errors.Count -ne 0) {
+            throw "PowerShell parse failed for the publisher: $($errors -join '; ')"
+          }
+
+      - name: Download the validated binary payload
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: a7mc-update-${{ needs.qualification.outputs.app_build_id }}
+          path: ${{ runner.temp }}
+
+      - name: Upload and finalize the canary through Luaegis
+        id: publish
+        shell: pwsh
+        env:
+          A7MC_BROKER_URL: ${{ vars.LUAEGIS_RELEASE_BROKER_URL }}
+          A7MC_OIDC_AUDIENCE: ${{ vars.LUAEGIS_RELEASE_OIDC_AUDIENCE }}
+          A7MC_R2_UPLOAD_HOST: ${{ vars.A7MC_R2_UPLOAD_HOST }}
+          A7MC_UPDATE_ROOT_CURRENT_SPKI_B64: ${{ vars.A7MC_UPDATE_ROOT_CURRENT_SPKI_B64 }}
+          A7MC_UPDATE_ROOT_NEXT_SPKI_B64: ${{ vars.A7MC_UPDATE_ROOT_NEXT_SPKI_B64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_BROKER_URL)) {
+            throw 'LUAEGIS_RELEASE_BROKER_URL is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_OIDC_AUDIENCE)) {
+            throw 'LUAEGIS_RELEASE_OIDC_AUDIENCE is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_R2_UPLOAD_HOST)) {
+            throw 'A7MC_R2_UPLOAD_HOST is not configured'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:A7MC_UPDATE_ROOT_CURRENT_SPKI_B64)) {
+            throw 'current update root is not configured'
+          }
+
+          $payload_parent = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'a7mc-update-payload'
+          $payload_root  = Join-Path -Path $payload_parent -ChildPath '${{ needs.qualification.outputs.app_build_id }}'
+          $manifest_path = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'a7mc_update_manifest.json'
+          $publish_params = @{
+            PayloadRoot                  = $payload_root
+            ManifestPath                 = $manifest_path
+            BrokerUrl                    = $env:A7MC_BROKER_URL
+            OidcAudience                 = $env:A7MC_OIDC_AUDIENCE
+            R2UploadHost                 = $env:A7MC_R2_UPLOAD_HOST
+            ReleaseId                    = '${{ needs.reserve_release.outputs.release_id }}'
+            RuntimeAuthReleaseId = '${{ needs.reserve_release.outputs.runtime_auth_release_id }}'
+            AppDeploymentReservationId   = '${{ needs.reserve_release.outputs.app_deployment_reservation_id }}'
+            BootstrapperReleaseId        = '${{ needs.reserve_release.outputs.bootstrapper_release_id }}'
+            BootstrapperAuthReleaseId    = '${{ needs.reserve_release.outputs.bootstrapper_auth_release_id }}'
+            BootstrapDeploymentReservationId = '${{ needs.reserve_release.outputs.bootstrap_deployment_reservation_id }}'
+            RootCurrentSpkiB64           = $env:A7MC_UPDATE_ROOT_CURRENT_SPKI_B64
+            RootNextSpkiB64              = $env:A7MC_UPDATE_ROOT_NEXT_SPKI_B64
+            OutputPath                   = $env:GITHUB_OUTPUT
+          }
+
+          & ./scripts/__publish_a7mc_update.ps1 @publish_params
+
+  provenance:
+    name: record private GitHub provenance
+    needs:
+      - qualification
+      - publish_canary
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Create the maintainer-only provenance release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $app_build_id = '${{ needs.qualification.outputs.app_build_id }}'
+          $source_sha = '${{ needs.qualification.outputs.source_sha }}'
+          $tag = "a7mc-app/$app_build_id"
+          $encoded_tag = [System.Uri]::EscapeDataString($tag)
+          $existing_json = & gh api "repos/${{ github.repository }}/releases/tags/$encoded_tag" 2>$null
+
+          if ($LASTEXITCODE -eq 0) {
+            $existing = $existing_json | ConvertFrom-Json
+
+            if (
+              [string]$existing.tag_name -cne $tag -or
+              [string]$existing.target_commitish -cne $source_sha -or
+              @($existing.assets).Count -ne 0
+            ) {
+              throw 'existing GitHub provenance release has mismatched source or unexpected assets'
+            }
+
+            exit 0
+          }
+
+          $release_body = @(
+            'Private maintainer provenance only. Update clients do not access GitHub.'
+            ''
+            "- release uuid: `${{ needs.publish_canary.outputs.release_id }}`"
+            "- runtime auth release uuid: `${{ needs.publish_canary.outputs.runtime_auth_release_id }}`"
+            "- owner deployment uuid: `${{ needs.publish_canary.outputs.app_deployment_id }}`"
+            "- owner deployment sequence: `${{ needs.publish_canary.outputs.app_deployment_seq }}`"
+            "- app build id: `$app_build_id`"
+            "- core build id: `${{ needs.qualification.outputs.core_build_id }}`"
+            "- source sha: `$source_sha`"
+            "- manifest kid: `${{ needs.publish_canary.outputs.manifest_kid }}`"
+            "- delegated cert root kid: `${{ needs.publish_canary.outputs.cert_root_kid }}`"
+            "- bootstrapper release uuid: `${{ needs.publish_canary.outputs.bootstrapper_release_id }}`"
+            "- bootstrapper auth release uuid: `${{ needs.publish_canary.outputs.bootstrapper_auth_release_id }}`"
+            "- bootstrapper owner deployment uuid: `${{ needs.publish_canary.outputs.bootstrapper_deployment_id }}`"
+            "- bootstrapper manifest kid: `${{ needs.publish_canary.outputs.bootstrapper_manifest_kid }}`"
+            '- rollout authority: Luaegis owner cohort, scheduled health gates, signed leases, and server-side rollback fallback'
+            '- assets: none'
+          ) -join "`n"
+          $request = [ordered]@{
+            tag_name               = $tag
+            target_commitish       = $source_sha
+            name                   = '${{ needs.qualification.outputs.version_label }} provenance'
+            body                   = $release_body
+            draft                  = $false
+            prerelease             = $false
+            generate_release_notes = $false
+            make_latest            = 'false'
+          } | ConvertTo-Json -Compress
+
+          $request | gh api --method POST "repos/${{ github.repository }}/releases" --input - | Out-Null
+
+          if ($LASTEXITCODE -ne 0) {
+            throw 'failed to create private GitHub provenance release'
+          }

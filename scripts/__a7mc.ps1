@@ -47,7 +47,7 @@ $client = [Net.Sockets.TcpClient]::new()
 try {
     $connection = $client.ConnectAsync($address, $port)
     if (-not $connection.Wait(1500)) {
-        throw 'Timed out connecting to Fatomic.'
+        throw 'Timed out connecting to A7OMIC.'
     }
     $stream = $client.GetStream()
     $stream.ReadTimeout = 1500
@@ -64,7 +64,7 @@ try {
         throw 'The live acrylic backdrop could not start.'
     }
     if ($response -ne 'ok') {
-        throw 'Fatomic rejected the notification payload.'
+        throw 'A7OMIC rejected the notification payload.'
     }
     Write-Output "Notification sent: $title"
 } catch {

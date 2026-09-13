@@ -1,0 +1,62 @@
+# materials for exact resident Roblox character snapshot
+newmtl asset_12824499088
+Kd 1.0 1.0 1.0
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd cache_payloads/2e7f3b8cb809bdd86f28b040b3497772/payload.png
+
+newmtl asset_14309098873
+Kd 1.0 1.0 1.0
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd cache_payloads/79caa76653e0bfe1fd5ff4c076525d5c/payload.png
+
+newmtl asset_17717470414
+Kd 1.0 1.0 1.0
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+
+newmtl asset_78443815752991
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd cache_payloads/18138c30230914d847b3e6fc0a6b7254/payload.png
+
+newmtl body_left_arm
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd textures/classic_clothes/left_shirt.png
+
+newmtl body_left_leg
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd textures/classic_clothes/left_pants.png
+
+newmtl body_right_arm
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd textures/classic_clothes/right_shirt.png
+
+newmtl body_right_leg
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd textures/classic_clothes/right_pants.png
+
+newmtl body_torso
+Kd 0.9176470588235294 0.7215686274509804 0.5725490196078431
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24
+map_Kd textures/classic_clothes/torso_shirt.png

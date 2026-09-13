@@ -1,0 +1,5 @@
+{
+  "DFIntPhysicsSenderMaxBandwidthBps": 38760,
+  "DFIntPhysicsSenderMaxBandwidthBpsScaling": 5,
+  "DFIntS2PhysicsSenderRate": 15
+}

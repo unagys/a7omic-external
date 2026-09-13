@@ -1,0 +1,179 @@
+{
+  "format": 2,
+  "asset": {
+    "bounds": {
+      "maximum": [
+        0.7787390947341919,
+        7.138365745544434,
+        2.989607810974121
+      ],
+      "minimum": [
+        -0.7787390947341919,
+        0.0,
+        -2.989607810974121
+      ]
+    },
+    "bytes": 2043626,
+    "mesh_count": 10,
+    "scene_sha256": "0ce2a75a48cc3adbeff2584560f86a2175aa1c872ec92601e14fc18efaf8c7b8",
+    "texture_count": 1,
+    "triangle_count": 1545,
+    "vertex_count": 2885
+  },
+  "geometry": [
+    {
+      "asset_id": "131684286437527",
+      "faces_sha256": "c968355cdd0c6d67177b400f6af51abe6fe53820d4ecbc0617bbd9748174f093",
+      "name": "MeshPart",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "131684286437527.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "1d7d9de6170d87edddd17926e1f6617fb39a0472fe22260231e23a646913ae49",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "b324504b42fab5b63586a91ff169469035d39884c02b9cc5e1e4715e6e2aaabc"
+    },
+    {
+      "asset_id": "95720881548775",
+      "faces_sha256": "e4dd2f654872f374809d7aeb982d699263e1401b9202dbf794bd78cd2c9245ae",
+      "name": "MeshPart_2",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "95720881548775.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "212e6ba6b613b0c79176ab4f1efa48778e901a1aaeb00810cab2a9f69e3b6e8c",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "9ad9d2582b654b7d41cf49c057b8e3f30b02eb270c30791ec4116bc6552ecdd3"
+    },
+    {
+      "asset_id": "90105597638161",
+      "faces_sha256": "fce66a16ed7df1b39385b2010ad1fd52c1cd805b498a0bcf2b47e63dc8a88394",
+      "name": "MeshPart_3",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "90105597638161.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "5bf1d6af3b3d3a215e778db590bbbbd973b6d900151ee976208423eba598c919",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "decc05fcbe2b0c87cbf9e90a528305c8c9d19fa873258f118786f93e590535fe"
+    },
+    {
+      "asset_id": "132167593411960",
+      "faces_sha256": "bee3f24c3109003bd5db45296912080b1aaf0d04baefe6947974ea6bd0b600a3",
+      "name": "MeshPart_4",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "132167593411960.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "0a5cebdb13ca7a8e059b021bfbea2955fd24dd781028c51798d15acf54917614",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "863d57a5da934743217d889d832e652441117cc928a1841e056cc3a26e84507f"
+    },
+    {
+      "asset_id": "94408751545944",
+      "faces_sha256": "684940df79fad9dd4c7c38f757c50a143f900a2ce06d7067a6bf3a0c0a850e30",
+      "name": "Primary2",
+      "path": "Palletwrong/Primary2",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "94408751545944.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "7fb50439f558bce2b3df23aa40d4d4952e73891c96ff1a5b3a5be5a8f3072af0",
+      "triangle_count": 533,
+      "vertex_count": 970,
+      "vertices_sha256": "ea158bb225f043d292e24a9a16e8542620187b651eeafadd9c68e8364f9d06cc"
+    },
+    {
+      "asset_id": "85509884238065",
+      "faces_sha256": "263467423f9acc6d71e5be26feb9727965fa5e41873f6b588d696aaf31bf9eea",
+      "name": "MeshPart_5",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "85509884238065.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "470a724a8fad882cf3484fc4f993b3e9f2abcd6c97deeeb5127926965a29d21b",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "526a2626cdbf76f90a105c5c6fd749eb05fbc1384e494608efd499401c7e8440"
+    },
+    {
+      "asset_id": "112046715636980",
+      "faces_sha256": "7539b129b866675945529af31dffac9c344e9a89ee994cd65083e77c5b3e8110",
+      "name": "MeshPart_6",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "112046715636980.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "90380148d64af86776885b2872f971af75173b31ff9a903cf6aa988fe6742dbc",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "cf315dd6688f3f7d99d9eb9ff90e047cdd09761961d566271c4f6b017608d965"
+    },
+    {
+      "asset_id": "94118852194667",
+      "faces_sha256": "8f6345a099da7a40ed7ba1305e74b2c744bc16e0551fa5498e381196fbbd3441",
+      "name": "MeshPart_7",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "94118852194667.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "c43951ba1682399f878bf8e5c3d6e0254d5d9e5071df304345c1732d1a3c83c8",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "0b36a38f584f09d40f0b13f66828c75929337761c690d5159caeec8c1fdb58f2"
+    },
+    {
+      "asset_id": "85624119485916",
+      "faces_sha256": "8d7aced51874f6bee23370e8550d82fbce65df86e61fb6c482a10ccd6f9429de",
+      "name": "MeshPart_8",
+      "path": "Palletwrong/MeshPart",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "85624119485916.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "50dfa1aabb2368bba09d3b19ff30913be25c520ba01d7e9debbb905ef7f49a69",
+      "triangle_count": 60,
+      "vertex_count": 119,
+      "vertices_sha256": "880a7e622d44c992cbbf9129cc9b9c1c60bd16588a68408ce36cee0666a0d4db"
+    },
+    {
+      "asset_id": "77349827499369",
+      "faces_sha256": "1f3dfd8e00dcc846a1ae2898b1de37239a08acb6c12ebade5ce5a77fac05e762",
+      "name": "Primary1",
+      "path": "Palletwrong/Primary1",
+      "proof": "A7OMIC asset-id-named Roblox mesh cache",
+      "source_file": "77349827499369.mesh",
+      "source_kind": "a7omic_asset_id_cache",
+      "source_sha256": "8d022fb07df0c03043d4f608a02e6c62bce955bd821446705e585251436f7d67",
+      "triangle_count": 532,
+      "vertex_count": 963,
+      "vertices_sha256": "b2994bfe1cf6bbcf961d9c4e93e24627f482a9d7d9acf7e551048a0d9bd59510"
+    }
+  ],
+  "source": {
+    "captured_at_utc": "2026-09-11T13:44:56.023393+00:00",
+    "game_id": 6739698191,
+    "job_id": "435bcdb7-f815-4726-b2f5-0dabc5aa65bb",
+    "place_id": 93978595733734,
+    "source_path": "Workspace/Map/Palletwrong",
+    "user_id": 8131952550,
+    "username": "x28bian"
+  },
+  "textures": [
+    {
+      "asset_id": "140645875501530",
+      "bytes": 1419675,
+      "cache_key": "2c9b144ff218b10a4548bea7e3ea4523",
+      "correlation": 0.9989485144615173,
+      "height": 1024,
+      "mse": 0.00045983950258232653,
+      "original_height": 1024,
+      "original_width": 1024,
+      "proof": "full-resolution Roblox runtime texture matched to the official asset image",
+      "sha256": "07b86b46af7b2698f5bc8907a92d2f8422404e971dcd945ed8befc81ac4d29c9",
+      "width": 1024
+    }
+  ]
+}

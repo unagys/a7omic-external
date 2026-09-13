@@ -2,11 +2,34 @@ export type explorer_kind = "camera" | "folder" | "model" | "part" | "player" | 
 
 export type explorer_node = {
 
+  child_count?: number;
   children?: readonly explorer_node[];
   class_name: string;
   id: string;
-  kind: explorer_kind;
+  kind?: explorer_kind;
   name: string;
+  path?: string;
+
+};
+
+export type explorer_property = {
+
+  category: string;
+  name: string;
+  readable: boolean;
+  value: string;
+  value_type: string;
+
+};
+
+export type explorer_state = {
+
+  errors: readonly string[];
+  generation: number;
+  nodes: readonly explorer_node[];
+  properties: readonly explorer_property[];
+  selected_id: string | null;
+  truncated: boolean;
 
 };
 
@@ -159,6 +182,23 @@ export function find_explorer_parent(nodes: readonly explorer_node[], id: string
 
 }
 
+/**begin explorer node */
+export function find_explorer_node(nodes: readonly explorer_node[], id: string): explorer_node | null {
+
+  for (const node of nodes) {
+
+    if (node.id === id) return node;
+
+    const __found = find_explorer_node(node.children ?? [], id);
+
+    if (__found) return __found;
+
+  }
+
+  return null;
+
+}
+
 function format_explorer_segment(name: string) {
 
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return `.${name}`;
@@ -171,9 +211,9 @@ export function find_explorer_path(nodes: readonly explorer_node[], id: string, 
 
   for (const node of nodes) {
 
-    const __path = parent === "game"
+    const __path = node.path ?? (parent === "game"
       ? `game:GetService(${JSON.stringify(node.class_name)})`
-      : `${parent}${format_explorer_segment(node.name)}`;
+      : `${parent}${format_explorer_segment(node.name)}`);
 
     if (node.id === id) return __path;
 
@@ -184,5 +224,19 @@ export function find_explorer_path(nodes: readonly explorer_node[], id: string, 
   }
 
   return "";
+
+}
+
+/**begin explorer kind */
+export function get_explorer_kind(class_name: string): explorer_kind {
+
+  if (class_name === "Camera") return "camera";
+  if (class_name === "Terrain") return "terrain";
+  if (class_name === "Player" || class_name === "Players" || class_name === "StarterPlayer") return "player";
+  if (class_name.includes("Script")) return "script";
+  if (class_name === "Folder") return "folder";
+  if (["Model", "WorldModel"].includes(class_name)) return "model";
+  if (class_name.endsWith("Part") || ["Seat", "VehicleSeat", "UnionOperation"].includes(class_name)) return "part";
+  return "service";
 
 }

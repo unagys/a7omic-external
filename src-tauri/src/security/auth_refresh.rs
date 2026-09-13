@@ -28,20 +28,20 @@ impl AuthFlow {
         };
         let device = DeviceKeys::load_or_create()?;
         let body = refresh_request(
-            lease.device_id,
-            lease.generation,
+            lease.device_id(),
+            lease.generation(),
             &prior_lease_hash,
             &release.client_version,
-            &release.build_id,
+            &release.auth_build_id,
         )?;
         let request = Frame::device_request(
             Operation::Refresh,
             self.clock.now_s()?,
             lease
-                .sequence
+                .sequence()
                 .checked_add(1)
                 .ok_or_else(|| "lease sequence overflowed".to_string())?,
-            lease.session_id,
+            lease.session_id(),
             body,
             session_secret.as_ref(),
             |hash| device.sign_hash(hash),
@@ -53,7 +53,7 @@ impl AuthFlow {
         let wire = transport
             .post(
                 Operation::Refresh,
-                Some(lease.session_id),
+                Some(lease.session_id()),
                 &sealed.wire,
                 None,
             )
@@ -68,31 +68,62 @@ impl AuthFlow {
         if wire.status != 200 {
             return Err(response_error(wire.status, &response.body)?);
         }
-        let refresh = parse_refresh_response(&response.body)?;
-        validate_refresh_binding(&refresh, &lease, &release.client_version)?;
-        verify_signed_lease(
-            &release.pins,
-            &refresh.lease_claims,
-            &refresh.lease_kid,
-            &refresh.lease_sig,
-        )?;
-        self.clock.accept_signed_time(refresh.server_time_s)?;
+        let (next_lease, next_hash, verified, server_time_s) = match &lease {
+            SessionLease::Legacy(previous) => {
+                let refresh = parse_refresh_response(&response.body)?;
+                validate_refresh_binding(&refresh, previous, &release.client_version)?;
+                verify_signed_lease(
+                    &release.pins,
+                    &refresh.lease_claims,
+                    &refresh.lease_kid,
+                    &refresh.lease_sig,
+                )?;
+                let next_hash =
+                    signed_lease_hash(&refresh.lease, &refresh.lease_kid, &refresh.lease_sig)?;
+                let verified = verified_lease(&refresh.lease_claims, refresh.server_time_s);
+                (
+                    SessionLease::Legacy(refresh.lease_claims),
+                    next_hash,
+                    verified,
+                    refresh.server_time_s,
+                )
+            }
+            SessionLease::V2(previous) => {
+                let refresh = parse_refresh_response_v2(&response.body)?;
+                validate_runtime_refresh_binding_v2(&refresh, previous, &release.client_version)?;
+                verify_signed_lease_v2(
+                    &release.pins,
+                    &refresh.lease_claims,
+                    &refresh.lease_kid,
+                    &refresh.lease_sig,
+                )?;
+                let next_hash =
+                    signed_lease_v2_hash(&refresh.lease, &refresh.lease_kid, &refresh.lease_sig)?;
+                let verified = verified_lease_v2(&refresh.lease_claims, refresh.server_time_s);
+                (
+                    SessionLease::V2(refresh.lease_claims),
+                    next_hash,
+                    verified,
+                    refresh.server_time_s,
+                )
+            }
+        };
+        self.clock.accept_signed_time(server_time_s)?;
         self.require_generation(generation)?;
         let mut session = self.session.lock();
         let active = session
             .as_mut()
             .ok_or_else(|| FlowError::Terminal("SESSION_EXPIRED".to_string()))?;
-        if active.lease.session_id != lease.session_id || active.lease.sequence != lease.sequence {
+        if active.lease.session_id() != lease.session_id()
+            || active.lease.sequence() != lease.sequence()
+        {
             return Err(FlowError::Terminal("STALE_REFRESH".to_string()));
         }
-        let next_epoch = self.auth.refresh(
-            verified_lease(&refresh.lease_claims, refresh.server_time_s),
-            active_epoch,
-            refresh_deadline_anchor_ms,
-        )?;
-        active.prior_lease_hash =
-            signed_lease_hash(&refresh.lease, &refresh.lease_kid, &refresh.lease_sig)?;
-        active.lease = refresh.lease_claims;
+        let next_epoch = self
+            .auth
+            .refresh(verified, active_epoch, refresh_deadline_anchor_ms)?;
+        active.prior_lease_hash = next_hash;
+        active.lease = next_lease;
         Ok(next_epoch)
     }
 
@@ -100,30 +131,44 @@ impl AuthFlow {
         let service = self.clone();
         thread::spawn(move || {
             let mut epoch = active_epoch;
-            let mut wait = __REFRESH_INTERVAL;
+            let mut wait = __refresh_interval;
             loop {
                 if !service.wait_active_generation(generation, epoch, wait) {
-                    if service.worker_generation.load(Ordering::Acquire) == generation
-                        && service.auth.snapshot().status == AuthStatus::Expired
-                    {
-                        service.clear_session();
-                        emit_auth(&app, &service.auth);
+                    if service.worker_generation.load(Ordering::Acquire) == generation {
+                        let snapshot = service.auth.snapshot();
+                        if matches!(
+                            snapshot.status,
+                            AuthStatus::Expired | AuthStatus::Unavailable
+                        ) {
+                            service.clear_session();
+                            emit_auth(&app, &service.auth);
+                        }
                     }
                     return;
                 }
                 match service.refresh_once(generation, epoch) {
                     Ok(next_epoch) => {
                         epoch = next_epoch;
-                        wait = __REFRESH_INTERVAL;
+                        wait = __refresh_interval;
                         emit_auth(&app, &service.auth);
                     }
-                    Err(FlowError::Retry(code)) if service.auth.is_active() => {
+                    Err(FlowError::Retry(code)) => {
+                        if service.worker_generation.load(Ordering::Acquire) != generation {
+                            return;
+                        }
                         service.auth.temporary_failure(code);
-                        wait = __RETRY_INTERVAL;
                         emit_auth(&app, &service.auth);
+                        if !service.auth.is_active() {
+                            service.clear_session();
+                            return;
+                        }
+                        wait = __retry_interval;
                     }
-                    Err(FlowError::Retry(code)) | Err(FlowError::Terminal(code)) => {
+                    Err(FlowError::Terminal(code)) => {
                         if service.worker_generation.load(Ordering::Acquire) == generation {
+                            if should_forget_saved_login(&code) {
+                                let _ = saved_license::clear();
+                            }
                             service.auth.deny(code);
                             service.clear_session();
                             emit_auth(&app, &service.auth);

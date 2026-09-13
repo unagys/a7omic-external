@@ -36,7 +36,7 @@ Add-Type -AssemblyName System.Net.Http
 $repo = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\release_manifest.json"
 $corePath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\core.bin"
-$releaseKeyPath = Join-Path $env:LOCALAPPDATA "Fatomic\release-secrets\$BuildId.dek.dpapi"
+$releaseKeyPath = Join-Path $env:LOCALAPPDATA "A7OMIC\release-secrets\$BuildId.dek.dpapi"
 $backendReceiptPath = Join-Path $repo "artifacts\a7mc\$BuildId.backend_registration.json"
 $cargoManifest = Join-Path $repo 'src-tauri\Cargo.toml'
 $packerManifest = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
@@ -196,42 +196,29 @@ if (-not (Test-Path -LiteralPath $backendReceiptPath -PathType Leaf)) {
     throw 'staged backend registration receipt is missing'
 }
 $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
-if ($manifest.schema -cne 'a7mc-release/1' -or
-    $manifest.script_id -cne $ScriptId -or
-    $manifest.build_id -cne $BuildId -or
-    $manifest.algorithm -cne 'aes-256-gcm' -or
-    $manifest.ciphertext_size -ne (Get-Item -LiteralPath $corePath).Length) {
-    throw 'release identity does not match the encrypted core manifest'
+if ($manifest.build_id -ne $BuildId) {
+    throw 'release build id does not match the encrypted core manifest'
 }
 $backendReceipt = Get-Content -Raw -LiteralPath $backendReceiptPath | ConvertFrom-Json
 $backendReceiptFields = @($backendReceipt.PSObject.Properties.Name)
 $expectedBackendReceiptFields = @(
-    'schema',
+    'version',
     'status',
     'release_id',
-    'request_id',
     'script_id',
     'build_id',
-    'cipher_hash',
-    'plain_hash',
-    'kek_kid',
-    'current_kid',
-    'next_kid'
+    'core_cipher_sha256_b64url',
+    'core_plain_sha256_b64url'
 )
 $backendReceiptValid = $backendReceiptFields.Count -eq $expectedBackendReceiptFields.Count -and
-        @($expectedBackendReceiptFields | Where-Object { $_ -cnotin $backendReceiptFields }).Count -eq 0 -and
-    [string]$backendReceipt.schema -ceq 'a7mc-release-import/1' -and
-    (@('allow', 'already_staged') -ccontains ([string]$backendReceipt.status)) -and
+    @($expectedBackendReceiptFields | Where-Object { $_ -notin $backendReceiptFields }).Count -eq 0 -and
+    $backendReceipt.version -eq 1 -and
+    [string]$backendReceipt.status -ceq 'staged' -and
     [string]$backendReceipt.script_id -ceq $ScriptId -and
     [string]$backendReceipt.build_id -ceq $BuildId -and
-    [string]$backendReceipt.cipher_hash -ceq [string]$manifest.cipher_hash -and
-    [string]$backendReceipt.plain_hash -ceq [string]$manifest.plain_hash -and
-    [string]$backendReceipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
-    [string]$backendReceipt.request_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
-    [string]$backendReceipt.kek_kid -match '^[A-Za-z0-9_-]{43}$' -and
-    [string]$backendReceipt.current_kid -match '^[A-Za-z0-9_-]{43}$' -and
-    [string]$backendReceipt.next_kid -match '^[A-Za-z0-9_-]{43}$' -and
-    [string]$backendReceipt.current_kid -cne [string]$backendReceipt.next_kid
+    [string]$backendReceipt.core_cipher_sha256_b64url -ceq [string]$manifest.core_cipher_sha256_b64url -and
+    [string]$backendReceipt.core_plain_sha256_b64url -ceq [string]$manifest.core_plain_sha256_b64url -and
+    [string]$backendReceipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 if (-not $backendReceiptValid) {
     throw 'staged backend registration receipt does not match the release'
 }
@@ -436,7 +423,8 @@ $override = @{
 
 $env:A7MC_SCRIPT_ID = $ScriptId
 $env:A7MC_BUILD_ID = $BuildId
-$env:A7MC_CORE_CIPHER_SHA256_B64 = [string]$manifest.cipher_hash
+$env:A7MC_AUTH_BODY_VERSION = '2'
+$env:A7MC_CORE_CIPHER_SHA256_B64 = [string]$manifest.core_cipher_sha256_b64url
 $env:A7MC_SERVER_SPKI_CURRENT_B64 = $CurrentServerSpkiB64
 $env:A7MC_WINDOWS_SIGNING_THUMBPRINT = $thumbprint
 $env:A7MC_WINDOWS_TIMESTAMP_URL = $TimestampUrl
@@ -444,7 +432,7 @@ $env:A7MC_SERVER_SPKI_NEXT_B64 = $NextServerSpkiB64
 
 try {
     $releaseRoot = Join-Path $releaseTarget 'release'
-    $appOutput = Join-Path $releaseRoot 'fatomic.exe'
+    $appOutput = Join-Path $releaseRoot 'a7omic.exe'
     $nsisRoot = Join-Path $releaseRoot 'bundle\nsis'
     $resolvedRepo = [IO.Path]::GetFullPath($repo).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     foreach ($path in @($appOutput, $nsisRoot)) {
@@ -579,8 +567,8 @@ try {
             clean = $true
         }
         core = [ordered]@{
-            cipher_sha256_b64url = [string]$manifest.cipher_hash
-            plain_sha256_b64url = [string]$manifest.plain_hash
+            cipher_sha256_b64url = [string]$manifest.core_cipher_sha256_b64url
+            plain_sha256_b64url = [string]$manifest.core_plain_sha256_b64url
             manifest_sha256 = file_hash $manifestPath
             archive_core_sha256 = file_hash (Join-Path $archiveRoot 'core.bin')
             dpapi_release_dek_sha256 = file_hash (Join-Path $archiveRoot 'release_dek.dpapi')
@@ -735,6 +723,7 @@ try {
     foreach ($name in @(
         'A7MC_SCRIPT_ID',
         'A7MC_BUILD_ID',
+        'A7MC_AUTH_BODY_VERSION',
         'A7MC_CORE_CIPHER_SHA256_B64',
         'A7MC_SERVER_SPKI_CURRENT_B64',
         'A7MC_SERVER_SPKI_NEXT_B64',

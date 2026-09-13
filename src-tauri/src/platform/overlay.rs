@@ -1,30 +1,111 @@
 #![allow(non_upper_case_globals)]
 
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use egui::{
-    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2, RawInput, Rect, Stroke,
-    StrokeKind,
+    ClippedPrimitive, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2,
+    RawInput, Rect, Stroke, StrokeKind, TextureHandle,
 };
 use egui_wgpu::{Renderer, ScreenDescriptor};
 
+use super::__world_overlay::WorldRenderer;
+use super::exact_overlay::ExactRenderer;
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont};
 
 const __inter: &str = "inter";
+const __inter_medium: &str = "inter_medium";
+
+mod __images;
+use __images::Images;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct PaintSignature {
+    commands: usize,
+    hash: u64,
+}
+
+pub struct OverlayRenderReceipt {
+    pub presented: bool,
+    pub world_drawn: bool,
+    pub phases: Option<[u64; 5]>,
+}
+
+fn phase_elapsed(started: &mut Option<Instant>) -> u64 {
+    let Some(previous) = started.as_mut() else {
+        return 0;
+    };
+    let now = Instant::now();
+    let elapsed = now.saturating_duration_since(*previous);
+    *previous = now;
+    elapsed.as_micros().min(u64::MAX as u128) as u64
+}
+
+fn fonts() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    for (name, data) in [
+        (
+            __inter,
+            include_bytes!("../../assets/inter_variable.ttf").as_slice(),
+        ),
+        (
+            __inter_medium,
+            include_bytes!("../../assets/inter_medium.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(data)));
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), vec![name.into()]);
+    }
+    fonts
+}
+
+fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
+        .into_iter()
+        .find(|mode| available.contains(mode))
+        .unwrap_or(wgpu::PresentMode::Fifo)
+}
+
+fn device_errors(device: &wgpu::Device) -> Arc<OnceLock<String>> {
+    let error = Arc::new(OnceLock::new());
+    let lost = Arc::clone(&error);
+    device.set_device_lost_callback(move |reason, message| {
+        let _ = lost.set(format!("overlay GPU device lost ({reason:?}): {message}"));
+    });
+    let uncaptured = Arc::clone(&error);
+    device.on_uncaptured_error(Box::new(move |value: wgpu::Error| {
+        let _ = uncaptured.set(format!("overlay GPU error: {value}"));
+    }));
+    error
+}
 
 pub struct OverlayRenderer {
     _window: Arc<tauri::Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    device_error: Arc<OnceLock<String>>,
     config: wgpu::SurfaceConfiguration,
     context: Context,
     renderer: Renderer,
+    exact_renderer: ExactRenderer,
+    world_renderer: Option<WorldRenderer>,
+    world_renderer_error: Option<String>,
+    avatars: Images,
+    paint_signature: Option<PaintSignature>,
+    paint_size: (u32, u32),
+    paint_pixels_per_point: f32,
+    paint_jobs: Vec<ClippedPrimitive>,
 }
 
 impl OverlayRenderer {
     pub async fn new(window: Arc<tauri::Window>) -> Result<Self, String> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| error.to_string())?;
@@ -38,11 +119,12 @@ impl OverlayRenderer {
             .map_err(|error| error.to_string())?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("fatomic overlay device"),
+                label: Some("a7omic overlay device"),
                 ..Default::default()
             })
             .await
             .map_err(|error| error.to_string())?;
+        let device_error = device_errors(&device);
         let capabilities = surface.get_capabilities(&adapter);
         let format = capabilities
             .formats
@@ -61,105 +143,210 @@ impl OverlayRenderer {
             format,
             width: 1,
             height: 1,
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: preferred_present_mode(&capabilities.present_modes),
             alpha_mode,
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: 1,
         };
         surface.configure(&device, &config);
         let context = Context::default();
-        let mut fonts = FontDefinitions::default();
-        fonts.font_data.insert(
-            __inter.to_owned(),
-            Arc::new(FontData::from_static(include_bytes!(
-                "../../assets/inter_variable.ttf"
-            ))),
-        );
-        fonts
-            .families
-            .insert(FontFamily::Name(__inter.into()), vec![__inter.to_owned()]);
-        context.set_fonts(fonts);
+        context.set_fonts(fonts());
         let renderer = Renderer::new(&device, format, None, 1, false);
+        let exact_renderer = ExactRenderer::new(&device, format);
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let world_candidate = WorldRenderer::new(&device, format);
+        let world_renderer_error = device
+            .pop_error_scope()
+            .await
+            .map(|error| error.to_string());
+        let world_renderer = world_renderer_error.is_none().then_some(world_candidate);
+        if let Some(error) = device_error.get() {
+            return Err(error.clone());
+        }
 
         Ok(Self {
             _window: window,
             surface,
             device,
             queue,
+            device_error,
             config,
             context,
             renderer,
+            exact_renderer,
+            world_renderer,
+            world_renderer_error,
+            avatars: Images::default(),
+            paint_signature: None,
+            paint_size: (0, 0),
+            paint_pixels_per_point: 1.0,
+            paint_jobs: Vec::new(),
         })
     }
 
-    pub fn render(&mut self, frame: &RenderFrame) -> Result<(), String> {
+    pub fn world_ready(&self) -> bool {
+        self.world_renderer.is_some()
+    }
+
+    pub fn world_error(&self) -> Option<&str> {
+        self.world_renderer_error.as_deref()
+    }
+
+    pub fn render(
+        &mut self,
+        frame: &RenderFrame,
+        trace: bool,
+        before_present: impl FnOnce(),
+    ) -> Result<OverlayRenderReceipt, String> {
+        if frame.exact_scene.is_none() {
+            self.exact_renderer.deactivate();
+        }
+        if frame.world_scene.is_none()
+            && let Some(renderer) = self.world_renderer.as_mut()
+        {
+            renderer.deactivate();
+        }
+        self.check_device()?;
         if frame.width == 0 || frame.height == 0 {
-            return Ok(());
+            return Ok(OverlayRenderReceipt {
+                presented: false,
+                world_drawn: false,
+                phases: None,
+            });
         }
         if self.config.width != frame.width || self.config.height != frame.height {
             self.config.width = frame.width;
             self.config.height = frame.height;
             self.surface.configure(&self.device, &self.config);
+            self.check_device()?;
+            self.paint_signature = None;
         }
 
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                Pos2::ZERO,
-                egui::vec2(frame.width as f32, frame.height as f32),
-            )),
-            ..Default::default()
-        };
-        let output = self.context.run(input, |context| {
-            let painter = context.layer_painter(egui::LayerId::background());
-            for command in &frame.commands {
-                paint(&painter, command);
-            }
-        });
-        let paint_jobs = self
-            .context
-            .tessellate(output.shapes, output.pixels_per_point);
-        let descriptor = ScreenDescriptor {
-            size_in_pixels: [frame.width, frame.height],
-            pixels_per_point: output.pixels_per_point,
-        };
-
-        for (id, delta) in &output.textures_delta.set {
-            self.renderer
-                .update_texture(&self.device, &self.queue, *id, delta);
-        }
-
+        let mut phase_started = trace.then(Instant::now);
         let texture = match self.surface.get_current_texture() {
             Ok(texture) => texture,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                self.check_device()?;
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                self.check_device()?;
+                self.paint_signature = None;
+                return Ok(OverlayRenderReceipt {
+                    presented: false,
+                    world_drawn: false,
+                    phases: None,
+                });
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(()),
+            Err(wgpu::SurfaceError::Timeout) => {
+                return Ok(OverlayRenderReceipt {
+                    presented: false,
+                    world_drawn: false,
+                    phases: None,
+                });
+            }
             Err(error) => return Err(error.to_string()),
         };
+        let acquire_us = phase_elapsed(&mut phase_started);
+
+        let images_changed = self.avatars.update(&self.context, frame);
+        let signature = paint_signature(frame);
+        let repaint = self.paint_signature != Some(signature)
+            || self.paint_size != (frame.width, frame.height)
+            || images_changed;
+        let mut free_textures = Vec::new();
+        let mut texture_upload_us = 0;
+        let pixels_per_point = if repaint {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(frame.width as f32, frame.height as f32),
+                )),
+                ..Default::default()
+            };
+            let avatars = &self.avatars;
+            let output = self.context.run(input, |context| {
+                let painter = context.layer_painter(egui::LayerId::background());
+                for command in &frame.commands {
+                    paint(&painter, command, avatars);
+                }
+            });
+            let mut upload_started =
+                (trace && !output.textures_delta.set.is_empty()).then(Instant::now);
+            for (id, delta) in &output.textures_delta.set {
+                self.renderer
+                    .update_texture(&self.device, &self.queue, *id, delta);
+            }
+            texture_upload_us = phase_elapsed(&mut upload_started);
+            free_textures = output.textures_delta.free;
+            let pixels_per_point = output.pixels_per_point;
+            self.paint_jobs = self.context.tessellate(output.shapes, pixels_per_point);
+            self.paint_signature = Some(signature);
+            self.paint_size = (frame.width, frame.height);
+            self.paint_pixels_per_point = pixels_per_point;
+            pixels_per_point
+        } else {
+            self.paint_pixels_per_point
+        };
+        let descriptor = ScreenDescriptor {
+            size_in_pixels: [frame.width, frame.height],
+            pixels_per_point,
+        };
+        let paint_us = phase_elapsed(&mut phase_started).saturating_sub(texture_upload_us);
+
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fatomic overlay encoder"),
+                label: Some("a7omic overlay encoder"),
             });
-        let command_buffers = self.renderer.update_buffers(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            &paint_jobs,
-            &descriptor,
-        );
+        let exact_rendered = frame.exact_scene.as_ref().is_some_and(|scene| {
+            self.exact_renderer.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &view,
+                scene,
+                frame.width,
+                frame.height,
+            )
+        });
+        let world_rendered = match (&frame.world_scene, self.world_renderer.as_mut()) {
+            (Some(scene), Some(renderer)) => renderer.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &view,
+                scene,
+                frame.width,
+                frame.height,
+                exact_rendered,
+            ),
+            _ => false,
+        };
+        let command_buffers = if repaint {
+            self.renderer.update_buffers(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.paint_jobs,
+                &descriptor,
+            )
+        } else {
+            Vec::new()
+        };
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fatomic overlay pass"),
+                label: Some("a7omic overlay pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        load: if exact_rendered || world_rendered {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -168,20 +355,54 @@ impl OverlayRenderer {
                 occlusion_query_set: None,
             });
             self.renderer
-                .render(&mut pass.forget_lifetime(), &paint_jobs, &descriptor);
+                .render(&mut pass.forget_lifetime(), &self.paint_jobs, &descriptor);
         }
+        let commands = encoder.finish();
+        let encode_us = phase_elapsed(&mut phase_started).saturating_add(texture_upload_us);
         self.queue
-            .submit(command_buffers.into_iter().chain([encoder.finish()]));
+            .submit(command_buffers.into_iter().chain([commands]));
+        let submit_us = phase_elapsed(&mut phase_started);
+        self.check_device()?;
+        before_present();
+        self.check_device()?;
+        // the planned display wait is not gpu presentation work.
+        phase_started = trace.then(Instant::now);
         texture.present();
+        let present_us = phase_elapsed(&mut phase_started);
+        self.check_device()?;
 
-        for id in &output.textures_delta.free {
-            self.renderer.free_texture(id);
+        for id in free_textures {
+            self.renderer.free_texture(&id);
         }
-        Ok(())
+        Ok(OverlayRenderReceipt {
+            presented: true,
+            world_drawn: world_rendered,
+            phases: trace.then_some([acquire_us, paint_us, encode_us, submit_us, present_us]),
+        })
+    }
+
+    fn check_device(&self) -> Result<(), String> {
+        match self.device_error.get() {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
     }
 }
 
-fn paint(painter: &egui::Painter, command: &DrawCommand) {
+fn paint_signature(frame: &RenderFrame) -> PaintSignature {
+    let mut hasher = DefaultHasher::new();
+
+    for command in &frame.commands {
+        hash_command(command, &mut hasher);
+    }
+
+    PaintSignature {
+        commands: frame.commands.len(),
+        hash: hasher.finish(),
+    }
+}
+
+fn hash_command(command: &DrawCommand, hasher: &mut impl Hasher) {
     match command {
         DrawCommand::TextLine {
             position,
@@ -189,65 +410,18 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
             size,
             font,
             centered,
+            outline,
         } => {
-            let medium = matches!(font, TextFont::InterMedium);
-            let family = FontFamily::Name(__inter.into());
-            let font_id = FontId::new(*size, family);
-            let galleys = segments
-                .iter()
-                .map(|segment| {
-                    painter.layout_no_wrap(
-                        segment.text.clone(),
-                        font_id.clone(),
-                        color32(segment.color),
-                    )
-                })
-                .collect::<Vec<_>>();
-            let width = galleys.iter().map(|galley| galley.size().x).sum::<f32>();
-            let height = galleys
-                .iter()
-                .map(|galley| galley.size().y)
-                .fold(0.0_f32, f32::max);
-            let start = Pos2::new(
-                (position.x - if *centered { width * 0.5 } else { 0.0 }).round(),
-                (position.y - height).round(),
-            );
-
-            let stroke_offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
-            for &(offset_x, offset_y) in &stroke_offsets {
-                let mut x = start.x;
-                for galley in &galleys {
-                    painter.galley_with_override_text_color(
-                        Pos2::new(x + offset_x, start.y + offset_y),
-                        galley.clone(),
-                        Color32::BLACK,
-                    );
-                    x += galley.size().x;
-                }
-            }
-
-            if medium {
-                for (offset_x, offset_y) in [(-0.5, 0.0), (0.5, 0.0)] {
-                    let mut x = start.x;
-                    for (segment, galley) in segments.iter().zip(&galleys) {
-                        painter.galley(
-                            Pos2::new(x + offset_x, start.y + offset_y),
-                            galley.clone(),
-                            color32(segment.color),
-                        );
-                        x += galley.size().x;
-                    }
-                }
-            }
-
-            let mut x = start.x;
-            for (segment, galley) in segments.iter().zip(galleys) {
-                painter.galley(
-                    Pos2::new(x, start.y),
-                    galley.clone(),
-                    color32(segment.color),
-                );
-                x += galley.size().x;
+            0_u8.hash(hasher);
+            hash_vec2(*position, hasher);
+            size.to_bits().hash(hasher);
+            font.hash(hasher);
+            centered.hash(hasher);
+            outline.hash(hasher);
+            segments.len().hash(hasher);
+            for segment in segments {
+                segment.text.hash(hasher);
+                segment.color.hash(hasher);
             }
         }
         DrawCommand::Line {
@@ -256,20 +430,11 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
             color,
             thickness,
         } => {
-            painter.line_segment(
-                [pos(*start), pos(*end)],
-                Stroke::new(*thickness, color32(*color)),
-            );
-        }
-        DrawCommand::Polyline {
-            points,
-            color,
-            thickness,
-        } => {
-            painter.add(egui::Shape::line(
-                points.iter().copied().map(pos).collect(),
-                Stroke::new(*thickness, color32(*color)),
-            ));
+            1_u8.hash(hasher);
+            hash_vec2(*start, hasher);
+            hash_vec2(*end, hasher);
+            color.hash(hasher);
+            thickness.to_bits().hash(hasher);
         }
         DrawCommand::Rect {
             min,
@@ -277,19 +442,64 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
             color,
             thickness,
         } => {
-            painter.rect_stroke(
-                Rect::from_two_pos(pos(*min), pos(*max)),
-                0.0,
-                Stroke::new(*thickness, color32(*color)),
-                StrokeKind::Inside,
-            );
+            2_u8.hash(hasher);
+            hash_vec2(*min, hasher);
+            hash_vec2(*max, hasher);
+            color.hash(hasher);
+            thickness.to_bits().hash(hasher);
         }
-        DrawCommand::FilledRect { min, max, color } => {
-            painter.rect_filled(
-                Rect::from_two_pos(pos(*min), pos(*max)),
-                0.0,
-                color32(*color),
-            );
+        DrawCommand::FilledRoundedRect {
+            min,
+            max,
+            radius,
+            color,
+        } => {
+            3_u8.hash(hasher);
+            hash_vec2(*min, hasher);
+            hash_vec2(*max, hasher);
+            radius.to_bits().hash(hasher);
+            color.hash(hasher);
+        }
+        DrawCommand::FilledMesh {
+            points,
+            indices,
+            color,
+        } => {
+            4_u8.hash(hasher);
+            points.len().hash(hasher);
+            for point in points {
+                hash_vec2(*point, hasher);
+            }
+            indices.hash(hasher);
+            color.hash(hasher);
+        }
+        DrawCommand::AvatarCircle {
+            center,
+            radius,
+            alpha,
+            image,
+            fallback_color,
+        } => {
+            5_u8.hash(hasher);
+            hash_vec2(*center, hasher);
+            radius.to_bits().hash(hasher);
+            alpha.hash(hasher);
+            image.as_ref().map(|image| image.key).hash(hasher);
+            fallback_color.hash(hasher);
+        }
+        DrawCommand::TextureRect {
+            min,
+            max,
+            alpha,
+            radius,
+            image,
+        } => {
+            6_u8.hash(hasher);
+            hash_vec2(*min, hasher);
+            hash_vec2(*max, hasher);
+            alpha.hash(hasher);
+            radius.to_bits().hash(hasher);
+            image.key.hash(hasher);
         }
         DrawCommand::Circle {
             center,
@@ -297,18 +507,21 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
             color,
             thickness,
         } => {
-            painter.circle_stroke(
-                pos(*center),
-                *radius,
-                Stroke::new(*thickness, color32(*color)),
-            );
+            7_u8.hash(hasher);
+            hash_vec2(*center, hasher);
+            radius.to_bits().hash(hasher);
+            color.hash(hasher);
+            thickness.to_bits().hash(hasher);
         }
         DrawCommand::FilledCircle {
             center,
             radius,
             color,
         } => {
-            painter.circle_filled(pos(*center), *radius, color32(*color));
+            8_u8.hash(hasher);
+            hash_vec2(*center, hasher);
+            radius.to_bits().hash(hasher);
+            color.hash(hasher);
         }
         DrawCommand::Polygon {
             points,
@@ -316,21 +529,33 @@ fn paint(painter: &egui::Painter, command: &DrawCommand) {
             filled,
             thickness,
         } => {
-            let points = points.iter().copied().map(pos).collect::<Vec<_>>();
-            let stroke = Stroke::new(*thickness, color32(*color));
-            if *filled {
-                painter.add(egui::Shape::convex_polygon(points, color32(*color), stroke));
-            } else {
-                painter.add(egui::Shape::closed_line(points, stroke));
+            9_u8.hash(hasher);
+            points.len().hash(hasher);
+            for point in points {
+                hash_vec2(*point, hasher);
             }
+            color.hash(hasher);
+            filled.hash(hasher);
+            thickness.to_bits().hash(hasher);
         }
     }
 }
 
-fn pos(value: crate::shared::math::Vec2) -> Pos2 {
-    Pos2::new(value.x, value.y)
+fn hash_vec2(value: crate::shared::shared_math::Vec2, hasher: &mut impl Hasher) {
+    value.x.to_bits().hash(hasher);
+    value.y.to_bits().hash(hasher);
 }
 
-fn color32(color: [u8; 4]) -> Color32 {
-    Color32::from_rgba_premultiplied(color[0], color[1], color[2], color[3])
-}
+mod paint;
+use paint::paint;
+
+#[cfg(test)]
+#[path = "overlay/__text_tests.rs"]
+mod text_tests;
+
+#[cfg(test)]
+#[path = "overlay/__error_tests.rs"]
+mod error_tests;
+
+#[cfg(test)]
+mod __icon_tests;

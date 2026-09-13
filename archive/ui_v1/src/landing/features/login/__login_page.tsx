@@ -1,0 +1,162 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState, type FormEvent, type MouseEvent as react_mouse_event } from "react";
+
+import __card_background from "../../../assets/__login_intro_background.png";
+import __logo from "../../../assets/__logo.svg";
+
+const __styles = {
+
+  __back: "w-fit border-0 bg-transparent px-1 py-1 text-[12px] font-medium text-white/70 hover:text-white",
+  __brand: "m-0 text-[clamp(34px,5.8vh,46px)] leading-[0.92] font-semibold tracking-[-0.065em] text-[#151515]",
+  __card: "relative aspect-[0.64] h-[min(680px,calc(100%-40px))] max-h-full w-auto max-w-[calc(100%-40px)] overflow-hidden rounded-[42px] bg-white",
+  __error: "min-h-5 text-[11px] font-medium text-white/90",
+  __eyebrow: "m-0 text-[clamp(20px,3.2vh,27px)] leading-[1.03] font-normal tracking-[-0.04em] text-[#171717]",
+  __form: "grid w-full gap-2.5",
+  __input: "h-[50px] w-full rounded-[16px] border border-white/70 bg-white/80 px-4 text-[13px] font-medium text-[#18245a] shadow-[0_10px_30px_rgba(31,53,130,0.16)] outline-none placeholder:text-[#6878ad] focus:border-white focus:bg-white",
+  __intro: "grid gap-5",
+  __logo: "absolute top-9 right-8 w-[48px] brightness-0 opacity-[0.11]",
+  __page: "fixed inset-0 grid min-h-[560px] min-w-0 place-items-center overflow-hidden bg-transparent p-5 sm:p-7",
+  __primary: "flex min-h-[62px] w-full items-center justify-between gap-3 border-0 bg-transparent p-0 text-left text-[clamp(34px,6vh,52px)] leading-[0.9] font-semibold tracking-[-0.065em] text-white",
+  __primary_arrow: "grid size-[46px] shrink-0 place-items-center rounded-full bg-white text-[28px] leading-none font-normal text-[#607de4]",
+  __submit: "h-[50px] rounded-[16px] border border-white bg-white px-5 text-[13px] font-semibold text-[#263979] shadow-[0_10px_30px_rgba(31,53,130,0.2)]",
+  __tagline: "m-0 max-w-[280px] text-[clamp(20px,3.7vh,28px)] leading-[1.02] font-normal tracking-[-0.045em] text-white",
+  __top: "relative z-10 grid gap-2 px-[clamp(28px,5.2vh,40px)] pt-[clamp(32px,5.6vh,44px)]",
+  __visual: "pointer-events-none absolute inset-0 size-full object-cover",
+  __bottom: "absolute inset-x-0 bottom-0 z-10 px-[clamp(28px,5.2vh,40px)] pb-[clamp(38px,6.5vh,52px)]",
+
+} as const;
+
+type __login_stage = "intro" | "license";
+
+interface __login_page_props {
+  auth_error: string | null;
+  on_login: (license: string) => Promise<void>;
+}
+
+async function start_dragging(event: react_mouse_event<HTMLElement>) {
+
+  if (event.button !== 0) return;
+  const target = event.target as HTMLElement;
+  if (target.closest("button, input, select, a")) return;
+  await getCurrentWindow().startDragging();
+
+}
+
+/**begin __login_page */
+export function __LoginPage({ auth_error, on_login }: __login_page_props) {
+
+  const [stage, set_stage]             = useState<__login_stage>("intro");
+  const [license_key, set_license_key] = useState("");
+  const [error, set_error]             = useState<string | null>(null);
+  const [submitting, set_submitting]   = useState(false);
+
+  useEffect(() => {
+
+    set_error(auth_error);
+
+  }, [auth_error]);
+
+  const handle_begin = () => {
+
+    set_error(null);
+    set_stage("license");
+
+  };
+
+  const handle_key = async (event: FormEvent<HTMLFormElement>) => {
+
+    event.preventDefault();
+    const license = license_key.trim();
+    if (!license) {
+      set_error("Enter a license key to continue.");
+      return;
+    }
+    set_error(null);
+    set_submitting(true);
+    set_license_key("");
+    try {
+      await on_login(license);
+    } catch (failure) {
+      set_error(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      set_submitting(false);
+    }
+
+  };
+
+  const handle_back = () => {
+
+    set_error(null);
+    set_stage("intro");
+
+  };
+
+  return (
+
+    <motion.main animate={{ opacity: 1 }} className={__styles.__page} data-login-page data-tauri-drag-region exit={{ opacity: 0 }} initial={{ opacity: 0 }} onMouseDown={(event) => void start_dragging(event).catch(() => undefined)} transition={{ duration: 0.38 }}>
+      <section aria-labelledby="login_title" className={__styles.__card} data-login-card>
+        <img alt="" aria-hidden="true" className={__styles.__visual} draggable={false} src={__card_background} />
+        <img alt="" aria-hidden="true" className={__styles.__logo} draggable={false} src={__logo} />
+
+        <header className={__styles.__top}>
+          <p className={__styles.__eyebrow}>Welcome to</p>
+          <h1 className={__styles.__brand} id="login_title">A7OMIC</h1>
+        </header>
+
+        <div className={__styles.__bottom}>
+          <AnimatePresence initial={false} mode="wait">
+            {stage === "intro" ? (
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                className={__styles.__intro}
+                exit={{ opacity: 0, y: -14 }}
+                initial={{ opacity: 0, y: 14 }}
+                key="intro"
+                transition={{ duration: 0.24 }}
+              >
+                <p className={__styles.__tagline}>Your edge, ready when you are.</p>
+                <motion.button className={__styles.__primary} onClick={handle_begin} type="button" whileHover={{ x: 4 }} whileTap={{ scale: 0.985 }}>
+                  <span>Get started</span>
+                  <span aria-hidden="true" className={__styles.__primary_arrow}>→</span>
+                </motion.button>
+              </motion.div>
+            ) : (
+              <motion.form
+                animate={{ opacity: 1, y: 0 }}
+                className={__styles.__form}
+                exit={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 14 }}
+                key="license"
+                onSubmit={handle_key}
+                transition={{ duration: 0.24 }}
+              >
+                <p className={__styles.__tagline}>Enter your license key.</p>
+                <input
+                  aria-label="License key"
+                  autoComplete="off"
+                  autoFocus
+                  className={__styles.__input}
+                  onChange={(event) => set_license_key(event.target.value)}
+                  placeholder="License key"
+                  spellCheck={false}
+                  type="password"
+                  value={license_key}
+                />
+                <motion.button className={__styles.__submit} disabled={submitting} type="submit" whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.985 }}>
+                  {submitting ? "Authenticating..." : "Continue"}
+                </motion.button>
+                <p aria-live="polite" className={__styles.__error}>{error ?? ""}</p>
+                <motion.button className={__styles.__back} onClick={handle_back} type="button" whileTap={{ scale: 0.97 }}>
+                  Back
+                </motion.button>
+              </motion.form>
+            )}
+          </AnimatePresence>
+        </div>
+      </section>
+    </motion.main>
+
+  );
+
+}

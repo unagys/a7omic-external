@@ -121,7 +121,7 @@ try {
 }
 
 $secretPath = if ($manifest -and $manifest.build_id) {
-    Join-Path $env:LOCALAPPDATA "Fatomic\release-secrets\$($manifest.build_id).dek.dpapi"
+    Join-Path $env:LOCALAPPDATA "A7OMIC\release-secrets\$($manifest.build_id).dek.dpapi"
 } else {
     ''
 }
