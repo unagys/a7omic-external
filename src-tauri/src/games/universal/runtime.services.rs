@@ -9,8 +9,10 @@ use crate::games::game_runtime::{
     GameCapabilities, GameDemand, GameFrameHost, GameModifierHost, GameRuntime, PlayerEnrichment,
 };
 use crate::offsets;
-use crate::process::ProcessMemory;
 use crate::process::WindowBounds;
+use crate::process::{ProcessMemory, read_value};
+use crate::sdk::Instance;
+use crate::services::string_lease::StringLease;
 use crate::services::value_lease::ValueLease;
 use crate::settings::UniversalWorldSettings;
 use crate::settings::{AppSettings, FastFlagSettings};
@@ -80,7 +82,10 @@ impl GameRuntime for Runtime {
     }
 
     fn fastflags(&self, settings: &AppSettings) -> FastFlagSettings {
-        settings.universal.fastflags.as_fastflags()
+        let mut fastflags = settings.universal.fastflags.as_fastflags();
+
+        super::engine::reserve_fastflags(&mut fastflags.custom_values);
+        fastflags
     }
 
     fn demand(&self, settings: &AppSettings) -> GameDemand {
@@ -246,6 +251,13 @@ pub(super) struct WorldControls {
     fog_end: ValueLease<f32>,
     fog_color: ValueLease<[f32; 3]>,
     exposure: ValueLease<f32>,
+    sky: usize,
+    skybox_bk: StringLease,
+    skybox_dn: StringLease,
+    skybox_ft: StringLease,
+    skybox_lf: StringLease,
+    skybox_rt: StringLease,
+    skybox_up: StringLease,
     last_settings: UniversalWorldSettings,
     last_verify: Option<Instant>,
 }
@@ -305,12 +317,19 @@ impl WorldControls {
         restore_value(&mut self.fog_end, process, &mut errors);
         restore_value(&mut self.fog_color, process, &mut errors);
         restore_value(&mut self.exposure, process, &mut errors);
+        restore_string(&mut self.skybox_bk, process, &mut errors);
+        restore_string(&mut self.skybox_dn, process, &mut errors);
+        restore_string(&mut self.skybox_ft, process, &mut errors);
+        restore_string(&mut self.skybox_lf, process, &mut errors);
+        restore_string(&mut self.skybox_rt, process, &mut errors);
+        restore_string(&mut self.skybox_up, process, &mut errors);
         if !errors.is_empty() {
             return Err(errors.join("; "));
         }
 
         self.data_model = 0;
         self.lighting = 0;
+        self.sky = 0;
         self.last_settings = UniversalWorldSettings::default();
         self.last_verify = None;
         Ok(())
@@ -387,6 +406,78 @@ impl WorldControls {
             process,
             add(self.lighting, offsets::lighting::__exposure_compensation)?,
             settings.exposure.enabled.then_some(settings.exposure.value),
+        )?;
+        self.apply_sky(process, settings)
+    }
+
+    fn apply_sky(
+        &mut self,
+        process: &dyn ProcessMemory,
+        settings: &UniversalWorldSettings,
+    ) -> Result<(), String> {
+        if !settings.sky.enabled {
+            let mut errors = Vec::new();
+            restore_string(&mut self.skybox_bk, process, &mut errors);
+            restore_string(&mut self.skybox_dn, process, &mut errors);
+            restore_string(&mut self.skybox_ft, process, &mut errors);
+            restore_string(&mut self.skybox_lf, process, &mut errors);
+            restore_string(&mut self.skybox_rt, process, &mut errors);
+            restore_string(&mut self.skybox_up, process, &mut errors);
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            self.sky = 0;
+            return Ok(());
+        }
+        let sky = find_sky(process, self.lighting)?;
+        if self.sky != 0 && self.sky != sky {
+            let mut errors = Vec::new();
+            restore_string(&mut self.skybox_bk, process, &mut errors);
+            restore_string(&mut self.skybox_dn, process, &mut errors);
+            restore_string(&mut self.skybox_ft, process, &mut errors);
+            restore_string(&mut self.skybox_lf, process, &mut errors);
+            restore_string(&mut self.skybox_rt, process, &mut errors);
+            restore_string(&mut self.skybox_up, process, &mut errors);
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+        }
+        self.sky = sky;
+        apply_string(
+            &mut self.skybox_bk,
+            process,
+            add(sky, offsets::sky::__skybox_bk)?,
+            &sky_asset(&settings.sky.skybox_bk),
+        )?;
+        apply_string(
+            &mut self.skybox_dn,
+            process,
+            add(sky, offsets::sky::__skybox_dn)?,
+            &sky_asset(&settings.sky.skybox_dn),
+        )?;
+        apply_string(
+            &mut self.skybox_ft,
+            process,
+            add(sky, offsets::sky::__skybox_ft)?,
+            &sky_asset(&settings.sky.skybox_ft),
+        )?;
+        apply_string(
+            &mut self.skybox_lf,
+            process,
+            add(sky, offsets::sky::__skybox_lf)?,
+            &sky_asset(&settings.sky.skybox_lf),
+        )?;
+        apply_string(
+            &mut self.skybox_rt,
+            process,
+            add(sky, offsets::sky::__skybox_rt)?,
+            &sky_asset(&settings.sky.skybox_rt),
+        )?;
+        apply_string(
+            &mut self.skybox_up,
+            process,
+            add(sky, offsets::sky::__skybox_up)?,
+            &sky_asset(&settings.sky.skybox_up),
         )
     }
 }
@@ -397,6 +488,7 @@ fn enabled(settings: &UniversalWorldSettings) -> bool {
         || settings.ambient.enabled
         || settings.fog.enabled
         || settings.exposure.enabled
+        || settings.sky.enabled
 }
 
 fn apply_value<T: Pod + Copy + PartialEq>(
@@ -421,6 +513,42 @@ fn restore_value<T: Pod + Copy + PartialEq>(
     if let Err(error) = lease.restore(process) {
         errors.push(error);
     }
+}
+
+fn apply_string(
+    lease: &mut StringLease,
+    process: &dyn ProcessMemory,
+    address: usize,
+    requested: &str,
+) -> Result<(), String> {
+    lease.ensure(process, address, requested)?;
+    Ok(())
+}
+
+fn restore_string(lease: &mut StringLease, process: &dyn ProcessMemory, errors: &mut Vec<String>) {
+    if let Err(error) = lease.restore(process) {
+        errors.push(error);
+    }
+}
+
+fn find_sky(process: &dyn ProcessMemory, lighting: usize) -> Result<usize, String> {
+    let direct = add(lighting, offsets::lighting::__sky)
+        .ok()
+        .and_then(|address| read_value::<usize>(process, address).ok())
+        .filter(|address| *address != 0)
+        .filter(|address| Instance::new(process, *address).class().ok().as_deref() == Some("Sky"));
+    if let Some(address) = direct {
+        return Ok(address);
+    }
+    Instance::new(process, lighting)
+        .find_class("Sky")
+        .map_err(|error| error.to_string())?
+        .map(|instance| instance.address)
+        .ok_or_else(|| "Custom Sky requires a Sky instance under Lighting".to_string())
+}
+
+fn sky_asset(value: &str) -> String {
+    format!("rbxassetid://{}", value.trim())
 }
 
 fn color_value(value: &str) -> [f32; 3] {
@@ -562,6 +690,7 @@ mod tests {
                 enabled: true,
                 value: 1.25,
             },
+            sky: Default::default(),
         }
     }
 

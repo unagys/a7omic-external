@@ -14,5 +14,8 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4"
+  },
+  "dependencies": {
+    "foglamp": "^0.10.1"
   }
 }

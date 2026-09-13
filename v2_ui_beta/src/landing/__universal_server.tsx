@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 
-import {
-  __SettingsButton as __Button,
-  __SettingsToggle as __Toggle,
-} from "../components/__settings_controls";
+import { __SettingsButton as __Button } from "../components/__settings_controls";
 import {
   __SettingsCard as __Card,
   __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
-import type { app_state, settings_store } from "../lib/__settings_state";
+import type { app_state } from "../lib/__settings_state";
+import { __UniversalServerBrowser } from "./__universal_server_browser";
 
 export type universal_server_state = {
 
+  job_id?: string | null;
   player_count: number | null;
+  server_region?: string | null;
   server_capacity: number | null;
   target_generation: string | null;
 
@@ -25,15 +25,13 @@ type props = {
   home: universal_server_state | null;
   home_error: string | null;
   home_loading: boolean;
-  ready: boolean;
   state: app_state | null;
-  store?: settings_store | undefined;
 
 };
 
 function __Value({ children, live, warning = false }: { children: string; live?: "alert" | "status"; warning?: boolean }) {
 
-  return <span className={`max-w-80 truncate text-right text-[13px] ${warning ? "text-amber-300" : "text-settings-text-secondary"}`} role={live}>{children}</span>;
+  return <span className={`max-w-80 truncate text-right text-[13px] ${warning ? "text-v2-warning" : "text-settings-text-secondary"}`} role={live}>{children}</span>;
 
 }
 
@@ -45,20 +43,15 @@ function format_count(home: universal_server_state | null) {
 }
 
 /**begin universal server */
-export function __UniversalServer({ actions_ready, home, home_error, home_loading, ready, state, store }: props) {
+export function __UniversalServer({ actions_ready, home, home_error, home_loading, state }: props) {
 
-  const [copy_status, set_copy_status]           = useState<string | null>(null);
-  const [copy_failed, set_copy_failed]           = useState(false);
-  const [copy_pending, set_copy_pending]         = useState(false);
-  const [reconnect_status, set_reconnect_status] = useState<string | null>(null);
-  const [reconnect_failed, set_reconnect_failed] = useState(false);
-  const [reconnect_pending, set_reconnect_pending] = useState(false);
-  const place_id                                 = state?.target_place_id ?? null;
-  const target_generation                        = state?.target_generation ?? null;
-  const auto_reconnect                           = state?.settings.application.preferences.behavior.auto_reconnect ?? false;
-  const __generation                             = useRef(target_generation);
-  const __copy_version                           = useRef(0);
-  const __reconnect_version                      = useRef(0);
+  const [copy_status, set_copy_status] = useState<string | null>(null);
+  const [copy_failed, set_copy_failed] = useState(false);
+  const [copy_pending, set_copy_pending] = useState(false);
+  const place_id = state?.target_place_id ?? null;
+  const target_generation = state?.target_generation ?? null;
+  const __generation = useRef(target_generation);
+  const __copy_version = useRef(0);
 
   __generation.current = target_generation;
 
@@ -74,7 +67,6 @@ export function __UniversalServer({ actions_ready, home, home_error, home_loadin
   useEffect(() => () => {
 
     __copy_version.current += 1;
-    __reconnect_version.current += 1;
 
   }, []);
 
@@ -107,94 +99,29 @@ export function __UniversalServer({ actions_ready, home, home_error, home_loadin
 
   }
 
-  async function save_reconnect(enabled: boolean) {
-
-    if (!ready || !store || reconnect_pending) return;
-    const __version = ++__reconnect_version.current;
-    set_reconnect_pending(true);
-    set_reconnect_status(null);
-    set_reconnect_failed(false);
-    try {
-
-      let receipt = await store.update({ application: { preferences: { behavior: { auto_reconnect: enabled } } } });
-
-      if (__version !== __reconnect_version.current) return;
-      if (receipt.status === "failed") {
-
-        set_reconnect_status(receipt.error ?? "Auto Reconnect could not be saved.");
-        set_reconnect_failed(true);
-        return;
-
-      }
-      if (!store.barrier) throw new Error("Auto Reconnect save could not be verified.");
-      receipt = await store.barrier();
-      if (__version !== __reconnect_version.current) return;
-      if (receipt.status !== "saved") {
-
-        set_reconnect_status(receipt.error ?? "Auto Reconnect could not be saved.");
-        set_reconnect_failed(true);
-        return;
-
-      }
-      if (receipt.state?.settings.application.preferences.behavior.auto_reconnect !== enabled) {
-
-        set_reconnect_status("Auto Reconnect save could not be verified.");
-        set_reconnect_failed(true);
-        return;
-
-      }
-      set_reconnect_status(`Auto Reconnect ${enabled ? "enabled" : "disabled"}`);
-
-    } catch (error) {
-
-      if (__version === __reconnect_version.current) {
-
-        set_reconnect_status(error instanceof Error ? error.message : String(error));
-        set_reconnect_failed(true);
-
-      }
-
-    } finally {
-
-      if (__version === __reconnect_version.current) set_reconnect_pending(false);
-
-    }
-
-  }
-
   return (
 
     <div className="flex min-w-0 flex-col gap-6" data-misc-page="server">
-      <__SettingsGroup label="Server Status">
+      <__SettingsGroup label="Session">
         <__Card>
-          <__Row description="Published by the attached target state." label="Place ID">
-            <__Value warning={place_id === null}>{place_id === null ? "Waiting for target" : String(place_id)}</__Value>
+          <__Row label="Place ID">
+            <div className="flex items-center gap-2">
+              <__Value warning={place_id === null}>{place_id === null ? "Waiting for target" : String(place_id)}</__Value>
+              <__Button aria_label={copy_pending ? "Copying Place ID…" : "Copy Place ID"} disabled={!actions_ready || place_id === null || copy_pending} label={copy_pending ? "Copying…" : "Copy"} on_click={() => void copy_place_id()} />
+            </div>
           </__Row>
-          <__Row description={home_error ?? "Published by the current Home roster snapshot."} label="Player Count">
+          <__Row label="Player Count">
             <__Value live={home_error ? "alert" : "status"} warning={Boolean(home_error) || home?.player_count === null || home?.player_count === undefined}>{home_error ?? (home_loading && !home ? "Refreshing player count" : format_count(home))}</__Value>
           </__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Server Actions">
-        <__Card>
-          <__Row description="Copies the currently published Place ID." label="Copy Place ID">
-            <__Button disabled={!actions_ready || place_id === null || copy_pending} label={copy_pending ? "Copying Place ID…" : "Copy Place ID"} on_click={() => void copy_place_id()} />
-          </__Row>
+          {home?.server_region ? <__Row label="Current Region">
+            <__Value>{home.server_region}</__Value>
+          </__Row> : null}
           {copy_status && <__Row label="Clipboard Status">
             <__Value live={copy_failed ? "alert" : "status"} warning={copy_failed}>{copy_status}</__Value>
           </__Row>}
         </__Card>
       </__SettingsGroup>
-      <__SettingsGroup label="Reconnect">
-        <__Card>
-          <__Row description="Reconnect when the active target disappears. Auto attach, detection, and process watching must also stay enabled." label="Auto Reconnect">
-            <__Toggle checked={auto_reconnect} disabled={!ready || reconnect_pending} label="Auto Reconnect" on_change={(enabled) => void save_reconnect(enabled)} />
-          </__Row>
-          {reconnect_status && <__Row label="Reconnect Status">
-            <__Value live={reconnect_failed ? "alert" : "status"} warning={reconnect_failed}>{reconnect_status}</__Value>
-          </__Row>}
-        </__Card>
-      </__SettingsGroup>
+      <__UniversalServerBrowser actions_ready={actions_ready} current_job_id={home?.job_id ?? null} target_generation={target_generation} />
     </div>
 
   );

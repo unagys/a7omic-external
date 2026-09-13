@@ -73,6 +73,7 @@ fn open_clipboard(host: &LuaVmHost) -> mlua::Result<ClipboardGuard> {
 }
 
 fn read_clipboard(host: &LuaVmHost) -> mlua::Result<String> {
+    host.require_unsafe("clipboard access")?;
     let _clipboard = open_clipboard(host)?;
     let handle = unsafe { GetClipboardData(__cf_unicode_text) }
         .map_err(|error| lua_error(format!("clipboard does not contain Unicode text: {error}")))?;
@@ -132,7 +133,7 @@ fn clipboard_wide(text: &str) -> mlua::Result<Vec<u16>> {
 }
 
 fn write_clipboard(host: &LuaVmHost, text: &str) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("clipboard access")?;
     let wide = clipboard_wide(text)?;
     let bytes = wide.len() * size_of::<u16>();
     let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes) }

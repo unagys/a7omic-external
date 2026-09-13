@@ -15,6 +15,7 @@ use super::v2_home::V2PlayerSelectorDto;
 use crate::configs::ConfigScope;
 use crate::services::external_luavm::{
     ExternalLuaVmRunRequestDto, ExternalLuaVmScriptRequestDto, ExternalLuaVmScriptScanRequestDto,
+    ExternalLuaVmUiPoll, ExternalLuaVmUiRequest,
 };
 use crate::settings::{PlayerModsPatch, SettingsPatch};
 use crate::state::GameProfile;
@@ -273,6 +274,24 @@ async fn invoke(
         "get_external_luavm_state" => {
             json_result(commands::get_external_luavm_state(app.state(), app.state()))
         }
+        "get_external_luavm_ui" => {
+            let request = match parse::<ExternalLuaVmUiPoll>(args) {
+                Ok(value) => value,
+                Err(error) => return *error,
+            };
+            json_result(commands::get_external_luavm_ui(app.state(), app.state(), request).await)
+        }
+        "set_external_luavm_ui" => {
+            let request = match parse::<ExternalLuaVmUiRequest>(args) {
+                Ok(value) => value,
+                Err(error) => return *error,
+            };
+            json_result(commands::set_external_luavm_ui(
+                app.state(),
+                app.state(),
+                request,
+            ))
+        }
         "list_external_luavm_scripts" => {
             let request = match parse::<ExternalLuaVmScriptScanRequestDto>(args) {
                 Ok(request) => request,
@@ -365,6 +384,7 @@ async fn invoke(
                 Err(error) => return *error,
             };
             json_result(super::v2_home::launch_v2_server(
+                app.clone(),
                 app.state(),
                 app.state(),
                 app.state(),

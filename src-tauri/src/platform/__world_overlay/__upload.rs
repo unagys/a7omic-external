@@ -36,12 +36,14 @@ impl WorldRenderer {
         let mut previous = std::mem::take(&mut self.depth_signatures)
             .into_iter()
             .zip(std::mem::take(&mut self.depth_uploads))
-            .collect::<Vec<_>>();
+            .peekable();
         for mesh in current {
             let signature = depth_signature(mesh);
-            let upload = if let Some(index) = previous.iter().position(|(key, _)| *key == signature)
-            {
-                previous.swap_remove(index).1
+            while previous.peek().is_some_and(|(key, _)| *key < signature) {
+                previous.next();
+            }
+            let upload = if previous.peek().is_some_and(|(key, _)| *key == signature) {
+                previous.next().unwrap().1
             } else {
                 if !valid_depth(&mesh) {
                     continue;

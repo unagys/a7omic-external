@@ -134,7 +134,7 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         state.input_captured() || active.input_captured,
         active.macro_busy(),
     );
-    let (mut activity, player_mods, settings) = update_universal_keys(
+    let (mut activity, mut player_mods, settings) = update_universal_keys(
         app,
         state,
         feature_keys,
@@ -184,6 +184,11 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         activity.aimbot = false;
         activity.silent_aim = false;
         activity.triggerbot = false;
+        activity.target_hovering = false;
+    }
+    if activity.target_hovering {
+        player_mods.fly_enabled = false;
+        player_mods.float_enabled = false;
     }
     activity.session_input_blocked =
         game_demand.input_busy || activity.freecam || active.freecam.owns_camera();
@@ -248,6 +253,28 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
             });
     } else if !game_demand.universal_tools && !game_demand.silent_aim_only {
         *last_universal = UniversalStateDto::default();
+    }
+    if game_demand.universal_tools && activity.click_tp {
+        let result =
+            active.click_teleport(settings.universal.player_mods.click_tp.max_distance, now);
+        last_universal.click_tp = active.universal.state.click_tp.clone();
+        last_universal.updated_at_ms = last_universal
+            .updated_at_ms
+            .max(crate::shared::time::unix_ms());
+        if settings.universal.player_mods.click_tp.notify {
+            emit_feature_notice(
+                app,
+                state,
+                FeatureNoticeDto {
+                    label: if result.is_ok() {
+                        "Click TP applied".to_string()
+                    } else {
+                        "Click TP failed".to_string()
+                    },
+                    enabled: result.is_ok(),
+                },
+            );
+        }
     }
     last_universal.freecam = active.freecam.state.clone();
     last_universal.mouse_free = active.mouse_free.state.clone();

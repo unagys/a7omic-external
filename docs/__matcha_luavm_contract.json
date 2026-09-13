@@ -1,0 +1,345 @@
+{
+  "source": {
+    "capturedAt": "2026-09-13",
+    "index": "https://matcha-latte.gitbook.io/matcha/llms.txt",
+    "pages": 32,
+    "upstreamRepository": "https://github.com/xtvoo/matcha-docs",
+    "upstreamCommit": "e154ad3de61dc206a1757586c2ec942fbec74688"
+  },
+  "functions": {
+    "console": [
+      "print",
+      "printl",
+      "warn",
+      "error",
+      "errorl"
+    ],
+    "globals": [
+      "loadstring",
+      "load",
+      "decompile",
+      "WorldToScreen",
+      "notify",
+      "identifyexecutor",
+      "getscripthash",
+      "getgetname",
+      "getscripts",
+      "getscriptbytecode",
+      "base64encode",
+      "base64decode",
+      "getgamename",
+      "create_run_secure"
+    ],
+    "input": [
+      "setrobloxinput",
+      "isrbxactive",
+      "setclipboard",
+      "keyrelease",
+      "keypress",
+      "iskeypressed",
+      "ismouse1pressed",
+      "ismouse2pressed",
+      "mouse1press",
+      "mouse1release",
+      "mouse1click",
+      "mouse2press",
+      "mouse2release",
+      "mouse2click",
+      "mousemoveabs",
+      "mousemoverel",
+      "mousescroll"
+    ],
+    "memory": [
+      "getbase",
+      "memory_write",
+      "memory_read"
+    ],
+    "filesystem": [
+      "readfile",
+      "writefile",
+      "appendfile",
+      "listfiles",
+      "isfile",
+      "isfolder",
+      "makefolder",
+      "delfolder",
+      "delfile"
+    ],
+    "miscellaneous": [
+      "run_secure",
+      "setfflag",
+      "getfflag",
+      "require",
+      "wait",
+      "spawn",
+      "task.spawn",
+      "task.wait"
+    ]
+  },
+  "memoryTypes": [
+    "int",
+    "float",
+    "double",
+    "byte",
+    "string",
+    "uintptr_t"
+  ],
+  "libraries": [
+    "bit32",
+    "buffer",
+    "vector",
+    "utf8",
+    "debug"
+  ],
+  "classes": {
+    "BasePart": {
+      "properties": [
+        "Size",
+        "Position",
+        "Transparency",
+        "Color",
+        "Velocity",
+        "AssemblyLinearVelocity",
+        "CanCollide"
+      ],
+      "methods": []
+    },
+    "Camera": {
+      "properties": [
+        "ViewportSize",
+        "FieldOfView",
+        "Position"
+      ],
+      "methods": [
+        "lookAt"
+      ]
+    },
+    "DataModel": {
+      "properties": [
+        "PlaceId",
+        "GameId",
+        "JobId"
+      ],
+      "methods": [
+        "HttpGet",
+        "GetService"
+      ]
+    },
+    "GuiObject": {
+      "properties": [
+        "AbsoluteSize",
+        "AbsolutePosition"
+      ],
+      "methods": []
+    },
+    "HttpService": {
+      "properties": [],
+      "methods": [
+        "JSONEncode",
+        "JSONDecode",
+        "GenerateGUID"
+      ]
+    },
+    "Humanoid": {
+      "properties": [
+        "MaxHealth",
+        "Health"
+      ],
+      "methods": []
+    },
+    "Instance": {
+      "properties": [
+        "Name",
+        "ClassName",
+        "Parent",
+        "Address"
+      ],
+      "methods": [
+        "FindFirstChildOfClass",
+        "FindFirstChild",
+        "IsA",
+        "GetFullName",
+        "GetChildren",
+        "GetAttribute",
+        "GetAttributes",
+        "SetAttribute",
+        "GetDescendants",
+        "IsDescendantOf",
+        "FindFirstChildWhichIsA",
+        "WaitForChild"
+      ]
+    },
+    "MeshPart": {
+      "properties": [
+        "TextureId",
+        "MeshId"
+      ],
+      "methods": []
+    },
+    "Model": {
+      "properties": [
+        "PrimaryPart"
+      ],
+      "methods": []
+    },
+    "Mouse": {
+      "properties": [
+        "X",
+        "Y"
+      ],
+      "methods": []
+    },
+    "Player": {
+      "properties": [
+        "Character",
+        "Team"
+      ],
+      "methods": [
+        "GetMouse"
+      ]
+    },
+    "Players": {
+      "properties": [
+        "LocalPlayer",
+        "PlayerAdded",
+        "PlayerRemoving"
+      ],
+      "methods": [
+        "GetPlayers"
+      ]
+    },
+    "TextLabel": {
+      "properties": [
+        "Text"
+      ],
+      "methods": []
+    },
+    "UserInputService": {
+      "properties": [
+        "InputBegan",
+        "InputEnded"
+      ],
+      "methods": []
+    },
+    "ValueBase": {
+      "properties": [
+        "Value"
+      ],
+      "methods": []
+    },
+    "Workspace": {
+      "properties": [
+        "CurrentCamera"
+      ],
+      "methods": []
+    }
+  },
+  "dataTypes": {
+    "Color3": {
+      "constructors": [
+        "new",
+        "fromRGB",
+        "fromHSV",
+        "fromHex"
+      ],
+      "properties": [
+        "R",
+        "G",
+        "B"
+      ]
+    },
+    "Vector2": {
+      "constructors": [
+        "new"
+      ],
+      "properties": [
+        "X",
+        "Y"
+      ]
+    },
+    "Vector3": {
+      "constructors": [
+        "new"
+      ],
+      "properties": [
+        "X",
+        "Y",
+        "Z"
+      ]
+    }
+  },
+  "drawing": {
+    "constructor": "Drawing.new",
+    "method": "Remove",
+    "types": [
+      "Square",
+      "Line",
+      "Circle",
+      "Text",
+      "Triangle",
+      "Quad",
+      "Image"
+    ],
+    "baseProperties": [
+      "Color",
+      "Transparency",
+      "Visible",
+      "Position",
+      "ZIndex"
+    ],
+    "properties": {
+      "Square": [
+        "Size",
+        "Filled",
+        "Thickness"
+      ],
+      "Line": [
+        "From",
+        "To",
+        "Thickness"
+      ],
+      "Circle": [
+        "Radius",
+        "NumSides",
+        "Thickness",
+        "Filled"
+      ],
+      "Text": [
+        "Text",
+        "Outline",
+        "Center",
+        "Font",
+        "Size"
+      ],
+      "Triangle": [
+        "PointA",
+        "PointB",
+        "PointC",
+        "Filled",
+        "Thickness"
+      ],
+      "Quad": [
+        "PointA",
+        "PointB",
+        "PointC",
+        "PointD",
+        "Filled",
+        "Thickness"
+      ],
+      "Image": [
+        "Size",
+        "Data",
+        "Rounding"
+      ]
+    },
+    "fonts": [
+      "UI",
+      "System",
+      "SystemBold",
+      "Minecraft",
+      "Monospace",
+      "Pixel",
+      "Fortnite"
+    ]
+  }
+}

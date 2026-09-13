@@ -1,6 +1,6 @@
 mod __mechanics {
-pub(crate) const __fall_unavailable: &str =
-    "Unavailable: VD fall-state prevention has no supported external implementation";
+    pub(crate) const __fall_unavailable: &str =
+        "Unavailable: VD fall-state prevention has no supported external implementation";
 }
 pub(crate) use __mechanics::__fall_unavailable;
 
@@ -86,6 +86,13 @@ fn enrich_players(
     players: &mut [PlayerSnapshot],
 ) -> Result<(), String> {
     for player in players {
+        if player.character_address == 0 {
+            player.health = f32::NAN;
+            player.max_health = f32::NAN;
+            player.life_state = crate::services::players::PlayerLifeState::Unknown;
+            player.equipped_tool = None;
+            continue;
+        }
         let health =
             read_character_health(process, Instance::new(process, player.character_address));
         match (health.current, health.maximum) {
@@ -107,11 +114,9 @@ fn enrich_players(
         let (survivor_state, control) =
             self::status_reader::read_actor_state(process, player.character_address, health);
         player.control = control;
-        player.equipped_tool = self::__item::read(
-            process,
-            player.key.player_address,
-            player.character_address,
-        ).map(|item| item.name);
+        player.equipped_tool =
+            self::__item::read(process, player.key.player_address, player.character_address)
+                .map(|item| item.name);
         self::player_role::apply_survivor_evidence(player, survivor_state);
     }
     Ok(())
@@ -365,7 +370,6 @@ fn external_statuses(
     external: __external_features::Config,
     state: &__external_features::State,
 ) -> Vec<String> {
-
     let mut statuses = Vec::new();
     if external.round {
         statuses.push(format!("Round: {}", state.round_status));
@@ -389,7 +393,6 @@ fn external_statuses(
         statuses.push(format!("SCP: {}", state.scp_esp));
     }
     statuses
-
 }
 
 fn killer_facing_dot(
@@ -438,26 +441,22 @@ fn killer_closing_speed(
 
 #[cfg(test)]
 mod tests {
-use super::*;
+    use super::*;
 
-#[test]
-fn includes_scp_observer_status() {
+    #[test]
+    fn includes_scp_observer_status() {
+        let external = __external_features::Config {
+            npc: true,
+            ..Default::default()
+        };
+        let state = __external_features::State {
+            scp_esp: "2 current SCP models; allegiance is unknown".into(),
+            ..Default::default()
+        };
 
-    let external = __external_features::Config {
-        npc: true,
-        ..Default::default()
-    };
-    let state = __external_features::State {
-        scp_esp: "2 current SCP models; allegiance is unknown".into(),
-        ..Default::default()
-    };
-
-    assert_eq!(
-        external_statuses(external, &state),
-        ["SCP: 2 current SCP models; allegiance is unknown"]
-    );
-
+        assert_eq!(
+            external_statuses(external, &state),
+            ["SCP: 2 current SCP models; allegiance is unknown"]
+        );
+    }
 }
-}
-
-

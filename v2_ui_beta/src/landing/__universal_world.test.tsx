@@ -75,7 +75,19 @@ function create_store({ active = true, enabled = false, generation = "world-sess
 
             ambient: { color: "#808080", enabled },
             brightness: { enabled, value: 2 },
+            exposure: { enabled, value: 0 },
             fog: { enabled, end: 1000, start: 0 },
+            sky: {
+
+              enabled,
+              skybox_bk: "162001887",
+              skybox_dn: "161998893",
+              skybox_ft: "162001897",
+              skybox_lf: "162001904",
+              skybox_rt: "162001919",
+              skybox_up: "162001926",
+
+            },
             time: { enabled, value: 12 },
 
           },
@@ -200,7 +212,7 @@ describe("Universal World leaf pages", () => {
     const { container, queue_slider, update } = render_world("universal_lighting");
     const page = container.querySelector<HTMLElement>("[data-world-page='lighting']")!;
 
-    expect(Array.from(page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["Lighting"]);
+    expect(Array.from(page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["World Lighting"]);
     expect(within(page).queryByRole("switch", { name: "Fullbright unavailable" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Camera FOV enabled" })).toBeNull();
     expect(within(page).getByRole<HTMLInputElement>("slider", { name: "Fog start" }).value).toBe("0");
@@ -210,19 +222,40 @@ describe("Universal World leaf pages", () => {
     fireEvent.click(within(page).getByRole("switch", { name: "Brightness override enabled" }));
     fireEvent.click(within(page).getByRole("switch", { name: "Fog override enabled" }));
     fireEvent.click(within(page).getByRole("switch", { name: "Time override enabled" }));
+    fireEvent.click(within(page).getByRole("switch", { name: "Exposure override enabled" }));
+    fireEvent.click(within(page).getByRole("switch", { name: "Custom Sky enabled" }));
+    fireEvent.click(within(page).getByRole("button", { name: "Sky preset" }));
+    fireEvent.click(screen.getByRole("option", { name: "Purple Nebula" }));
+    fireEvent.change(within(page).getByRole("textbox", { name: "Sky back asset id" }), { target: { value: "323494035" } });
+    fireEvent.blur(within(page).getByRole("textbox", { name: "Sky back asset id" }));
     fireEvent.change(within(page).getByRole("slider", { name: "World brightness" }), { target: { value: "4.5" } });
     fireEvent.change(within(page).getByRole("slider", { name: "Fog start" }), { target: { value: "250" } });
     fireEvent.change(within(page).getByRole("slider", { name: "Fog distance" }), { target: { value: "5000" } });
     fireEvent.change(within(page).getByRole("slider", { name: "Time of day" }), { target: { value: "18" } });
+    fireEvent.change(within(page).getByRole("slider", { name: "World exposure" }), { target: { value: "1.5" } });
 
     expect(update).toHaveBeenNthCalledWith(1, { universal: { world: { ambient: { enabled: true } } } });
     expect(update).toHaveBeenNthCalledWith(2, { universal: { world: { brightness: { enabled: true } } } });
     expect(update).toHaveBeenNthCalledWith(3, { universal: { world: { fog: { enabled: true } } } });
     expect(update).toHaveBeenNthCalledWith(4, { universal: { world: { time: { enabled: true } } } });
+    expect(update).toHaveBeenNthCalledWith(5, { universal: { world: { exposure: { enabled: true } } } });
+    expect(update).toHaveBeenCalledWith({ universal: { world: { sky: { enabled: true } } } });
+    expect(update).toHaveBeenCalledWith({ universal: { world: { sky: {
+
+      skybox_bk: "159454299",
+      skybox_dn: "159454296",
+      skybox_ft: "159454293",
+      skybox_lf: "159454286",
+      skybox_rt: "159454300",
+      skybox_up: "159454288",
+
+    } } } });
+    expect(update).toHaveBeenCalledWith({ universal: { world: { sky: { skybox_bk: "323494035" } } } });
     expect(queue_slider).toHaveBeenCalledWith({ universal: { world: { brightness: { value: 4.5 } } } });
     expect(queue_slider).toHaveBeenCalledWith({ universal: { world: { fog: { start: 250 } } } });
     expect(queue_slider).toHaveBeenCalledWith({ universal: { world: { fog: { end: 5000 } } } });
     expect(queue_slider).toHaveBeenCalledWith({ universal: { world: { time: { value: 18 } } } });
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { world: { exposure: { value: 1.5 } } } });
 
   });
 
@@ -240,6 +273,7 @@ describe("Universal World leaf pages", () => {
     fireEvent.click(within(page).getByRole("switch", { name: "Freecam enabled" }));
     fireEvent.change(within(page).getByRole("slider", { name: "Freecam speed" }), { target: { value: "75" } });
     fireEvent.change(within(page).getByRole("slider", { name: "Freecam sensitivity" }), { target: { value: "0.65" } });
+    fireEvent.click(within(page).getByRole("button", { name: "Freecam keybind settings" }));
     fireEvent.click(within(page).getByRole("button", { name: "Freecam keybind: Unbound" }));
     fireEvent.keyDown(window, { code: "KeyK", key: "k" });
 
@@ -572,7 +606,9 @@ describe("Universal World leaf pages", () => {
 
           ambient: { enabled: false },
           brightness: { enabled: false },
+          exposure: { enabled: false },
           fog: { enabled: false },
+          sky: { enabled: false },
           time: { enabled: false },
 
         },

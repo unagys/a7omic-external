@@ -182,7 +182,7 @@ pub(super) fn has_input_signals(host: &LuaVmHost) -> bool {
         .any(|slot| slot.connected.load(Ordering::Acquire))
 }
 
-fn sample_keys(foreground: bool) -> [bool; 256] {
+pub(super) fn sample_keys(foreground: bool) -> [bool; 256] {
     let mut pressed = [false; 256];
     if !foreground {
         return pressed;

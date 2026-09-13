@@ -371,9 +371,9 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
             initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.96, x: __hovered_index * 100, y: __reduced_motion ? 0 : 4 }}
             key={__hovered_item.id}
           >
-            <span className="relative whitespace-nowrap rounded-[11px] bg-[#191b1f]/96 px-3 py-2 text-[12px] leading-none font-medium tracking-[-0.01em] text-white/92 shadow-[0_12px_32px_rgba(0,0,0,0.52),inset_0_1px_rgba(255,255,255,0.07)] ring-1 ring-white/[0.07] backdrop-blur-xl">
+            <span className="relative whitespace-nowrap rounded-[11px] bg-v2-tooltip px-3 py-2 text-[12px] leading-none font-medium tracking-[-0.01em] text-settings-text-primary shadow-[0_12px_32px_rgba(0,0,0,0.28)] ring-1 ring-settings-border backdrop-blur-xl">
               {__hovered_item.label}
-              <span aria-hidden="true" className="absolute -bottom-[6px] left-1/2 h-[7px] w-[12px] -translate-x-1/2 bg-[#191b1f] [clip-path:polygon(0_0,100%_0,50%_100%)]" />
+              <span aria-hidden="true" className="absolute -bottom-[6px] left-1/2 h-[7px] w-[12px] -translate-x-1/2 bg-v2-tooltip [clip-path:polygon(0_0,100%_0,50%_100%)]" />
             </span>
           </motion.div>
 
@@ -382,7 +382,6 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
       <motion.section
         animate={{
 
-          backgroundColor: __waiting ? "#292929" : "#121315",
           borderRadius: __dock_ready ? 8 : __square ? 14 : __waiting_expanded ? 24 : __waiting ? 31 : 36,
           boxShadow: __waiting
             ? "0 0 1px rgba(0,0,0,0.05)"
@@ -390,7 +389,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
 
         }}
         aria-label={__waiting ? "Waiting for Roblox" : undefined}
-        className="relative z-10 size-full overflow-hidden bg-[#121315] shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.018)]"
+        className={`relative z-10 size-full overflow-hidden shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.018)] ${__waiting ? "bg-v2-panel-muted" : "bg-v2-panel-strong"}`}
         initial={{ borderRadius: 36 }}
         onPointerEnter={() => {
 
@@ -401,7 +400,6 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
         transition={__reduced_motion
           ? { duration: 0 }
           : {
-            backgroundColor: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
             borderRadius: __waiting ? __wait_hover_motion : __layout_motion,
             boxShadow: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
           }}
@@ -511,7 +509,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
                     animate={{ opacity: 1, y: 0 }}
                     aria-current={__active ? "page" : undefined}
                     aria-label={item.label}
-                    className="relative isolate grid size-full cursor-pointer place-items-center border-0 bg-transparent p-0 text-[#5f6166] outline-0 focus-visible:text-white"
+                    className="relative isolate grid size-full cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-0 focus-visible:text-settings-text-primary"
                     initial={{ opacity: 0, y: 3 }}
                     key={item.id}
                     onBlur={() => set_hovered_id((current) => current === item.id ? null : current)}
@@ -535,22 +533,8 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
                     whileHover={{ scale: __reduced_motion ? 1 : 1.035 }}
                     whileTap={{ scale: __reduced_motion ? 1 : 0.965 }}
                   >
-                    <AnimatePresence>
-                      {__active && !__reduced_motion && (
-
-                        <motion.span
-                          animate={{ opacity: [0, 0.42, 0], scale: [0.4, 1.65, 1.9] }}
-                          aria-hidden="true"
-                          className="pointer-events-none absolute z-0 size-7 rounded-full bg-white/30 blur-[8px]"
-                          exit={{ opacity: 0 }}
-                          initial={{ opacity: 0, scale: 0.4 }}
-                          transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1], times: [0, 0.36, 1] }}
-                        />
-
-                      )}
-                    </AnimatePresence>
                     <motion.span
-                      animate={{ color: __active ? "#ffffff" : "currentColor", scale: __active ? 1 : 0.9, y: __active ? -1 : 0 }}
+                      animate={{ color: __active ? "var(--color-settings-text-primary)" : "currentColor", scale: __active ? 1 : 0.9, y: __active ? -1 : 0 }}
                       className="relative z-10"
                       transition={__reduced_motion ? { duration: 0 } : __tab_icon_motion}
                     >

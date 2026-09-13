@@ -78,12 +78,15 @@ impl UserData for LuaDrawingObject {
             })
         });
         fields.add_field_method_get("ZIndex", |_, this| Ok(this.object()?.z_index));
-        fields.add_field_method_set("ZIndex", |_, this, value: i32| {
-            if !(-1_000..=1_000).contains(&value) {
-                return Err(lua_error("ZIndex must be between -1000 and 1000"));
+        fields.add_field_method_set("ZIndex", |_, this, value: f64| {
+            if !value.is_finite()
+                || value.fract() != 0.0
+                || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value)
+            {
+                return Err(lua_error("ZIndex must be a signed 32-bit integer"));
             }
             this.update(|object| {
-                object.z_index = value;
+                object.z_index = value as i32;
                 Ok(())
             })
         });

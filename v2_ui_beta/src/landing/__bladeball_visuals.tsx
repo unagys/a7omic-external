@@ -1,5 +1,6 @@
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
 
 import {
   __SettingsColorPicker as __ColorPicker,
@@ -29,26 +30,9 @@ const __defaults: bladeball_esp_settings = {
 
 };
 
-const __empty_snapshot: settings_snapshot = {
+function select_panel(snapshot: settings_snapshot) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
-
-};
-
-function __subscribe() {
-
-  return () => undefined;
-
-}
-
-function __snapshot() {
-
-  return __empty_snapshot;
+  return { error: snapshot.error, loading: snapshot.loading, settings: read_settings(snapshot) };
 
 }
 
@@ -63,8 +47,8 @@ function read_settings(snapshot: settings_snapshot) {
 /**begin blade ball visuals */
 export function __BladeBallVisuals({ store }: { store?: settings_store | undefined }) {
 
-  const __state    = useSyncExternalStore(store?.subscribe ?? __subscribe, store?.get_snapshot ?? __snapshot, store?.get_snapshot ?? __snapshot);
-  const __settings = read_settings(__state);
+  const __state    = use_settings(store, select_panel, shallow_equal);
+  const __settings = __state.settings;
   const __disabled = __settings === null || __state.loading;
   const settings   = __settings ?? __defaults;
   const __enabled  = settings.enabled && settings.ability_esp;

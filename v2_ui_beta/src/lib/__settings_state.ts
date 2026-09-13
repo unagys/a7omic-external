@@ -43,12 +43,17 @@ export type notification_receipt = {
 
 export type player_mods_state = {
 
+  anti_fling_applied?: boolean;
+  anti_fling_ready?: boolean;
   camera_fov_applied: boolean;
   fly_applied: boolean;
+  float_applied?: boolean;
   foreground: boolean;
   fall_guard_ready: boolean;
   jump_applied: boolean;
   jump_power_applied: boolean;
+  infinite_jump_pulsed?: boolean;
+  infinite_jump_ready?: boolean;
   last_error: string | null;
   noclip_applied: boolean;
   requested_jump: "disabled" | "height" | "power";
@@ -130,12 +135,14 @@ export type application_settings = {
     interface: {
       always_on_top: boolean;
 
+      theme: "light" | "dark";
       menu_opacity: number;
       accent_color: string | null;
       background_dimming: boolean;
       compact_dock: boolean;
       dimming_strength: number;
       motion: boolean;
+      snow_effect: boolean;
       scale: number;
       wallpaper_source: string;
 
@@ -470,12 +477,14 @@ export const __application_defaults: application_settings = {
     interface: {
       always_on_top: true,
 
+      theme: "dark",
       menu_opacity: 100,
       accent_color: null,
       background_dimming: true,
       compact_dock: false,
       dimming_strength: 70,
       motion: true,
+      snow_effect: false,
       scale: 1,
       wallpaper_source: "default",
 
@@ -751,19 +760,55 @@ function is_object(value: unknown): value is Record<string, unknown> {
 
 function merge<value>(left: value, right: deep_partial<value>): value {
 
+  if (Object.is(left, right)) return left;
   if (!is_object(left) || !is_object(right)) return right as value;
 
-  const next = { ...left } as Record<string, unknown>;
+  let next: Record<string, unknown> = left;
 
   for (const [key, value] of Object.entries(right)) {
 
-    const current = next[key];
+    const current = left[key];
+    const merged  = is_object(current) && is_object(value) ? merge(current, value) : value;
 
-    next[key] = is_object(current) && is_object(value) ? merge(current, value) : value;
+    if (Object.is(current, merged)) continue;
+    if (next === left) next = { ...left };
+    next[key] = merged;
 
   }
 
   return next as value;
+
+}
+
+function reuse<value>(previous: value, next: value): value {
+
+  if (Object.is(previous, next)) return previous;
+  if (Array.isArray(previous) && Array.isArray(next)) {
+
+    const shared = next.map((value, index) => reuse(previous[index], value));
+
+    return previous.length === shared.length && shared.every((value, index) => Object.is(value, previous[index]))
+      ? previous
+      : shared as value;
+
+  }
+  if (!is_object(previous) || !is_object(next)) return next;
+  const keys = Object.keys(next);
+  let same   = Object.keys(previous).length === keys.length;
+  let shared: Record<string, unknown> = next;
+
+  for (const key of keys) {
+
+    const value = reuse(previous[key], next[key]);
+
+    same &&= Object.hasOwn(previous, key) && Object.is(value, previous[key]);
+    if (Object.is(value, next[key])) continue;
+    if (shared === next) shared = { ...next };
+    shared[key] = value;
+
+  }
+
+  return same ? previous : shared as value;
 
 }
 
@@ -840,6 +885,9 @@ export function create_settings_store(port: settings_port): settings_store {
   let slider_frame: number | null       = null;
   const retired_epochs                 = new Set<string>();
   const drain_waiters                  = new Set<() => void>();
+  let composed_base: app_state["settings"] | undefined;
+  let composed_settings: app_state["settings"] | undefined;
+  let composed_patches: readonly (settings_patch | null | undefined)[] = [];
 
   function settle_drain() {
 
@@ -859,22 +907,37 @@ export function create_settings_store(port: settings_port): settings_store {
   function publish(next: Partial<settings_snapshot>) {
 
     let settings = confirmed?.settings;
-    const patches = [active?.patch, queued?.patch, slider_patch].filter((patch): patch is settings_patch => Boolean(patch));
+    const layers  = [active?.patch, queued?.patch, slider_patch];
+    const patches = layers.filter((patch): patch is settings_patch => Boolean(patch));
 
-    for (const patch of patches) {
+    if (settings === composed_base && layers.every((patch, index) => patch === composed_patches[index])) {
 
-      if (settings) settings = merge(settings, patch);
+      settings = composed_settings;
+
+    } else {
+
+      composed_base    = settings;
+      composed_patches = layers;
+      for (const patch of patches) {
+
+        if (settings) settings = merge(settings, patch);
+
+      }
+      settings = reuse(snapshot.state?.settings, settings);
+      composed_settings = settings;
 
     }
-    snapshot = {
+    const updated = reuse(snapshot, {
 
       ...snapshot,
       ...next,
       pending_fields: [...new Set(patches.flatMap((patch) => field_paths(patch as Record<string, unknown>)))],
       revision: confirmed?.settings_revision ?? snapshot.revision,
-      state: confirmed && settings ? { ...confirmed, settings } : confirmed,
+      state: confirmed && settings && settings !== confirmed.settings ? { ...confirmed, settings } : confirmed,
 
-    };
+    });
+    if (updated === snapshot) return;
+    snapshot = updated;
     for (const listener of listeners) listener();
 
   }
@@ -922,7 +985,12 @@ export function create_settings_store(port: settings_port): settings_store {
     }
     const epoch_changed = confirmed !== null && state.state_epoch !== confirmed.state_epoch;
 
-    confirmed = state;
+    const settings = confirmed && state.state_epoch === confirmed.state_epoch
+      && state.settings_revision === confirmed.settings_revision
+      ? confirmed.settings
+      : reuse(confirmed?.settings, state.settings)!;
+
+    confirmed = { ...state, settings };
     publish(epoch_changed ? { error: null, save_state: "idle" } : {});
     return true;
 
@@ -1136,7 +1204,7 @@ export function create_settings_store(port: settings_port): settings_store {
     cancel_pending();
     if (previous_epoch && previous_epoch !== state.state_epoch) retired_epochs.add(previous_epoch);
     retired_epochs.delete(state.state_epoch);
-    confirmed = state;
+    confirmed = { ...state, settings: reuse(confirmed?.settings, state.settings)! };
     publish({ error: null, loading: false, save_state: "saved" });
 
   }

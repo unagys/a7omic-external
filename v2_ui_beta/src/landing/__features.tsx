@@ -1,17 +1,17 @@
 import {
   RiCloseLine,
-  RiCodeSSlashLine,
   RiCrosshair2Line,
   RiEyeLine,
   RiFocus3Line,
   RiGhost2Line,
   RiRadarLine,
+  RiRobot2Line,
   RiSettings3Line,
   RiToolsLine,
   RiUser3Line,
 } from "@remixicon/react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   __SettingsFrame,
@@ -20,6 +20,7 @@ import {
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { hotkey_batch_request } from "../lib/__hotkeys";
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
 import type { bladeball_combat_page } from "./__bladeball_combat";
 import type { bladeball_profile_page } from "./__bladeball_profile";
 import { __GamePreviewSwitcher, type preview_game_id } from "./__game_preview_switcher";
@@ -37,8 +38,7 @@ const __BladeBallProfile = lazy(() => import("./__bladeball_profile").then((modu
 const __BladeBallVisuals = lazy(() => import("./__bladeball_visuals").then((module) => ({ default: module.__BladeBallVisuals })));
 const __UniversalCombat = lazy(() => import("./__universal_combat").then((module) => ({ default: module.__UniversalCombat })));
 const __UniversalConfigs = lazy(() => import("./__universal_configs").then((module) => ({ default: module.__UniversalConfigs })));
-const __UniversalFastFlags = lazy(() => import("./__universal_fastflags").then((module) => ({ default: module.__UniversalFastFlags })));
-const __UniversalLuaVm = lazy(() => import("./__universal_luavm").then((module) => ({ default: module.__UniversalLuaVm })));
+const __UniversalNpcs = lazy(() => import("./__universal_npcs").then((module) => ({ default: module.__UniversalNpcs })));
 const __UniversalPlayer = lazy(() => import("./__universal_player").then((module) => ({ default: module.__UniversalPlayer })));
 const __UniversalSettings = lazy(() => import("./__universal_settings").then((module) => ({ default: module.__UniversalSettings })));
 const __UniversalUtilities = lazy(() => import("./__universal_utilities").then((module) => ({ default: module.__UniversalUtilities })));
@@ -50,14 +50,19 @@ type features_props = {
 
   on_close: () => void;
   on_hotkey_batch_change?: ((request: hotkey_batch_request) => void) | undefined;
-  preview_active?: boolean;
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
+  on_prompt_exit_complete?: (() => void) | undefined;
+  preview_active?: boolean;
+  prompt_active?: boolean;
   store?: settings_store | undefined;
 
 };
 
 type game_id = preview_game_id;
 type supported_game_id = game_id;
+type universal_feature_configs_page = Exclude<universal_configs_page, "universal_keybinds">;
+type universal_feature_player_page = Exclude<universal_player_page, "universal_player_list">;
+type universal_feature_settings_page = Exclude<universal_settings_page, "universal_settings_diagnostics">;
 type feature_section =
   | "blade_application"
   | "blade_ability_detection"
@@ -76,12 +81,11 @@ type feature_section =
   | "blade_ranked_tracker"
   | "blade_triggerbot"
   | universal_combat_page
-  | universal_configs_page
-  | "universal_fastflags"
-  | "universal_luavm"
+  | universal_feature_configs_page
+  | "universal_npcs"
   | universal_misc_page
-  | universal_player_page
-  | universal_settings_page
+  | universal_feature_player_page
+  | universal_feature_settings_page
   | universal_visual_page
   | universal_world_page
   | violence_district_page;
@@ -222,6 +226,7 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
           children: [
 
             { icon: RiEyeLine, id: "universal_player_esp", label: "Player ESP" },
+            { icon: RiRobot2Line, id: "universal_npcs", label: "NPC" },
             { icon: RiEyeLine, id: "universal_chams", label: "Chams" },
             { icon: RiFocus3Line, id: "universal_indicators", label: "Indicators" },
             { icon: RiRadarLine, id: "universal_radar", label: "Radar" },
@@ -250,7 +255,6 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
 
             { icon: RiUser3Line, id: "universal_movement", label: "Movement" },
             { icon: RiUser3Line, id: "universal_character", label: "Character" },
-            { icon: RiUser3Line, id: "universal_player_list", label: "Player List" },
 
           ],
           icon: RiUser3Line,
@@ -262,9 +266,7 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
           children: [
 
             { icon: RiToolsLine, id: "universal_automation", label: "Automation" },
-            { icon: RiCodeSSlashLine, id: "universal_luavm", label: "LuaVM" },
             { icon: RiRadarLine, id: "universal_server", label: "Server" },
-            { icon: RiToolsLine, id: "universal_utility", label: "Utility" },
 
           ],
           icon: RiToolsLine,
@@ -277,8 +279,6 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
 
             { icon: RiSettings3Line, id: "universal_configs", label: "Configs" },
             { icon: RiFocus3Line, id: "universal_presets", label: "Presets" },
-            { icon: RiCrosshair2Line, id: "universal_keybinds", label: "Keybinds" },
-            { icon: RiToolsLine, id: "universal_fastflags", label: "FastFlags" },
 
           ],
           icon: RiCrosshair2Line,
@@ -292,9 +292,6 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
             { icon: RiSettings3Line, id: "universal_settings_general", label: "General" },
             { icon: RiEyeLine, id: "universal_settings_appearance", label: "Appearance" },
             { icon: RiEyeLine, id: "universal_settings_overlay", label: "Overlay" },
-            { icon: RiToolsLine, id: "universal_settings_performance", label: "Performance" },
-            { icon: RiRadarLine, id: "universal_settings_compatibility", label: "Compatibility" },
-            { icon: RiToolsLine, id: "universal_settings_diagnostics", label: "Diagnostics" },
 
           ],
           icon: RiSettings3Line,
@@ -351,20 +348,24 @@ const __universal_preview_pages = new Set<feature_section>([
 
   "universal_player_esp",
   "universal_chams",
+  "universal_crosshair",
   "universal_indicators",
+  "universal_radar",
 
 ]);
 
-const __empty_features_snapshot: settings_snapshot = {
+function select_features(snapshot: settings_snapshot) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
+  return {
 
-};
+    profile_error: snapshot.state?.profile_error,
+    selected_game: snapshot.state?.selected_game,
+    state_epoch: snapshot.state?.state_epoch,
+    target_generation: snapshot.state?.target_generation,
+
+  };
+
+}
 
 const __game_thumbnails: Record<supported_game_id, string> = {
 
@@ -374,6 +375,8 @@ const __game_thumbnails: Record<supported_game_id, string> = {
   violence_district: "https://tr.rbxcdn.com/180DAY-2864a58c935a65e12f5c662fa877c21a/768/432/Image/Webp/noFilter",
 
 };
+
+const __current_game_thumbnail = "/__current-game-thumbnail";
 
 const __game_meta: Record<supported_game_id, { description: string }> = {
 
@@ -403,35 +406,44 @@ const __game_meta: Record<supported_game_id, { description: string }> = {
 type game_notice_motion = {
 
   index: number;
+  last: number;
+  reduced: boolean;
+
+};
+
+type game_notice_frame_motion = {
+
+  item_count: number;
   reduced: boolean;
 
 };
 
 const __game_notice_frame: Variants = {
 
-  exit: (reduced: boolean) => ({
+  exit: ({ item_count, reduced }: game_notice_frame_motion) => ({
 
-    filter: reduced ? "blur(0px)" : "blur(3px)",
     opacity: 0,
     scale: reduced ? 1 : 0.975,
-    transition: reduced ? { duration: 0 } : { duration: 0.24, ease: [0.4, 0, 0.2, 1] },
-    y: reduced ? 0 : -28,
+    transition: reduced
+      ? { duration: 0.1, ease: [0.22, 1, 0.36, 1] }
+      : { delay: Math.max(0, item_count - 1) * 0.04 + 0.08, duration: 0.17, ease: [0.22, 1, 0.36, 1] },
+    y: reduced ? 0 : -18,
 
   }),
-  hidden: (reduced: boolean) => ({
+  hidden: ({ reduced }: game_notice_frame_motion) => ({
 
-    filter: reduced ? "blur(0px)" : "blur(4px)",
     opacity: 0,
-    scale: reduced ? 1 : 0.97,
-    y: reduced ? 0 : -34,
+    scale: reduced ? 1 : 0.985,
+    y: reduced ? 0 : -22,
 
   }),
-  visible: (reduced: boolean) => ({
+  visible: ({ reduced }: game_notice_frame_motion) => ({
 
-    filter: "blur(0px)",
     opacity: 1,
     scale: 1,
-    transition: reduced ? { duration: 0 } : { damping: 27, mass: 0.82, stiffness: 245, type: "spring" },
+    transition: reduced
+      ? { duration: 0.12, ease: [0.22, 1, 0.36, 1] }
+      : { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
     y: 0,
 
   }),
@@ -440,28 +452,29 @@ const __game_notice_frame: Variants = {
 
 const __game_notice_item: Variants = {
 
-  exit: ({ index, reduced }: game_notice_motion) => ({
+  exit: ({ index, last, reduced }: game_notice_motion) => ({
 
-    filter: reduced ? "blur(0px)" : "blur(3px)",
     opacity: 0,
-    transition: reduced ? { duration: 0 } : { delay: Math.max(0, 4 - index) * 0.025, duration: 0.16, ease: [0.4, 0, 1, 1] },
-    y: reduced ? 0 : -9,
+    transition: reduced
+      ? { duration: 0.08, ease: [0.22, 1, 0.36, 1] }
+      : { delay: Math.max(0, last - index) * 0.04, duration: 0.13, ease: [0.22, 1, 0.36, 1] },
+    y: reduced ? 0 : -6,
 
   }),
   hidden: ({ reduced }: game_notice_motion) => ({
 
-    filter: reduced ? "blur(0px)" : "blur(3px)",
     opacity: 0,
-    scale: reduced ? 1 : 0.96,
-    y: reduced ? 0 : -13,
+    scale: reduced ? 1 : 0.98,
+    y: reduced ? 0 : -8,
 
   }),
   visible: ({ index, reduced }: game_notice_motion) => ({
 
-    filter: "blur(0px)",
     opacity: 1,
     scale: 1,
-    transition: reduced ? { duration: 0 } : { delay: 0.1 + index * 0.065, duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+    transition: reduced
+      ? { duration: 0.08, ease: [0.22, 1, 0.36, 1] }
+      : { delay: 0.12 + index * 0.075, duration: 0.18, ease: [0.22, 1, 0.36, 1] },
     y: 0,
 
   }),
@@ -502,26 +515,19 @@ const __section_labels: Record<feature_section, string> = {
   universal_character: "Character",
   universal_configs: "Configs",
   universal_crosshair: "Crosshair",
-  universal_fastflags: "FastFlags",
   universal_indicators: "Indicators",
-  universal_keybinds: "Keybinds",
   universal_lighting: "Lighting",
-  universal_luavm: "LuaVM",
   universal_movement: "Movement",
+  universal_npcs: "NPC",
   universal_player_esp: "Player ESP",
-  universal_player_list: "Player List",
   universal_presets: "Presets",
   universal_radar: "Radar",
   universal_server: "Server",
   universal_settings_appearance: "Appearance",
-  universal_settings_compatibility: "Compatibility",
-  universal_settings_diagnostics: "Diagnostics",
   universal_settings_general: "General",
   universal_settings_overlay: "Overlay",
-  universal_settings_performance: "Performance",
   universal_silent_aim: "Silent Aim",
   universal_trigger_bot: "Triggerbot",
-  universal_utility: "Utility",
   vd_combat: "Combat",
   vd_misc: "Misc",
   vd_player: "Player",
@@ -549,18 +555,6 @@ function error_text(error: unknown) {
 
 }
 
-function empty_subscribe() {
-
-  return () => undefined;
-
-}
-
-function empty_snapshot() {
-
-  return __empty_features_snapshot;
-
-}
-
 function runtime_profile(game: game_id) {
 
   if (game === "hypershot") return "hypershot";
@@ -577,6 +571,18 @@ function resolve_preview_game(value: string | null): preview_game_id {
   if (value === "universal") return "universal";
 
   return "blade_ball";
+
+}
+
+function preview_game_thumbnail(game: preview_game_id) {
+
+  return game === "universal" ? __current_game_thumbnail : __game_thumbnails[game];
+
+}
+
+function game_thumbnail(game: game_id, current: string | null) {
+
+  return current?.trim() || __game_thumbnails[game];
 
 }
 
@@ -598,18 +604,15 @@ function set_preview_game_url(game: preview_game_id) {
 }
 
 /**begin features */
-export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change, preview_active = true, store }: features_props) {
+export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change, on_prompt_exit_complete, preview_active = true, prompt_active = true, store }: features_props) {
 
   const __mode                         = get_runtime_mode();
   const __backend                      = __mode !== "template";
-  const __snapshot                     = useSyncExternalStore(
-    store?.subscribe ?? empty_subscribe,
-    store?.get_snapshot ?? empty_snapshot,
-    store?.get_snapshot ?? empty_snapshot,
-  );
+  const __snapshot                     = use_settings(store, select_features, shallow_equal);
   const __template_param               = new URLSearchParams(window.location.search).get("game");
   const __template_game                = resolve_preview_game(__template_param);
   const __profile_request              = useRef(0);
+  const __detected_identity            = useRef<string | null>(__backend ? null : `preview:${__template_game}`);
   const [profile, set_profile]         = useState<game_id | null>(null);
   const [section, set_section]         = useState<feature_section | null>(null);
   const [show_prompt, set_show_prompt] = useState(true);
@@ -619,9 +622,17 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
   const [detected, set_detected]       = useState<detected_game>({
 
     game: __backend ? null : __template_game,
-    thumbnail_url: __backend ? "" : __game_thumbnails[__template_game],
+    thumbnail_url: __backend ? "" : preview_game_thumbnail(__template_game),
 
   });
+  const __prompt_available = show_prompt && detected.game !== null;
+
+  useEffect(() => {
+
+    if (prompt_active || __prompt_available) return;
+    on_prompt_exit_complete?.();
+
+  }, [__prompt_available, on_prompt_exit_complete, prompt_active]);
 
   useEffect(() => {
 
@@ -634,14 +645,18 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
         if (!__active) return;
 
         const __supported = resolve_game(state.game_name);
+        const __identity  = __snapshot.target_generation ?? state.game_name?.trim().toLowerCase() ?? "universal";
+        const __changed   = __detected_identity.current !== __identity;
+
+        __detected_identity.current = __identity;
 
         set_detected({
 
           game: __supported,
-          thumbnail_url: state.thumbnail_url ?? __game_thumbnails[__supported],
+          thumbnail_url: game_thumbnail(__supported, state.thumbnail_url),
 
         });
-        set_show_prompt(true);
+        if (__changed) set_show_prompt(true);
 
       })
       .catch(() => undefined);
@@ -652,22 +667,22 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
 
     };
 
-  }, [__backend]);
+  }, [__backend, __snapshot.target_generation]);
 
   useLayoutEffect(() => {
 
     if (!__backend || !store || profile === null) return;
-    if (__snapshot.state?.selected_game === runtime_profile(profile)) return;
+    if (__snapshot.selected_game === runtime_profile(profile)) return;
 
     __profile_request.current += 1;
     set_vd_preview_open(false);
     set_profile(null);
     set_section(null);
     set_show_prompt(true);
-    set_run_error(__snapshot.state?.profile_error ?? null);
+    set_run_error(__snapshot.profile_error ?? null);
     set_running(false);
 
-  }, [__backend, __snapshot.state?.profile_error, __snapshot.state?.selected_game, __snapshot.state?.state_epoch, __snapshot.state?.state_revision, profile, store]);
+  }, [__backend, __snapshot.profile_error, __snapshot.selected_game, __snapshot.state_epoch, profile, store]);
 
   useEffect(() => () => {
 
@@ -760,7 +775,8 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
   function select_preview_game(game: preview_game_id) {
 
     set_preview_game_url(game);
-    set_detected({ game, thumbnail_url: __game_thumbnails[game] });
+    __detected_identity.current = `preview:${game}`;
+    set_detected({ game, thumbnail_url: preview_game_thumbnail(game) });
     void run_game(game);
 
   }
@@ -805,8 +821,12 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
         </__SettingsFrame>
 
       ) : null}
-      <AnimatePresence>
-        {show_prompt && detected.game !== null ? (
+      <AnimatePresence onExitComplete={() => {
+
+        if (!prompt_active) on_prompt_exit_complete?.();
+
+      }}>
+        {prompt_active && show_prompt && detected.game !== null ? (
 
           <__GameNotice
             detected={detected as detected_game & { game: supported_game_id }}
@@ -837,88 +857,119 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
 
 }) {
 
-  const __reduced_motion = Boolean(useReducedMotion());
-  const __meta           = __game_meta[detected.game];
-  const __label          = __game_labels[detected.game];
+  const __reduced_motion  = Boolean(useReducedMotion());
+  const __meta            = __game_meta[detected.game];
+  const __label           = __game_labels[detected.game];
+  const __error_offset    = error ? 1 : 0;
+  const __close_index     = 2 + __error_offset;
+  const __universal_index = __close_index + 1;
+  const __run_index       = detected.game === "universal" ? __universal_index : __universal_index + 1;
+  const __item_motion     = (index: number): game_notice_motion => ({ index, last: __run_index, reduced: __reduced_motion });
 
   return (
 
     <motion.aside
       animate="visible"
       aria-label={`${__label} supported game`}
-      className="absolute top-4 left-1/2 z-40 h-[150px] w-[480px] max-w-[calc(100vw-36px)] -translate-x-1/2 overflow-hidden rounded-2xl bg-[#090a0c] shadow-[0_18px_48px_rgba(0,0,0,0.48)]"
-      custom={__reduced_motion}
-      data-motion-stage="vertical-stagger"
+      className="absolute top-4 left-1/2 z-40 h-[150px] w-[480px] max-w-[calc(100vw-36px)] origin-top -translate-x-1/2 rounded-[26px] shadow-[0_18px_48px_rgba(0,0,0,0.48)]"
+      custom={{ item_count: __run_index + 1, reduced: __reduced_motion } satisfies game_notice_frame_motion}
+      data-motion-count={__run_index + 1}
+      data-motion-stage="staggered-enter-reverse-exit"
       data-v2-frame="game-notice"
       exit="exit"
       initial="hidden"
       variants={__game_notice_frame}
     >
-      {detected.thumbnail_url ? <img
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-[-3px] size-[calc(100%+6px)] scale-[1.018] object-cover brightness-[0.54] blur-[1.5px]"
-        src={detected.thumbnail_url}
-      /> : null}
-      <div aria-hidden="true" className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
+      <div className="absolute inset-0 overflow-hidden rounded-[26px] bg-[#090a0c]">
+        {detected.thumbnail_url ? <>
+          <img
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 size-full object-cover brightness-[0.54]"
+            src={detected.thumbnail_url}
+          />
+          <img
+            alt=""
+            aria-hidden="true"
+            className="v2-game-notice-edge-blur absolute inset-0 size-full object-cover brightness-[0.54]"
+            src={detected.thumbnail_url}
+          />
+        </> : null}
+        <div aria-hidden="true" className="absolute inset-0 rounded-[26px] ring-1 ring-inset ring-white/10" />
 
-      <div className="relative z-10 flex h-full flex-col px-6 py-5 pr-20 [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
-        <motion.h2 className="m-0 text-[22px] leading-7 font-medium tracking-[-0.03em] text-white" custom={{ index: 0, reduced: __reduced_motion }} data-motion-item="title" variants={__game_notice_item}>{__label}</motion.h2>
-        <motion.p className="mt-1 mb-0 max-w-[400px] text-[14px] leading-5 font-medium tracking-[-0.01em] text-white/78" custom={{ index: 1, reduced: __reduced_motion }} data-motion-item="description" variants={__game_notice_item}>{__meta.description}</motion.p>
-        <AnimatePresence initial={false}>
-          {error ? <motion.p className="mt-1 mb-0 max-w-[340px] truncate text-[12px] leading-4 text-red-300" custom={{ index: 2, reduced: __reduced_motion }} data-motion-item="error" exit="exit" initial="hidden" role="alert" variants={__game_notice_item}>{error}</motion.p> : null}
-        </AnimatePresence>
+        <div className="relative z-10 flex h-full flex-col px-6 py-5 pr-20 [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
+          <motion.h2 animate="visible" className="m-0 text-[22px] leading-7 font-medium tracking-[-0.03em] text-white" custom={__item_motion(0)} data-motion-exit-order={__run_index} data-motion-item="title" data-motion-order="0" exit="exit" initial="hidden" variants={__game_notice_item}>{__label}</motion.h2>
+          <motion.p animate="visible" className="mt-1 mb-0 max-w-[400px] text-[14px] leading-5 font-medium tracking-[-0.01em] text-white/78" custom={__item_motion(1)} data-motion-exit-order={__run_index - 1} data-motion-item="description" data-motion-order="1" exit="exit" initial="hidden" variants={__game_notice_item}>{__meta.description}</motion.p>
+          <AnimatePresence initial={false}>
+            {error ? <motion.p animate="visible" className="mt-1 mb-0 max-w-[340px] truncate text-[12px] leading-4 text-red-300" custom={__item_motion(2)} data-motion-exit-order={__run_index - 2} data-motion-item="error" data-motion-order="2" exit="exit" initial="hidden" role="alert" variants={__game_notice_item}>{error}</motion.p> : null}
+          </AnimatePresence>
+        </div>
+        <motion.button
+          animate="visible"
+          aria-label={`Dismiss ${__label} prompt`}
+          className="absolute top-4 right-5 z-20 grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-white/72 outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          custom={__item_motion(__close_index)}
+          data-motion-exit-order={__run_index - __close_index}
+          data-motion-item="close"
+          data-motion-order={__close_index}
+          exit="exit"
+          initial="hidden"
+          onClick={on_close}
+          type="button"
+          variants={__game_notice_item}
+          whileHover={{ color: "rgba(255,255,255,1)" }}
+          whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
+        >
+          <RiCloseLine aria-hidden="true" className="size-7" />
+        </motion.button>
+        {detected.game !== "universal" && <motion.button
+          animate="visible"
+          className="absolute right-[132px] bottom-4 z-20 h-10 cursor-pointer rounded-full border border-white/24 bg-black/24 px-4 text-[14px] font-medium text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
+          custom={__item_motion(__universal_index)}
+          data-motion-exit-order={__run_index - __universal_index}
+          data-motion-item="run-universal"
+          data-motion-order={__universal_index}
+          disabled={running}
+          exit="exit"
+          initial="hidden"
+          onClick={on_universal}
+          type="button"
+          variants={__game_notice_item}
+          whileHover={__reduced_motion ? {} : { scale: 1.025 }}
+          whileTap={__reduced_motion ? {} : { scale: 0.97 }}
+        >
+          Run Universal
+        </motion.button>}
+        <motion.button
+          animate="visible"
+          className="absolute right-5 bottom-4 z-20 h-10 min-w-[96px] cursor-pointer rounded-full border border-white/24 bg-black/24 px-6 text-[15px] font-semibold text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
+          custom={__item_motion(__run_index)}
+          data-motion-exit-order="0"
+          data-motion-item="run"
+          data-motion-order={__run_index}
+          disabled={running}
+          exit="exit"
+          initial="hidden"
+          onClick={on_run}
+          type="button"
+          variants={__game_notice_item}
+          whileHover={__reduced_motion ? {} : { scale: 1.025 }}
+          whileTap={__reduced_motion ? {} : { scale: 0.97 }}
+        >
+          <AnimatePresence initial={false} mode="wait">
+            <motion.span
+              animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
+              className="block"
+              exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -4 }}
+              initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 4 }}
+              key={running ? "running" : "run"}
+              transition={{ duration: __reduced_motion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {running ? "Running..." : "Run"}
+            </motion.span>
+          </AnimatePresence>
+        </motion.button>
       </div>
-      <motion.button
-        aria-label={`Dismiss ${__label} prompt`}
-        className="absolute top-4 right-5 z-20 grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-white/72 outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-        custom={{ index: 2, reduced: __reduced_motion }}
-        data-motion-item="close"
-        onClick={on_close}
-        type="button"
-        variants={__game_notice_item}
-        whileHover={{ color: "rgba(255,255,255,1)" }}
-        whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
-      >
-        <RiCloseLine aria-hidden="true" className="size-7" />
-      </motion.button>
-      {detected.game !== "universal" && <motion.button
-        className="absolute right-[132px] bottom-4 z-20 h-10 cursor-pointer rounded-full border border-white/24 bg-black/24 px-4 text-[14px] font-medium text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
-        custom={{ index: 3, reduced: __reduced_motion }}
-        data-motion-item="run-universal"
-        disabled={running}
-        onClick={on_universal}
-        type="button"
-        variants={__game_notice_item}
-        whileHover={__reduced_motion ? {} : { scale: 1.025 }}
-        whileTap={__reduced_motion ? {} : { scale: 0.97 }}
-      >
-        Run Universal
-      </motion.button>}
-      <motion.button
-        className="absolute right-5 bottom-4 z-20 h-10 min-w-[96px] cursor-pointer rounded-full border border-white/24 bg-black/24 px-6 text-[15px] font-semibold text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
-        custom={{ index: 4, reduced: __reduced_motion }}
-        data-motion-item="run"
-        disabled={running}
-        onClick={on_run}
-        type="button"
-        variants={__game_notice_item}
-        whileHover={__reduced_motion ? {} : { scale: 1.025 }}
-        whileTap={__reduced_motion ? {} : { scale: 0.97 }}
-      >
-        <AnimatePresence initial={false} mode="wait">
-          <motion.span
-            animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
-            className="block"
-            exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : -4 }}
-            initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, y: __reduced_motion ? 0 : 4 }}
-            key={running ? "running" : "run"}
-            transition={{ duration: __reduced_motion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {running ? "Running..." : "Run"}
-          </motion.span>
-        </AnimatePresence>
-      </motion.button>
     </motion.aside>
 
   );
@@ -951,21 +1002,20 @@ function __FeaturePage({ on_hotkey_batch_change, on_hotkey_change, on_unselect_g
   if (["universal_aimbot", "universal_silent_aim", "universal_trigger_bot"].includes(section)) {
     return <__UniversalCombat on_hotkey_change={on_hotkey_change} page={section as universal_combat_page} store={store} />;
   }
-  if (section === "universal_fastflags") return <__UniversalFastFlags store={store} />;
-  if (section === "universal_luavm") return <__UniversalLuaVm store={store} />;
+  if (section === "universal_npcs") return <__UniversalNpcs store={store} />;
   if (["universal_chams", "universal_crosshair", "universal_indicators", "universal_player_esp", "universal_radar"].includes(section)) {
     return <__UniversalVisuals page={section as universal_visual_page} preview_active={preview_active} preview_host_id={__universal_preview_frame} store={store} />;
   }
   if (["universal_camera", "universal_lighting"].includes(section)) {
     return <__UniversalWorld on_hotkey_change={on_hotkey_change} page={section as universal_world_page} store={store} />;
   }
-  if (["universal_character", "universal_movement", "universal_player_list"].includes(section)) {
+  if (["universal_character", "universal_movement"].includes(section)) {
     return <__UniversalPlayer on_hotkey_change={on_hotkey_change} page={section as universal_player_page} store={store} />;
   }
-  if (["universal_automation", "universal_server", "universal_utility"].includes(section)) {
+  if (["universal_automation", "universal_server"].includes(section)) {
     return <__UniversalUtilities on_hotkey_change={on_hotkey_change} page={section as universal_misc_page} store={store} />;
   }
-  if (["universal_configs", "universal_keybinds", "universal_presets"].includes(section)) {
+  if (["universal_configs", "universal_presets"].includes(section)) {
     return <__UniversalConfigs on_hotkey_batch_change={on_hotkey_batch_change} on_hotkey_change={on_hotkey_change} page={section as universal_configs_page} store={store} />;
   }
   if (section.startsWith("universal_settings_")) {

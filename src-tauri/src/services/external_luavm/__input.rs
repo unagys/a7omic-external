@@ -5,6 +5,100 @@ use super::*;
 const __mouse_move_limit: f64 = 32_768.0;
 const __scroll_limit: f64 = 32_767.0;
 
+pub(super) fn install_input_enums(lua: &Lua, globals: &mlua::Table) -> mlua::Result<()> {
+    let enums = match globals.get::<Value>("Enum")? {
+        Value::Table(table) => table,
+        Value::Nil => lua.create_table()?,
+        _ => return Err(lua_error("Enum global is not a table")),
+    };
+    let keys = lua.create_table()?;
+    for key in b'A'..=b'Z' {
+        keys.set(char::from(key).to_string(), key)?;
+    }
+    for (index, name) in [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        keys.set(name, 0x30 + index)?;
+        keys.set(format!("Keypad{index}"), 0x60 + index)?;
+    }
+    for index in 1..=24 {
+        keys.set(format!("F{index}"), 0x6f + index)?;
+    }
+    for (name, key) in [
+        ("Unknown", 0),
+        ("MouseButton1", 1),
+        ("MouseButton2", 2),
+        ("MouseButton3", 4),
+        ("MouseButton4", 5),
+        ("MouseButton5", 6),
+        ("Backspace", 0x08),
+        ("Tab", 0x09),
+        ("Return", 0x0d),
+        ("Enter", 0x0d),
+        ("Shift", 0x10),
+        ("Control", 0x11),
+        ("Alt", 0x12),
+        ("Pause", 0x13),
+        ("CapsLock", 0x14),
+        ("Escape", 0x1b),
+        ("Space", 0x20),
+        ("PageUp", 0x21),
+        ("PageDown", 0x22),
+        ("End", 0x23),
+        ("Home", 0x24),
+        ("Left", 0x25),
+        ("Up", 0x26),
+        ("Right", 0x27),
+        ("Down", 0x28),
+        ("Print", 0x2c),
+        ("Insert", 0x2d),
+        ("Delete", 0x2e),
+        ("LeftSuper", 0x5b),
+        ("RightSuper", 0x5c),
+        ("KeypadMultiply", 0x6a),
+        ("KeypadPlus", 0x6b),
+        ("KeypadMinus", 0x6d),
+        ("KeypadPeriod", 0x6e),
+        ("KeypadDivide", 0x6f),
+        ("NumLock", 0x90),
+        ("ScrollLock", 0x91),
+        ("LeftShift", 0xa0),
+        ("RightShift", 0xa1),
+        ("LeftControl", 0xa2),
+        ("RightControl", 0xa3),
+        ("LeftAlt", 0xa4),
+        ("RightAlt", 0xa5),
+    ] {
+        keys.set(name, key)?;
+    }
+    keys.set_readonly(true);
+    enums.set("KeyCode", keys)?;
+    let types = lua.create_table()?;
+    for name in [
+        "Keyboard",
+        "MouseButton1",
+        "MouseButton2",
+        "MouseButton3",
+        "MouseButton4",
+        "MouseButton5",
+    ] {
+        types.set(name, name)?;
+    }
+    types.set_readonly(true);
+    enums.set("UserInputType", types)?;
+    let states = lua.create_table()?;
+    for name in ["Begin", "End"] {
+        states.set(name, name)?;
+    }
+    states.set_readonly(true);
+    enums.set("UserInputState", states)?;
+    globals.set("Enum", enums)?;
+    Ok(())
+}
+
 pub(super) fn install_input(lua: &Lua, globals: &mlua::Table, host: LuaVmHost) -> mlua::Result<()> {
     let toggle = host.clone();
     globals.set(
@@ -22,12 +116,12 @@ pub(super) fn install_input(lua: &Lua, globals: &mlua::Table, host: LuaVmHost) -
     let press = host.clone();
     globals.set(
         "keypress",
-        lua.create_function(move |_, key: i64| key_event(&press, key, true))?,
+        lua.create_function(move |_, key: i64| key_event(&press, key, true).map(|()| true))?,
     )?;
     let release = host.clone();
     globals.set(
         "keyrelease",
-        lua.create_function(move |_, key: i64| key_event(&release, key, false))?,
+        lua.create_function(move |_, key: i64| key_event(&release, key, false).map(|()| true))?,
     )?;
     let key_state = host.clone();
     globals.set(
@@ -35,6 +129,9 @@ pub(super) fn install_input(lua: &Lua, globals: &mlua::Table, host: LuaVmHost) -
         lua.create_function(move |_, key: i64| {
             key_state.check()?;
             let key = virtual_key(key)?;
+            if !key_state.target.process.foreground() {
+                return Ok(false);
+            }
             Ok(unsafe { GetAsyncKeyState(i32::from(key)) } < 0)
         })?,
     )?;
@@ -85,6 +182,9 @@ fn install_mouse_buttons(lua: &Lua, globals: &mlua::Table, host: LuaVmHost) -> m
             name,
             lua.create_function(move |_, ()| {
                 state.check()?;
+                if !state.target.process.foreground() {
+                    return Ok(false);
+                }
                 Ok(unsafe { GetAsyncKeyState(key) } < 0)
             })?,
         )?;
@@ -108,7 +208,7 @@ fn require_enabled(host: &LuaVmHost) -> mlua::Result<()> {
 }
 
 fn key_event(host: &LuaVmHost, key: i64, pressed: bool) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("input injection")?;
     if pressed {
         require_enabled(host)?;
     }
@@ -121,7 +221,7 @@ fn key_event(host: &LuaVmHost, key: i64, pressed: bool) -> mlua::Result<()> {
 }
 
 fn mouse_event(host: &LuaVmHost, button: u8, pressed: bool) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("input injection")?;
     if pressed {
         require_enabled(host)?;
     }
@@ -172,7 +272,7 @@ fn absolute_coordinate(bounds: WindowBounds, x: f64, y: f64) -> mlua::Result<(i3
 }
 
 fn move_relative(host: &LuaVmHost, x: f64, y: f64) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("input injection")?;
     require_enabled(host)?;
     let target = host.target_hwnd()?;
     let x = coordinate(x, __mouse_move_limit, "mouse x")?;
@@ -184,7 +284,7 @@ fn move_relative(host: &LuaVmHost, x: f64, y: f64) -> mlua::Result<()> {
 }
 
 fn move_absolute(host: &LuaVmHost, x: f64, y: f64) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("input injection")?;
     require_enabled(host)?;
     let target = host.target_hwnd()?;
     let bounds = host
@@ -200,7 +300,7 @@ fn move_absolute(host: &LuaVmHost, x: f64, y: f64) -> mlua::Result<()> {
 }
 
 fn scroll(host: &LuaVmHost, amount: f64) -> mlua::Result<()> {
-    host.check()?;
+    host.require_unsafe("input injection")?;
     require_enabled(host)?;
     let target = host.target_hwnd()?;
     let amount = coordinate(amount, __scroll_limit, "scroll amount")? as i16;

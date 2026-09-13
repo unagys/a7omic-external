@@ -95,12 +95,12 @@ export function __HotkeyList({ collapsed, disabled = false, items, on_change, on
 
           <motion.div
             animate={{ filter: "blur(0px)", height: "auto", opacity: 1 }}
-            className="overflow-hidden"
+            className="-mx-6 overflow-hidden px-6"
             exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", height: 0, opacity: 0 }}
             initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", height: 0, opacity: 0 }}
             transition={{ duration: __reduced_motion ? 0 : 0.18, ease: __ease }}
           >
-            <ul className="mt-2 flex max-h-[65vh] list-none flex-col gap-1.5 overflow-y-auto p-0 pb-10">
+            <ul className="-mx-6 mt-2 flex max-h-[65vh] list-none flex-col gap-1.5 overflow-y-auto px-6 pt-0 pb-10">
               {items.map((item) => {
 
                 const __editing = editing_id === item.id;
@@ -120,7 +120,7 @@ export function __HotkeyList({ collapsed, disabled = false, items, on_change, on
                       onPointerDown={(event) => event.stopPropagation()}
                       title="Click to change. Escape cancels; Backspace clears."
                       type="button"
-                      whileHover={{ backgroundColor: __editing ? "#315fae" : "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }}
+                      whileHover={{ backgroundColor: __editing ? "#315fae" : "var(--color-settings-tertiary-hover)", color: "var(--color-settings-text-primary)" }}
                       whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
                     >
                       <AnimatePresence initial={false} mode="wait">

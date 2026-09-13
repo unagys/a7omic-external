@@ -75,7 +75,7 @@ impl Memory {
         let kind_name = self.alloc(0x100);
         self.set(instance + 0x38, map);
         self.set(map, [slots, slots + 16]);
-        self.set(slots, [component, 10_usize]);
+        self.set(slots, [component, 13_usize]);
         self.set(
             component,
             [0_u64, record as u64, (1_u64 << 32) | 1, 0, 0, 0],

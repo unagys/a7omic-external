@@ -104,6 +104,33 @@ pub(crate) fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 }
 }
 
+pub(crate) fn action_feature_pressed(
+    enabled: bool,
+    keybind: u16,
+    key: &mut KeyState,
+    allowed: bool,
+) -> bool {
+    let down = keybind != 0 && key_down(keybind);
+    action_feature_edge(enabled, keybind, down, key, allowed)
+}
+
+fn action_feature_edge(
+    enabled: bool,
+    keybind: u16,
+    down: bool,
+    key: &mut KeyState,
+    allowed: bool,
+) -> bool {
+    if key.keybind != keybind {
+        key.keybind = keybind;
+        key.down = down;
+        return false;
+    }
+    let pressed = enabled && keybind != 0 && allowed && down && !key.down;
+    key.down = down;
+    pressed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,5 +251,29 @@ mod tests {
         ));
         assert!(enabled);
         assert!(!state_changed);
+    }
+
+    #[test]
+    fn action_binding_fires_once_per_allowed_press() {
+        let mut key = KeyState::default();
+        assert!(!action_feature_edge(true, 0x54, false, &mut key, true));
+        assert!(action_feature_edge(true, 0x54, true, &mut key, true));
+        assert!(!action_feature_edge(true, 0x54, true, &mut key, true));
+        assert!(!action_feature_edge(true, 0x54, false, &mut key, true));
+        assert!(!action_feature_edge(true, 0x54, true, &mut key, false));
+        assert!(!action_feature_edge(true, 0x54, true, &mut key, true));
+        assert!(!action_feature_edge(false, 0x54, false, &mut key, true));
+    }
+
+    #[test]
+    fn rebinding_while_a_key_is_down_does_not_fire() {
+        let mut key = KeyState {
+            down: false,
+            keybind: 0x54,
+        };
+        assert!(!action_feature_edge(true, 0x59, true, &mut key, true));
+        assert!(!action_feature_edge(true, 0x59, true, &mut key, true));
+        assert!(!action_feature_edge(true, 0x59, false, &mut key, true));
+        assert!(action_feature_edge(true, 0x59, true, &mut key, true));
     }
 }

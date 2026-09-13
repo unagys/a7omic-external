@@ -24,7 +24,6 @@ mod catalog {
     pub enum FastFlagPreset {
         FpsBoost,
         GraySky,
-        ForceRegion,
         LagBall,
         DisableShadows,
         HideGui,
@@ -44,7 +43,7 @@ mod catalog {
         pub(super) json: &'static str,
     }
 
-    pub(super) const __assets: [PresetAsset; 10] = [
+    pub(super) const __assets: [PresetAsset; 9] = [
         PresetAsset {
             preset: FastFlagPreset::FpsBoost,
             key: "fps_boost",
@@ -63,16 +62,6 @@ mod catalog {
             json: include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/assets/fastflags/636719027936782966247187.json"
-            )),
-        },
-        PresetAsset {
-            preset: FastFlagPreset::ForceRegion,
-            key: "force_region",
-            name: "Force Region",
-            file: "678875633489948221172553.json",
-            json: include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/fastflags/678875633489948221172553.json"
             )),
         },
         PresetAsset {
@@ -218,15 +207,15 @@ mod fastflag_engine {
 
     pub struct FastFlagEngine {
         target_version: String,
-        current: [bool; 10],
-        previous: [bool; 10],
+        current: [bool; 9],
+        previous: [bool; 9],
         custom_values: Map<String, Value>,
         custom_applied: bool,
         custom_error: Option<String>,
         excluded_flags: Vec<String>,
         pub(super) values: [i32; 2],
-        applied: [bool; 10],
-        errors: [Option<String>; 10],
+        applied: [bool; 9],
+        errors: [Option<String>; 9],
         last_refresh: Option<Instant>,
         pub(super) parsed: Vec<Result<Value, String>>,
         port: Box<dyn FastFlagPort>,
@@ -250,14 +239,14 @@ mod fastflag_engine {
             Self {
                 port,
                 target_version,
-                current: [false; 10],
-                previous: [false; 10],
+                current: [false; 9],
+                previous: [false; 9],
                 custom_values: Map::new(),
                 custom_applied: false,
                 custom_error: None,
                 excluded_flags: Vec::new(),
                 values: [1, 44],
-                applied: [false; 10],
+                applied: [false; 9],
                 errors: std::array::from_fn(|_| None),
                 last_refresh: None,
                 parsed,
@@ -305,7 +294,7 @@ mod fastflag_engine {
             }
 
             let dynamic_active =
-                self.current[4] || self.previous[4] || self.current[7] || self.previous[7];
+                self.current[3] || self.previous[3] || self.current[6] || self.previous[6];
             let mut edge_seen = values_changed && dynamic_active;
             if values_changed || profile_changed {
                 if self.port.has_backups() || self.applied.iter().any(|applied| *applied) {
@@ -394,8 +383,8 @@ mod fastflag_engine {
             } else {
                 self.state.rollback_status = "not_needed".to_string();
             }
-            self.current = [false; 10];
-            self.previous = [false; 10];
+            self.current = [false; 9];
+            self.previous = [false; 9];
             self.custom_applied = false;
             self.custom_error = None;
             self.last_refresh = None;
@@ -477,7 +466,7 @@ mod fastflag_engine {
                 "failed".to_string()
             };
             if result.is_ok() {
-                self.applied = [false; 10];
+                self.applied = [false; 9];
                 self.errors = std::array::from_fn(|_| None);
                 self.custom_applied = false;
                 self.custom_error = None;
@@ -560,11 +549,10 @@ mod fastflag_lookup {
         Err("only boolean and integer live FastFlags are supported".to_string())
     }
 
-    pub(super) fn enabled(settings: &FastFlagSettings) -> [bool; 10] {
+    pub(super) fn enabled(settings: &FastFlagSettings) -> [bool; 9] {
         [
             settings.fps_boost,
             settings.gray_sky,
-            settings.force_region,
             settings.lag_ball,
             settings.disable_shadows,
             settings.hide_gui,

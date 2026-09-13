@@ -150,6 +150,7 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
         app,
         state,
         auth,
+        auth_service,
         session,
         active_game,
         pending,

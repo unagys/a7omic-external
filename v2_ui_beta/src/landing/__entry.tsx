@@ -20,7 +20,7 @@ export function __Entry() {
   if (__path === "/vd-preview") {
     return (
 
-      <Suspense fallback={<main className="size-full bg-[#08090A]" />}>
+      <Suspense fallback={<main className="size-full bg-settings-full" />}>
         <__ViolenceDistrictPreviewPage />
       </Suspense>
 

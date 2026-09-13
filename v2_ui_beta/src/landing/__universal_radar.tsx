@@ -1,4 +1,5 @@
 import {
+  __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
@@ -31,18 +32,7 @@ export function __UniversalRadar({ save, settings }: props) {
           <__SettingRow label="Radar"><__Toggle checked={settings.enabled} label="Universal radar" on_change={(enabled) => save({ enabled })} /></__SettingRow>
           <__SettingRow label="Radar Size"><__Slider label="Universal radar size" max={1102} min={142} on_change={(diameter) => save({ height: Math.max(280, diameter + 10), width: diameter + 98 }, true)} step={1} suffix=" px" value={Math.max(142, __diameter)} /></__SettingRow>
           <__SettingRow label="Radar Range"><__Slider label="Universal radar range" max={1000} min={20} on_change={(range) => save({ range }, true)} step={10} suffix=" studs" value={settings.range} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Behavior">
-        <__Card>
-          <__SettingRow label="Rotate With Camera"><__Toggle checked={settings.orientation === "camera"} label="Radar rotate with camera" on_change={(enabled) => save({ orientation: enabled ? "camera" : "north" })} /></__SettingRow>
-          <__SettingRow label="Fixed North"><__Toggle checked={settings.orientation === "north"} label="Radar fixed north" on_change={(enabled) => save({ orientation: enabled ? "north" : "camera" })} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Players">
-        <__Card>
+          <__SettingRow label="Orientation"><__Select label="Radar orientation" on_change={(value) => save({ orientation: value === "North" ? "north" : "camera" })} options={["Camera", "North"]} value={settings.orientation === "north" ? "North" : "Camera"} /></__SettingRow>
           <__SettingRow label="Enemies"><__Toggle checked={settings.players} label="Radar enemies" on_change={(players) => save({ players })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>

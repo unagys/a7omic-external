@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
+use std::time::{Duration, Instant};
+
+use tauri::{Emitter, Manager};
 
 #[path = "v2_home/__custom_teams.rs"]
 mod custom_teams;
@@ -29,13 +31,20 @@ use crate::settings::{
     AppSettings, BoundFeaturePatch, PlayerModsPatch, UniversalModifierPatch,
     UniversalPlayerModsPatch,
 };
-use crate::state::{GameProfile, SharedState};
+use crate::state::{ConnectionStatus, GameProfile, SharedState};
+
+const __server_launch_monitor_interval: Duration = Duration::from_millis(500);
+const __server_launch_monitor_timeout: Duration = Duration::from_secs(120);
+const __server_launch_rescan_delay: Duration = Duration::from_millis(1_250);
+const __server_launch_rescan_cooldown: Duration = Duration::from_secs(2);
+const __server_launch_rescan_limit: usize = 48;
 
 #[derive(Serialize)]
 pub(crate) struct V2HomeStateDto {
     target_generation: Option<String>,
     place_id: Option<String>,
     job_id: Option<String>,
+    server_region: Option<String>,
     session_started_at_ms: Option<u64>,
     session_elapsed_ms: Option<u64>,
     game_name: Option<String>,
@@ -108,6 +117,10 @@ pub(crate) struct V2WaypointDto {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct V2PlayerActionsDto {
+    fling: Option<String>,
+    fling_sequence: u64,
+    fling_status: String,
+    fling_error: Option<String>,
     spectate: Option<String>,
     track: Option<String>,
     priority: Vec<String>,
@@ -187,6 +200,9 @@ pub(crate) async fn get_v2_home_state(
             .and_then(|value| value.place_id)
             .map(|value| value.to_string()),
         job_id: runtime.as_ref().and_then(|value| value.job_id.clone()),
+        server_region: runtime
+            .as_ref()
+            .and_then(|value| value.server_region.clone()),
         session_started_at_ms: runtime.as_ref().map(|value| value.session_started_at_ms),
         session_elapsed_ms: runtime.as_ref().map(|value| value.session_elapsed_ms),
         game_name,
@@ -249,6 +265,7 @@ pub(crate) async fn get_v2_server_list(
 
 #[tauri::command]
 pub(crate) fn launch_v2_server(
+    app: tauri::AppHandle,
     auth: tauri::State<'_, AuthControl>,
     state: tauri::State<'_, SharedState>,
     runtime: tauri::State<'_, RuntimeControl>,
@@ -273,6 +290,7 @@ pub(crate) fn launch_v2_server(
 
     require_target_generation(&state.snapshot(), &target_generation)?;
     crate::platform::shell::open_uri(&uri)?;
+    monitor_v2_server_launch(app, target_generation.clone(), place_id, server_id.clone());
     Ok(V2ServerLaunchDto {
         target_generation,
         place_id: place_id.to_string(),
@@ -280,6 +298,95 @@ pub(crate) fn launch_v2_server(
         server_id,
         launch_requested: true,
     })
+}
+
+fn monitor_v2_server_launch(
+    app: tauri::AppHandle,
+    source_generation: String,
+    place_id: u64,
+    server_id: String,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let mut rescans = 0usize;
+        let mut last_rescan = None;
+        let mut launch_transition_observed = false;
+        while started.elapsed() < __server_launch_monitor_timeout {
+            std::thread::sleep(__server_launch_monitor_interval);
+            let Some(auth) = app.try_state::<AuthControl>() else {
+                return;
+            };
+            if !auth.is_active() {
+                return;
+            }
+            let Some(state) = app.try_state::<SharedState>() else {
+                return;
+            };
+            let snapshot = state.snapshot();
+            if snapshot
+                .target_place_id
+                .is_some_and(|current| current != place_id)
+            {
+                return;
+            }
+            let attached = snapshot.connection == ConnectionStatus::Attached
+                && snapshot.target_identity_verified;
+            let Some(runtime) = app.try_state::<RuntimeControl>() else {
+                return;
+            };
+            let current_job_id = runtime
+                .home_snapshot()
+                .ok()
+                .and_then(|current| current.job_id);
+            let expected_server_attached = attached
+                && current_job_id
+                    .as_deref()
+                    .is_some_and(|current| current.eq_ignore_ascii_case(&server_id));
+            let source_is_current =
+                snapshot.target_generation.as_deref() == Some(source_generation.as_str());
+            if !attached || !source_is_current || !expected_server_attached {
+                launch_transition_observed = true;
+            }
+            if server_launch_complete(
+                launch_transition_observed,
+                source_is_current,
+                expected_server_attached,
+            ) {
+                return;
+            }
+            let cooldown_elapsed = last_rescan
+                .is_none_or(|last: Instant| last.elapsed() >= __server_launch_rescan_cooldown);
+            if rescans < __server_launch_rescan_limit
+                && started.elapsed() >= __server_launch_rescan_delay
+                && cooldown_elapsed
+                && server_launch_rescan_needed(
+                    launch_transition_observed,
+                    attached,
+                    source_is_current,
+                )
+            {
+                rescans = rescans.saturating_add(1);
+                last_rescan = Some(Instant::now());
+                let _ = runtime.rescan_game();
+            }
+        }
+    });
+}
+
+fn server_launch_complete(
+    transition_observed: bool,
+    source_is_current: bool,
+    expected_server_attached: bool,
+) -> bool {
+    transition_observed && !source_is_current && expected_server_attached
+}
+
+fn server_launch_rescan_needed(
+    transition_observed: bool,
+    attached: bool,
+    source_is_current: bool,
+) -> bool {
+    transition_observed && (!attached || source_is_current)
 }
 
 #[tauri::command]
@@ -730,9 +837,16 @@ fn to_universal_mods_patch(patch: PlayerModsPatch) -> UniversalPlayerModsPatch {
         jump_power: modifier_patch(jump_power_enabled, jump_power),
         infinite_jump: binding_patch(infinite_jump_enabled),
         anti_fling: binding_patch(anti_fling_enabled),
+        click_tp: None,
+        hitbox_extender: None,
+        backtrack: None,
+        target_hovering: None,
+        desync: None,
+        timer: None,
         camera_fov: modifier_patch(camera_fov_enabled, camera_fov_degrees),
         noclip: binding_patch(noclip_enabled),
         fly: modifier_patch(fly_enabled, fly_speed),
+        float: None,
         spinbot: modifier_patch(spinbot_enabled, spinbot_speed),
     }
 }
@@ -757,6 +871,10 @@ fn binding_patch(enabled: Option<bool>) -> Option<BoundFeaturePatch> {
 impl From<HomePlayerActions> for V2PlayerActionsDto {
     fn from(value: HomePlayerActions) -> Self {
         Self {
+            fling: value.fling,
+            fling_sequence: value.fling_sequence,
+            fling_status: value.fling_status,
+            fling_error: value.fling_error,
             spectate: value.spectate,
             track: value.track,
             priority: value.priority.into_iter().collect(),

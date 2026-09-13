@@ -143,6 +143,7 @@ pub(in crate::services::external_luavm) struct DrawingState {
     pub(super) session_id: u64,
     pub(super) next_id: u64,
     pub(super) objects: BTreeMap<u64, DrawingObjectState>,
+    pub(super) hotkeys: Vec<(String, bool)>,
 }
 
 pub(in crate::services::external_luavm) fn begin_drawing_state(
@@ -155,6 +156,7 @@ pub(in crate::services::external_luavm) fn begin_drawing_state(
             .max(1),
         next_id: 1,
         objects: BTreeMap::new(),
+        hotkeys: Vec::new(),
     }));
     let mut active = __active_drawings
         .get_or_init(|| Mutex::new(Vec::new()))
@@ -178,6 +180,14 @@ pub(in crate::services::external_luavm) fn active_drawing_states() -> Vec<Arc<Mu
 
 pub(in crate::services::external_luavm) fn has_drawings(host: &LuaVmHost) -> bool {
     !host.drawings.lock().objects.is_empty()
+}
+
+pub(in crate::services::external_luavm) fn set_hotkeys(
+    state: &Mutex<DrawingState>,
+    hotkeys: Vec<(String, bool)>,
+) {
+    let previous = std::mem::replace(&mut state.lock().hotkeys, hotkeys);
+    drop(previous);
 }
 
 pub(in crate::services::external_luavm) fn next_image_key() -> u64 {

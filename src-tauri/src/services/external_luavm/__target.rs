@@ -14,13 +14,12 @@ impl ExternalLuaVmTarget {
         process: TargetProcess,
         addresses: ResolvedAddresses,
         auth: AuthControl,
+        auth_service: AuthService,
         state: SharedState,
         app: AppHandle,
         generation: String,
     ) -> Self {
-        let input = Arc::new(Mutex::new(WindowsInput::with_auth(AuthService::new(
-            auth.clone(),
-        ))));
+        let input = Arc::new(Mutex::new(WindowsInput::with_auth(auth_service)));
         let reader = LiveLuaVmProcess {
             process,
             auth,
@@ -109,7 +108,7 @@ impl ExternalLuaVmTarget {
             source,
             bytecode_bytes,
             hash,
-            decompiler: luau_core::ATTRIBUTION,
+            decompiler: a7omic_luau_decompiler::ATTRIBUTION,
         })
     }
 
@@ -130,10 +129,15 @@ pub(super) trait LuaVmProcess: ProcessIo {
     fn module_base(&self) -> usize;
     fn module_size(&self) -> usize;
     fn client_bounds(&self) -> Option<WindowBounds>;
+    fn client_size(&self) -> Option<(u32, u32)> {
+        self.client_bounds()
+            .map(|bounds| (bounds.width, bounds.height))
+    }
     fn foreground(&self) -> bool;
     fn target_hwnd(&self) -> usize;
     fn cursor_position(&self) -> Option<Vec2>;
     fn client_version(&self) -> &str;
+    fn executable_sha256(&self) -> &str;
     fn device_id(&self) -> Option<String>;
     fn check_private_data(
         &self,
@@ -153,15 +157,8 @@ struct LiveLuaVmProcess {
     generation: String,
 }
 
-impl ProcessIo for LiveLuaVmProcess {
-    fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
-        self.process.read_bytes(address, buffer)
-    }
-}
-
-impl LuaVmProcess for LiveLuaVmProcess {
-    fn require_current(&self) -> Result<(), String> {
-        self.auth.require_active()?;
+impl LiveLuaVmProcess {
+    fn require_target_current(&self) -> Result<(), String> {
         if self
             .state
             .read(|state| state.target_generation.as_deref() != Some(self.generation.as_str()))
@@ -174,6 +171,19 @@ impl LuaVmProcess for LiveLuaVmProcess {
 
         Ok(())
     }
+}
+
+impl ProcessIo for LiveLuaVmProcess {
+    fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
+        self.process.read_bytes(address, buffer)
+    }
+}
+
+impl LuaVmProcess for LiveLuaVmProcess {
+    fn require_current(&self) -> Result<(), String> {
+        self.auth.require_active()?;
+        self.require_target_current()
+    }
 
     fn module_base(&self) -> usize {
         self.process.module_base
@@ -185,6 +195,10 @@ impl LuaVmProcess for LiveLuaVmProcess {
 
     fn client_bounds(&self) -> Option<WindowBounds> {
         self.process.client_bounds()
+    }
+
+    fn client_size(&self) -> Option<(u32, u32)> {
+        self.process.client_size()
     }
 
     fn foreground(&self) -> bool {
@@ -203,6 +217,10 @@ impl LuaVmProcess for LiveLuaVmProcess {
         &self.process.version
     }
 
+    fn executable_sha256(&self) -> &str {
+        self.process.identity_sha256()
+    }
+
     fn device_id(&self) -> Option<String> {
         self.auth.snapshot().device_id
     }
@@ -217,8 +235,9 @@ impl LuaVmProcess for LiveLuaVmProcess {
     }
 
     fn write_private_data(&self, address: usize, bytes: &[u8]) -> Result<(), String> {
+        self.require_current()?;
         self.process
-            .write_private_data(address, bytes, || self.require_current())
+            .write_private_data(address, bytes, || self.require_target_current())
     }
 
     fn write_fastflag(&self, offset: usize, bytes: &[u8; 4]) -> Result<(), String> {
@@ -255,9 +274,22 @@ pub(super) struct RunGuard {
     pub(super) deadline: Option<Instant>,
     pub(super) host_calls: AtomicU32,
     pub(super) slice_started: Mutex<Instant>,
+    forced_yield: AtomicBool,
+    continuous_vm_slices: AtomicU32,
 }
 
 impl RunGuard {
+    pub(super) fn new(cancel: Arc<AtomicBool>, deadline: Option<Instant>) -> Self {
+        Self {
+            cancel,
+            deadline,
+            host_calls: AtomicU32::new(0),
+            slice_started: Mutex::new(Instant::now()),
+            forced_yield: AtomicBool::new(false),
+            continuous_vm_slices: AtomicU32::new(0),
+        }
+    }
+
     pub(super) fn check(&self) -> mlua::Result<()> {
         if self.cancel.load(Ordering::Acquire) {
             return Err(LuaError::RuntimeError(__cancelled.to_string()));
@@ -298,12 +330,37 @@ impl RunGuard {
 
     pub(super) fn start_slice(&self) {
         self.host_calls.store(0, Ordering::Release);
+        self.forced_yield.store(false, Ordering::Release);
         *self.slice_started.lock() = Instant::now();
     }
 
     pub(super) fn slice_due(&self) -> mlua::Result<bool> {
         self.check()?;
-        Ok(self.slice_started.lock().elapsed() >= crate::runtime::display_frame_interval())
+        Ok(self.slice_started.lock().elapsed()
+            >= crate::runtime::display_frame_interval().min(__vm_slice_limit))
+    }
+
+    pub(super) fn mark_forced_yield(&self) {
+        self.forced_yield.store(true, Ordering::Release);
+    }
+
+    pub(super) fn finish_slice(&self) -> mlua::Result<bool> {
+        let forced = self.forced_yield.swap(false, Ordering::AcqRel);
+        if forced {
+            let slices = self
+                .continuous_vm_slices
+                .fetch_add(1, Ordering::AcqRel)
+                .saturating_add(1);
+            if slices >= __continuous_vm_slice_limit {
+                return Err(lua_error(format!(
+                    "external LuaVM stopped sustained CPU use after {__continuous_vm_slice_limit} continuous VM slices"
+                )));
+            }
+        } else {
+            self.continuous_vm_slices.store(0, Ordering::Release);
+        }
+
+        Ok(forced)
     }
 }
 
@@ -311,6 +368,9 @@ impl RunGuard {
 pub(super) struct LuaVmHost {
     pub(super) target: ExternalLuaVmTarget,
     pub(super) guard: Arc<RunGuard>,
+    pub(super) workspace_write: bool,
+    pub(super) workspace_delete: bool,
+    pub(super) unsafe_mode: bool,
     pub(super) workspace_root: Arc<PathBuf>,
     pub(super) input_enabled: Arc<AtomicBool>,
     pub(super) input_signals: Arc<Mutex<InputSignals>>,
@@ -318,12 +378,46 @@ pub(super) struct LuaVmHost {
     pub(super) scheduler: Arc<Mutex<SchedulerState>>,
     pub(super) frame_signals: Arc<Mutex<FrameSignals>>,
     pub(super) player_signals: Arc<Mutex<PlayerSignals>>,
+    pub(super) ui: Arc<Mutex<UiState>>,
 }
 
 impl LuaVmHost {
     pub(super) fn check(&self) -> mlua::Result<()> {
         self.guard.host_call()?;
         self.target.require_current().map_err(lua_error)
+    }
+
+    pub(super) fn require_unsafe(&self, capability: &str) -> mlua::Result<()> {
+        self.check()?;
+        if !self.unsafe_mode {
+            return Err(lua_error(format!(
+                "{capability} requires unsafe LuaVM mode for this run"
+            )));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn require_workspace_write(&self) -> mlua::Result<()> {
+        self.check()?;
+        if !self.workspace_write {
+            return Err(lua_error(
+                "workspace writes require Workspace write for this run",
+            ));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn require_workspace_delete(&self) -> mlua::Result<()> {
+        self.check()?;
+        if !self.workspace_write || !self.workspace_delete {
+            return Err(lua_error(
+                "workspace deletes require both Workspace write and Workspace delete for this run",
+            ));
+        }
+
+        Ok(())
     }
 
     pub(super) fn instance(&self, address: usize) -> LuaInstance {

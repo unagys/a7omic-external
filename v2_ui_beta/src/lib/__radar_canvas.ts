@@ -16,6 +16,7 @@ export type radar_icon = "local" | "player" | "killer" | "generator" | "pallet" 
 
 export type radar_resources = {
 
+  avatar_stroke?: boolean | undefined;
   icons: Partial<Record<radar_icon, ImageBitmap>>;
   avatars: Map<string, ImageBitmap>;
 
@@ -101,12 +102,13 @@ function draw_image(context: CanvasRenderingContext2D, image: CanvasImageSource,
 
 }
 
-function draw_avatar(context: CanvasRenderingContext2D, image: CanvasImageSource, x: number, y: number, size: number, color: string) {
+function draw_avatar(context: CanvasRenderingContext2D, image: CanvasImageSource, x: number, y: number, size: number, color: string, stroke: boolean) {
 
   context.save();
   context.beginPath(); context.arc(x, y, size / 2, 0, Math.PI * 2); context.clip();
   context.drawImage(image, x - size / 2, y - size / 2, size, size);
   context.restore();
+  if (!stroke) return;
   context.strokeStyle = color;
   context.lineWidth = 1.5;
   context.beginPath(); context.arc(x, y, size / 2, 0, Math.PI * 2); context.stroke();
@@ -235,7 +237,7 @@ function draw_actor(context: CanvasRenderingContext2D, actor: radar_actor, x: nu
     }
   } else {
     const avatar = actor.user_id ? resources?.avatars.get(actor.user_id) : undefined;
-    if (avatar) draw_avatar(context, avatar, x, y, actor.role === "killer" ? 16 : 14, color);
+    if (avatar) draw_avatar(context, avatar, x, y, actor.role === "killer" ? 16 : 14, color, resources?.avatar_stroke !== false);
     else if (resources?.icons.player) draw_image(context, resources.icons.player, x, y, actor.role === "killer" ? 14 : 12);
     else {
       context.beginPath();

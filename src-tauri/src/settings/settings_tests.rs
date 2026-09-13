@@ -116,6 +116,28 @@ fn application_defaults_disable_streamproof_and_use_semicolon() {
 }
 
 #[test]
+fn snow_effect_defaults_off_and_survives_settings_round_trip() {
+    let old: ApplicationSettings = serde_json::from_str("{}").unwrap();
+    assert!(!old.preferences.interface.snow_effect);
+
+    let mut settings = AppSettings::default();
+    let patch = serde_json::from_value(serde_json::json!({
+        "application": {
+            "preferences": {
+                "interface": { "snow_effect": true }
+            }
+        }
+    }))
+    .unwrap();
+
+    settings.apply(patch).unwrap();
+    let restored: AppSettings =
+        serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+
+    assert!(restored.application.preferences.interface.snow_effect);
+}
+
+#[test]
 fn applies_violence_district_visuals_without_replacing_sibling_toggles() {
     let mut settings = AppSettings::default();
     settings.violence_district.visuals.no_fog = true;
@@ -601,7 +623,9 @@ fn applies_universal_visual_settings_atomically() {
                     box_fill_opacity: Some(0.25),
                     box_filled: Some(true),
                     box_thickness: Some(2.5),
-                    box_type: Some("corner".to_string()),
+                    box_type: Some("cube".to_string()),
+                    fixed_height: Some(120.0),
+                    sizing_type: Some("fixed".to_string()),
                     chams_enabled: Some(true),
                     chams_fill_opacity: Some(0.7),
                     chams_hidden_fill_color: Some("#AA1020".to_string()),
@@ -610,14 +634,30 @@ fn applies_universal_visual_settings_atomically() {
                     fade_distance: Some(600.0),
                     font: Some("inter".to_string()),
                     font_size: Some(14.0),
+                    glow: Some(true),
+                    glow_color: Some("#5588FF".to_string()),
+                    glow_thickness: Some(4.0),
+                    head_dot_glow: Some(true),
+                    head_dot_glow_color: Some("#FFFFFF".to_string()),
+                    head_dot_glow_size: Some(8.0),
+                    health_based_color: Some(true),
+                    health_high_color: Some("#22EE55".to_string()),
+                    health_low_color: Some("#EE2255".to_string()),
+                    health_text_position: Some("right".to_string()),
                     ignore_friends: Some(false),
                     offscreen_style: Some("avatar_chip".to_string()),
+                    profile_picture: Some(true),
+                    self_esp: Some(true),
                     target_highlight: Some(true),
                     team_check: Some(false),
                     team_color: Some("#3040BB".to_string()),
                     team_esp: Some(true),
                     tracer_origin: Some("mouse".to_string()),
                     tracer_thickness: Some(2.0),
+                    text_background: Some(true),
+                    text_background_color: Some("#101820".to_string()),
+                    text_gradient: Some(true),
+                    text_gradient_color: Some("#90E0FF".to_string()),
                     wallcheck: Some(true),
                     display_name: Some(true),
                     tracers: Some(true),
@@ -631,11 +671,19 @@ fn applies_universal_visual_settings_atomically() {
                         size: Some(8.0),
                         gap: Some(4.0),
                         dot: Some(true),
+                        dot_color: Some("#12ABEF".to_string()),
+                        dot_color_enabled: Some(true),
+                        dot_scale: Some(1.5),
+                        follow_target: Some(true),
                         lines: Some(false),
                         opacity: Some(0.75),
                         outline: Some(true),
                         outline_color: Some("#101010".to_string()),
+                        outline_thickness: Some(2.0),
                         rotation: Some(45.0),
+                        segments: Some(6),
+                        spin_enabled: Some(true),
+                        spin_speed: Some(180.0),
                         target_color: Some("#FFCC00".to_string()),
                         target_color_enabled: Some(true),
                         thickness: Some(2.0),
@@ -653,11 +701,23 @@ fn applies_universal_visual_settings_atomically() {
     assert!(settings.universal.esp.display_name);
     assert!(settings.universal.esp.tracers);
     assert!(!settings.universal.esp.ignore_friends);
+    assert!(settings.universal.esp.profile_picture);
+    assert!(settings.universal.esp.text_background);
+    assert_eq!(settings.universal.esp.text_background_color, "#101820");
+    assert!(settings.universal.esp.text_gradient);
+    assert_eq!(settings.universal.esp.text_gradient_color, "#90E0FF");
     assert_eq!(settings.universal.esp.offscreen_style, "avatar_chip");
     assert!(!settings.universal.esp.team_check);
     assert!(settings.universal.esp.team_esp);
     assert!(settings.universal.esp.box_filled);
-    assert_eq!(settings.universal.esp.box_type, "corner");
+    assert_eq!(settings.universal.esp.box_type, "cube");
+    assert_eq!(settings.universal.esp.sizing_type, "fixed");
+    assert_eq!(settings.universal.esp.fixed_height, 120.0);
+    assert!(settings.universal.esp.glow);
+    assert!(settings.universal.esp.head_dot_glow);
+    assert!(settings.universal.esp.health_based_color);
+    assert_eq!(settings.universal.esp.health_text_position, "right");
+    assert!(settings.universal.esp.self_esp);
     assert_eq!(settings.universal.esp.fade_distance, 600.0);
     assert!(settings.universal.esp.chams_enabled);
     assert!(!settings.universal.esp.chams_through_walls);
@@ -669,10 +729,21 @@ fn applies_universal_visual_settings_atomically() {
     assert_eq!(settings.universal.utilities.crosshair.size, 8.0);
     assert_eq!(settings.universal.utilities.crosshair.gap, 4.0);
     assert_eq!(settings.universal.utilities.crosshair.thickness, 2.0);
+    assert_eq!(settings.universal.utilities.crosshair.dot_scale, 1.5);
+    assert_eq!(
+        settings.universal.utilities.crosshair.outline_thickness,
+        2.0
+    );
     assert!(settings.universal.utilities.crosshair.dot);
+    assert!(settings.universal.utilities.crosshair.dot_color_enabled);
+    assert_eq!(settings.universal.utilities.crosshair.dot_color, "#12ABEF");
     assert!(!settings.universal.utilities.crosshair.lines);
     assert_eq!(settings.universal.utilities.crosshair.opacity, 0.75);
     assert_eq!(settings.universal.utilities.crosshair.rotation, 45.0);
+    assert!(settings.universal.utilities.crosshair.follow_target);
+    assert_eq!(settings.universal.utilities.crosshair.segments, 6);
+    assert!(settings.universal.utilities.crosshair.spin_enabled);
+    assert_eq!(settings.universal.utilities.crosshair.spin_speed, 180.0);
     assert!(settings.universal.utilities.crosshair.target_color_enabled);
 
     let before = settings.universal.clone();
@@ -744,6 +815,15 @@ fn applies_universal_world_settings_without_replacing_player_mods() {
                         enabled: Some(true),
                         value: Some(1.5),
                     }),
+                    sky: Some(UniversalSkyPatch {
+                        enabled: Some(true),
+                        skybox_bk: Some("159454299".to_string()),
+                        skybox_dn: Some("159454296".to_string()),
+                        skybox_ft: Some("159454293".to_string()),
+                        skybox_lf: Some("159454286".to_string()),
+                        skybox_rt: Some("159454300".to_string()),
+                        skybox_up: Some("159454288".to_string()),
+                    }),
                 }),
                 ..Default::default()
             }),
@@ -763,7 +843,98 @@ fn applies_universal_world_settings_without_replacing_player_mods() {
     assert_eq!(settings.universal.world.fog.color, "#405060");
     assert!(settings.universal.world.exposure.enabled);
     assert_eq!(settings.universal.world.exposure.value, 1.5);
+    assert!(settings.universal.world.sky.enabled);
+    assert_eq!(settings.universal.world.sky.skybox_bk, "159454299");
+    assert_eq!(settings.universal.world.sky.skybox_up, "159454288");
     assert!(settings.universal.player_mods.walkspeed.binding.enabled);
+}
+
+#[test]
+fn applies_universal_desync_and_timer_without_replacing_other_player_mods() {
+    let mut settings = AppSettings::default();
+    settings.universal.player_mods.walkspeed.binding.enabled = true;
+
+    settings
+        .apply(SettingsPatch {
+            universal: Some(UniversalPatch {
+                player_mods: Some(UniversalPlayerModsPatch {
+                    desync: Some(UniversalDesyncPatch {
+                        binding: Some(BoundFeaturePatch {
+                            enabled: Some(true),
+                            keybind: Some(0x56),
+                            ..Default::default()
+                        }),
+                        remove_walk_animation: Some(true),
+                        display_server_position: Some(false),
+                        reset_on_desync_off: Some(true),
+                        use_tick: Some(false),
+                        interval_ms: Some(250),
+                    }),
+                    timer: Some(UniversalTimerPatch {
+                        binding: Some(BoundFeaturePatch {
+                            enabled: Some(true),
+                            keybind: Some(0x54),
+                            ..Default::default()
+                        }),
+                        multiply: Some(4.0),
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(settings.universal.player_mods.desync.binding.enabled);
+    assert_eq!(settings.universal.player_mods.desync.binding.keybind, 0x56);
+    assert!(settings.universal.player_mods.desync.remove_walk_animation);
+    assert!(
+        !settings
+            .universal
+            .player_mods
+            .desync
+            .display_server_position
+    );
+    assert!(!settings.universal.player_mods.desync.use_tick);
+    assert_eq!(settings.universal.player_mods.desync.interval_ms, 250);
+    assert!(settings.universal.player_mods.timer.binding.enabled);
+    assert_eq!(settings.universal.player_mods.timer.binding.keybind, 0x54);
+    assert_eq!(settings.universal.player_mods.timer.multiply, 4.0);
+    assert!(settings.universal.player_mods.walkspeed.binding.enabled);
+}
+
+#[test]
+fn invalid_universal_desync_or_timer_patch_is_atomic() {
+    for patch in [
+        UniversalPlayerModsPatch {
+            desync: Some(UniversalDesyncPatch {
+                interval_ms: Some(1_001),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        UniversalPlayerModsPatch {
+            timer: Some(UniversalTimerPatch {
+                multiply: Some(2.5),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    ] {
+        let mut settings = AppSettings::default();
+        let before = settings.clone();
+        let result = settings.apply(SettingsPatch {
+            universal: Some(UniversalPatch {
+                player_mods: Some(patch),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        assert!(result.is_err());
+        assert_eq!(settings, before);
+    }
 }
 
 #[test]

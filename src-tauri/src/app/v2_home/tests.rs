@@ -48,6 +48,21 @@ fn server_inputs_are_bounded_and_launch_uris_are_canonical() {
 }
 
 #[test]
+fn rejoin_waits_for_a_real_runtime_transition_and_settled_snapshot() {
+    assert!(!server_launch_complete(false, true, true));
+    assert!(!server_launch_rescan_needed(false, true, true));
+
+    assert!(!server_launch_complete(true, true, false));
+    assert!(server_launch_rescan_needed(true, true, true));
+
+    assert!(!server_launch_complete(true, false, false));
+    assert!(!server_launch_rescan_needed(true, true, false));
+
+    assert!(server_launch_complete(true, false, true));
+    assert!(!server_launch_rescan_needed(true, true, false));
+}
+
+#[test]
 fn unavailable_runtime_is_not_reported_as_an_empty_roster() {
     let roster = player_roster_dto(None, Some("game is not attached".to_string()), Vec::new());
 
@@ -64,6 +79,7 @@ fn home_character_and_roster_publish_current_player_facts() {
             player_address: 55,
             generation: 8,
         },
+        character_address: 66,
         user_id: Some(245),
         name: "alpha".to_string(),
         display_name: "Alpha".to_string(),
@@ -88,6 +104,7 @@ fn home_character_and_roster_publish_current_player_facts() {
         universe_id: Some(1),
         place_id: Some(2),
         job_id: Some("abcdef12-3456-4789-abcd-ef1234567890".to_string()),
+        server_region: Some("United States".to_string()),
         session_started_at_ms: 5,
         session_elapsed_ms: 10,
         user_id: Some(245),

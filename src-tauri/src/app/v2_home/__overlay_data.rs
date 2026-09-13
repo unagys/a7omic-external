@@ -93,6 +93,7 @@ mod tests {
             universe_id: Some(1),
             place_id: Some(1818),
             job_id: Some("abcdef12-3456-4789-abcd-ef1234567890".to_string()),
+            server_region: Some("United States".to_string()),
             session_started_at_ms: 5,
             session_elapsed_ms: 10,
             user_id: Some(245),

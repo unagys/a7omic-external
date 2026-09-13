@@ -23,11 +23,13 @@ impl<T> Default for LatestSlot<T> {
 impl<T> LatestSlot<T> {
     pub(crate) fn publish(&self, value: T) {
         let mut current = self.value.lock();
-        if current.replace(value).is_some() {
+        let replaced = current.replace(value);
+        if replaced.is_some() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
         drop(current);
         self.ready.notify_one();
+        drop(replaced);
     }
 
     pub(crate) fn take(&self) -> Option<T> {
@@ -62,6 +64,44 @@ impl<T> LatestSlot<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replaced_value_is_dropped_after_releasing_the_slot() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Weak};
+
+        struct Value {
+            slot: Weak<LatestSlot<Value>>,
+            unlocked: Arc<AtomicBool>,
+        }
+
+        impl Drop for Value {
+            fn drop(&mut self) {
+                if let Some(slot) = self.slot.upgrade() {
+                    self.unlocked
+                        .store(slot.value.try_lock().is_some(), Ordering::Relaxed);
+                }
+            }
+        }
+
+        let slot = Arc::new(LatestSlot::default());
+        let unlocked = Arc::new(AtomicBool::new(false));
+        slot.publish(Value {
+            slot: Arc::downgrade(&slot),
+            unlocked: unlocked.clone(),
+        });
+        slot.publish(Value {
+            slot: Weak::new(),
+            unlocked: unlocked.clone(),
+        });
+
+        assert!(
+            unlocked.load(Ordering::Relaxed),
+            "dropping a stale frame blocked access to the newest frame"
+        );
+        assert_eq!(slot.dropped(), 1);
+        assert!(slot.take().is_some());
+    }
 
     #[test]
     fn slot_keeps_the_latest_value_and_counts_replaced_values() {

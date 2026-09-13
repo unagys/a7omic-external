@@ -264,6 +264,7 @@ export type universal_combat_v2_settings = {
   silent: {
 
     binding: bound_feature_settings;
+    fire_chance: number;
     hold_mode: redirect_hold_mode;
     method: silent_method;
     redirect_hold_ms: number;
@@ -418,7 +419,7 @@ export type universal_esp_settings = {
   box_filled: boolean;
   box_outline: boolean;
   box_thickness: number;
-  box_type: "corner" | "full";
+  box_type: "corner" | "cube" | "full";
   chams_enabled: boolean;
   chams_fill: boolean;
   chams_fill_opacity: number;
@@ -434,12 +435,23 @@ export type universal_esp_settings = {
   enemy_esp: boolean;
   enabled: boolean;
   fade_distance: number;
-  font: "inter" | "inter_medium";
+  fixed_height: number;
+  font: "inter" | "inter_medium" | "monospace";
   font_size: number;
+  glow: boolean;
+  glow_color: string;
+  glow_thickness: number;
   head_dot: boolean;
+  head_dot_glow: boolean;
+  head_dot_glow_color: string;
+  head_dot_glow_size: number;
   health_bar: boolean;
   health_bar_color: string;
+  health_based_color: boolean;
+  health_high_color: string;
+  health_low_color: string;
   health_text: boolean;
+  health_text_position: "bottom" | "left" | "right" | "top";
   ignore_friends: boolean;
   indicator: boolean;
   joint_dots: boolean;
@@ -449,9 +461,12 @@ export type universal_esp_settings = {
   not_visible_color: string;
   offscreen_style: "avatar_chip" | "minimal_chevron" | "segmented_arc";
   prediction_dot: boolean;
+  profile_picture: boolean;
   render_bots: boolean;
+  self_esp: boolean;
   skeleton: boolean;
   skeleton_thickness: number;
+  sizing_type: "fixed" | "projected";
   snapline: boolean;
   target_color: string;
   target_highlight: boolean;
@@ -462,6 +477,10 @@ export type universal_esp_settings = {
   team_esp: boolean;
   team_label: boolean;
   text_color: string;
+  text_background: boolean;
+  text_background_color: string;
+  text_gradient: boolean;
+  text_gradient_color: string;
   text_outline: boolean;
   text_shadow: boolean;
   tracer_origin: "bottom" | "center" | "mouse";
@@ -477,14 +496,22 @@ export type universal_crosshair_settings = {
 
   color: string;
   dot: boolean;
+  dot_color: string;
+  dot_color_enabled: boolean;
+  dot_scale: number;
   enabled: boolean;
+  follow_target: boolean;
   gap: number;
   lines: boolean;
   opacity: number;
   outline: boolean;
   outline_color: string;
+  outline_thickness: number;
   rotation: number;
+  segments: number;
   size: number;
+  spin_enabled: boolean;
+  spin_speed: number;
   target_color: string;
   target_color_enabled: boolean;
   thickness: number;
@@ -494,8 +521,12 @@ export type universal_crosshair_settings = {
 export type universal_utilities_settings = {
 
   anti_afk: { binding: bound_feature_settings; idle_seconds: number; key: number };
+  array_list_enabled: boolean;
   auto_clicker: { binding: bound_feature_settings; clicks_per_second: number };
   crosshair: universal_crosshair_settings;
+  damage_reticles_enabled: boolean;
+  lag_notifier_enabled: boolean;
+  music_player_enabled: boolean;
   target_hud_enabled: boolean;
   freecam: { binding: bound_feature_settings; speed: number; sensitivity: number };
 
@@ -509,7 +540,6 @@ export type universal_fastflag_settings = {
   disable_shadows_value: number;
   display_roblox_fps: boolean;
   excluded_flags: string[];
-  force_region: boolean;
   fps_boost: boolean;
   fps_ping_boost_streamable: boolean;
   gray_sky: boolean;
@@ -562,14 +592,114 @@ export type universal_modifier_settings = {
 
 };
 
+export type universal_click_tp_settings = {
+
+  enabled: boolean;
+  keybind: number;
+  max_distance: number;
+  notify: boolean;
+
+};
+
+export type universal_hitbox_settings = {
+
+  color: string;
+  enabled: boolean;
+  health_check: boolean;
+  part: "all" | "head" | "humanoid_root_part";
+  size: number;
+  team_check: boolean;
+  visualize: boolean;
+
+};
+
+export type universal_backtrack_settings = {
+
+  binding: bound_feature_settings;
+  color: string;
+  interval_ms: number;
+  use_tick: boolean;
+  visualize: boolean;
+
+};
+
+export type universal_target_hovering_settings = {
+
+  binding: bound_feature_settings;
+  color: string;
+  display_circle: boolean;
+  health_check: boolean;
+  radius: number;
+  speed: number;
+  team_check: boolean;
+
+};
+
+export type universal_desync_settings = {
+
+  binding: bound_feature_settings;
+  remove_walk_animation: boolean;
+  display_server_position: boolean;
+  reset_on_desync_off: boolean;
+  use_tick: boolean;
+  interval_ms: number;
+
+};
+
+export type universal_timer_settings = {
+
+  binding: bound_feature_settings;
+  multiply: number;
+
+};
+
 export type universal_player_mods_settings = {
 
+  anti_fling: bound_feature_settings;
+  backtrack: universal_backtrack_settings;
   camera_fov: universal_modifier_settings;
+  click_tp: universal_click_tp_settings;
+  desync: universal_desync_settings;
+  hitbox_extender: universal_hitbox_settings;
+  target_hovering: universal_target_hovering_settings;
+  timer: universal_timer_settings;
   fly: universal_modifier_settings;
+  float: universal_modifier_settings;
   jump_power: universal_modifier_settings;
+  infinite_jump: bound_feature_settings;
   noclip: bound_feature_settings;
   spinbot: universal_modifier_settings;
   walkspeed: universal_modifier_settings;
+
+};
+
+export type universal_npc_visual_settings = {
+
+  enabled: boolean;
+  box_enabled: boolean;
+  name: boolean;
+  distance: boolean;
+  health_bar: boolean;
+  tracers: boolean;
+  skeleton: boolean;
+  chams: boolean;
+  color: string;
+  max_distance: number;
+
+};
+
+export type universal_npc_settings = {
+
+  id: string;
+  name: string;
+  path: string;
+  enabled: boolean;
+  source: "directory" | "model";
+  match_mode: "exact_path" | "name";
+  allow_multiple: boolean;
+  ignore_players: boolean;
+  hostile: boolean;
+  visuals: universal_npc_visual_settings;
 
 };
 
@@ -580,6 +710,7 @@ export type universal_settings = {
   esp: universal_esp_settings;
   radar: vd_radar_settings;
   fastflags: universal_fastflag_settings;
+  npcs: universal_npc_settings[];
   player_mods: universal_player_mods_settings;
   silent_aim: universal_silent_settings;
   triggerbot: universal_trigger_settings;
@@ -588,7 +719,19 @@ export type universal_settings = {
 
     ambient: { color: string; enabled: boolean };
     brightness: { enabled: boolean; value: number };
+    exposure: { enabled: boolean; value: number };
     fog: { enabled: boolean; end: number; start: number };
+    sky: {
+
+      enabled: boolean;
+      skybox_bk: string;
+      skybox_dn: string;
+      skybox_ft: string;
+      skybox_lf: string;
+      skybox_rt: string;
+      skybox_up: string;
+
+    };
     time: { enabled: boolean; value: number };
 
   };
@@ -617,6 +760,12 @@ export type universal_state = {
   mouse_free?: { released: boolean; visible: boolean; camera_blocked: boolean; error: string | null };
 
   active: boolean;
+  click_tp?: { status: string; sequence: number; destination: { x: number; y: number; z: number } | null; error: string | null; updated_at_ms: number };
+  hitbox_extender?: { status: string; eligible_players: number; applied_parts: number; error: string | null; updated_at_ms: number };
+  backtrack?: { status: string; tracked_players: number; historical_players: number; requested_age_ms: number; selected_age_ms: number | null; updated_at_ms: number };
+  target_hovering?: { status: string; target: string | null; target_key: string | null; destination: { x: number; y: number; z: number } | null; applied: boolean; error: string | null; updated_at_ms: number };
+  desync?: { status: string; phase: string; server_position: { x: number; y: number; z: number } | null; sender_rate: number | null; bandwidth_bps: number | null; bandwidth_scaling: number | null; walk_tracks_removed: number; applied: boolean; error: string | null; updated_at_ms: number };
+  timer?: { status: string; requested_multiply: number; applied_world_steps: number | null; applied: boolean; error: string | null; updated_at_ms: number };
   combat_v2_capabilities: combat_capabilities;
   combat_v2_dispatch: combat_dispatch_receipt | null;
   combat_v2_drop_reason: combat_drop_reason | null;
@@ -882,6 +1031,7 @@ export const __universal_defaults: universal_settings = {
         notify: false,
 
       },
+      fire_chance: 100,
       hold_mode: "auto",
       method: "primitive_click_redirect",
       redirect_hold_ms: 16,
@@ -945,12 +1095,23 @@ export const __universal_defaults: universal_settings = {
     enemy_esp: true,
     enabled: false,
     fade_distance: 800,
+    fixed_height: 96,
     font: "inter_medium",
     font_size: 10,
+    glow: false,
+    glow_color: "#FFFFFF",
+    glow_thickness: 3,
     head_dot: false,
+    head_dot_glow: false,
+    head_dot_glow_color: "#FFFFFF",
+    head_dot_glow_size: 6,
     health_bar: true,
     health_bar_color: "#38D477",
+    health_based_color: false,
+    health_high_color: "#38D477",
+    health_low_color: "#FF4D5A",
     health_text: false,
+    health_text_position: "top",
     ignore_friends: true,
     indicator: false,
     joint_dots: false,
@@ -960,9 +1121,12 @@ export const __universal_defaults: universal_settings = {
     not_visible_color: "#FF4D5A",
     offscreen_style: "minimal_chevron",
     prediction_dot: false,
+    profile_picture: false,
     render_bots: true,
+    self_esp: false,
     skeleton: false,
     skeleton_thickness: 1,
+    sizing_type: "projected",
     snapline: false,
     target_color: "#FFD166",
     target_highlight: false,
@@ -973,6 +1137,10 @@ export const __universal_defaults: universal_settings = {
     team_esp: false,
     team_label: false,
     text_color: "#FFFFFF",
+    text_background: false,
+    text_background_color: "#000000",
+    text_gradient: false,
+    text_gradient_color: "#4E8CFF",
     text_outline: false,
     text_shadow: false,
     tracer_origin: "bottom",
@@ -983,6 +1151,7 @@ export const __universal_defaults: universal_settings = {
     weapons: false,
 
   },
+  npcs: [],
   radar: __radar_defaults,
   fastflags: {
 
@@ -992,7 +1161,6 @@ export const __universal_defaults: universal_settings = {
     disable_shadows_value: 1,
     display_roblox_fps: false,
     excluded_flags: [],
-    force_region: false,
     fps_boost: false,
     fps_ping_boost_streamable: false,
     gray_sky: false,
@@ -1004,9 +1172,18 @@ export const __universal_defaults: universal_settings = {
   },
   player_mods: {
 
+    anti_fling: { enabled: false, keybind: 0, mode: "toggle", notify: false },
+    backtrack: { binding: { enabled: false, keybind: 0, mode: "hold", notify: false }, color: "#A855F7", interval_ms: 125, use_tick: true, visualize: false },
     camera_fov: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 70 },
+    click_tp: { enabled: false, keybind: 0, max_distance: 2000, notify: false },
+    desync: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, remove_walk_animation: false, display_server_position: true, reset_on_desync_off: true, use_tick: true, interval_ms: 125 },
+    hitbox_extender: { color: "#FF4D5A", enabled: false, health_check: true, part: "all", size: 8, team_check: true, visualize: false },
+    target_hovering: { binding: { enabled: false, keybind: 0, mode: "hold", notify: false }, color: "#4E8CFF", display_circle: false, health_check: true, radius: 10, speed: 90, team_check: true },
+    timer: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, multiply: 2 },
     fly: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+    float: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 0 },
     jump_power: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 50 },
+    infinite_jump: { enabled: false, keybind: 0, mode: "toggle", notify: false },
     noclip: { enabled: false, keybind: 0, mode: "toggle", notify: false },
     spinbot: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 1 },
     walkspeed: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, value: 32 },
@@ -1072,6 +1249,10 @@ export const __universal_defaults: universal_settings = {
   },
   utilities: {
 
+    array_list_enabled: false,
+    damage_reticles_enabled: false,
+    lag_notifier_enabled: false,
+    music_player_enabled: false,
     target_hud_enabled: false,
     anti_afk: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, idle_seconds: 600, key: 32 },
     freecam: { binding: { enabled: false, keybind: 0, mode: "toggle", notify: false }, speed: 30, sensitivity: 0.2 },
@@ -1080,14 +1261,22 @@ export const __universal_defaults: universal_settings = {
 
       color: "#FFFFFF",
       dot: false,
+      dot_color: "#FFFFFF",
+      dot_color_enabled: false,
+      dot_scale: 1,
       enabled: false,
+      follow_target: false,
       gap: 0,
       lines: true,
       opacity: 1,
       outline: false,
       outline_color: "#000000",
+      outline_thickness: 1,
       rotation: 0,
+      segments: 4,
       size: 4,
+      spin_enabled: false,
+      spin_speed: 90,
       target_color: "#FF4D5A",
       target_color_enabled: false,
       thickness: 1,
@@ -1100,7 +1289,19 @@ export const __universal_defaults: universal_settings = {
 
     ambient: { color: "#808080", enabled: false },
     brightness: { enabled: false, value: 2 },
+    exposure: { enabled: false, value: 0 },
     fog: { enabled: false, end: 1000, start: 0 },
+    sky: {
+
+      enabled: false,
+      skybox_bk: "162001887",
+      skybox_dn: "161998893",
+      skybox_ft: "162001897",
+      skybox_lf: "162001904",
+      skybox_rt: "162001919",
+      skybox_up: "162001926",
+
+    },
     time: { enabled: false, value: 12 },
 
   },

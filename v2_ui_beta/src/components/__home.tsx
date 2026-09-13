@@ -1,12 +1,13 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import __logo from "../assets/__logo.svg";
 import __player_fallback from "../assets/__player_fallback.jpg";
 import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
 import { get_icon } from "../lib/__icon_services";
 import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
 import { __Button } from "./__button";
 import { __Icon } from "./__icon";
 import { __SettingsToggle } from "./__settings_controls";
@@ -25,7 +26,7 @@ const __player_id_icon = get_icon("people-id-card");
 const __reset_icon     = get_icon("arrow-rotate-counter-clockwise");
 const __refresh_icon   = get_icon("arrow-rotate-clockwise");
 const __fling_icon     = get_icon("rocket-2");
-const __search_icon    = get_icon("magnifying-glass");
+const __search_icon    = get_icon("magnifying-glass", "reversed");
 const __shuffle_icon   = get_icon("shuffle");
 const __spectate_icon  = get_icon("eye-open");
 const __spin_icon      = get_icon("around");
@@ -55,6 +56,10 @@ type home_state = {
 
 type player_actions_state = {
 
+  fling?: string | null;
+  fling_error?: string | null;
+  fling_sequence?: number;
+  fling_status?: "" | "cancelled" | "cleanup_pending" | "failed" | "running" | "succeeded";
   spectate: string | null;
   track: string | null;
 
@@ -79,6 +84,7 @@ type player_mods = {
   camera_fov_enabled: boolean;
   fly_enabled: boolean;
   fly_speed: number;
+  freecam_enabled?: boolean;
   jump_power: number;
   jump_power_enabled: boolean;
   noclip_enabled: boolean;
@@ -248,6 +254,7 @@ const __default_mods: player_mods = {
   camera_fov_enabled: false,
   fly_enabled: false,
   fly_speed: 50,
+  freecam_enabled: false,
   jump_power: 50,
   jump_power_enabled: false,
   noclip_enabled: false,
@@ -258,26 +265,9 @@ const __default_mods: player_mods = {
 
 };
 
-const __empty_settings_snapshot: settings_snapshot = {
+function select_home(snapshot: settings_snapshot) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
-
-};
-
-function empty_settings_subscribe() {
-
-  return () => undefined;
-
-}
-
-function empty_settings_snapshot() {
-
-  return __empty_settings_snapshot;
+  return player_mods_from_state(snapshot.state);
 
 }
 
@@ -292,6 +282,7 @@ function player_mods_from_state(value: app_state | null | undefined): player_mod
     camera_fov_enabled: mods.camera_fov.binding.enabled,
     fly_enabled: mods.fly.binding.enabled,
     fly_speed: mods.fly.value,
+    freecam_enabled: value?.settings.universal.utilities?.freecam.binding.enabled ?? false,
     jump_power: mods.jump_power.value,
     jump_power_enabled: mods.jump_power.binding.enabled,
     noclip_enabled: mods.noclip.enabled,
@@ -306,45 +297,51 @@ function player_mods_from_state(value: app_state | null | undefined): player_mod
 
 function player_mods_patch(patch: Partial<player_mods>): settings_patch {
 
+  const __has_player_patch = Object.entries(patch).some(([key, value]) => key !== "freecam_enabled" && value !== undefined);
+  const __player_mods      = {
+
+    ...(patch.camera_fov_enabled === undefined && patch.camera_fov_degrees === undefined ? {} : {
+      camera_fov: {
+        ...(patch.camera_fov_enabled === undefined ? {} : { binding: { enabled: patch.camera_fov_enabled } }),
+        ...(patch.camera_fov_degrees === undefined ? {} : { value: patch.camera_fov_degrees }),
+      },
+    }),
+    ...(patch.fly_enabled === undefined && patch.fly_speed === undefined ? {} : {
+      fly: {
+        ...(patch.fly_enabled === undefined ? {} : { binding: { enabled: patch.fly_enabled } }),
+        ...(patch.fly_speed === undefined ? {} : { value: patch.fly_speed }),
+      },
+    }),
+    ...(patch.jump_power_enabled === undefined && patch.jump_power === undefined ? {} : {
+      jump_power: {
+        ...(patch.jump_power_enabled === undefined ? {} : { binding: { enabled: patch.jump_power_enabled } }),
+        ...(patch.jump_power === undefined ? {} : { value: patch.jump_power }),
+      },
+    }),
+    ...(patch.noclip_enabled === undefined ? {} : { noclip: { enabled: patch.noclip_enabled } }),
+    ...(patch.spinbot_enabled === undefined && patch.spinbot_speed === undefined ? {} : {
+      spinbot: {
+        ...(patch.spinbot_enabled === undefined ? {} : { binding: { enabled: patch.spinbot_enabled } }),
+        ...(patch.spinbot_speed === undefined ? {} : { value: patch.spinbot_speed }),
+      },
+    }),
+    ...(patch.walkspeed_enabled === undefined && patch.walkspeed === undefined ? {} : {
+      walkspeed: {
+        ...(patch.walkspeed_enabled === undefined ? {} : { binding: { enabled: patch.walkspeed_enabled } }),
+        ...(patch.walkspeed === undefined ? {} : { value: patch.walkspeed }),
+      },
+    }),
+
+  };
+
   return {
 
     universal: {
 
-      player_mods: {
-
-        ...(patch.camera_fov_enabled === undefined && patch.camera_fov_degrees === undefined ? {} : {
-          camera_fov: {
-            ...(patch.camera_fov_enabled === undefined ? {} : { binding: { enabled: patch.camera_fov_enabled } }),
-            ...(patch.camera_fov_degrees === undefined ? {} : { value: patch.camera_fov_degrees }),
-          },
-        }),
-        ...(patch.fly_enabled === undefined && patch.fly_speed === undefined ? {} : {
-          fly: {
-            ...(patch.fly_enabled === undefined ? {} : { binding: { enabled: patch.fly_enabled } }),
-            ...(patch.fly_speed === undefined ? {} : { value: patch.fly_speed }),
-          },
-        }),
-        ...(patch.jump_power_enabled === undefined && patch.jump_power === undefined ? {} : {
-          jump_power: {
-            ...(patch.jump_power_enabled === undefined ? {} : { binding: { enabled: patch.jump_power_enabled } }),
-            ...(patch.jump_power === undefined ? {} : { value: patch.jump_power }),
-          },
-        }),
-        ...(patch.noclip_enabled === undefined ? {} : { noclip: { enabled: patch.noclip_enabled } }),
-        ...(patch.spinbot_enabled === undefined && patch.spinbot_speed === undefined ? {} : {
-          spinbot: {
-            ...(patch.spinbot_enabled === undefined ? {} : { binding: { enabled: patch.spinbot_enabled } }),
-            ...(patch.spinbot_speed === undefined ? {} : { value: patch.spinbot_speed }),
-          },
-        }),
-        ...(patch.walkspeed_enabled === undefined && patch.walkspeed === undefined ? {} : {
-          walkspeed: {
-            ...(patch.walkspeed_enabled === undefined ? {} : { binding: { enabled: patch.walkspeed_enabled } }),
-            ...(patch.walkspeed === undefined ? {} : { value: patch.walkspeed }),
-          },
-        }),
-
-      },
+      ...(!__has_player_patch ? {} : { player_mods: __player_mods }),
+      ...(patch.freecam_enabled === undefined ? {} : {
+        utilities: { freecam: { binding: { enabled: patch.freecam_enabled } } },
+      }),
 
     },
 
@@ -400,26 +397,25 @@ const __web_state: home_state = {
 /**begin home */
 export function __Home({ active = true, store }: { active?: boolean; store?: settings_store | undefined }) {
 
-  const [clock, set_clock]                 = useState(() => new Date());
-  const [ping, set_ping]                   = useState<number | null>(null);
-  const [state, set_state]                 = useState<home_state | null>(() => has_backend() ? null : __web_state);
-  const [running, set_running]             = useState(false);
-  const [run_error, set_run_error]         = useState(false);
-  const [control_error, set_control_error] = useState("");
-  const __session_started                  = useRef(Date.now());
-  const __control_version                  = useRef(0);
-  const __target_generation                = useRef<string | null | undefined>(undefined);
-  const __shared_player_mods               = useRef("");
-  const __settings_snapshot                = useSyncExternalStore(
-    store?.subscribe ?? empty_settings_subscribe,
-    store?.get_snapshot ?? empty_settings_snapshot,
-    store?.get_snapshot ?? empty_settings_snapshot,
-  );
-  const __reduced_motion                   = useReducedMotion();
-  const __motion                           = __reduced_motion ? { duration: 0 } : __enter;
-  const __game                             = state?.game_name ?? "Roblox";
-  const __ping                             = ping ?? state?.ping_ms ?? null;
-  const __roblox_version                   = state?.roblox_version ?? "Waiting for Roblox";
+  const [clock, set_clock]                               = useState(() => new Date());
+  const [ping, set_ping]                                 = useState<number | null>(null);
+  const [state, set_state]                               = useState<home_state | null>(() => has_backend() ? null : __web_state);
+  const [running, set_running]                           = useState(false);
+  const [run_error, set_run_error]                       = useState(false);
+  const [control_error, set_control_error]               = useState("");
+  const [player_action_message, set_player_action_message] = useState("");
+  const [player_action_failed, set_player_action_failed] = useState(false);
+  const __session_started                                = useRef(Date.now());
+  const __control_version                                = useRef(0);
+  const __fling_event                                    = useRef("");
+  const __target_generation                              = useRef<string | null | undefined>(undefined);
+  const __shared_player_mods                             = useRef("");
+  const __settings_mods                                  = use_settings(store, select_home, shallow_equal);
+  const __reduced_motion                                 = useReducedMotion();
+  const __motion                                         = __reduced_motion ? { duration: 0 } : __enter;
+  const __game                                           = state?.game_name ?? "Roblox";
+  const __ping                                           = ping ?? state?.ping_ms ?? null;
+  const __roblox_version                                 = state?.roblox_version ?? "Waiting for Roblox";
 
   useEffect(() => {
 
@@ -439,7 +435,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
   useEffect(() => {
 
-    const __mods = player_mods_from_state(__settings_snapshot.state);
+    const __mods = __settings_mods;
 
     if (!__mods) return;
     const __key = JSON.stringify(__mods);
@@ -449,7 +445,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
     __control_version.current += 1;
     set_state((current) => current ? { ...current, player_mods: __mods } : current);
 
-  }, [__settings_snapshot.revision, __settings_snapshot.state?.state_epoch]);
+  }, [__settings_mods]);
 
   useEffect(() => {
 
@@ -516,10 +512,13 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         if (!__active || __target_generation.current === generation) return;
         __target_generation.current = generation;
         __control_version.current += 1;
+        __fling_event.current = "";
+        set_player_action_message("");
+        set_player_action_failed(false);
         set_state((current) => current ? {
 
           ...current,
-          player_actions: { spectate: null, track: null },
+          player_actions: { fling: null, fling_error: null, fling_sequence: 0, fling_status: "", spectate: null, track: null },
           player_roster: { error: null, generation: 0, players: [], status: generation ? "loading" : "unavailable", updated_at_ms: null },
           target_generation: generation,
 
@@ -534,6 +533,23 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         if (!__active || generation !== __target_generation.current) return;
         __control_version.current += 1;
         set_state((current) => current?.target_generation === generation ? { ...current, player_actions: actions } : current);
+        const __fling_key = `${actions.fling_sequence ?? 0}:${actions.fling_status ?? ""}:${actions.fling_error ?? ""}`;
+
+        if (__fling_key !== __fling_event.current && actions.fling_status) {
+
+          __fling_event.current = __fling_key;
+          if (actions.fling_status === "running") set_player_action_message("Fling started with runtime-confirmed contact.");
+          else if (actions.fling_status === "succeeded") set_player_action_message("Fling completed and restored your position and velocity.");
+          else if (actions.fling_status === "cancelled") set_player_action_message("Fling cancelled and restored your position and velocity.");
+          else set_player_action_message(actions.fling_error || "Fling cleanup failed.");
+          set_player_action_failed(actions.fling_status === "failed" || actions.fling_status === "cleanup_pending");
+
+        } else {
+
+          set_player_action_message("Player action state confirmed by the runtime.");
+          set_player_action_failed(false);
+
+        }
 
       }).then(keep_listener).catch(() => undefined);
 
@@ -646,6 +662,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
       } else {
 
+        if (patch.freecam_enabled !== undefined) throw new Error("Freecam settings are unavailable.");
         __player_mods = await invoke_backend<player_mods>("update_v2_home_mods", { patch });
 
       }
@@ -677,6 +694,8 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
     const __key = get_player_key(player);
     set_control_error("");
+    set_player_action_message("");
+    set_player_action_failed(false);
     __control_version.current += 1;
     const __version = __control_version.current;
 
@@ -716,15 +735,37 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         player: { name: player.name, player_generation: player.player_generation, target_generation: generation, user_id: player.user_id },
 
       });
+
+      if ((action === "spectate" || action === "track") && __actions[action] !== (enabled ? __key : null)) {
+
+        throw new Error(`${action === "spectate" ? "Spectate" : "Track"} was not confirmed by the runtime`);
+
+      }
+      if (action === "fling" && (__actions.fling !== __key || __actions.fling_status !== "running")) {
+
+        throw new Error(__actions.fling_error || "Fling was not confirmed by the runtime");
+
+      }
       if (__version === __control_version.current) {
 
         set_state((current) => current?.target_generation === generation ? { ...current, player_actions: __actions } : current);
+        const __label = action === "track" ? "Track" : action === "spectate" ? "Spectate" : action === "teleport" ? "Teleport" : "Fling";
+
+        set_player_action_message(action === "spectate" || action === "track"
+          ? `${__label} ${enabled ? "enabled" : "disabled"} for @${player.name}.`
+          : action === "fling"
+            ? `Fling started for @${player.name}.`
+            : `Teleported to @${player.name}.`);
 
       }
 
     } catch (error) {
 
-      set_control_error(String(error));
+      const __error = String(error);
+
+      set_control_error(__error);
+      set_player_action_message(__error);
+      set_player_action_failed(true);
 
     }
 
@@ -732,8 +773,12 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
   function apply_home_state(next: home_state, control_version: number) {
 
+    const __freecam_enabled = player_mods_from_state(store?.get_snapshot().state)?.freecam_enabled
+      ?? next.player_mods.freecam_enabled
+      ?? false;
     const generation = next.target_generation ?? null;
 
+    next = { ...next, player_mods: { ...next.player_mods, freecam_enabled: __freecam_enabled } };
     if (__target_generation.current !== undefined && __target_generation.current !== generation) return;
     __target_generation.current = generation;
     set_state((current) => {
@@ -778,6 +823,8 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
             on_player_action={run_player_action}
             on_value={set_mods}
             ping={__ping}
+            player_action_failed={player_action_failed}
+            player_action_message={player_action_message}
             state={state}
             transition={__motion}
           />
@@ -846,6 +893,8 @@ type player_panel_props = {
   on_player_action: (player: server_player_state, action: player_action, enabled: boolean) => Promise<void>;
   on_value: (patch: Partial<player_mods>) => void;
   ping: number | null;
+  player_action_failed: boolean;
+  player_action_message: string;
   state: home_state | null;
   transition: Transition;
 
@@ -938,7 +987,7 @@ function __CompactPlayerPanel({ control_error, elapsed, on_commit, on_reset, on_
             <__IconAction active={false} icon={__reset_icon} label="Reset modifiers" on_click={on_reset} />
             <__IconAction active={__mods?.noclip_enabled ?? false} icon={__eye_icon} label="Noclip" on_click={() => void on_commit({ noclip_enabled: !__mods?.noclip_enabled })} />
             <__IconAction active={__mods?.spinbot_enabled ?? false} icon={__spin_icon} label="Spin" on_click={() => void on_commit({ spinbot_enabled: !__mods?.spinbot_enabled })} />
-            <__IconAction active={__mods?.camera_fov_enabled ?? false} icon={__camera_icon} label="Camera FOV" on_click={() => void on_commit({ camera_fov_enabled: !__mods?.camera_fov_enabled })} />
+            <__IconAction active={__mods?.freecam_enabled ?? false} icon={__camera_icon} label="Free Cam" on_click={() => void on_commit({ freecam_enabled: !__mods?.freecam_enabled })} />
           </div>
           <p className={`m-0 max-w-[108px] truncate text-right text-[8px] leading-tight ${control_error ? "text-[#ff8f9a]" : state?.auth_active ? "text-[#3be0bc]/64" : "text-white/24"}`} title={control_error}>
             {control_error || (state?.auth_active ? "Controls live" : "Auth required")}
@@ -991,14 +1040,14 @@ function __ModRow({ active, label, max, min, on_change, on_commit, on_toggle, un
 
   return (
 
-    <div className="grid h-9 grid-cols-[52px_1fr_54px] items-center gap-2 rounded-lg bg-white/[0.035] px-2">
+    <div className="grid h-9 grid-cols-[52px_1fr_54px] items-center gap-2 rounded-lg bg-v2-panel-inset px-2">
       <div className="min-w-0">
-        <p className="m-0 text-[10px] leading-none font-medium text-white/76">{label}</p>
-        <p className="mt-1 mb-0 text-[7px] leading-none text-white/26">{Math.round(value)} {unit}</p>
+        <p className="m-0 text-[10px] leading-none font-medium text-settings-text-primary">{label}</p>
+        <p className="mt-1 mb-0 text-[7px] leading-none text-settings-text-tertiary">{Math.round(value)} {unit}</p>
       </div>
       <input
         aria-label={`${label} value`}
-        className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[#3be0bc] disabled:cursor-not-allowed disabled:opacity-30"
+        className="h-1 w-full cursor-pointer appearance-none rounded-full bg-v2-panel-hover accent-[#3be0bc] disabled:cursor-not-allowed disabled:opacity-30"
         max={max}
         min={min}
         onChange={(event) => on_change(Number(event.currentTarget.value))}
@@ -1009,9 +1058,9 @@ function __ModRow({ active, label, max, min, on_change, on_commit, on_toggle, un
         value={value}
       />
       <motion.button
-        animate={{ backgroundColor: active ? "rgba(59,224,188,0.86)" : "rgba(255,255,255,0.07)", color: active ? "#071411" : "rgba(255,255,255,0.48)" }}
         className="h-6 cursor-pointer rounded-md border-0 text-[9px] font-medium outline-0"
         onClick={on_toggle}
+        style={{ backgroundColor: active ? "rgba(59,224,188,0.86)" : "var(--color-v2-panel-muted)", color: active ? "#071411" : "var(--color-settings-text-secondary)" }}
         type="button"
         whileTap={{ scale: 0.95 }}
       >
@@ -1052,6 +1101,8 @@ type server_player_row_props = {
 type selected_player_panel_props = {
 
   active_actions: readonly player_action[];
+  action_failed: boolean;
+  action_message: string;
   on_action: (action: player_action) => void;
   on_close: () => void;
   page_active: boolean;
@@ -1080,9 +1131,19 @@ const __player_actions: readonly { action: player_action; icon: string; label: s
 /**begin icon action */
 function __IconAction({ active, color = __control_colors.jump, fill = false, icon, label, on_click }: icon_action_props) {
 
+  const [open, set_open] = useState(false);
+  const __reduced_motion = useReducedMotion();
+  const __tooltip_in     = __reduced_motion ? { duration: 0 } : { delay: 0.08, duration: 0.15, ease: "easeOut" } as const;
+  const __tooltip_out    = __reduced_motion ? { duration: 0 } : { duration: 0.05, ease: "easeOut" } as const;
+
   return (
 
-    <motion.div className={fill ? "relative min-w-0 flex-1" : "relative shrink-0"} variants={__item_variants}>
+    <motion.div
+      className={fill ? "relative min-w-0 flex-1" : "relative shrink-0"}
+      onMouseEnter={() => set_open(true)}
+      onMouseLeave={() => set_open(false)}
+      variants={__item_variants}
+    >
       <motion.span
         animate={{ backgroundColor: color, opacity: active ? 0.56 : 0, scale: active ? 1 : 0.92 }}
         aria-hidden="true"
@@ -1091,17 +1152,40 @@ function __IconAction({ active, color = __control_colors.jump, fill = false, ico
         transition={__control_motion}
       />
       <motion.button
-        animate={{ backgroundColor: active ? color : "#242424", color: active ? "#ffffff" : "rgba(255,255,255,0.52)" }}
         aria-label={label}
         className={`relative grid h-[52px] cursor-pointer place-items-center rounded-[9px] border-0 outline-0 ${fill ? "w-full" : "w-[52px]"}`}
+        onBlur={() => set_open(false)}
         onClick={on_click}
-        title={label}
+        onFocus={() => set_open(true)}
+        style={{ backgroundColor: active ? color : "var(--color-v2-panel-muted)", color: active ? "#ffffff" : "var(--color-settings-text-secondary)" }}
         transition={__control_motion}
         type="button"
         whileTap={{ scale: 0.92 }}
       >
         <__Icon class_name="size-5" src={icon} />
       </motion.button>
+
+      <AnimatePresence>
+        {open && (
+
+          <div className="pointer-events-none absolute bottom-full left-1/2 z-50 -translate-x-1/2 pb-[10px]">
+            <motion.span
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="relative block origin-bottom whitespace-nowrap rounded-[10px] bg-v2-tooltip px-[11px] py-[8px] text-[11px] leading-none font-medium text-settings-text-primary shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-1 ring-settings-border"
+              exit={{ opacity: 0, scale: 0.98, transition: __tooltip_out, y: 3 }}
+              initial={{ opacity: 0, scale: 0.98, y: 4 }}
+              role="tooltip"
+              transition={__tooltip_in}
+            >
+              <span className="relative">{label}</span>
+              <svg aria-hidden="true" className="absolute top-full left-1/2 size-[9px] -translate-x-1/2 fill-v2-tooltip" viewBox="0 0 12 12">
+                <path d="M0 0C5.48 8 6.5 8 12 0Z" />
+              </svg>
+            </motion.span>
+          </div>
+
+        )}
+      </AnimatePresence>
     </motion.div>
 
   );
@@ -1115,15 +1199,15 @@ function __PlayerActionButton({ active, icon, label, on_click }: player_action_b
   return (
 
     <motion.button
-      animate={{ backgroundColor: active ? "rgba(78,140,255,0.9)" : "rgba(255,255,255,0.075)", color: active ? "rgba(255,255,255,1)" : "rgba(255,255,255,0.46)" }}
       aria-label={label}
       aria-pressed={active}
-      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-[9px] border border-white/8 outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]"
+      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-[9px] border border-settings-border outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]"
       onClick={on_click}
+      style={{ backgroundColor: active ? "rgba(78,140,255,0.9)" : "var(--color-v2-panel-inset)", color: active ? "#ffffff" : "var(--color-settings-text-secondary)" }}
       title={label}
       transition={__control_motion}
       type="button"
-      whileHover={{ color: "rgba(255,255,255,0.94)" }}
+      whileHover={{ backgroundColor: active ? "rgba(78,140,255,1)" : "var(--color-v2-panel-inset-hover)", color: active ? "#ffffff" : "var(--color-settings-text-primary)" }}
       whileTap={{ scale: __reduced_motion ? 1 : 0.92 }}
     >
       <__Icon class_name="size-4" src={icon} />
@@ -1137,6 +1221,7 @@ function __ServerPlayerRow({ active_actions, index, on_action, on_select, player
 
   const __initial                    = player.display_name.trim().charAt(0).toUpperCase() || "?";
   const [focused, set_focused]       = useState(false);
+  const __actions_visible            = Boolean(player.player_generation || !has_backend());
   const __variants                   = get_roster_row_variants(reduced_motion, index);
   const __selected_opacity           = selected ? 0.075 : focused ? 0.03 : 0;
   const __layout_transition          = reduced_motion ? { duration: 0 } : { damping: 34, mass: 0.72, stiffness: 420, type: "spring" as const };
@@ -1149,7 +1234,7 @@ function __ServerPlayerRow({ active_actions, index, on_action, on_select, player
       aria-expanded={focused}
       aria-label={`Focus ${player.display_name}`}
       aria-pressed={selected}
-      className={`relative isolate grid h-[60px] cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden bg-white/[0.045] px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${shape}`}
+      className={`relative isolate grid h-[60px] cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden bg-v2-panel-inset px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500 ${shape}`}
       data-roster-revision={refresh_revision}
       data-roster-row={player.name}
       exit="exit"
@@ -1179,7 +1264,7 @@ function __ServerPlayerRow({ active_actions, index, on_action, on_select, player
       <motion.span
         animate={{ opacity: __selected_opacity }}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 bg-white"
+        className="pointer-events-none absolute inset-0 z-0 bg-settings-text-primary"
         data-player-selected-fill
         initial={false}
         transition={__control_motion}
@@ -1187,12 +1272,12 @@ function __ServerPlayerRow({ active_actions, index, on_action, on_select, player
       <motion.span
         animate={{ opacity: 0 }}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 bg-white"
+        className="pointer-events-none absolute inset-0 z-0 bg-settings-text-primary"
         initial={{ opacity: reduced_motion ? 0 : 0.07 }}
         key={refresh_revision}
         transition={__refresh_overlay_transition}
       />
-      <div className="relative z-10 size-9 overflow-hidden rounded-full border border-white/10 bg-[#2a2a2a]">
+      <div className="relative z-10 size-9 overflow-hidden rounded-full border border-settings-border bg-v2-panel-muted">
         {player.avatar_url ? (
 
           <img alt={`${player.display_name} avatar`} className="size-full object-cover" src={player.avatar_url} />
@@ -1204,17 +1289,17 @@ function __ServerPlayerRow({ active_actions, index, on_action, on_select, player
         )}
       </div>
       <div className="relative z-10 min-w-0">
-        <p className="m-0 truncate text-[14px] leading-[18px] font-semibold tracking-[-0.01em] text-white">{player.display_name}</p>
+        <p className="m-0 truncate text-[14px] leading-[18px] font-semibold tracking-[-0.01em] text-settings-text-primary">{player.display_name}</p>
         <AnimatePresence initial={false}>
           {focused || selected ? (
 
-            <motion.p animate={{ height: 14, opacity: 1, y: 0 }} className="mt-0.5 mb-0 truncate text-[10px] leading-[14px] font-medium text-white/40" exit={{ height: 0, opacity: 0, y: -2 }} initial={{ height: 0, opacity: 0, y: -2 }} transition={__control_motion}>@{player.name}</motion.p>
+            <motion.p animate={{ height: 14, opacity: 1, y: 0 }} className="mt-0.5 mb-0 truncate text-[10px] leading-[14px] font-medium text-settings-text-secondary" exit={{ height: 0, opacity: 0, y: -2 }} initial={{ height: 0, opacity: 0, y: -2 }} transition={__control_motion}>@{player.name}</motion.p>
 
           ) : null}
         </AnimatePresence>
       </div>
       <AnimatePresence initial={false}>
-        {focused ? (
+        {focused && __actions_visible ? (
 
           <motion.div animate={{ opacity: 1, scale: 1, x: 0 }} className="relative z-10 flex items-center gap-1" exit={{ opacity: 0, scale: 0.96, x: 4 }} initial={{ opacity: 0, scale: 0.96, x: 4 }} transition={__control_motion}>
             {__player_actions.map((action) => (
@@ -1297,10 +1382,11 @@ function get_stack_shape(index: number, length: number) {
 
 }
 
-function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_active, player, reduced_motion }: selected_player_panel_props) {
+function __SelectedPlayerPanel({ active_actions, action_failed, action_message, on_action, on_close, page_active, player, reduced_motion }: selected_player_panel_props) {
 
   const [avatar_failed, set_avatar_failed] = useState(false);
   const __team                             = player.team_name?.trim() ?? "";
+  const __actions_visible                  = Boolean(player.player_generation || !has_backend());
   const __details                          = [
 
     ...(has_player_stat(player.user_id) ? [{ icon: __player_id_icon, label: "User ID", value: player.user_id.toLocaleString() }] : []),
@@ -1355,7 +1441,8 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
     <motion.aside
       animate={{ filter: "blur(0px)", height: 622, opacity: 1, scale: 1, width: 340, x: 0, y: 0 }}
       aria-label="Selected player details"
-      className="absolute top-0 left-[696px] z-10 flex h-[622px] origin-left flex-col overflow-hidden rounded-[20px] bg-[#191919] px-[18px] py-[18px] shadow-[0_24px_56px_rgba(0,0,0,0.64)]"
+      className="absolute top-0 left-[696px] z-10 flex h-[622px] origin-left flex-col overflow-hidden rounded-[28px] bg-v2-panel px-[18px] py-[18px] text-settings-text-primary shadow-[0_24px_56px_rgba(0,0,0,0.34)] [corner-shape:squircle]"
+      data-v2-theme-panel
       exit={__exit}
       initial={{ filter: reduced_motion ? "blur(0px)" : "blur(5px)", height: reduced_motion ? 622 : 574, opacity: 0, scale: reduced_motion ? 1 : 0.94, width: reduced_motion ? 340 : 280, x: reduced_motion ? 0 : -260, y: 0 }}
       transition={__transition}
@@ -1363,16 +1450,16 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
       <div className="relative flex h-10 shrink-0 items-center justify-center">
         <motion.button
           aria-label="Close selected player"
-          className="absolute left-0 grid size-10 cursor-pointer place-items-center rounded-full border-0 bg-white/[0.06] p-0 text-white/82 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]"
+          className="absolute left-0 grid size-10 cursor-pointer place-items-center rounded-full border-0 bg-v2-panel-inset p-0 text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]"
           onClick={on_close}
           transition={__control_motion}
           type="button"
-          whileHover={{ backgroundColor: "rgba(255,255,255,0.1)" }}
+          whileHover={{ backgroundColor: "var(--color-v2-panel-inset-hover)" }}
           whileTap={{ scale: reduced_motion ? 1 : 0.9 }}
         >
           <__Icon class_name="size-[18px]" src={__back_icon} />
         </motion.button>
-        <p className="m-0 text-[17px] leading-none font-medium tracking-[-0.02em] text-white">Selected Player</p>
+        <p className="m-0 text-[17px] leading-none font-medium tracking-[-0.02em] text-settings-text-primary">Selected Player</p>
       </div>
 
       <div
@@ -1380,7 +1467,7 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
         data-player-scroll
       >
         <div className="flex flex-col items-center">
-          <div className="size-[92px] overflow-hidden rounded-full border border-white/10 bg-[#222] p-[3px] shadow-[0_14px_32px_rgba(0,0,0,0.28)]">
+          <div className="size-[92px] overflow-hidden rounded-full border border-settings-border bg-v2-panel-muted p-[3px] shadow-[0_14px_32px_rgba(0,0,0,0.18)]">
             <div className="size-full overflow-hidden rounded-full bg-[#202225]">
               {player.avatar_url && !avatar_failed ? (
 
@@ -1393,8 +1480,8 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
               )}
             </div>
           </div>
-          <p className="mt-[10px] mb-0 max-w-full truncate text-[24px] leading-[30px] font-medium tracking-[-0.035em] text-white">{player.display_name}</p>
-          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-white/38" data-player-field="Username">@{player.name}</p>
+          <p className="mt-[10px] mb-0 max-w-full truncate text-[24px] leading-[30px] font-medium tracking-[-0.035em] text-settings-text-primary">{player.display_name}</p>
+          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-settings-text-secondary" data-player-field="Username">@{player.name}</p>
         </div>
 
         {__details.length > 0 ? (
@@ -1406,12 +1493,12 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
 
               return (
 
-                <div className={`flex h-[48px] items-center gap-2.5 bg-white/[0.045] px-3.5 text-[12px] leading-none shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] ${__shape}`} data-player-field={detail.label} key={detail.label}>
-                  <span className="grid shrink-0 place-items-center text-white/42" data-player-icon={detail.label}>
+                <div className={`flex h-[48px] items-center gap-2.5 bg-v2-panel-inset px-3.5 text-[12px] leading-none ${__shape}`} data-player-field={detail.label} key={detail.label}>
+                  <span className="grid shrink-0 place-items-center text-settings-text-secondary" data-player-icon={detail.label}>
                     <__Icon class_name="size-[18px]" src={detail.icon} />
                   </span>
-                  <span className="shrink-0 font-normal text-white/48">{detail.label}</span>
-                  <span className="ml-auto min-w-0 truncate text-right font-medium text-white/82" title={detail.value}>{detail.value}</span>
+                  <span className="shrink-0 font-normal text-settings-text-secondary">{detail.label}</span>
+                  <span className="ml-auto min-w-0 truncate text-right font-medium text-settings-text-primary" title={detail.value}>{detail.value}</span>
                 </div>
 
               );
@@ -1421,50 +1508,64 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
 
         ) : null}
 
-        <div className="mt-[12px]">
-          <p className="mb-[7px] text-[11px] leading-none font-normal text-white/38">Actions</p>
-          <div className="grid gap-[2px]" data-player-actions>
-            <motion.button
-              aria-label={`Teleport selected ${player.display_name}`}
-              className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[18px] rounded-b-[8px] border-0 bg-white/[0.045] px-3.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
-              data-player-action="Teleport"
-              onClick={() => on_action("teleport")}
-              transition={__control_motion}
-              type="button"
-              whileHover={{ backgroundColor: "rgba(255,255,255,0.035)" }}
-              whileTap={{ scale: reduced_motion ? 1 : 0.99 }}
-            >
-              <__Icon class_name="size-[17px] text-white/46" src={__teleport_icon} />
-              <span className="text-[12px] font-normal text-white/86">Teleport</span>
-              <span className="ml-auto text-[12px] font-normal text-white/38">Go</span>
-              <__Icon class_name="size-[15px] text-white/26" src={__chevron_icon} />
-            </motion.button>
-            <div className="flex h-[50px] items-center gap-2.5 rounded-[8px] bg-white/[0.045] px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.025)]" data-player-action="Spectate">
-              <__Icon class_name="size-[17px] text-white/46" src={__spectate_icon} />
-              <span className="text-[12px] font-normal text-white/86">Spectate</span>
-              <span className="ml-auto"><__SettingsToggle checked={__spectating} label={`Spectate selected ${player.display_name}`} on_change={() => on_action("spectate")} /></span>
+        {__actions_visible ? (
+
+          <div className="mt-[12px]">
+            <p className="mb-[7px] text-[11px] leading-none font-normal text-settings-text-secondary">Actions</p>
+            {action_message ? (
+
+              <p
+                className={`mt-0 mb-[7px] rounded-[8px] bg-v2-panel-inset px-3 py-2 text-[11px] leading-[15px] ${action_failed ? "text-[#ff8f9a]" : "text-settings-text-secondary"}`}
+                role={action_failed ? "alert" : "status"}
+              >
+                {action_message}
+              </p>
+
+            ) : null}
+            <div className="grid gap-[2px]" data-player-actions>
+              <motion.button
+                aria-label={`Teleport selected ${player.display_name}`}
+                className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[18px] rounded-b-[8px] border-0 bg-v2-panel-inset px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+                data-player-action="Teleport"
+                onClick={() => on_action("teleport")}
+                transition={__control_motion}
+                type="button"
+                whileHover={{ backgroundColor: "var(--color-v2-panel-inset-hover)" }}
+                whileTap={{ scale: reduced_motion ? 1 : 0.99 }}
+              >
+                <__Icon class_name="size-[17px] text-settings-text-secondary" src={__teleport_icon} />
+                <span className="text-[12px] font-normal text-settings-text-primary">Teleport</span>
+                <span className="ml-auto text-[12px] font-normal text-settings-text-secondary">Go</span>
+                <__Icon class_name="size-[15px] text-settings-text-tertiary" src={__chevron_icon} />
+              </motion.button>
+              <div className="flex h-[50px] items-center gap-2.5 rounded-[8px] bg-v2-panel-inset px-3.5" data-player-action="Spectate">
+                <__Icon class_name="size-[17px] text-settings-text-secondary" src={__spectate_icon} />
+                <span className="text-[12px] font-normal text-settings-text-primary">Spectate</span>
+                <span className="ml-auto"><__SettingsToggle checked={__spectating} label={`Spectate selected ${player.display_name}`} on_change={() => on_action("spectate")} /></span>
+              </div>
+              <div className="flex h-[50px] items-center gap-2.5 rounded-[8px] bg-v2-panel-inset px-3.5" data-player-action="Track">
+                <__Icon class_name="size-[17px] text-settings-text-secondary" src={__track_icon} />
+                <span className="text-[12px] font-normal text-settings-text-primary">Track</span>
+                <span className="ml-auto"><__SettingsToggle checked={__tracking} label={`Track selected ${player.display_name}`} on_change={() => on_action("track")} /></span>
+              </div>
+              <motion.button
+                aria-label={`Fling selected ${player.display_name}`}
+                className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[8px] rounded-b-[18px] border-0 bg-v2-panel-inset px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+                data-player-action="Fling Player"
+                onClick={() => on_action("fling")}
+                transition={__control_motion}
+                type="button"
+                whileHover={{ backgroundColor: "var(--color-v2-panel-inset-hover)" }}
+                whileTap={{ scale: reduced_motion ? 1 : 0.99 }}
+              >
+                <__Icon class_name="size-[17px] text-settings-text-secondary" src={__fling_icon} />
+                <span className="text-[12px] font-normal text-settings-text-primary">Fling Player</span>
+                <__Icon class_name="ml-auto size-[15px] text-settings-text-tertiary" src={__chevron_icon} />
+              </motion.button>
             </div>
-            <div className="flex h-[50px] items-center gap-2.5 rounded-[8px] bg-white/[0.045] px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.025)]" data-player-action="Track">
-              <__Icon class_name="size-[17px] text-white/46" src={__track_icon} />
-              <span className="text-[12px] font-normal text-white/86">Track</span>
-              <span className="ml-auto"><__SettingsToggle checked={__tracking} label={`Track selected ${player.display_name}`} on_change={() => on_action("track")} /></span>
-            </div>
-            <motion.button
-              aria-label={`Fling selected ${player.display_name}`}
-              className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[8px] rounded-b-[18px] border-0 bg-white/[0.045] px-3.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
-              data-player-action="Fling Player"
-              onClick={() => on_action("fling")}
-              transition={__control_motion}
-              type="button"
-              whileHover={{ backgroundColor: "rgba(255,255,255,0.035)" }}
-              whileTap={{ scale: reduced_motion ? 1 : 0.99 }}
-            >
-              <__Icon class_name="size-[17px] text-white/46" src={__fling_icon} />
-              <span className="text-[12px] font-normal text-white/86">Fling Player</span>
-              <__Icon class_name="ml-auto size-[15px] text-white/26" src={__chevron_icon} />
-            </motion.button>
           </div>
-        </div>
+
+        ) : null}
       </div>
     </motion.aside>
 
@@ -1473,7 +1574,7 @@ function __SelectedPlayerPanel({ active_actions, on_action, on_close, page_activ
 }
 
 /**begin player panel */
-function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_player_action, on_refresh, on_rescan, on_reset, on_value, ping, state, transition }: player_panel_props) {
+function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_player_action, on_refresh, on_rescan, on_reset, on_value, ping, player_action_failed, player_action_message, state, transition }: player_panel_props) {
 
   const [detail, set_detail]                     = useState(false);
   const [query, set_query]                       = useState("");
@@ -1513,12 +1614,13 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
       aria-label="Player dashboard"
       className="relative h-[622px] max-h-[622px] w-[760px]"
       data-detail-view={detail}
+      data-v2-theme-zone="home"
       variants={__dashboard}
     >
       <motion.div
         animate={__side_stage}
         aria-hidden={detail}
-        className="absolute top-0 left-0 flex h-[622px] w-[350px] flex-col items-center overflow-hidden rounded-[28px] bg-[#191919] px-[24px] pt-[24px] pb-[22px] shadow-[0_24px_56px_rgba(0,0,0,0.64)] [corner-shape:squircle]"
+        className="absolute top-0 left-0 flex h-[622px] w-[350px] flex-col items-center overflow-hidden rounded-[28px] bg-v2-panel px-[24px] pt-[24px] pb-[22px] text-settings-text-primary shadow-[0_24px_56px_rgba(0,0,0,0.34)] [corner-shape:squircle]"
         data-v2-frame="player"
         inert={detail}
         initial="hidden"
@@ -1543,8 +1645,8 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
               </div>
             </motion.div>
 
-            <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-white" variants={__item_variants}>{__player.display_name}</motion.p>
-            <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-white/28" variants={__item_variants}>{__player.name}</motion.p>
+            <motion.p className="mt-[22px] mb-0 max-w-full truncate text-[22px] leading-tight font-medium tracking-[-0.025em] text-settings-text-primary" variants={__item_variants}>{__player.display_name}</motion.p>
+            <motion.p className="mt-2 mb-0 max-w-full truncate text-[14px] leading-tight font-medium text-settings-text-secondary" variants={__item_variants}>{__player.name}</motion.p>
 
             <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
               <__ProfileFact label="Joined" value={format_joined_long(__player.created_at)} />
@@ -1599,7 +1701,7 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
             <__IconAction active={false} color={__control_colors.flight} fill icon={__reset_icon} label="Reset modifiers" on_click={on_reset} />
             <__IconAction active={__mods?.noclip_enabled ?? false} color={__control_colors.speed} fill icon={__eye_icon} label="Noclip" on_click={() => void on_commit({ noclip_enabled: !__mods?.noclip_enabled })} />
             <__IconAction active={__mods?.spinbot_enabled ?? false} color={__control_colors.flight} fill icon={__heart_icon} label="Spin" on_click={() => void on_commit({ spinbot_enabled: !__mods?.spinbot_enabled })} />
-            <__IconAction active={__mods?.camera_fov_enabled ?? false} color={__control_colors.jump} fill icon={__camera_icon} label="Camera FOV" on_click={() => void on_commit({ camera_fov_enabled: !__mods?.camera_fov_enabled })} />
+            <__IconAction active={__mods?.freecam_enabled ?? false} color={__control_colors.jump} fill icon={__camera_icon} label="Free Cam" on_click={() => void on_commit({ freecam_enabled: !__mods?.freecam_enabled })} />
           </div>
         </div>
         {control_error && (
@@ -1620,19 +1722,19 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
       <motion.div
         animate={__side_stage}
         aria-hidden={detail}
-        className="absolute top-0 left-[376px] z-10 h-[196px] w-[384px] overflow-visible rounded-[28px] bg-[#191919] px-[26px] py-[25px] shadow-[0_24px_56px_rgba(0,0,0,0.64)] [corner-shape:squircle]"
+        className="absolute top-0 left-[376px] z-10 h-[196px] w-[384px] overflow-visible rounded-[28px] bg-v2-panel px-[26px] py-[25px] text-settings-text-primary shadow-[0_24px_56px_rgba(0,0,0,0.34)] [corner-shape:squircle]"
         data-v2-frame="server"
         inert={detail}
         initial="hidden"
         variants={__server_frame}
       >
-        <motion.p className="m-0 text-[22px] leading-none font-medium tracking-[-0.025em] text-white" variants={__item_variants}>Server</motion.p>
+        <motion.p className="m-0 text-[22px] leading-none font-medium tracking-[-0.025em] text-settings-text-primary" variants={__item_variants}>Server</motion.p>
         {__player ? (
 
-          <div className="mt-[27px] grid gap-[17px] text-[15px] leading-none font-medium text-white/82">
-            <motion.p className="m-0" variants={__item_variants}>{format_server_count(state?.player_count, state?.server_capacity)} <span className="text-white/38">players</span></motion.p>
-            <motion.p className="m-0" variants={__item_variants}>{elapsed} <span className="text-white/38">elapsed</span></motion.p>
-            <motion.p className="m-0" variants={__item_variants}>{ping === null ? "--" : Math.round(ping)} <span className="text-white/38">ms ping</span></motion.p>
+          <div className="mt-[27px] grid gap-[17px] text-[15px] leading-none font-medium text-settings-text-primary">
+            <motion.p className="m-0" variants={__item_variants}>{format_server_count(state?.player_count, state?.server_capacity)} <span className="text-settings-text-secondary">players</span></motion.p>
+            <motion.p className="m-0" variants={__item_variants}>{elapsed} <span className="text-settings-text-secondary">elapsed</span></motion.p>
+            <motion.p className="m-0" variants={__item_variants}>{ping === null ? "--" : Math.round(ping)} <span className="text-settings-text-secondary">ms ping</span></motion.p>
           </div>
 
         ) : <__ServerFactsSkeleton reduced_motion={__reduced_motion} />}
@@ -1644,29 +1746,29 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
 
       <motion.div
         animate={__activity_stage}
-        className="absolute top-[222px] left-[376px] z-20 h-[400px] w-[384px] min-h-0 overflow-hidden rounded-[28px] bg-[#191919] px-[26px] py-[27px] shadow-[0_24px_56px_rgba(0,0,0,0.64)] [corner-shape:squircle]"
+        className="absolute top-[222px] left-[376px] z-20 h-[400px] w-[384px] min-h-0 overflow-hidden rounded-[28px] bg-v2-panel px-[26px] py-[27px] text-settings-text-primary shadow-[0_24px_56px_rgba(0,0,0,0.34)] [corner-shape:squircle]"
         data-expanded={detail}
         data-v2-frame="activity"
         initial="hidden"
         variants={__activity_frame}
       >
         <div className="flex items-center gap-4">
-          <motion.p className="m-0 min-w-0 shrink-0 truncate text-[22px] leading-none font-normal tracking-[-0.025em] text-white" variants={__item_variants}>Players in Server</motion.p>
+          <motion.p className="m-0 min-w-0 shrink-0 truncate text-[22px] leading-none font-normal tracking-[-0.025em] text-settings-text-primary" variants={__item_variants}>Players in Server</motion.p>
           <AnimatePresence initial={false}>
             {detail ? (
 
               <motion.label
                 animate={{ filter: "blur(0px)", opacity: 1, scale: 1, x: 0 }}
-                className="ml-auto flex h-[38px] w-[200px] shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.055] px-3.5 text-white/34 focus-within:border-[#4e8cff]/55 focus-within:ring-2 focus-within:ring-[#4e8cff]/14"
+                className="ml-auto flex h-[38px] w-[200px] shrink-0 items-center gap-2 rounded-full border border-settings-border bg-v2-panel-inset px-3.5 text-settings-text-secondary focus-within:border-[#4e8cff]/55 focus-within:ring-2 focus-within:ring-[#4e8cff]/14"
                 exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.96, x: __reduced_motion ? 0 : 10 }}
                 initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.96, x: __reduced_motion ? 0 : 10 }}
                 transition={{ duration: __reduced_motion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
-                <__Icon class_name="size-[15px] text-white/34" src={__search_icon} />
+                <__Icon class_name="size-[15px] text-settings-text-secondary" src={__search_icon} />
                 <input
                   aria-label="Search Player"
                   autoComplete="off"
-                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-normal text-white outline-none placeholder:text-white/28"
+                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-normal text-settings-text-primary outline-none placeholder:text-settings-text-tertiary"
                   onChange={(event) => set_query(event.target.value)}
                   placeholder="Search Player"
                   spellCheck={false}
@@ -1680,7 +1782,7 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
           <motion.button
             aria-label={detail ? "Close player details" : "Show player details"}
             aria-expanded={detail}
-            className={`${detail ? "" : "ml-auto"} grid size-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-white/46 outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]`}
+            className={`${detail ? "" : "ml-auto"} grid size-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff]`}
             onClick={() => set_detail((current) => {
 
               if (current) {
@@ -1695,7 +1797,7 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
             title={detail ? "Close player details" : "Show player details"}
             transition={__control_motion}
             type="button"
-            whileHover={{ color: "rgba(255,255,255,0.92)" }}
+            whileHover={{ color: "var(--color-settings-text-primary)" }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.92 }}
           >
             <AnimatePresence initial={false} mode="wait">
@@ -1720,10 +1822,10 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
             </AnimatePresence>
           </motion.button>
         </div>
-        <motion.div aria-live="polite" className="mt-4 grid max-h-[calc(100%-56px)] gap-[2px] overflow-y-auto pr-1 pb-7 [mask-image:linear-gradient(to_bottom,#000_0%,#000_calc(100%-32px),transparent_100%)] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin]" variants={__item_variants}>
+        <motion.div aria-live="polite" className="mt-4 grid max-h-[calc(100%-56px)] gap-[2px] overflow-y-auto pr-1 pb-7 [mask-image:linear-gradient(to_bottom,#000_0%,#000_calc(100%-32px),transparent_100%)] [scrollbar-color:var(--color-settings-border-hover)_transparent] [scrollbar-width:thin]" variants={__item_variants}>
           {__roster.status === "stale" && __server_players.length > 0 ? (
 
-            <div className="rounded-[10px] border border-amber-300/12 bg-amber-300/6 px-3 py-2 text-[11px] font-medium text-amber-100/58" title={__roster.error ?? undefined}>Roster may be outdated</div>
+            <div className="rounded-[10px] border border-v2-warning/20 bg-v2-warning/8 px-3 py-2 text-[11px] font-medium text-v2-warning" title={__roster.error ?? undefined}>Roster may be outdated</div>
 
           ) : null}
           <AnimatePresence initial={false}>
@@ -1758,7 +1860,7 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
 
               <motion.div
                 animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
-                className="grid min-h-36 place-items-center px-4 text-center text-[13px] font-medium text-white/32"
+                className="grid min-h-36 place-items-center px-4 text-center text-[13px] font-medium text-settings-text-tertiary"
                 exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, y: __reduced_motion ? 0 : -6 }}
                 initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, y: __reduced_motion ? 0 : 8 }}
                 key={__search ? "roster-search-empty" : `roster-${__roster.status}`}
@@ -1778,6 +1880,8 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
 
           <__SelectedPlayerPanel
             active_actions={get_player_actions(__actions, selected_player_key ?? "")}
+            action_failed={Boolean(control_error) || player_action_failed}
+            action_message={control_error || player_action_message}
             key={selected_player_key}
             on_action={(action) => void on_player_action(__selected_player, action, is_player_action_once(action) || !get_player_actions(__actions, selected_player_key ?? "").includes(action))}
             on_close={() => set_selected_key(null)}
@@ -2025,15 +2129,15 @@ function __PlayerIdentitySkeleton({ reduced_motion }: { reduced_motion: boolean 
   return (
 
     <motion.div aria-label="Loading Roblox player" className="flex w-full flex-col items-center" data-skeleton-animation="left-to-right" data-skeleton-repeat-delay="0.9" role="status" variants={__item_variants}>
-      <__PlayerSkeletonShape class_name="size-[180px] shrink-0 rounded-full bg-white/[0.065]" reduced_motion={reduced_motion} />
-      <__PlayerSkeletonShape class_name="mt-[22px] h-[22px] w-[148px] rounded-full bg-white/[0.08]" reduced_motion={reduced_motion} />
-      <__PlayerSkeletonShape class_name="mt-2 h-[14px] w-[96px] rounded-full bg-white/[0.05]" reduced_motion={reduced_motion} />
+      <__PlayerSkeletonShape class_name="size-[180px] shrink-0 rounded-full bg-v2-panel-inset-hover" reduced_motion={reduced_motion} />
+      <__PlayerSkeletonShape class_name="mt-[22px] h-[22px] w-[148px] rounded-full bg-v2-panel-hover" reduced_motion={reduced_motion} />
+      <__PlayerSkeletonShape class_name="mt-2 h-[14px] w-[96px] rounded-full bg-v2-panel-inset-hover" reduced_motion={reduced_motion} />
       <div className="mt-[24px] grid h-[48px] w-full grid-cols-3 text-center">
         {[0, 1, 2].map((item) => (
 
-          <div className="grid min-w-0 content-center justify-items-center gap-1.5 border-r border-white/10 px-2 last:border-r-0" key={item}>
-            <__PlayerSkeletonShape class_name="h-[10px] w-[54px] rounded-full bg-white/[0.07]" reduced_motion={reduced_motion} />
-            <__PlayerSkeletonShape class_name="h-[10px] w-[38px] rounded-full bg-white/[0.045]" reduced_motion={reduced_motion} />
+          <div className="grid min-w-0 content-center justify-items-center gap-1.5 border-r border-settings-border px-2 last:border-r-0" key={item}>
+            <__PlayerSkeletonShape class_name="h-[10px] w-[54px] rounded-full bg-v2-panel-hover" reduced_motion={reduced_motion} />
+            <__PlayerSkeletonShape class_name="h-[10px] w-[38px] rounded-full bg-v2-panel-inset-hover" reduced_motion={reduced_motion} />
           </div>
 
         ))}
@@ -2083,9 +2187,9 @@ function __ServerFactsSkeleton({ reduced_motion }: { reduced_motion: boolean }) 
   return (
 
     <motion.div aria-label="Loading server details" className="mt-[27px] grid gap-[17px]" role="status" variants={__item_variants}>
-      <motion.div animate={__pulse} className="h-[15px] w-[112px] rounded-full bg-white/[0.09]" transition={__loop} />
-      <motion.div animate={__pulse} className="h-[15px] w-[82px] rounded-full bg-white/[0.07]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.06 }} />
-      <motion.div animate={__pulse} className="h-[15px] w-[96px] rounded-full bg-white/[0.055]" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.12 }} />
+      <motion.div animate={__pulse} className="h-[15px] w-[112px] rounded-full bg-v2-panel-hover" transition={__loop} />
+      <motion.div animate={__pulse} className="h-[15px] w-[82px] rounded-full bg-v2-panel-inset-hover" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.06 }} />
+      <motion.div animate={__pulse} className="h-[15px] w-[96px] rounded-full bg-v2-panel-inset" transition={{ ...__loop, delay: reduced_motion ? 0 : 0.12 }} />
     </motion.div>
 
   );
@@ -2097,9 +2201,9 @@ function __ProfileFact({ label, value }: profile_fact_props) {
 
   return (
 
-    <motion.div className="grid min-w-0 content-center border-r border-white/10 px-2 last:border-r-0" variants={__item_variants}>
-      <p className="m-0 truncate text-[11px] leading-tight font-medium text-white/72">{label}</p>
-      <p className="m-0 truncate text-[11px] leading-tight font-medium text-white/72">{value}</p>
+    <motion.div className="grid min-w-0 content-center border-r border-settings-border px-2 last:border-r-0" variants={__item_variants}>
+      <p className="m-0 truncate text-[11px] leading-tight font-medium text-settings-text-primary">{label}</p>
+      <p className="m-0 truncate text-[11px] leading-tight font-medium text-settings-text-primary">{value}</p>
     </motion.div>
 
   );
@@ -2140,14 +2244,14 @@ function __ControlRow({ active, color, label, max, min, on_change, on_commit, on
           initial={false}
           transition={__transition}
         />
-        <div className="relative size-full overflow-hidden rounded-[8px] bg-[#242424]">
+        <div className="relative size-full overflow-hidden rounded-[8px] bg-v2-panel-muted">
           <motion.div
             animate={{ backgroundColor: color, width: `${__fill}%` }}
             className="absolute inset-y-0 left-0"
             initial={false}
             transition={__transition}
           />
-          <p className="pointer-events-none absolute inset-0 z-10 m-0 grid place-items-center text-[13px] font-semibold text-white">{Math.round(value)} {unit}</p>
+          <p className="pointer-events-none absolute inset-0 z-10 m-0 grid place-items-center text-[13px] font-semibold text-settings-text-primary">{Math.round(value)} {unit}</p>
           <input
             aria-label={`${label} value`}
             className="absolute inset-0 z-20 size-full cursor-ew-resize opacity-0"
@@ -2171,9 +2275,9 @@ function __ControlRow({ active, color, label, max, min, on_change, on_commit, on
           transition={__transition}
         />
         <motion.button
-          animate={{ backgroundColor: active ? color : "#242424", color: active ? "#ffffff" : "rgba(255,255,255,0.5)" }}
           className="relative size-full cursor-pointer rounded-[8px] border-0 text-[13px] font-semibold outline-0"
           onClick={on_toggle}
+          style={{ backgroundColor: active ? color : "var(--color-v2-panel-muted)", color: active ? "#ffffff" : "var(--color-settings-text-secondary)" }}
           transition={__transition}
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -2208,12 +2312,12 @@ function __ServerAction({ icon, label, on_click }: server_action_props) {
     <motion.div className="relative" onMouseEnter={() => set_open(true)} onMouseLeave={() => set_open(false)} variants={__item_variants}>
       <motion.button
         aria-label={label}
-        className="grid size-[54px] cursor-pointer place-items-center rounded-[9px] border-0 bg-white/[0.055] text-white/44 outline-0"
+        className="grid size-[54px] cursor-pointer place-items-center rounded-[9px] border-0 bg-v2-panel-inset text-settings-text-secondary outline-0 focus-visible:ring-2 focus-visible:ring-settings-accent-500"
         onBlur={() => set_open(false)}
         onClick={on_click}
         onFocus={() => set_open(true)}
         type="button"
-        whileHover={{ backgroundColor: "#292929", color: "rgba(255,255,255,0.88)" }}
+        whileHover={{ backgroundColor: "var(--color-v2-panel-inset-hover)", color: "var(--color-settings-text-primary)" }}
         whileTap={{ scale: 0.93 }}
       >
         <__Icon class_name="size-5" src={icon} />
@@ -2225,13 +2329,13 @@ function __ServerAction({ icon, label, on_click }: server_action_props) {
           <div className="absolute top-1/2 left-full z-50 -translate-y-1/2 pl-[10px]">
             <motion.span
               animate={{ opacity: 1, scale: 1, x: 0 }}
-              className="relative block origin-left cursor-default whitespace-nowrap rounded-[14px] bg-[#1c1c1f] px-[15px] py-[11px] text-[12px] leading-none font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_34px_rgba(0,0,0,0.52)]"
+              className="relative block origin-left cursor-default whitespace-nowrap rounded-[14px] bg-v2-tooltip px-[15px] py-[11px] text-[12px] leading-none font-medium text-settings-text-primary shadow-[0_12px_34px_rgba(0,0,0,0.28)] ring-1 ring-settings-border"
               exit={{ opacity: 0, scale: 0.98, transition: __tooltip_out, x: -3 }}
               initial={{ opacity: 0, scale: 0.98, x: -5 }}
               role="tooltip"
               transition={__tooltip_in}
             >
-              <svg aria-hidden="true" className="absolute top-1/2 -left-[5px] size-[9px] -translate-y-1/2 rotate-90 fill-[#1c1c1f]" viewBox="0 0 12 12">
+              <svg aria-hidden="true" className="absolute top-1/2 -left-[5px] size-[9px] -translate-y-1/2 rotate-90 fill-v2-tooltip" viewBox="0 0 12 12">
                 <path d="M0 0C5.48 8 6.5 8 12 0Z" />
               </svg>
               <span className="relative">{label}</span>

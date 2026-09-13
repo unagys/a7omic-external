@@ -17,10 +17,12 @@ import {
   type explorer_property,
   type explorer_state,
 } from "../lib/__explorer";
+import { __ExplorerScript, type explorer_decompile } from "./__explorer_script";
 
 type explorer_props = {
 
   on_close: () => void;
+  target_generation?: string | null;
 
 };
 
@@ -31,6 +33,7 @@ type tree_node_props = {
   force_open: boolean;
   node: explorer_node;
   on_context_menu: (node: explorer_node, point: context_point) => void;
+  on_decompile: (node: explorer_node) => void;
   on_select: (node: explorer_node) => void;
   on_toggle: (id: string) => void;
   selected_id: string;
@@ -69,6 +72,15 @@ type frame_interaction = {
 
 };
 
+type script_panel_state = {
+
+  error: string | null;
+  loading: boolean;
+  node: explorer_node;
+  result: explorer_decompile | null;
+
+};
+
 const __ease = [0.22, 1, 0.36, 1] as const;
 const __frame_default_height = 614;
 const __frame_default_width  = 560;
@@ -81,6 +93,9 @@ const __properties_offset    = 258;
 const __context_width        = 218;
 const __context_height       = 160;
 const __context_padding      = 12;
+const __script_gap           = 12;
+const __script_max_width     = 480;
+const __script_min_width     = 320;
 
 const __indent = [
 
@@ -251,17 +266,56 @@ async function write_clipboard(value: string) {
   try {
 
     await navigator.clipboard.writeText(value);
+    return true;
 
   } catch {
 
-    return;
+    const __active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const field    = document.createElement("textarea");
+
+    field.value               = value;
+    field.style.position      = "fixed";
+    field.style.opacity       = "0";
+    field.style.pointerEvents = "none";
+    document.body.appendChild(field);
+    field.focus();
+    field.select();
+
+    const copied = document.execCommand("copy");
+
+    field.remove();
+    __active?.focus({ preventScroll: true });
+
+    return copied;
 
   }
 
 }
 
+function can_decompile(node: explorer_node) {
+
+  return node.class_name === "Script" || node.class_name === "LocalScript" || node.class_name === "ModuleScript";
+
+}
+
+function preview_decompile(node: explorer_node): explorer_decompile {
+
+  const source = `-- A7OMIC Luau Decompiler\n-- structured preview for ${node.path ?? node.name}\n\nlocal controller = {\n    name = ${JSON.stringify(node.name)},\n    enabled = true,\n}\n\nfunction controller:set_enabled(enabled)\n    self.enabled = enabled\nend\n\nreturn controller`;
+
+  return {
+
+    bytecodeBytes: 384,
+    decompiler: "A7OMIC Luau Decompiler",
+    hash: "preview",
+    source,
+    sourceBytes: new TextEncoder().encode(source).byteLength,
+
+  };
+
+}
+
 /**begin explorer */
-export function __Explorer({ on_close }: explorer_props) {
+export function __Explorer({ on_close, target_generation = null }: explorer_props) {
 
   const __backend                                   = has_backend();
   const [expanded, set_expanded]                    = useState<ReadonlySet<string>>(() => new Set(["workspace", "replicated-storage", "starter-gui", "starter-gui/sirius"]));
@@ -276,6 +330,7 @@ export function __Explorer({ on_close }: explorer_props) {
   const [properties_height, set_properties_height]  = useState(__properties_default);
   const [interaction_kind, set_interaction_kind]    = useState<frame_interaction["kind"] | null>(null);
   const [context_menu, set_context_menu]            = useState<context_menu_state | null>(null);
+  const [script_panel, set_script_panel]            = useState<script_panel_state | null>(null);
   const selected                                    = find_explorer_node(nodes, selected_id ?? "") ?? nodes[0] ?? __explorer_nodes[0]!;
   const __filtered                                  = useMemo(() => filter_explorer_nodes(nodes, query), [nodes, query]);
   const __parent                                    = find_explorer_parent(nodes, selected.id);
@@ -288,8 +343,11 @@ export function __Explorer({ on_close }: explorer_props) {
   const __reduced_motion                            = useReducedMotion();
   const __search_ref                                = useRef<HTMLInputElement>(null);
   const __interaction_ref                           = useRef<frame_interaction | null>(null);
+  const __decompile_generation                      = useRef(0);
   const __frame_motion                              = interaction_kind !== null || __reduced_motion ? { duration: 0 } : { duration: 0.22, ease: __ease };
   const __properties_motion                         = interaction_kind === "panels" || __reduced_motion ? { duration: 0 } : { duration: 0.18, ease: __ease };
+  const __script_width                              = Math.min(__script_max_width, Math.max(__script_min_width, window.innerWidth - frame.width - __frame_padding * 3));
+  const __script_shift                              = script_panel ? (__script_width + __script_gap) / 2 : 0;
 
   useEffect(() => {
 
@@ -576,6 +634,48 @@ export function __Explorer({ on_close }: explorer_props) {
 
   }
 
+  async function decompile_script(node: explorer_node) {
+
+    if (!can_decompile(node)) return;
+
+    const __generation = ++__decompile_generation.current;
+
+    set_selected_id(node.id);
+    set_context_menu(null);
+    set_script_panel({ error: null, loading: true, node, result: null });
+    if (!__backend) {
+
+      set_script_panel({ error: null, loading: false, node, result: preview_decompile(node) });
+      return;
+
+    }
+    if (!target_generation) {
+
+      set_script_panel({ error: "The current Roblox target is unavailable. Reattach before decompiling this script.", loading: false, node, result: null });
+      return;
+
+    }
+    try {
+
+      const result = await invoke_backend<explorer_decompile>("decompile_external_luavm_script", {
+
+        scriptAddress: `0x${node.id}`,
+        targetGeneration: target_generation,
+
+      });
+
+      if (__generation !== __decompile_generation.current) return;
+      set_script_panel({ error: null, loading: false, node, result });
+
+    } catch (error) {
+
+      if (__generation !== __decompile_generation.current) return;
+      set_script_panel({ error: error instanceof Error ? error.message : "This script could not be decompiled.", loading: false, node, result: null });
+
+    }
+
+  }
+
   return (
 
     <motion.section
@@ -586,9 +686,9 @@ export function __Explorer({ on_close }: explorer_props) {
       initial={{ opacity: 0 }}
       transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }}
     >
-      <motion.button aria-label="Close explorer" className="absolute inset-0 cursor-default border-0 bg-black/70" onClick={on_close} type="button" />
+      <motion.button aria-label="Close explorer" className="absolute inset-0 cursor-default border-0 bg-v2-overlay" onClick={on_close} type="button" />
       <motion.div
-        animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: frame.width, x: frame.x, y: frame.y }}
+        animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: frame.width, x: frame.x - __script_shift, y: frame.y }}
         aria-label="Explorer"
         aria-modal="true"
         className="relative flex origin-center flex-col overflow-hidden rounded-3xl bg-settings-full text-settings-text-primary shadow-[0_1px_2px_rgba(0,0,0,0.18)] outline-none"
@@ -607,7 +707,7 @@ export function __Explorer({ on_close }: explorer_props) {
             <span className="text-[18px] leading-[22px] font-medium tracking-[-0.01em]">Explorer</span>
           </span>
           <span className="flex items-center">
-            <motion.button aria-label="Close explorer" className="grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}><__CentralIcon class_name="size-5" icon_name="cross-small" icon_style="reversed" tint /></motion.button>
+            <motion.button aria-label="Close explorer" className="grid size-8 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}><__CentralIcon class_name="size-5" icon_name="cross-small" icon_style="reversed" tint /></motion.button>
           </span>
         </header>
         <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">
@@ -627,14 +727,14 @@ export function __Explorer({ on_close }: explorer_props) {
 
             }}
             type="button"
-            whileHover={{ color: "lab(98.26% 0 0)" }}
+            whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}
           >
             <__CentralIcon class_name="size-[18px]" icon_name="dot-grid-1x3-vertical-tight" icon_style="reversed" tint />
           </motion.button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col p-2.5 pt-1.5">
-          <div className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-settings-primary py-1.5 [scrollbar-color:lab(48.496%_0_0)_transparent] [scrollbar-width:thin]">
+          <div className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-settings-primary py-1.5 [scrollbar-color:var(--color-settings-border-hover)_transparent] [scrollbar-width:thin]">
             {__filtered.length > 0 ? __filtered.map((node) => (
 
               <__TreeNode
@@ -644,6 +744,7 @@ export function __Explorer({ on_close }: explorer_props) {
                 key={node.id}
                 node={node}
                 on_context_menu={open_context_menu}
+                on_decompile={(next) => void decompile_script(next)}
                 on_select={(next) => set_selected_id(next.id)}
                 on_toggle={toggle_node}
                 selected_id={selected.id}
@@ -720,10 +821,25 @@ export function __Explorer({ on_close }: explorer_props) {
           onPointerDown={(event) => start_interaction("frame", event)}
           type="button"
         >
-          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-2.5 rounded-br-[7px] border-r border-b border-white/35" />
-          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-4 rounded-br-[10px] border-r border-b border-white/12" />
+          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-2.5 rounded-br-[7px] border-r border-b border-settings-border-hover" />
+          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-4 rounded-br-[10px] border-r border-b border-settings-border" />
         </motion.button>
       </motion.div>
+      <AnimatePresence>
+        {script_panel ? <__ExplorerScript
+          error={script_panel.error}
+          height={frame.height}
+          key={script_panel.node.id}
+          left={window.innerWidth / 2 + frame.x - __script_shift + frame.width / 2 + __script_gap}
+          loading={script_panel.loading}
+          node={script_panel.node}
+          on_close={() => { __decompile_generation.current += 1; set_script_panel(null); }}
+          on_copy={() => script_panel.result ? write_clipboard(script_panel.result.source) : Promise.resolve(false)}
+          result={script_panel.result}
+          top={window.innerHeight / 2 + frame.y}
+          width={__script_width}
+        /> : null}
+      </AnimatePresence>
       {createPortal(
 
         <AnimatePresence>
@@ -781,7 +897,7 @@ export function __Explorer({ on_close }: explorer_props) {
 
 }
 
-function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_select, on_toggle, selected_id }: tree_node_props) {
+function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_decompile, on_select, on_toggle, selected_id }: tree_node_props) {
 
   const __kind           = node.kind ?? get_explorer_kind(node.class_name);
   const __icon_name      = __class_icons[node.class_name] ?? __kind_icons[__kind];
@@ -812,7 +928,8 @@ function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_sel
         }}
         onDoubleClick={() => {
 
-          if (__has_children) on_toggle(node.id);
+          if (can_decompile(node)) on_decompile(node);
+          else if (__has_children) on_toggle(node.id);
 
         }}
         onKeyDown={(event) => {
@@ -826,7 +943,7 @@ function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_sel
 
         }}
         type="button"
-        whileHover={{ backgroundColor: __selected ? "lab(27.036% 0 0)" : "color-mix(in srgb, lab(27.036% 0 0) 56%, transparent)", color: "lab(98.26% 0 0)" }}
+        whileHover={{ backgroundColor: __selected ? "var(--color-settings-tertiary-hover)" : "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }}
       >
         <span
           aria-hidden="true"
@@ -858,6 +975,7 @@ function __TreeNode({ depth, expanded, force_open, node, on_context_menu, on_sel
                 key={child.id}
                 node={child}
                 on_context_menu={on_context_menu}
+                on_decompile={on_decompile}
                 on_select={on_select}
                 on_toggle={on_toggle}
                 selected_id={selected_id}

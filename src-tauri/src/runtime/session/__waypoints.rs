@@ -34,8 +34,9 @@ impl EngineSession {
         {
             return Err("current character position is unavailable".to_string());
         }
-        let root = super::home::root_primitive(&self.process, self.addresses.local_player)?;
-        if root != self.local_root_address {
+        let (root_part, _) =
+            super::home::root_addresses(&self.process, self.addresses.local_player)?;
+        if !waypoint_root_is_current(self.local_root_address, root_part) {
             return Err("the character changed; wait for a fresh position".to_string());
         }
         let place_id = self
@@ -69,8 +70,9 @@ impl EngineSession {
             self.waypoint_teleport = None;
             return Err("this waypoint belongs to a different Roblox place".to_string());
         }
-        let root = super::home::root_primitive(&self.process, self.addresses.local_player)?;
-        if root != self.local_root_address {
+        let (root_part, root) =
+            super::home::root_addresses(&self.process, self.addresses.local_player)?;
+        if !waypoint_root_is_current(self.local_root_address, root_part) {
             self.waypoint_teleport = None;
             return Err("the character changed; refresh the waypoint".to_string());
         }
@@ -118,6 +120,10 @@ pub(crate) fn position_valid(position: Vec3) -> bool {
         .all(|value| value.is_finite() && value.abs() <= 10_000_000.0)
 }
 
+fn waypoint_root_is_current(cached_root_part: usize, current_root_part: usize) -> bool {
+    cached_root_part != 0 && cached_root_part == current_root_part
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +139,15 @@ mod tests {
             z: 10_000_001.0,
             ..Default::default()
         }));
+    }
+
+    #[test]
+    fn waypoint_identity_uses_the_root_part_address() {
+        let root_part = 0x1000;
+        let primitive = 0x2000;
+
+        assert!(waypoint_root_is_current(root_part, root_part));
+        assert!(!waypoint_root_is_current(root_part, primitive));
+        assert!(!waypoint_root_is_current(0, 0));
     }
 }

@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -10,7 +10,7 @@ use super::system_telemetry::SystemTelemetryDto;
 use super::{
     PresentationWorker, RuntimeCadence, RuntimeOptions, UniversalStateDto, ViewportAnchorMode,
 };
-use crate::shared::frame::RenderFrame;
+use crate::shared::frame::{DepthMesh, RenderFrame, WorldMeshBatch};
 use crate::shared::time::unix_ms;
 use crate::state::SharedState;
 
@@ -27,7 +27,7 @@ pub(super) enum RuntimeLane {
     Maintenance,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct SampleWindow {
     values: VecDeque<u64>,
     capacity: usize,
@@ -53,14 +53,14 @@ impl SampleWindow {
         }
     }
 
-    fn dto(&self) -> RuntimeLaneDto {
-        let mut values = self.values.iter().copied().collect::<Vec<_>>();
+    fn dto(mut self) -> RuntimeLaneDto {
+        let values = self.values.make_contiguous();
         values.sort_unstable();
         RuntimeLaneDto {
             samples: values.len(),
-            p50_us: percentile(&values, 50),
-            p95_us: percentile(&values, 95),
-            p99_us: percentile(&values, 99),
+            p50_us: percentile(values, 50),
+            p95_us: percentile(values, 95),
+            p99_us: percentile(values, 99),
             deadline_misses: self.deadline_misses,
         }
     }
@@ -77,6 +77,8 @@ struct RuntimeMetricsState {
     frame_world_depth_triangles: usize,
     frame_world_batches: usize,
     frame_world_instances: usize,
+    frame_depth_source: Option<Weak<[DepthMesh]>>,
+    frame_batch_source: Option<Weak<[WorldMeshBatch]>>,
     frame_width: u32,
     frame_height: u32,
     frame_updated_at_ms: u64,
@@ -98,6 +100,8 @@ impl RuntimeMetricsState {
             frame_world_depth_triangles: 0,
             frame_world_batches: 0,
             frame_world_instances: 0,
+            frame_depth_source: None,
+            frame_batch_source: None,
             frame_width: 0,
             frame_height: 0,
             frame_updated_at_ms: 0,
@@ -289,28 +293,40 @@ impl RuntimeMetrics {
         state.frame_commands = frame.commands.len();
         state.frame_exact_scene = frame.exact_scene.is_some();
         state.frame_world_scene = frame.world_scene.is_some();
-        state.frame_world_depth_meshes = frame
-            .world_scene
-            .as_ref()
-            .map_or(0, |scene| scene.depth_meshes.len());
-        state.frame_world_depth_triangles = frame.world_scene.as_ref().map_or(0, |scene| {
-            scene
-                .depth_meshes
-                .iter()
-                .map(|mesh| mesh.indices.len() / 3)
-                .sum()
-        });
-        state.frame_world_batches = frame
-            .world_scene
-            .as_ref()
-            .map_or(0, |scene| scene.batches.len());
-        state.frame_world_instances = frame.world_scene.as_ref().map_or(0, |scene| {
-            scene
-                .batches
-                .iter()
-                .map(|batch| batch.instances.len())
-                .sum()
-        });
+        if let Some(scene) = frame.world_scene.as_ref() {
+            state.frame_world_depth_meshes = scene.depth_meshes.len();
+            state.frame_world_batches = scene.batches.len();
+            // weak refs preserve identity without retaining geometry assets.
+            if !state.frame_depth_source.as_ref().is_some_and(|source| {
+                std::ptr::eq(source.as_ptr(), Arc::as_ptr(&scene.depth_meshes))
+            }) {
+                state.frame_world_depth_triangles = scene
+                    .depth_meshes
+                    .iter()
+                    .map(|mesh| mesh.indices.len() / 3)
+                    .sum();
+                state.frame_depth_source = Some(Arc::downgrade(&scene.depth_meshes));
+            }
+            if !state
+                .frame_batch_source
+                .as_ref()
+                .is_some_and(|source| std::ptr::eq(source.as_ptr(), Arc::as_ptr(&scene.batches)))
+            {
+                state.frame_world_instances = scene
+                    .batches
+                    .iter()
+                    .map(|batch| batch.instances.len())
+                    .sum();
+                state.frame_batch_source = Some(Arc::downgrade(&scene.batches));
+            }
+        } else {
+            state.frame_world_depth_meshes = 0;
+            state.frame_world_depth_triangles = 0;
+            state.frame_world_batches = 0;
+            state.frame_world_instances = 0;
+            state.frame_depth_source = None;
+            state.frame_batch_source = None;
+        }
         state.frame_width = frame.width;
         state.frame_height = frame.height;
         state.frame_updated_at_ms = unix_ms();
@@ -322,6 +338,35 @@ impl RuntimeMetrics {
         presentation.frame_world_drawn = drawn;
         if presentation.world_renderer_error.as_deref() != error {
             presentation.world_renderer_error = error.map(str::to_string);
+        }
+    }
+
+    pub(super) fn trace_enabled(&self) -> bool {
+        self.trace_enabled
+    }
+
+    pub(super) fn record_render_phases(
+        &self,
+        generation: u64,
+        deadline: Duration,
+        phases: [u64; 5],
+    ) {
+        if !self.trace_enabled {
+            return;
+        }
+        let mut state = self.state.lock();
+        let deadline_us = duration_us(deadline);
+        for (lane, elapsed_us) in [
+            "render_acquire",
+            "render_paint",
+            "render_encode",
+            "render_submit",
+            "render_present",
+        ]
+        .into_iter()
+        .zip(phases)
+        {
+            state.record_trace(lane, generation, elapsed_us, deadline_us);
         }
     }
 
@@ -364,22 +409,19 @@ impl RuntimeMetrics {
     ) -> RuntimePerfDto {
         let state = self.state.lock();
         let presentation = self.presentation.lock();
-        let present_interval = presentation.present_interval.dto();
-        let elapsed_us: u64 = presentation.present_interval.values.iter().sum();
-        let present_fps = if elapsed_us > 0 {
-            presentation.present_interval.values.len() as f32 * 1_000_000.0 / elapsed_us as f32
-        } else {
-            0.0
-        };
-        RuntimePerfDto {
+        let control = state.control.clone();
+        let maintenance = state.maintenance.clone();
+        let render = presentation.render.clone();
+        let present_interval = presentation.present_interval.clone();
+        let mut snapshot = RuntimePerfDto {
             refresh_hz,
             roblox_fps: None,
             ping_ms: None,
-            control: state.control.dto(),
-            render: presentation.render.dto(),
-            maintenance: state.maintenance.dto(),
-            present_interval,
-            present_fps,
+            control: RuntimeLaneDto::default(),
+            render: RuntimeLaneDto::default(),
+            maintenance: RuntimeLaneDto::default(),
+            present_interval: RuntimeLaneDto::default(),
+            present_fps: 0.0,
             frame_commands: state.frame_commands,
             frame_exact_scene: state.frame_exact_scene,
             frame_world_scene: state.frame_world_scene,
@@ -406,7 +448,19 @@ impl RuntimeMetrics {
             updated_at_ms: unix_ms(),
             system: SystemTelemetryDto::default(),
             alerts: Vec::new(),
+        };
+        drop(presentation);
+        drop(state);
+        let elapsed_us: u64 = present_interval.values.iter().sum();
+        if elapsed_us > 0 {
+            snapshot.present_fps =
+                present_interval.values.len() as f32 * 1_000_000.0 / elapsed_us as f32;
         }
+        snapshot.control = control.dto();
+        snapshot.maintenance = maintenance.dto();
+        snapshot.render = render.dto();
+        snapshot.present_interval = present_interval.dto();
+        snapshot
     }
 
     pub(super) fn trace_snapshot(&self) -> Vec<RuntimeTraceEventDto> {
@@ -417,6 +471,44 @@ impl RuntimeMetrics {
 mod publish;
 use publish::{anchor_mode, duration_us, percentile};
 pub(super) use publish::{publish_runtime_performance, record_maintenance};
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+
+    #[test]
+    fn render_phase_trace_is_opt_in_and_bounded() {
+        for enabled in [false, true] {
+            let metrics = RuntimeMetrics::for_tests(enabled, 3);
+            assert_eq!(metrics.trace_enabled(), enabled);
+            metrics.record_render_phases(41, Duration::from_micros(2_083), [11, 22, 33, 44, 55]);
+            let trace = metrics.trace_snapshot();
+            if enabled {
+                assert_eq!(trace.len(), 3);
+                for (event, (sequence, lane, elapsed_us)) in trace.iter().zip([
+                    (3, "render_encode", 33),
+                    (4, "render_submit", 44),
+                    (5, "render_present", 55),
+                ]) {
+                    assert_eq!(event.sequence, sequence);
+                    assert_eq!(event.lane, lane);
+                    assert_eq!(event.elapsed_us, elapsed_us);
+                    assert_eq!(event.generation, 41);
+                    assert_eq!(event.deadline_us, 2_083);
+                }
+            } else {
+                assert!(trace.is_empty());
+            }
+            let presentation = metrics.presentation.lock();
+            assert!(presentation.render.values.is_empty());
+            assert!(presentation.present_interval.values.is_empty());
+            drop(presentation);
+            let state = metrics.state.lock();
+            assert!(state.control.values.is_empty());
+            assert!(state.maintenance.values.is_empty());
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "metrics_tests.rs"]

@@ -20,7 +20,7 @@ pub(super) struct V2PlayerDto {
 
 #[derive(Serialize)]
 pub(super) struct V2ServerPlayerDto {
-    player_generation: String,
+    player_generation: Option<String>,
     user_id: Option<u64>,
     name: String,
     display_name: String,
@@ -289,7 +289,8 @@ pub(super) fn server_player_details(
         .iter()
         .filter(|player| !player.bot)
         .map(|player| V2ServerPlayerDto {
-            player_generation: player.key.generation.to_string(),
+            player_generation: (player.character_address != 0 && player.position.is_some())
+                .then(|| player.key.generation.to_string()),
             user_id: player.user_id,
             name: player.name.clone(),
             display_name: player.display_name.clone(),

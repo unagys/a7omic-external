@@ -77,6 +77,7 @@ function settings_snapshot(): settings_snapshot {
         camera_fov_applied: false,
         fall_guard_ready: false,
         fly_applied: false,
+        float_applied: false,
         foreground: true,
         jump_applied: false,
         jump_power_applied: false,
@@ -170,12 +171,12 @@ describe("Universal Player", () => {
     __events.listeners.clear();
     const actions = { spectate: null as string | null, track: null as string | null };
 
-    __bridge.invoke_backend.mockImplementation((command: string, args?: { action?: "spectate" | "track"; enabled?: boolean; player?: { name: string; user_id: number | null } }) => {
+    __bridge.invoke_backend.mockImplementation((command: string, args?: { action?: "fling" | "spectate" | "teleport" | "track"; enabled?: boolean; player?: { name: string; user_id: number | null } }) => {
 
       if (command === "get_v2_home_state") return Promise.resolve(__home_state);
       if (command === "set_v2_player_action" && args?.action) {
 
-        actions[args.action] = args.enabled ? String(args.player?.user_id ?? args.player?.name) : null;
+        if (args.action === "spectate" || args.action === "track") actions[args.action] = args.enabled ? String(args.player?.user_id ?? args.player?.name) : null;
 
         return Promise.resolve({ ...actions });
 
@@ -199,8 +200,8 @@ describe("Universal Player", () => {
 
     snapshot.state!.settings.universal.player_mods.walkspeed.binding.enabled  = true;
     snapshot.state!.settings.universal.player_mods.jump_power.binding.enabled = true;
-    snapshot.state!.settings.universal.player_mods.fly.binding.enabled        = true;
-    snapshot.state!.settings.universal.player_mods.noclip.enabled             = true;
+    snapshot.state!.settings.universal.player_mods.infinite_jump.enabled      = true;
+    snapshot.state!.settings.universal.player_mods.click_tp.enabled           = true;
     const { store, update } = create_store(snapshot);
 
     render(<__UniversalPlayer page="universal_movement" store={store} />);
@@ -215,9 +216,9 @@ describe("Universal Player", () => {
 
         player_mods: {
 
-          fly: { binding: { enabled: false } },
+          click_tp: { enabled: false },
           jump_power: { binding: { enabled: false } },
-          noclip: { enabled: false },
+          infinite_jump: { enabled: false },
           walkspeed: { binding: { enabled: false } },
 
         },
@@ -235,26 +236,39 @@ describe("Universal Player", () => {
 
     render(<__UniversalPlayer on_hotkey_change={on_hotkey_change} page="universal_movement" store={store} />);
 
-    for (const feature of ["Speed", "Jump Power", "Fly", "Noclip"]) {
+    for (const feature of ["Speed", "Jump Power", "Infinite Jump", "Click TP"]) {
 
-      expect(screen.getByRole("switch", { name: `${feature} enabled` })).toBeEnabled();
-      expect(screen.getByRole("button", { name: `${feature} notifications` })).toBeEnabled();
-      expect(screen.getByRole("button", { name: new RegExp(`^${feature} keybind:`) })).toBeEnabled();
+      const __controls = screen.getByLabelText(`${feature} binding controls`);
+
+      expect(within(__controls).getByRole("button", { name: `${feature} keybind settings` })).toBeEnabled();
+      expect(within(__controls).getByRole("switch", { name: `${feature} enabled` })).toBeEnabled();
 
     }
-    for (const label of ["Sprint enabled", "Sprint activation", "Infinite Jump activation", "Fly boost speed", "Anti Void enabled"]) expect(screen.queryByLabelText(label)).toBeNull();
+    for (const feature of ["Fly", "Float", "Noclip", "Anti-Fling"]) expect(screen.queryByText(feature, { exact: true })).toBeNull();
+    for (const label of ["Sprint enabled", "Sprint activation", "Fly boost speed", "Anti Void enabled"]) expect(screen.queryByLabelText(label)).toBeNull();
     expect(screen.getByRole("button", { name: "Restore Movement" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("switch", { name: "Speed enabled" }));
     fireEvent.click(screen.getByRole("switch", { name: "Jump Power enabled" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Click TP enabled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Jump Power keybind settings" }));
+    expect(screen.getByRole("button", { name: "Jump Power notifications" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Jump Power activation" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /^Jump Power keybind:/ }));
     fireEvent.keyDown(window, { code: "KeyK", key: "k" });
+    fireEvent.click(screen.getByRole("button", { name: "Click TP keybind settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Click TP keybind:/ }));
+    fireEvent.keyDown(window, { code: "KeyT", key: "t" });
     fireEvent.change(screen.getByRole("slider", { name: "Speed value" }), { target: { value: "64" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Click TP maximum distance" }), { target: { value: "3250" } });
 
     expect(update).toHaveBeenCalledWith({ universal: { player_mods: { walkspeed: { binding: { enabled: true } } } } });
     expect(update).toHaveBeenCalledWith({ universal: { player_mods: { jump_power: { binding: { enabled: true } } } } });
+    expect(update).toHaveBeenCalledWith({ universal: { player_mods: { click_tp: { enabled: true } } } });
     expect(on_hotkey_change).toHaveBeenCalledWith("jump_power", 75);
+    expect(on_hotkey_change).toHaveBeenCalledWith("click_tp", 84);
     expect(queue_slider).toHaveBeenCalledWith({ universal: { player_mods: { walkspeed: { value: 64 } } } });
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { player_mods: { click_tp: { max_distance: 3250 } } } });
 
   });
 
@@ -271,24 +285,80 @@ describe("Universal Player", () => {
 
   });
 
-  it("shows the published character telemetry", async () => {
+  it("shows character modifiers instead of status telemetry", () => {
 
-    __bridge.mode = "native";
-    const { store } = create_store();
+    const snapshot = settings_snapshot();
+
+    snapshot.state!.settings.universal.player_mods.fly.binding.enabled   = true;
+    snapshot.state!.settings.universal.player_mods.float.binding.enabled = true;
+    snapshot.state!.settings.universal.player_mods.noclip.enabled        = true;
+    snapshot.state!.settings.universal.player_mods.anti_fling.enabled    = true;
+    snapshot.state!.settings.universal.player_mods.hitbox_extender.enabled = true;
+    snapshot.state!.settings.universal.player_mods.desync.binding.enabled = true;
+    snapshot.state!.settings.universal.player_mods.timer.binding.enabled  = true;
+    const { store, update } = create_store(snapshot);
 
     render(<__UniversalPlayer page="universal_character" store={store} />);
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_home_state"));
 
-    for (const label of ["Character Rig", "Humanoid", "Root Part", "Health", "Max Health", "Character State"]) {
+    for (const feature of ["Fly", "Float", "Noclip", "Anti-Fling"]) {
 
-      expect(screen.getByText(label, { exact: true })).toBeTruthy();
+      expect(screen.getByRole("button", { name: `${feature} keybind settings` })).toBeEnabled();
+      expect(screen.getByRole("switch", { name: `${feature} enabled` })).toBeEnabled();
 
     }
-    expect(screen.getByText("R15")).toBeInTheDocument();
-    expect(screen.getAllByText("Resolved")).toHaveLength(2);
-    expect(screen.getByText("82.5")).toBeInTheDocument();
-    expect(screen.getByText("100.0")).toBeInTheDocument();
-    expect(screen.getByText("Alive")).toBeInTheDocument();
+    expect(screen.queryByText("Character Rig", { exact: true })).toBeNull();
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("get_v2_home_state");
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore Character" }));
+    expect(update).toHaveBeenCalledWith({
+
+      universal: {
+
+        player_mods: {
+
+          anti_fling: { enabled: false },
+          backtrack: { binding: { enabled: false } },
+          desync: { binding: { enabled: false } },
+          fly: { binding: { enabled: false } },
+          float: { binding: { enabled: false } },
+          hitbox_extender: { enabled: false },
+          noclip: { enabled: false },
+          target_hovering: { binding: { enabled: false } },
+          timer: { binding: { enabled: false } },
+
+        },
+
+      },
+
+    });
+
+  });
+
+  it("keeps Desync server-sided and persists timing and Timer Manipulation", () => {
+
+    const snapshot = settings_snapshot();
+
+    snapshot.state!.settings.universal.player_mods.desync.binding.enabled = true;
+    snapshot.state!.settings.universal.player_mods.timer.binding.enabled  = true;
+    const { queue_slider, store, update } = create_store(snapshot);
+
+    render(<__UniversalPlayer page="universal_character" store={store} />);
+    for (const feature of ["Desync", "Timer Manipulation"]) {
+
+      expect(screen.getByRole("button", { name: `${feature} keybind settings` })).toBeEnabled();
+      expect(screen.getByRole("switch", { name: `${feature} enabled` })).toBeEnabled();
+
+    }
+    expect(screen.queryByRole("button", { name: "Desync method" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Remove walk animation during desync" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Display desync server position" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Desync interval" }), { target: { value: "250" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Timer multiplication" }), { target: { value: "4" } });
+
+    expect(update).toHaveBeenCalledWith({ universal: { player_mods: { desync: { remove_walk_animation: true } } } });
+    expect(update).toHaveBeenCalledWith({ universal: { player_mods: { desync: { display_server_position: false } } } });
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { player_mods: { desync: { interval_ms: 250 } } } });
+    expect(queue_slider).toHaveBeenCalledWith({ universal: { player_mods: { timer: { multiply: 4 } } } });
 
   });
 
@@ -355,6 +425,32 @@ describe("Universal Player", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Highlight selected player" }));
     await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("set_v2_player_action", { action: "track", enabled: false, player }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Highlight selected player" })).toHaveAttribute("aria-checked", "false"));
+
+  });
+
+  it("runs Teleport and Fling as generation-checked one-shot player actions", async () => {
+
+    __bridge.mode = "native";
+    const { store } = create_store();
+
+    render(<__UniversalPlayer page="universal_player_list" store={store} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Select Alpha" }));
+    const player = {
+
+      name: "alpha",
+      player_generation: "40",
+      target_generation: "session-one",
+      user_id: 245,
+
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "Teleport to player" }));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("set_v2_player_action", { action: "teleport", enabled: true, player }));
+    expect(await screen.findByText("Teleport requested for @alpha.")).toHaveAttribute("role", "status");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fling player" }));
+    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("set_v2_player_action", { action: "fling", enabled: true, player }));
+    expect(await screen.findByText("Fling started for @alpha.")).toHaveAttribute("role", "status");
 
   });
 

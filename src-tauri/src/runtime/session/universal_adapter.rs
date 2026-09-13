@@ -157,6 +157,18 @@ impl EngineSession {
         let legacy = self
             .universal
             .emergency_restore(&players.players, &self.process_session.process);
+        let hitboxes = self
+            .universal
+            .hitbox_extender
+            .restore(&self.process_session.process.cleanup());
+        let desync = self
+            .universal
+            .desync
+            .restore(&self.process_session.process.cleanup());
+        let timer = self
+            .universal
+            .timer
+            .restore(&self.process_session.process.cleanup());
         let release = self.universal.quiesce_input(cancel_macro);
         let mut errors = Vec::new();
         if let Some(error) = v2.error {
@@ -165,6 +177,9 @@ impl EngineSession {
             errors.push("silent restore is blocked".to_string());
         }
         errors.extend(legacy.err());
+        errors.extend(hitboxes.err());
+        errors.extend(desync.err());
+        errors.extend(timer.err());
         errors.extend(release.err());
         errors.extend(cursor.err());
         if !errors.is_empty() {
@@ -183,6 +198,18 @@ impl EngineSession {
         let legacy = self
             .universal
             .emergency_restore(&players.players, &self.process_session.process);
+        let hitboxes = self
+            .universal
+            .hitbox_extender
+            .restore(&self.process_session.process.cleanup());
+        let desync = self
+            .universal
+            .desync
+            .restore(&self.process_session.process.cleanup());
+        let timer = self
+            .universal
+            .timer
+            .restore(&self.process_session.process.cleanup());
         let input = self.universal.quiesce_input(true);
         let camera = self.stop_freecam();
         let mut errors = Vec::new();
@@ -192,6 +219,9 @@ impl EngineSession {
             errors.push("silent restore is blocked".to_string());
         }
         errors.extend(legacy.err());
+        errors.extend(hitboxes.err());
+        errors.extend(desync.err());
+        errors.extend(timer.err());
         errors.extend(input.err());
         errors.extend(camera.err());
         errors.extend(cursor.err());

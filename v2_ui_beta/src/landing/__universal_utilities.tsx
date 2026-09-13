@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { use_settings } from "../lib/__use_settings";
+import { useEffect, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { __SettingsNotice as __Notice } from "../components/__settings_controls";
@@ -17,12 +18,10 @@ import {
   __UniversalServer,
   type universal_server_state,
 } from "./__universal_server";
-import { __UniversalUtility } from "./__universal_utility";
 
 export type universal_misc_page =
   | "universal_automation"
-  | "universal_server"
-  | "universal_utility";
+  | "universal_server";
 
 type props = {
 
@@ -32,44 +31,55 @@ type props = {
 
 };
 
-const __empty_snapshot: settings_snapshot = {
+function same_runtime(left: universal_state | null, right: universal_state) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
+  return Boolean(left) === Boolean(right)
+    && left?.input_block_reason === right.input_block_reason
+    && Boolean(left?.session_tools) === Boolean(right.session_tools)
+    && left?.session_tools?.auto_clicker.error === right.session_tools?.auto_clicker.error
+    && left?.session_tools?.auto_clicker.status === right.session_tools?.auto_clicker.status
+    && left?.session_tools?.auto_clicker.submitted === right.session_tools?.auto_clicker.submitted
+    && left?.session_tools?.anti_afk.error === right.session_tools?.anti_afk.error
+    && left?.session_tools?.anti_afk.status === right.session_tools?.anti_afk.status
+    && left?.session_tools?.anti_afk.submitted === right.session_tools?.anti_afk.submitted
+    && Boolean(left?.session_tools?.macro_recorder) === Boolean(right.session_tools?.macro_recorder)
+    && left?.session_tools?.macro_recorder?.error === right.session_tools?.macro_recorder?.error
+    && left?.session_tools?.macro_recorder?.status === right.session_tools?.macro_recorder?.status
+    && left?.session_tools?.macro_recorder?.events === right.session_tools?.macro_recorder?.events
+    && left?.session_tools?.macro_recorder?.duration_ms === right.session_tools?.macro_recorder?.duration_ms
+    && left?.session_tools?.macro_recorder?.submitted === right.session_tools?.macro_recorder?.submitted;
 
-};
+}
+
+function same_panel(left: settings_snapshot, right: settings_snapshot) {
+
+  return Boolean(left.state) === Boolean(right.state)
+    && left.state?.state_epoch === right.state?.state_epoch
+    && left.error === right.error
+    && left.loading === right.loading
+    && left.state?.connection === right.state?.connection
+    && left.state?.selected_game === right.state?.selected_game
+    && left.state?.profile_status === right.state?.profile_status
+    && left.state?.profile_error === right.state?.profile_error
+    && left.state?.target_generation === right.state?.target_generation
+    && left.state?.target_place_id === right.state?.target_place_id
+    && left.state?.settings.application === right.state?.settings.application
+    && left.state?.settings.universal.utilities === right.state?.settings.universal.utilities;
+
+}
 
 const __app_poll_ms    = 2_000;
 const __native_poll_ms = 10_000;
 
-function empty_subscribe() {
-
-  return () => undefined;
-
-}
-
-function empty_snapshot() {
-
-  return __empty_snapshot;
-
-}
-
 /**begin universal utilities */
-export function __UniversalUtilities({ on_hotkey_change, page = "universal_utility", store }: props) {
+export function __UniversalUtilities({ on_hotkey_change, page = "universal_automation", store }: props) {
 
   const __mode                            = get_runtime_mode();
-  const __snapshot                        = useSyncExternalStore(
-    store?.subscribe ?? empty_subscribe,
-    store?.get_snapshot ?? empty_snapshot,
-    store?.get_snapshot ?? empty_snapshot,
-  );
+  const __snapshot                        = use_settings(store, (snapshot) => snapshot, same_panel);
   const __state                           = __snapshot.state;
   const __generation                      = useRef(__state?.target_generation);
   const [notice_hidden, set_notice_hidden]     = useState(false);
+  const __runtime_view = useRef<universal_state | null>(null);
   const [runtime, set_runtime]                 = useState<universal_state | null>(null);
   const [runtime_error, set_runtime_error]     = useState<string | null>(null);
   const [listener_error, set_listener_error]   = useState<string | null>(null);
@@ -79,8 +89,6 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
   const [home_error, set_home_error]           = useState<string | null>(null);
   const [home_generation, set_home_generation] = useState<string | null>(null);
   const [home_loading, set_home_loading]       = useState(false);
-  const [panic_error, set_panic_error]         = useState<string | null>(null);
-  const [stopping, set_stopping]               = useState(false);
   const __runtime_control_version              = useRef(0);
   const __runtime_event_version                = useRef(0);
   const __runtime_effect_version               = useRef(0);
@@ -117,6 +125,7 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
 
     __runtime_control_version.current += 1;
     __runtime_event_version.current += 1;
+    __runtime_view.current = null;
     set_runtime(null);
     set_runtime_error(null);
     set_listener_error(null);
@@ -128,6 +137,7 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
     let load_pending                = false;
     let request_version             = 0;
     let newest                      = 0;
+    let healthy                     = false;
     let poll: number | null         = null;
     let unlisten: UnlistenFn | null = null;
     const target_generation         = __state?.target_generation;
@@ -151,14 +161,25 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
 
       }
       newest = value.updated_at_ms ?? 0;
-      set_runtime(value);
-      set_runtime_error(null);
+      if (!same_runtime(__runtime_view.current, value)) {
+
+        __runtime_view.current = value;
+        set_runtime(value);
+
+      }
+      if (!healthy) set_runtime_error(null);
+      healthy = true;
 
     }
 
     function failed(error: unknown, request: number, control: number) {
 
-      if (is_current(control) && request === request_version) set_runtime_error(error instanceof Error ? error.message : String(error));
+      if (is_current(control) && request === request_version) {
+
+        healthy = false;
+        set_runtime_error(error instanceof Error ? error.message : String(error));
+
+      }
 
     }
 
@@ -357,9 +378,20 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
 
       const receipt = await invoke_backend<macro_state>("set_macro_action", { action, targetGeneration: target_generation });
 
-      if (__generation.current === target_generation && __control === __runtime_control_version.current && __event_version === __runtime_event_version.current) set_runtime((current) => current?.session_tools
-        ? { ...current, session_tools: { ...current.session_tools, macro_recorder: receipt } }
-        : current);
+      if (__generation.current === target_generation && __control === __runtime_control_version.current && __event_version === __runtime_event_version.current) {
+
+        const current = __runtime_view.current;
+
+        if (current?.session_tools) {
+
+          const next = { ...current, session_tools: { ...current.session_tools, macro_recorder: receipt } };
+
+          __runtime_view.current = next;
+          set_runtime(next);
+
+        }
+
+      }
 
     } catch (error) {
 
@@ -368,27 +400,6 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
     } finally {
 
       if (__generation.current === target_generation && __control === __runtime_control_version.current) set_macro_pending(false);
-
-    }
-
-  }
-
-  async function stop_runtime() {
-
-    if (__mode === "template" || stopping) return;
-    set_stopping(true);
-    set_panic_error(null);
-    try {
-
-      await invoke_backend("panic_stop");
-
-    } catch (error) {
-
-      set_panic_error(error instanceof Error ? error.message : String(error));
-
-    } finally {
-
-      set_stopping(false);
 
     }
 
@@ -407,13 +418,15 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
       : __snapshot.loading
         ? "Checking application settings."
         : "Application settings are unavailable.";
-  const __runtime_notice     = page === "universal_automation" ? listener_error : null;
+  const __runtime_notice     = page === "universal_automation" ? listener_error ?? runtime_error : null;
   const __notice_description = __snapshot.error ?? __runtime_notice ?? __unavailable_reason;
   const __notice_title       = __snapshot.error && __settings_ready
     ? "Utility settings were not saved"
-    : __runtime_notice
+    : listener_error
       ? "Automation event stream unavailable"
-      : "Misc controls unavailable";
+      : runtime_error
+        ? "Automation runtime unavailable"
+        : "Misc controls unavailable";
 
   return (
 
@@ -428,13 +441,11 @@ export function __UniversalUtilities({ on_hotkey_change, page = "universal_utili
           on_hotkey_change={on_hotkey_change}
           on_macro_action={(action) => void macro_action(action)}
           runtime={runtime}
-          runtime_error={runtime_error}
           save={save_tools}
           settings={utilities}
           tools_available={__tools_available}
         />}
-        {page === "universal_server" && <__UniversalServer actions_ready={__home_ready} home={home} home_error={home_error} home_loading={home_loading} ready={__settings_ready} state={__state} store={store} />}
-        {page === "universal_utility" && <__UniversalUtility command_available={__mode !== "template"} panic_error={panic_error} ready={__settings_ready} state={__state} stopping={stopping} stop_runtime={() => void stop_runtime()} store={store} />}
+        {page === "universal_server" && <__UniversalServer actions_ready={__home_ready} home={home} home_error={home_error} home_loading={home_loading} state={__state} />}
       </fieldset>
     </div>
 

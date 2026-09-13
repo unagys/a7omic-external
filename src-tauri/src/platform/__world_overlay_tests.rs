@@ -419,6 +419,64 @@ fn clearing_depth_releases_the_retained_snapshot() {
     });
 }
 
+#[test]
+fn native_world_depth_cache_preserves_duplicate_uploads() {
+    pollster::block_on(async {
+        let (device, mut renderer, mut scene) = depth_fixture().await;
+        let mesh = scene.depth_meshes[0].clone();
+        let mut moved = mesh.clone();
+        moved.model.data[3] = 0.25;
+        scene.depth_meshes = Arc::from([mesh.clone(), moved.clone(), mesh.clone()]);
+        renderer.prepare_depth(&device, &scene);
+        let retained = renderer
+            .depth_signatures
+            .iter()
+            .copied()
+            .zip(
+                renderer
+                    .depth_uploads
+                    .iter()
+                    .map(|upload| (upload.vertices.clone(), upload.indices.clone())),
+            )
+            .collect::<Vec<_>>();
+        for depth in [
+            vec![mesh.clone(), mesh.clone(), moved.clone()],
+            vec![mesh.clone(), moved.clone()],
+        ] {
+            scene.depth_meshes = depth.into();
+            renderer.prepare_depth(&device, &scene);
+            let mut available = retained.clone();
+            for (signature, upload) in renderer
+                .depth_signatures
+                .iter()
+                .zip(&renderer.depth_uploads)
+            {
+                let index = available
+                    .iter()
+                    .position(|(key, _)| key == signature)
+                    .unwrap();
+                let (_, (vertices, indices)) = available.remove(index);
+                assert_eq!(upload.vertices, vertices);
+                assert_eq!(upload.indices, indices);
+            }
+        }
+        moved.model.data[3] = 0.5;
+        scene.depth_meshes = Arc::from([mesh, moved]);
+        renderer.prepare_depth(&device, &scene);
+        assert_eq!(renderer.depth_uploads.len(), 2);
+        assert_eq!(
+            renderer
+                .depth_uploads
+                .iter()
+                .filter(|upload| retained
+                    .iter()
+                    .any(|(_, (vertices, _))| *vertices == upload.vertices))
+                .count(),
+            1
+        );
+    });
+}
+
 async fn depth_fixture() -> (wgpu::Device, WorldRenderer, WorldScene) {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = instance
@@ -1093,4 +1151,79 @@ fn translation(x: f32, y: f32, z: f32) -> Mat4 {
             1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0,
         ],
     }
+}
+
+#[test]
+#[ignore = "manual depth matching CPU timing; not a live cadence gate"]
+fn native_depth_matcher_cpu_timing() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, _) = adapter.request_device(&Default::default()).await.unwrap();
+        for count in [64, 256, 1024] {
+            let mut renderer = WorldRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+            let mesh = DepthMesh {
+                vertices: Arc::from([
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.5,
+                    },
+                    Vec3 {
+                        x: 0.5,
+                        y: 0.0,
+                        z: 0.5,
+                    },
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.5,
+                        z: 0.5,
+                    },
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                model: identity(),
+            };
+            let first: Arc<[DepthMesh]> = (0..count)
+                .map(|index| {
+                    let mut mesh = mesh.clone();
+                    mesh.model.data[3] = index as f32;
+                    mesh
+                })
+                .collect::<Vec<_>>()
+                .into();
+            let second: Arc<[DepthMesh]> = first.to_vec().into();
+            let mut scene = WorldScene {
+                view_projection: identity(),
+                depth_meshes: Arc::clone(&second),
+                batches: Arc::from([]),
+                generation: 1,
+            };
+            renderer.prepare_depth(&device, &scene);
+            let original = renderer
+                .depth_uploads
+                .iter()
+                .map(|upload| upload.vertices.clone())
+                .collect::<Vec<_>>();
+            let mut samples = Vec::new();
+            for frame in 0..144 {
+                scene.depth_meshes = Arc::clone(if frame % 2 == 0 { &first } else { &second });
+                let started = std::time::Instant::now();
+                renderer.prepare_depth(&device, &scene);
+                if frame >= 16 {
+                    samples.push(started.elapsed().as_nanos());
+                }
+            }
+            assert!(
+                original
+                    .iter()
+                    .zip(&renderer.depth_uploads)
+                    .all(|(vertices, upload)| *vertices == upload.vertices)
+            );
+            samples.sort_unstable();
+            eprintln!(
+                "world depth matching CPU: meshes={count}, samples=128, p50={}ns, p95={}ns",
+                samples[64], samples[121]
+            );
+        }
+    });
 }

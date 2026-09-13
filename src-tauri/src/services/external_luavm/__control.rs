@@ -67,6 +67,9 @@ struct WorkerRun {
     name: String,
     source: String,
     timeout_ms: Option<u64>,
+    workspace_write: bool,
+    workspace_delete: bool,
+    unsafe_mode: bool,
     target: ExternalLuaVmTarget,
     cancel: Arc<AtomicBool>,
 }
@@ -112,6 +115,9 @@ impl ExternalLuaVmControl {
             started_at_ms: None,
             finished_at_ms: None,
             timeout_ms: normalized.timeout_ms,
+            workspace_write: normalized.workspace_write,
+            workspace_delete: normalized.workspace_delete,
+            unsafe_mode: normalized.unsafe_mode,
             cancel_requested: false,
             used_memory_bytes: None,
             output: Vec::new(),
@@ -137,6 +143,9 @@ impl ExternalLuaVmControl {
             name: normalized.name,
             source: normalized.source,
             timeout_ms: normalized.timeout_ms,
+            workspace_write: normalized.workspace_write,
+            workspace_delete: normalized.workspace_delete,
+            unsafe_mode: normalized.unsafe_mode,
             target,
             cancel,
         };
@@ -265,6 +274,9 @@ pub(super) struct NormalizedRun {
     pub(super) source: String,
     pub(super) target_generation: String,
     pub(super) timeout_ms: Option<u64>,
+    pub(super) workspace_write: bool,
+    pub(super) workspace_delete: bool,
+    pub(super) unsafe_mode: bool,
 }
 
 pub(super) fn normalize_request(
@@ -291,6 +303,11 @@ pub(super) fn normalize_request(
     if target_generation.is_empty() || target_generation.len() > __generation_limit {
         return Err("external LuaVM target generation is invalid".to_string());
     }
+    if request.workspace_delete && !request.workspace_write {
+        return Err(
+            "external LuaVM Workspace delete requires Workspace write for the same run".to_string(),
+        );
+    }
 
     Ok(NormalizedRun {
         name: name.to_string(),
@@ -299,6 +316,9 @@ pub(super) fn normalize_request(
         timeout_ms: request.timeout_ms.and_then(|timeout_ms| {
             (timeout_ms != 0).then(|| timeout_ms.clamp(__minimum_timeout_ms, __maximum_timeout_ms))
         }),
+        workspace_write: request.workspace_write,
+        workspace_delete: request.workspace_delete,
+        unsafe_mode: request.unsafe_mode,
     })
 }
 pub(super) struct RunOutcome {
@@ -325,6 +345,9 @@ fn run_worker(app: AppHandle, state: Arc<Mutex<ControlState>>, worker: WorkerRun
         name,
         source,
         timeout_ms,
+        workspace_write,
+        workspace_delete,
+        unsafe_mode,
         target,
         cancel,
     } = worker;
@@ -347,9 +370,13 @@ fn run_worker(app: AppHandle, state: Arc<Mutex<ControlState>>, worker: WorkerRun
     let output = output_sink(app.clone(), Arc::clone(&state), run_id.clone());
     let outcome = match workspace_root.as_ref() {
         Ok(workspace_root) => run_script(
+            &run_id,
             &name,
             &source,
             timeout_ms,
+            workspace_write,
+            workspace_delete,
+            unsafe_mode,
             target,
             workspace_root.clone(),
             cancel,
@@ -457,25 +484,28 @@ fn emit_state(app: &AppHandle, state: &Mutex<ControlState>) {
 }
 
 pub(super) fn run_script(
+    run_id: &str,
     name: &str,
     source: &str,
     timeout_ms: Option<u64>,
+    workspace_write: bool,
+    workspace_delete: bool,
+    unsafe_mode: bool,
     target: ExternalLuaVmTarget,
     workspace_root: PathBuf,
     cancel: Arc<AtomicBool>,
     output: OutputSink,
 ) -> RunOutcome {
     let deadline = timeout_ms.map(|timeout_ms| Instant::now() + Duration::from_millis(timeout_ms));
-    let guard = Arc::new(RunGuard {
-        cancel,
-        deadline,
-        host_calls: AtomicU32::new(0),
-        slice_started: Mutex::new(Instant::now()),
-    });
+    let guard = Arc::new(RunGuard::new(cancel, deadline));
     let drawings = begin_drawing_state(target.generation.clone());
+    let ui = begin_ui(run_id, name, &target, &guard, &drawings);
     let host = LuaVmHost {
         target,
         guard: Arc::clone(&guard),
+        workspace_write,
+        workspace_delete,
+        unsafe_mode,
         workspace_root: Arc::new(workspace_root),
         input_enabled: Arc::new(AtomicBool::new(true)),
         input_signals: Arc::new(Mutex::new(InputSignals::default())),
@@ -483,6 +513,7 @@ pub(super) fn run_script(
         scheduler: Arc::new(Mutex::new(SchedulerState::default())),
         frame_signals: Arc::new(Mutex::new(FrameSignals::default())),
         player_signals: Arc::new(Mutex::new(PlayerSignals::default())),
+        ui: Arc::clone(&ui.state),
     };
     let lua = Lua::new();
     if let Err(error) = lua.set_memory_limit(__memory_limit) {
@@ -490,6 +521,7 @@ pub(super) fn run_script(
     }
     lua.set_interrupt(move |_| {
         if guard.slice_due()? {
+            guard.mark_forced_yield();
             Ok(VmState::Yield)
         } else {
             Ok(VmState::Continue)

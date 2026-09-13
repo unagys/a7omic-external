@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 
 import { create_settings_port, create_settings_store, type app_state as settings_app_state, type settings_store } from "../lib/__settings_state";
 import { __universal_defaults } from "../lib/__universal";
@@ -108,6 +108,28 @@ function render_visuals(page: universal_visual_page = "universal_player_esp") {
 
 describe("Universal Visuals leaf pages", () => {
 
+  it("ignores 100 unrelated runtime snapshots without a visuals commit", async () => {
+
+    connect();
+    const store = shared_store();
+
+    await store.start();
+    store.install?.(app_state());
+    const commits = vi.fn();
+
+    render(<Profiler id="visuals" onRender={commits}><__UniversalVisuals page="universal_crosshair" preview_host_id={__preview_host_id} store={store} /></Profiler>);
+    commits.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      const state = app_state();
+
+      state.state_revision = index + 2;
+      act(() => store.install?.(state));
+    }
+    console.info("settings runtime commits", { component: "visuals", commits: commits.mock.calls.length });
+    expect(commits.mock.calls.length).toBe(0);
+
+  });
+
   afterEach(() => {
 
     cleanup();
@@ -141,7 +163,9 @@ describe("Universal Visuals leaf pages", () => {
       "General",
       "Box",
       "Skeleton",
-      "Information",
+      "Name",
+      "Health",
+      "Indicators",
       "Tracers",
       "Look Direction",
       "Offscreen",
@@ -161,6 +185,7 @@ describe("Universal Visuals leaf pages", () => {
       "ESP username",
       "ESP display name",
       "ESP health bar",
+      "ESP profile picture",
       "ESP equipped tool",
       "ESP tracer",
       "ESP snapline",
@@ -170,12 +195,28 @@ describe("Universal Visuals leaf pages", () => {
       "ESP prediction dot",
       "ESP text outline",
       "ESP text shadow",
+      "ESP text gradient",
+      "ESP text background",
     ]) expect(within(__page).getByRole("switch", { name: label })).not.toBeNull();
 
     expect(within(__page).getByRole("button", { name: "ESP box type" })).not.toBeNull();
+    const __box_section = Array.from(__page.querySelectorAll<HTMLElement>(":scope > section")).find((section) => section.querySelector("p")?.textContent === "Box")!;
+    const __box_enabled = within(__box_section).getByText("Enabled");
+    const __box_type = within(__box_section).getByText("Type");
+    expect(__box_enabled.compareDocumentPosition(__box_type) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const label of ["Skeleton", "Tracers", "Look Direction", "Offscreen"]) {
+
+      const section = Array.from(__page.querySelectorAll<HTMLElement>(":scope > section")).find((candidate) => candidate.querySelector("p")?.textContent === label)!;
+
+      expect(within(section).getByText("Enabled")).not.toBeNull();
+      expect(section.querySelector(":scope > div > [role='switch']")).toBeNull();
+
+    }
     expect(within(__page).getByRole("button", { name: "ESP tracer origin" })).not.toBeNull();
     expect(within(__page).getByRole("button", { name: "ESP offscreen style" })).not.toBeNull();
     expect(within(__page).getByRole("button", { name: "ESP font" })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: /^ESP text gradient color:/ })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: /^ESP text background color:/ })).not.toBeNull();
     expect(await screen.findByRole("button", { name: "ESP preview target state" })).toHaveClass("rounded-full");
     const __ignore_friends = within(__page).getByRole("switch", { name: "ESP ignore friends" });
     const __ignore_team = within(__page).getByRole("switch", { name: "ESP ignore team" });
@@ -198,10 +239,12 @@ describe("Universal Visuals leaf pages", () => {
 
     }));
 
+    fireEvent.change(within(__page).getByRole("slider", { name: "ESP box fill opacity" }), { target: { value: "40" } });
+    fireEvent.change(within(__page).getByRole("slider", { name: "ESP arrow opacity" }), { target: { value: "65" } });
     fireEvent.click(__ignore_team);
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-      patch: { universal: { esp: { team_check: false, team_esp: true } } },
+      patch: { universal: { esp: { arrow_opacity: 0.65, box_fill_opacity: 0.4, team_check: false, team_esp: true } } },
 
     }));
 
@@ -213,13 +256,32 @@ describe("Universal Visuals leaf pages", () => {
 
     }));
 
+    fireEvent.click(within(__page).getByRole("switch", { name: "ESP profile picture" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { esp: { profile_picture: true } } },
+
+    }));
+    fireEvent.click(within(__page).getByRole("switch", { name: "ESP text gradient" }));
+    fireEvent.click(within(__page).getByRole("switch", { name: "ESP text background" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { esp: { text_gradient: true } } },
+
+    }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { esp: { text_background: true } } },
+
+    }));
+
   });
 
   it("makes every preview target state visible without changing saved ESP settings", async () => {
 
     const __state = connect();
 
-    __state.settings.universal.esp.enabled          = true;
+    __state.settings.universal.esp.enabled          = false;
     __state.settings.universal.esp.enemy_esp        = false;
     __state.settings.universal.esp.ignore_friends   = true;
     __state.settings.universal.esp.indicator        = false;
@@ -240,11 +302,20 @@ describe("Universal Visuals leaf pages", () => {
 
     };
 
-    expect(await select_state("Friend")).toMatchObject({ enemy_esp: true, ignore_friends: false });
-    expect(await select_state("Hidden")).toMatchObject({ enemy_esp: true, wallcheck: true });
-    expect(await select_state("Offscreen")).toMatchObject({ enemy_esp: true, indicator: true });
-    expect(await select_state("Target")).toMatchObject({ enemy_esp: true, target_highlight: true });
-    expect(await select_state("Team")).toMatchObject({ team_check: false, team_esp: true });
+    expect(await select_state("Friend")).toMatchObject({ enabled: true, enemy_esp: true, ignore_friends: false });
+    expect(await select_state("Hidden")).toMatchObject({ enabled: true, enemy_esp: true, wallcheck: true });
+    expect(await select_state("Offscreen")).toMatchObject({ enabled: true, enemy_esp: true, indicator: true });
+    expect(await select_state("Target")).toMatchObject({
+
+      enabled: true,
+      enemy_esp: true,
+      target_highlight: true,
+      target_line: true,
+      target_part_dot: true,
+
+    });
+    expect(await select_state("Team")).toMatchObject({ enabled: true, team_check: false, team_esp: true });
+    expect(__state.settings.universal.esp.enabled).toBe(false);
     expect(__bridge.invoke).toHaveBeenCalledTimes(1);
 
   });
@@ -279,10 +350,12 @@ describe("Universal Visuals leaf pages", () => {
 
     }));
 
+    fireEvent.change(within(__page).getByRole("slider", { name: "Chams fill opacity" }), { target: { value: "60" } });
+    fireEvent.change(within(__page).getByRole("slider", { name: "Chams outline opacity" }), { target: { value: "75" } });
     fireEvent.click(__through_walls);
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-      patch: { universal: { esp: { chams_through_walls: true } } },
+      patch: { universal: { esp: { chams_fill_opacity: 0.6, chams_outline_opacity: 0.75, chams_through_walls: true } } },
 
     }));
 
@@ -323,18 +396,32 @@ describe("Universal Visuals leaf pages", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Universal radar" })).not.toBeNull());
     const __page = container.querySelector<HTMLElement>("[data-visual-page='radar']")!;
 
-    expect(Array.from(__page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["General", "Behavior", "Players"]);
+    expect(Array.from(__page.querySelectorAll(":scope > section")).map((section) => section.querySelector("p")?.textContent)).toEqual(["General"]);
     expect(within(__page).getByRole("slider", { name: "Universal radar range" })).not.toBeNull();
-    expect(within(__page).getByRole("switch", { name: "Radar rotate with camera" })).not.toBeNull();
-    expect(within(__page).getByRole("switch", { name: "Radar fixed north" })).not.toBeNull();
+    expect(within(__page).getByRole("button", { name: "Radar orientation" })).toHaveTextContent("Camera");
     expect(within(__page).getByRole("switch", { name: "Radar enemies" })).toBeEnabled();
+    expect(await screen.findByRole("img", { name: "Universal radar preview" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "A7OMIC radar controls" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle players" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle generators" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Toggle pallets" })).toBeNull();
+    expect(screen.getByTestId("preview-frame").contains(screen.getByRole("img", { name: "Universal radar preview" }))).toBe(true);
     expect(within(__page).queryByRole("slider", { name: "Universal radar zoom unavailable" })).toBeNull();
     expect(within(__page).queryByRole("switch", { name: "Radar current target unavailable" })).toBeNull();
 
-    fireEvent.click(within(__page).getByRole("switch", { name: "Radar fixed north" }));
+    fireEvent.click(within(__page).getByRole("button", { name: "Radar orientation" }));
+    fireEvent.click(screen.getByRole("option", { name: "North" }));
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
       patch: { universal: { radar: { orientation: "north" } } },
+
+    }));
+
+    fireEvent.click(within(__page).getByRole("button", { name: "Radar orientation" }));
+    fireEvent.click(screen.getByRole("option", { name: "Camera" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { radar: { orientation: "camera" } } },
 
     }));
 
@@ -348,25 +435,47 @@ describe("Universal Visuals leaf pages", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Universal crosshair" })).not.toBeNull());
     const __page = container.querySelector<HTMLElement>("[data-visual-page='crosshair']")!;
 
-    for (const label of ["Crosshair dot", "Crosshair lines", "Crosshair outline", "Crosshair target color"]) {
+    for (const label of ["Crosshair dot", "Crosshair lines", "Crosshair outline", "Crosshair target color", "Crosshair follow target"]) {
       expect(within(__page).getByRole("switch", { name: label })).not.toBeNull();
     }
-    for (const label of ["Crosshair gap", "Crosshair length", "Crosshair thickness", "Crosshair opacity", "Crosshair rotation"]) {
+    for (const label of ["Crosshair gap", "Crosshair length", "Crosshair thickness", "Crosshair dot size", "Crosshair outline thickness", "Crosshair opacity", "Crosshair rotation", "Crosshair segments", "Crosshair rotation speed"]) {
       expect(within(__page).getByRole("slider", { name: label })).not.toBeNull();
     }
+    expect(within(__page).getByRole("button", { name: "Crosshair preset" })).toHaveTextContent("Custom");
+    expect(within(__page).getByRole("button", { name: "Crosshair style" })).toHaveTextContent("Static");
     expect(within(__page).queryByRole("switch", { name: "Dynamic crosshair unavailable" })).toBeNull();
     expect(within(__page).getByRole("button", { name: /^Crosshair target color picker:/ })).not.toBeNull();
+    expect(await screen.findByRole("img", { name: "Universal crosshair preview" })).toBeInTheDocument();
+    expect(screen.getByTestId("preview-frame").contains(screen.getByRole("img", { name: "Universal crosshair preview" }))).toBe(true);
+    expect(screen.getByRole("button", { name: "Crosshair preview state" })).toHaveTextContent("Normal");
 
+    fireEvent.click(within(__page).getByRole("button", { name: "Crosshair style" }));
+    fireEvent.click(screen.getByRole("option", { name: "Spin" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { utilities: { crosshair: { spin_enabled: true } } } },
+
+    }));
+
+    fireEvent.change(within(__page).getByRole("slider", { name: "Crosshair opacity" }), { target: { value: "25" } });
     fireEvent.click(within(__page).getByRole("switch", { name: "Crosshair dot" }));
     await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
 
-      patch: { universal: { utilities: { crosshair: { dot: true } } } },
+      patch: { universal: { utilities: { crosshair: { dot: true, opacity: 0.25 } } } },
+
+    }));
+
+    fireEvent.click(within(__page).getByRole("button", { name: "Crosshair preset" }));
+    fireEvent.click(screen.getByRole("option", { name: "Precision" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("update_settings", {
+
+      patch: { universal: { utilities: { crosshair: { dot: true, dot_scale: 0.75, gap: 4, lines: true, outline: true, outline_thickness: 1, rotation: 0, segments: 4, size: 5, spin_enabled: false, thickness: 1 } } } },
 
     }));
 
   });
 
-  it("mounts the avatar preview only for player-bound visual pages", async () => {
+  it("switches from the avatar preview to the radar preview", async () => {
 
     connect();
     const __store = shared_store();
@@ -393,6 +502,9 @@ describe("Universal Visuals leaf pages", () => {
 
     expect(screen.queryByLabelText("Local 3D avatar preview")).toBeNull();
     expect(__preview.dispose).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("img", { name: "Universal radar preview" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "A7OMIC radar controls" })).toBeInTheDocument();
+    expect(screen.getByTestId("preview-frame").contains(screen.getByRole("img", { name: "Universal radar preview" }))).toBe(true);
     expect(screen.getByRole("switch", { name: "Universal radar" })).not.toBeNull();
 
   });

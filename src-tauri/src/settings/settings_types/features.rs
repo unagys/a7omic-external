@@ -29,6 +29,8 @@ pub struct PlayerModsSettings {
     pub noclip_enabled: bool,
     pub fly_enabled: bool,
     pub fly_speed: f32,
+    pub float_enabled: bool,
+    pub float_height: f32,
     pub spinbot_enabled: bool,
     pub spinbot_speed: f32,
 }
@@ -49,6 +51,8 @@ impl Default for PlayerModsSettings {
             noclip_enabled: false,
             fly_enabled: false,
             fly_speed: 50.0,
+            float_enabled: false,
+            float_height: 0.0,
             spinbot_enabled: false,
             spinbot_speed: 1.0,
         }
@@ -62,7 +66,6 @@ pub struct FastFlagSettings {
     pub custom_values: serde_json::Map<String, serde_json::Value>,
     pub fps_boost: bool,
     pub gray_sky: bool,
-    pub force_region: bool,
     pub lag_ball: bool,
     pub disable_shadows: bool,
     pub disable_shadows_value: i32,
@@ -82,7 +85,6 @@ impl Default for FastFlagSettings {
             custom_values: serde_json::Map::new(),
             fps_boost: false,
             gray_sky: false,
-            force_region: false,
             lag_ball: false,
             disable_shadows: false,
             disable_shadows_value: 1,

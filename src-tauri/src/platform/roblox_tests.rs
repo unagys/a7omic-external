@@ -164,7 +164,7 @@ mod tests {
         let kind_name = 0x8000;
         fake.set(instance + __attribute_component_map, map);
         fake.set(map, [slots, slots + 0x10]);
-        fake.set(slots, [component, 10_usize]);
+        fake.set(slots, [component, 13_usize]);
         fake.set(
             component,
             [0_u64, records as u64, (2_u64 << 32) | 2, 0, 0, 0],

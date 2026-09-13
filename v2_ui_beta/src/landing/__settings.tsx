@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { __CentralIcon } from "../components/__central_icon";
 import { __SettingsFrame, type settings_frame_group } from "../components/__settings_frame";
@@ -9,8 +9,10 @@ import {
   create_settings_store,
   type app_state,
   type settings_patch,
+  type settings_snapshot,
   type settings_store,
 } from "../lib/__settings_state";
+import { use_settings } from "../lib/__use_settings";
 import { __SettingsPages, type settings_page_id } from "./__settings_pages";
 
 type settings_props = {
@@ -33,30 +35,10 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     items: [
 
       { icon: "user", id: "profile", label: "Profile" },
-      {
-
-        children: [
-
-          { icon: "studio-display", id: "preferences_interface", label: "Interface" },
-
-        ],
-        icon: "settings-slider-three",
-        label: "Preferences",
-
-      },
+      { icon: "studio-display", id: "preferences_interface", label: "Interface" },
       { icon: "drawer-2", id: "configuration", label: "Configuration" },
       { icon: "shield-keyhole", id: "security", label: "Security" },
-      {
-
-        children: [
-
-          { icon: "bubble-alert", id: "performance_alerts", label: "Alerts" },
-
-        ],
-        icon: "gauge",
-        label: "Performance",
-
-      },
+      { icon: "bubble-alert", id: "performance_alerts", label: "Alerts" },
 
     ],
 
@@ -77,7 +59,6 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     label: "Application",
     items: [
 
-      { icon: "arrow-rotate-clockwise", id: "updates", label: "Updates" },
       { icon: "info-simple", id: "about", label: "About" },
 
     ],
@@ -104,7 +85,6 @@ const __page_labels: Record<settings_page_id, string> = {
   preferences_keybinds: "Keybinds",
   profile: "Profile",
   security: "Security",
-  updates: "Updates",
 
 };
 
@@ -137,6 +117,29 @@ function error_text(error: unknown) {
 
 }
 
+function select_settings(snapshot: settings_snapshot) {
+
+  return snapshot;
+
+}
+
+function same_settings(left: settings_snapshot, right: settings_snapshot) {
+
+  return left.error === right.error
+    && left.loading === right.loading
+    && left.revision === right.revision
+    && left.save_state === right.save_state
+    && left.pending_fields === right.pending_fields
+    && Boolean(left.state) === Boolean(right.state)
+    && left.state?.settings === right.state?.settings
+    && left.state?.state_epoch === right.state?.state_epoch
+    && left.state?.settings_revision === right.state?.settings_revision
+    && left.state?.connection === right.state?.connection
+    && left.state?.target_pid === right.state?.target_pid
+    && left.state?.profile_error === right.state?.profile_error;
+
+}
+
 /**begin settings */
 export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_change, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
 
@@ -148,7 +151,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
   const [save_phase, set_save_phase]     = useState<save_phase>("idle");
   const draft_ref                        = useRef<settings_patch | null>(null);
   const saving_ref                       = useRef(false);
-  const snapshot                         = useSyncExternalStore(store.subscribe, store.get_snapshot, store.get_snapshot);
+  const snapshot                         = use_settings(store, select_settings, same_settings);
   const groups                           = useMemo(() => __base_nav_groups, []);
   const __reduced_motion                 = snapshot.state?.settings.application.preferences.interface.motion === false;
   const visible_patch                    = useMemo(() => {
@@ -170,6 +173,20 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
     return { ...snapshot, state };
 
   }, [snapshot, visible_patch]);
+  const visible_theme = visible_snapshot.state?.settings.application.preferences.interface.theme ?? "dark";
+  const saved_theme   = snapshot.state?.settings.application.preferences.interface.theme ?? "dark";
+
+  useEffect(() => {
+
+    document.documentElement.dataset.v2Theme = visible_theme;
+
+    return () => {
+
+      document.documentElement.dataset.v2Theme = saved_theme;
+
+    };
+
+  }, [saved_theme, visible_theme]);
 
   useEffect(() => {
 
@@ -316,12 +333,11 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
           {save_error ? <span aria-live="polite" className="max-w-[240px] truncate text-[12px] leading-4 text-[#ff8d8d]" title={save_error}>{save_error}</span> : null}
           <motion.button
             aria-label="Undo unsaved settings"
-            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 font-medium text-settings-text-primary outline-none hover:border-settings-border-hover hover:bg-settings-primary-hover focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed disabled:opacity-40"
             disabled={save_phase !== "idle" || !draft_patch}
             onClick={undo}
             transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
             type="button"
-            whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
           >
             <__CentralIcon class_name="size-4" icon_name="arrow-rotate-counter-clockwise" />
@@ -330,13 +346,13 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
           <motion.button
             aria-busy={save_phase === "saving"}
             aria-label={`${save_phase === "idle" ? "Save" : save_phase === "saving" ? "Saving" : "Saved"} settings`}
-            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-white bg-white px-3 text-[13px] leading-5 font-medium text-[#171717] outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed"
+            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-settings-text-primary bg-settings-text-primary px-3 text-[13px] leading-5 font-medium text-settings-full outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed"
             disabled={save_phase !== "idle" || !draft_patch}
             layout="size"
             onClick={() => void save()}
             transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
             type="button"
-            whileHover={{ backgroundColor: "#e8e8e8", borderColor: "#e8e8e8" }}
+            whileHover={{ opacity: 0.82 }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
           >
             <AnimatePresence initial={false} mode="wait">
@@ -355,12 +371,12 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
                     className="block size-4"
                     transition={{ duration: 0.8, ease: "linear", repeat: Number.POSITIVE_INFINITY }}
                   >
-                    <__CentralIcon class_name="size-4 [filter:brightness(0)]" icon_name="loader" />
+                    <__CentralIcon class_name="v2-inverse-icon size-4" icon_name="loader" />
                   </motion.span>
 
                 ) : (
 
-                  <__CentralIcon class_name="size-4 [filter:brightness(0)]" icon_name={save_phase === "saved" ? "checkmark-2" : "floppy-disk-2"} />
+                  <__CentralIcon class_name="v2-inverse-icon size-4" icon_name={save_phase === "saved" ? "checkmark-2" : "floppy-disk-2"} />
 
                 )}
                 <span aria-live="polite">{save_phase === "idle" ? "Save" : save_phase === "saving" ? "Saving" : "Saved"}</span>

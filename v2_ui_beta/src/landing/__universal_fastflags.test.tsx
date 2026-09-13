@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
@@ -68,6 +69,7 @@ function create_store(snapshot: settings_snapshot) {
 
   const update       = vi.fn().mockResolvedValue({ error: null, state: snapshot.state, status: "saved" });
   const queue_slider = vi.fn();
+  const listeners = new Set<() => void>();
   const store        = {
 
     flush_slider: vi.fn().mockResolvedValue(undefined),
@@ -76,12 +78,19 @@ function create_store(snapshot: settings_snapshot) {
     retry: vi.fn().mockResolvedValue(undefined),
     start: vi.fn().mockResolvedValue(undefined),
     stop: vi.fn(),
-    subscribe: () => () => undefined,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     update,
 
   } satisfies settings_store;
 
-  return { queue_slider, store, update };
+  function publish(next: settings_snapshot) {
+
+    snapshot = next;
+    for (const listener of listeners) listener();
+
+  }
+
+  return { publish, queue_slider, store, update };
 
 }
 
@@ -106,6 +115,28 @@ function runtime_state(overrides: Partial<fastflag_state> = {}): fastflag_state 
 
 describe("Universal FastFlags", () => {
 
+  it("skips runtime-only store commits and applies settings and errors immediately", () => {
+
+    const { publish, store } = create_store(settings_snapshot());
+    let commits = 0;
+
+    render(<Profiler id="fastflags" onRender={() => { commits += 1; }}><__UniversalFastFlags store={store} /></Profiler>);
+    commits = 0;
+    for (let index = 0; index < 100; index += 1) {
+      act(() => {
+        const current = store.get_snapshot();
+
+        publish({ ...current, revision: index + 2, state: { ...current.state!, state_revision: index + 2, error: `runtime ${index}` } });
+      });
+    }
+    expect(commits).toBe(0);
+    act(() => publish(settings_snapshot(true)));
+    expect(screen.getByRole("switch", { name: "FPS Boost enabled" })).toBeChecked();
+    act(() => publish({ ...store.get_snapshot(), error: "save failed" }));
+    expect(screen.getByText("save failed")).toBeInTheDocument();
+
+  });
+
   afterEach(cleanup);
 
   beforeEach(() => {
@@ -125,7 +156,6 @@ describe("Universal FastFlags", () => {
 
       "FPS Boost",
       "Gray Sky",
-      "Force Region",
       "Lag Ball",
       "Disable Shadows",
       "Ping Boost",
@@ -135,7 +165,7 @@ describe("Universal FastFlags", () => {
 
     ]) fireEvent.click(screen.getByRole("switch", { name: `${label} enabled` }));
 
-    expect(update).toHaveBeenCalledTimes(9);
+    expect(update).toHaveBeenCalledTimes(8);
     expect(update).toHaveBeenCalledWith({ universal: { fastflags: { fps_boost: true } } });
     expect(update).toHaveBeenCalledWith({ universal: { fastflags: { fps_ping_boost_streamable: true } } });
 

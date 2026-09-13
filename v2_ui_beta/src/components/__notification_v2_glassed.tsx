@@ -69,7 +69,7 @@ export function __NotificationV2Glassed({ visible }: notification_v2_glassed_pro
         aria-controls="notification-v2-glassed-list"
         aria-expanded={open}
         aria-label={open ? "Close glass notifications" : "Open glass notifications"}
-        className="pointer-events-auto ml-auto flex h-5 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[14px] leading-5 font-normal tracking-[-0.02em] text-[#a7afbd] outline-none hover:text-[#f5f7fb] focus-visible:ring-2 focus-visible:ring-[#478af7]"
+        className="pointer-events-auto ml-auto flex h-5 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[14px] leading-5 font-normal tracking-[-0.02em] text-settings-text-secondary outline-none hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7]"
         initial={__reduced_motion ? false : { opacity: 0, transform: "translate3d(0, -4px, 0)" }}
         onClick={toggle_notifications}
         transition={__reduced_motion ? { duration: 0 } : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
@@ -80,7 +80,7 @@ export function __NotificationV2Glassed({ visible }: notification_v2_glassed_pro
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             animate={{ opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }}
-            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-white/[0.12] bg-white/[0.08] px-1 text-[12px] leading-none text-[#b7c0cf]"
+            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-settings-border bg-settings-primary-hover px-1 text-[12px] leading-none text-settings-text-secondary"
             exit={__reduced_motion
               ? { opacity: 0, transform: "translate3d(0, 0, 0) scale(1)" }
               : { opacity: 0, transform: "translate3d(0, -3px, 0) scale(0.75)" }}
@@ -122,7 +122,7 @@ export function __NotificationV2Glassed({ visible }: notification_v2_glassed_pro
             >
               <__NotificationCard
                 aria_label={`Dismiss ${notification.title}`}
-                class_name={`${open ? "pointer-events-auto" : "pointer-events-none"} v2-notification-glass hover:border-white/[0.22]`}
+                class_name={`${open ? "pointer-events-auto" : "pointer-events-none"} v2-notification-glass hover:border-settings-border-hover`}
                 description={notification.description}
                 icon={<__NotificationIcon kind={notification.kind} />}
                 on_click={() => dismiss_notification(notification.id)}

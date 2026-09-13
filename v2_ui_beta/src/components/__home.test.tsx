@@ -1,11 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
+import { __universal_defaults } from "../lib/__universal";
 
-import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
+import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { __Home } from "./__home";
 
 const __bridge = vi.hoisted(() => ({
 
+  has_backend: true,
   invoke_backend: vi.fn(),
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
 
@@ -25,7 +28,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("../lib/__bridge", () => ({
 
   get_runtime_mode: () => "native",
-  has_backend: () => true,
+  has_backend: () => __bridge.has_backend,
   invoke_backend: __bridge.invoke_backend,
 
 }));
@@ -88,6 +91,53 @@ const __home_state = {
 
 describe("v2 home", () => {
 
+  it("ignores 100 unrelated runtime snapshots without a hidden home commit", async () => {
+
+    let snapshot: settings_snapshot = {
+
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: { settings: { universal: __universal_defaults }, state_epoch: "home", state_revision: 1 } as app_state,
+
+    };
+    const listeners = new Set<() => void>();
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+
+    } as unknown as settings_store;
+    const commits = vi.fn();
+
+    const { rerender } = render(<Profiler id="home" onRender={commits}><__Home active={false} store={store} /></Profiler>);
+    commits.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      act(() => {
+
+        snapshot = { ...snapshot, state: { ...snapshot.state!, state_revision: index + 2 } };
+        for (const listener of listeners) listener();
+
+      });
+    }
+    console.info("settings runtime commits", { component: "home", commits: commits.mock.calls.length });
+    expect(commits.mock.calls.length).toBe(0);
+    rerender(<Profiler id="home" onRender={commits}><__Home active store={store} /></Profiler>);
+    await screen.findByText("Owner");
+    const flight = screen.getByRole("slider", { name: "Flight value" }) as HTMLInputElement;
+
+    expect(flight.value).toBe("50");
+    act(() => {
+
+      const next = structuredClone(snapshot.state!);
+
+      next.settings.universal.player_mods.fly.value = 77;
+      snapshot = { ...snapshot, state: next };
+      for (const listener of listeners) listener();
+
+    });
+    expect(flight.value).toBe("77");
+
+  });
+
   afterEach(() => {
 
     cleanup();
@@ -97,6 +147,7 @@ describe("v2 home", () => {
 
   beforeEach(() => {
 
+    __bridge.has_backend = true;
     __bridge.invoke_backend.mockReset();
     __bridge.listeners.clear();
     __bridge.invoke_backend.mockImplementation((command: string) => {
@@ -128,6 +179,95 @@ describe("v2 home", () => {
     expect(screen.getByRole("button", { name: "Spectate Nova" }).getAttribute("aria-pressed")).toBe("true");
     act(() => __bridge.listeners.get("app://player-actions")?.({ payload: ["session-one", { spectate: null, track: null }] }));
     expect(screen.getByRole("button", { name: "Spectate Nova" }).getAttribute("aria-pressed")).toBe("false");
+
+  });
+
+  it("hides player actions until the selected character spawns", async () => {
+
+    const __characterless_state = structuredClone(__home_state);
+
+    Reflect.deleteProperty(__characterless_state.player_roster.players[0]!, "player_generation");
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve(__characterless_state);
+      return Promise.resolve(undefined);
+
+    });
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    const nova = screen.getByRole("button", { name: "Focus Nova" });
+
+    fireEvent.click(nova);
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    await waitFor(() => expect(selected).toBeVisible());
+    expect(within(nova).queryByRole("button", { name: "Teleport Nova" })).toBeNull();
+    expect(selected.querySelector("[data-player-actions]")).toBeNull();
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("set_v2_player_action", expect.anything());
+
+  });
+
+  it("shows player actions in the UI-only preview", async () => {
+
+    __bridge.has_backend = false;
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus Builderman" }));
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    await waitFor(() => expect(selected).toBeVisible());
+    expect(selected.querySelector("[data-player-actions]")).toBeVisible();
+    expect(within(selected).getByRole("button", { name: "Teleport selected Builderman" })).toBeVisible();
+    expect(within(selected).getByRole("switch", { name: "Spectate selected Builderman" })).toBeVisible();
+    expect(within(selected).getByRole("switch", { name: "Track selected Builderman" })).toBeVisible();
+    expect(within(selected).getByRole("button", { name: "Fling selected Builderman" })).toBeVisible();
+    fireEvent.click(within(selected).getByRole("button", { name: "Teleport selected Builderman" }));
+    expect(within(selected).queryByRole("status")).toBeNull();
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("set_v2_player_action", expect.anything());
+
+  });
+
+  it("shows an unconfirmed player action as a runtime error", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve(__home_state);
+      if (command === "set_v2_player_action") return Promise.resolve({ spectate: null, track: null });
+      return Promise.resolve(undefined);
+
+    });
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Focus Nova" }));
+    fireEvent.click(screen.getByRole("button", { name: "Spectate Nova" }));
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    await waitFor(() => expect(within(selected).getByRole("alert")).toHaveTextContent("Spectate was not confirmed by the runtime"));
+
+  });
+
+  it("shows the final fling receipt emitted by the runtime", async () => {
+
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Focus Nova" }));
+    const selected = screen.getByRole("complementary", { name: "Selected player details" });
+
+    act(() => __bridge.listeners.get("app://player-actions")?.({ payload: ["session-one", {
+
+      fling: null,
+      fling_error: null,
+      fling_sequence: 4,
+      fling_status: "succeeded",
+      spectate: null,
+      track: null,
+
+    }] }));
+    await waitFor(() => expect(within(selected).getByRole("status")).toHaveTextContent("Fling completed and restored your position and velocity."));
 
   });
 
@@ -193,7 +333,7 @@ describe("v2 home", () => {
     expect(server).toHaveAttribute("aria-hidden", "true");
     expect(server).toHaveAttribute("inert");
     expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("rounded-t-[18px]", "rounded-b-[8px]");
-    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("bg-white/[0.045]");
+    expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveClass("bg-v2-panel-inset");
     expect(screen.getByRole("button", { name: "Focus Nova" })).toHaveAttribute("data-roster-revision", "1");
     expect(screen.getByRole("button", { name: "Focus Sirius" })).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
     const close = screen.getByRole("button", { name: "Close player details" });
@@ -218,6 +358,7 @@ describe("v2 home", () => {
 
     expect(search).toHaveClass("bg-transparent");
     expect(search.closest("label")).toHaveClass("ml-auto", "w-[200px]", "rounded-full");
+    expect(search.closest("label")?.querySelector('[style*="central-icons-reversed/magnifying-glass.svg"]')).not.toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: "Focus Nova" })).toBeVisible());
     fireEvent.change(search, { target: { value: "NOVA" } });
     expect(screen.getByRole("button", { name: "Focus Nova" })).toBeVisible();
@@ -250,12 +391,12 @@ describe("v2 home", () => {
     expect(sirius).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(within(sirius).getByText("@nightorbit")).toBeVisible());
     expect(sirius).not.toHaveClass("border", "shadow-[inset_0_1px_0_rgba(255,255,255,0.025)]");
-    expect(sirius.querySelector("[data-player-selected-fill]")).toHaveClass("bg-white");
+    expect(sirius.querySelector("[data-player-selected-fill]")).toHaveClass("bg-settings-text-primary");
     await waitFor(() => expect(selected).toBeVisible());
     expect(within(selected).getByText("Sirius")).toHaveClass("font-medium");
-    expect(within(selected).getByText("Selected Player")).toHaveClass("font-medium", "text-white");
-    expect(selected).toHaveClass("top-0", "left-[696px]", "h-[622px]", "z-10", "overflow-hidden");
-    expect(within(selected).getByRole("button", { name: "Close selected player" })).toHaveClass("rounded-full", "bg-white/[0.06]", "text-white/82");
+    expect(within(selected).getByText("Selected Player")).toHaveClass("font-medium", "text-settings-text-primary");
+    expect(selected).toHaveClass("top-0", "left-[696px]", "h-[622px]", "z-10", "overflow-hidden", "rounded-[28px]", "[corner-shape:squircle]");
+    expect(within(selected).getByRole("button", { name: "Close selected player" })).toHaveClass("rounded-full", "bg-v2-panel-inset", "text-settings-text-primary");
     expect(within(selected).getByRole("img", { name: "Sirius fallback avatar" })).toBeVisible();
     expect(selected.querySelector("[data-player-scroll]")).toHaveClass("flex-1", "overflow-y-auto", "overscroll-contain");
     expect(selected.querySelector("[data-player-fields]")).toHaveClass("grid", "gap-[2px]");
@@ -379,6 +520,7 @@ describe("v2 home", () => {
             walkspeed: { binding: { ...__binding }, value: 32 },
 
           },
+          utilities: { freecam: structuredClone(__universal_defaults.utilities.freecam) },
 
         },
 
@@ -395,10 +537,14 @@ describe("v2 home", () => {
       state: __app_state,
 
     } satisfies settings_snapshot;
-    const update = vi.fn(async () => {
+    const update = vi.fn(async (patch: settings_patch) => {
 
       __app_state = structuredClone(__app_state);
-      __app_state.settings.universal.player_mods.fly.binding.enabled = true;
+      const __flight = patch.universal?.player_mods?.fly?.binding?.enabled;
+      const __freecam = patch.universal?.utilities?.freecam?.binding?.enabled;
+
+      if (__flight !== undefined) __app_state.settings.universal.player_mods.fly.binding.enabled = __flight;
+      if (__freecam !== undefined) __app_state.settings.universal.utilities.freecam.binding.enabled = __freecam;
       __app_state.settings_revision += 1;
       __snapshot = { ...__snapshot, revision: __app_state.settings_revision, state: __app_state };
       return { error: null, state: __app_state, status: "saved" as const };
@@ -426,6 +572,26 @@ describe("v2 home", () => {
 
     }));
     expect(__bridge.invoke_backend.mock.calls.some(([command]) => command === "update_v2_home_mods")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Free Cam" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({
+
+      universal: { utilities: { freecam: { binding: { enabled: true } } } },
+
+    }));
+
+  });
+
+  it("shows quick action tooltips on hover and exposes the Free Cam action", async () => {
+
+    render(<__Home />);
+    const reset = await screen.findByRole("button", { name: "Reset modifiers" });
+    const freecam = screen.getByRole("button", { name: "Free Cam" });
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(reset);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Reset modifiers");
+    expect(freecam).toHaveAccessibleName("Free Cam");
 
   });
 

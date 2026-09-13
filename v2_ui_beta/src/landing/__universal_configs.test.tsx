@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, type app_state, type settings_snapshot, type settings_store } from "../lib/__settings_state";
@@ -39,7 +40,7 @@ function create_store() {
     target_pid: 7,
 
   } as app_state;
-  const snapshot: settings_snapshot = {
+  let snapshot: settings_snapshot = {
 
     error: null,
     loading: false,
@@ -52,6 +53,7 @@ function create_store() {
   const update = vi.fn().mockResolvedValue({ error: null, state, status: "saved" });
   const barrier = vi.fn().mockResolvedValue({ error: null, state, status: "saved" });
   const install = vi.fn();
+  const listeners = new Set<() => void>();
   const store  = {
 
     barrier,
@@ -62,12 +64,19 @@ function create_store() {
     retry: vi.fn().mockResolvedValue(undefined),
     start: vi.fn().mockResolvedValue(undefined),
     stop: vi.fn(),
-    subscribe: () => () => undefined,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     update,
 
   } satisfies settings_store;
 
-  return { barrier, install, state, store, update };
+  function publish(next: settings_snapshot) {
+
+    snapshot = next;
+    for (const listener of listeners) listener();
+
+  }
+
+  return { barrier, install, publish, state, store, update };
 
 }
 
@@ -117,6 +126,48 @@ const __entry = {
 
 describe("Universal Configs", () => {
 
+  it.each(["universal_configs", "universal_presets", "universal_keybinds"] as const)("skips runtime-only commits on %s and applies readiness immediately", async (page) => {
+
+    __bridge.mode = "native";
+    __bridge.invoke.mockResolvedValue([]);
+    const { publish, store } = create_store();
+    let commits = 0;
+
+    render(<Profiler id={page} onRender={() => { commits += 1; }}><__UniversalConfigs page={page} store={store} /></Profiler>);
+    const control = page === "universal_configs"
+      ? screen.getByLabelText("Universal Config Name")
+      : page === "universal_keybinds"
+        ? screen.getByRole("button", { name: "Clear All" })
+        : screen.getByRole("button", { name: "Aiming Preset" });
+
+    await waitFor(() => expect(control).not.toBeDisabled());
+    commits = 0;
+    for (let index = 0; index < 100; index += 1) {
+      act(() => {
+        const current = store.get_snapshot();
+
+        publish({ ...current, revision: current.revision + 1, state: { ...current.state!, state_revision: index + 2, error: `runtime ${index}` } });
+      });
+    }
+    expect(commits).toBe(0);
+    act(() => publish({ ...store.get_snapshot(), loading: true }));
+    expect(control).toBeDisabled();
+    act(() => publish({ ...store.get_snapshot(), loading: false }));
+    expect(control).not.toBeDisabled();
+    if (page !== "universal_configs") {
+      const current = store.get_snapshot();
+      const settings = structuredClone(current.state!.settings);
+
+      if (page === "universal_presets") merge_patch(settings as unknown as Record<string, unknown>, __universal_presets.visuals.standard.patch as Record<string, unknown>);
+      else settings.universal.combat_v2.aimbot.binding.enabled = true;
+      act(() => publish({ ...current, state: { ...current.state!, settings } }));
+      if (page === "universal_presets") {
+        expect(screen.getByRole("button", { name: "Visuals Preset" })).toHaveTextContent("Standard");
+      } else expect(screen.getByRole("switch", { name: "Aimbot enabled" })).toBeChecked();
+    }
+
+  });
+
   afterEach(() => {
 
     cleanup();
@@ -137,10 +188,8 @@ describe("Universal Configs", () => {
     const { store, update } = create_store();
 
     render(<__UniversalConfigs page="universal_presets" store={store} />);
-    const standard = screen.getByText("Standard").closest("div")?.parentElement;
-
-    expect(standard).not.toBeNull();
-    fireEvent.click(standard!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "Visuals Preset" }));
+    fireEvent.click(screen.getByRole("option", { name: "Standard" }));
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(__universal_presets.visuals.standard.patch);
 
@@ -151,10 +200,8 @@ describe("Universal Configs", () => {
     const { store, update } = create_store();
 
     render(<__UniversalConfigs page="universal_presets" store={store} />);
-    const blatant = screen.getByText("Blatant").closest("div")?.parentElement;
-
-    expect(blatant).not.toBeNull();
-    fireEvent.click(blatant!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "Aiming Preset" }));
+    fireEvent.click(screen.getByRole("option", { name: "Blatant" }));
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(__universal_presets.aiming.blatant.patch);
 
@@ -171,14 +218,14 @@ describe("Universal Configs", () => {
     const { store, update } = create_store();
 
     render(<__UniversalConfigs page="universal_keybinds" store={store} />);
-    for (const label of ["Aimbot", "Silent Aim", "Triggerbot", "Speed", "Fly", "Noclip", "Freecam", "Auto Clicker"]) {
+    for (const label of ["Aimbot", "Silent Aim", "Triggerbot", "Speed", "Fly", "Float", "Noclip", "Infinite Jump", "Click TP", "Backtrack", "Target Hovering", "Anti-Fling", "Freecam", "Auto Clicker"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText("Sprint")).toBeNull();
-    expect(screen.queryByText("Infinite Jump")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Aimbot keybind settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Aimbot Mode" }));
     expect(screen.getAllByRole("option").map((option) => option.getAttribute("aria-label"))).toEqual(["Hold", "Toggle"]);
-    fireEvent.click(screen.getByRole("switch", { name: "Aimbot Enabled" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Aimbot enabled" }));
     expect(update).toHaveBeenCalledWith({ universal: { combat_v2: { aimbot: { binding: { enabled: true } }, runtime_mode: "v2" } } });
     fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
     expect(update).toHaveBeenCalledTimes(2);
@@ -198,8 +245,14 @@ describe("Universal Configs", () => {
         },
         player_mods: {
 
+          anti_fling: cleared,
+          backtrack: { binding: cleared },
+          click_tp: cleared,
           fly: { binding: cleared },
+          float: { binding: cleared },
           noclip: cleared,
+          infinite_jump: cleared,
+          target_hovering: { binding: cleared },
           walkspeed: { binding: cleared },
 
         },
@@ -369,6 +422,7 @@ describe("Universal Configs", () => {
     render(<__UniversalConfigs on_hotkey_batch_change={on_hotkey_batch_change} on_hotkey_change={on_hotkey_change} page="universal_keybinds" store={store} />);
     const aimbot = screen.getByLabelText("Aimbot binding controls");
 
+    fireEvent.click(within(aimbot).getByRole("button", { name: "Aimbot keybind settings" }));
     fireEvent.click(within(aimbot).getByRole("button", { name: "Reset Keybind" }));
     expect(on_hotkey_change).toHaveBeenCalledWith("aimbot", __universal_defaults.combat_v2.aimbot.binding.keybind);
     expect(update).not.toHaveBeenCalled();
@@ -383,7 +437,13 @@ describe("Universal Configs", () => {
       { id: "trigger", keybind: 0 },
       { id: "walkspeed", keybind: 0 },
       { id: "fly", keybind: 0 },
+      { id: "float", keybind: 0 },
       { id: "noclip", keybind: 0 },
+      { id: "infinite_jump", keybind: 0 },
+      { id: "click_tp", keybind: 0 },
+      { id: "backtrack", keybind: 0 },
+      { id: "target_hovering", keybind: 0 },
+      { id: "anti_fling", keybind: 0 },
       { id: "freecam", keybind: 0 },
       { id: "auto_clicker", keybind: 0 },
 
@@ -400,7 +460,13 @@ describe("Universal Configs", () => {
       { id: "trigger", keybind: __universal_defaults.combat_v2.trigger.binding.keybind },
       { id: "walkspeed", keybind: __universal_defaults.player_mods.walkspeed.binding.keybind },
       { id: "fly", keybind: __universal_defaults.player_mods.fly.binding.keybind },
+      { id: "float", keybind: __universal_defaults.player_mods.float.binding.keybind },
       { id: "noclip", keybind: __universal_defaults.player_mods.noclip.keybind },
+      { id: "infinite_jump", keybind: __universal_defaults.player_mods.infinite_jump.keybind },
+      { id: "click_tp", keybind: __universal_defaults.player_mods.click_tp.keybind },
+      { id: "backtrack", keybind: __universal_defaults.player_mods.backtrack.binding.keybind },
+      { id: "target_hovering", keybind: __universal_defaults.player_mods.target_hovering.binding.keybind },
+      { id: "anti_fling", keybind: __universal_defaults.player_mods.anti_fling.keybind },
       { id: "freecam", keybind: __universal_defaults.utilities.freecam.binding.keybind },
       { id: "auto_clicker", keybind: __universal_defaults.utilities.auto_clicker.binding.keybind },
 

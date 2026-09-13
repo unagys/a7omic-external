@@ -1,4 +1,5 @@
-import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -74,6 +75,59 @@ function state(): app_state {
 
 }
 
+it("does not render settings for unrelated runtime receipts", async () => {
+
+  const initial = state();
+  let publish: ((state: app_state) => void) | undefined;
+  const store = create_settings_store({
+
+    get_state: async () => initial,
+    subscribe: async (listener) => {
+
+      publish = listener;
+      return () => undefined;
+
+    },
+    update_settings: async () => initial,
+
+  });
+  await store.start();
+  const commits = vi.fn();
+  const view = render(
+
+    <Profiler id="settings" onRender={commits}>
+      <__Settings
+        hotkey_list_visible
+        manage_store={false}
+        on_close={() => undefined}
+        on_hotkey_list_change={() => undefined}
+        on_notify={() => undefined}
+        store={store}
+      />
+    </Profiler>,
+
+  );
+  await act(async () => { await Promise.resolve(); });
+  commits.mockClear();
+  for (let index = 2; index <= 101; index++) {
+
+    act(() => publish?.({
+
+      ...initial,
+      state_revision: index,
+      player_mods_state: { ...initial.player_mods_state, updated_at_ms: index, writes: index },
+
+    }));
+
+  }
+  expect(commits).toHaveBeenCalledTimes(0);
+  act(() => publish?.({ ...initial, state_revision: 102, connection: "attached", target_pid: 42 }));
+  expect(commits).toHaveBeenCalledTimes(1);
+  view.unmount();
+  store.stop();
+
+});
+
 function render_settings(current = state()) {
 
   const on_notify = vi.fn();
@@ -103,23 +157,23 @@ function render_settings(current = state()) {
 
 describe("v2 settings", () => {
 
-  it("opens on the real profile surface and routes nested parent overviews", async () => {
+  it("opens on the real profile surface and routes directly to interface settings", async () => {
 
     const { view } = render_settings();
     const page = within(view.container);
 
-    expect(await page.findByText("Account")).toBeTruthy();
-    fireEvent.click(page.getByRole("button", { name: /Preferences/ }));
+    expect(await page.findByRole("region", { name: "Discord profile" })).toBeTruthy();
+    fireEvent.click(page.getByRole("button", { name: "Interface" }));
 
     expect(await page.findByRole("heading", { name: "Interface", level: 2 })).toBeTruthy();
 
   });
 
-  it("keeps the existing sidebar sections without settings search", async () => {
+  it("keeps the functional sidebar sections without settings search", async () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     const navigation_element = page.getByRole("navigation", { name: "Settings sections" });
     const navigation         = within(navigation_element);
 
@@ -128,33 +182,124 @@ describe("v2 settings", () => {
     expect(navigation.getByText("Roblox")).toBeTruthy();
     expect(navigation.getByText("Application")).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Profile" }).querySelector('[style*="central-icons-fill/user.svg"]')).toBeTruthy();
-    expect(navigation.getByRole("button", { name: /Preferences/ }).querySelector('[style*="central-icons-fill/settings-slider-three.svg"]')).toBeTruthy();
+    expect(navigation.getByRole("button", { name: "Interface" }).querySelector('[style*="central-icons-fill/studio-display.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Configuration" }).querySelector('[style*="central-icons-fill/drawer-2.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Security" }).querySelector('[style*="central-icons-fill/shield-keyhole.svg"]')).toBeTruthy();
-    expect(navigation.getByRole("button", { name: /Performance/ }).querySelector('[style*="central-icons-fill/gauge.svg"]')).toBeTruthy();
+    expect(navigation.getByRole("button", { name: "Alerts" }).querySelector('[style*="central-icons-fill/bubble-alert.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Client" }).querySelector('[style*="central-icons-fill/gamepad.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "FFlags" }).querySelector('[style*="central-icons-fill/flag-2.svg"]')).toBeTruthy();
-    expect(navigation.getByRole("button", { name: "Updates" }).querySelector('[style*="central-icons-fill/arrow-rotate-clockwise.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "About" }).querySelector('[style*="central-icons-fill/info-simple.svg"]')).toBeTruthy();
     expect(navigation.queryByRole("img")).toBeNull();
     expect(navigation_element.querySelector("svg")).toBeNull();
 
   });
 
-  it("renders section labels without section descriptions", async () => {
+  it("renders the Discord identity hierarchy and selected-player detail stack", async () => {
 
     const { view } = render_settings();
     const page = within(view.container);
 
-    expect(await page.findByText("Account")).toBeTruthy();
-    expect(page.getByText("Discord Username")).toBeTruthy();
-    expect(page.getByText("Key")).toBeTruthy();
+    const profile = await page.findByRole("region", { name: "Discord profile" });
+    const content = within(profile);
+
+    expect(content.getByText("Discord User")).toBeTruthy();
+    expect(content.getByText("@xxxx")).toBeTruthy();
+    expect(content.getByText("Discord ID")).toBeTruthy();
     expect(page.getByText("Active Since")).toBeTruthy();
-    expect(page.getByText("Session controls")).toBeTruthy();
-    expect(page.queryByText("Status")).toBeNull();
+    expect(content.getByText("Expires")).toBeTruthy();
+    expect(content.getByText("Streak")).toBeTruthy();
+    expect(content.getByText("Status")).toBeTruthy();
+    expect(content.getByText("Actions")).toBeTruthy();
+    expect(content.getByText("License Key")).toBeTruthy();
+    expect(content.getByText("A7OMIC")).toBeTruthy();
+    const discord = content.getByRole("link", { name: "Join A7OMIC Discord" });
+    const show_key = content.getByRole("button", { name: "Show key" });
+
+    expect(discord).toHaveAttribute("href", "https://discord.gg/getsades");
+    expect(discord).toHaveAttribute("target", "_blank");
+    expect(within(discord).getByText("Join", { exact: true })).toBeTruthy();
+    expect(content.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(show_key).toHaveClass("bg-transparent", "border-0");
+    expect(show_key.className).not.toContain("rounded");
+    expect(content.getByText("End session")).toHaveClass("text-[#e77777]");
+    expect(content.getByRole("img", { name: "Discord User default avatar" })).toHaveAttribute("src", expect.stringContaining("__player_fallback"));
+    const credits = content.getByRole("contentinfo", { name: "Profile credits" });
+
+    expect(within(credits).getByText("© 2026 A7OMIC — Backed by 7Conductor")).toBeTruthy();
+    expect(within(credits).getByText("UI Made by Tibo")).toBeTruthy();
+    expect(profile.querySelector('[style*="central-icons-fill/people-id-card.svg"]')).toBeTruthy();
+    expect(profile.querySelector('[style*="central-icons-fill/calendar-clock.svg"]')).toBeTruthy();
+    expect(profile.querySelector('[style*="central-icons-fill/hourglass.svg"]')).toBeTruthy();
+    expect(profile.querySelector('[style*="central-icons-fill/fire-1.svg"]')).toBeTruthy();
+    expect(discord.querySelector('[style*="central-icons-fill/discord.svg"]')).toBeTruthy();
+    expect(discord.querySelector('[style*="central-icons-fill/arrow-out-of-box.svg"]')).toBeTruthy();
     expect(page.queryByText("Session ID")).toBeNull();
     expect(page.queryByText("Clear saved login")).toBeNull();
     expect(page.queryByText("Sign out all devices")).toBeNull();
+
+  });
+
+  it("stages working interface preferences and shortcuts", async () => {
+
+    const { port, view } = render_settings();
+    const page = within(view.container);
+
+    await page.findByRole("region", { name: "Discord profile" });
+    fireEvent.click(page.getByRole("button", { name: "Interface" }));
+
+    expect(await page.findByText("Appearance")).toBeTruthy();
+    expect(page.getByRole("slider", { name: "Interface scale" })).toBeTruthy();
+    expect(page.getByRole("slider", { name: "Interface opacity" })).toBeTruthy();
+    expect(page.getByRole("switch", { name: "Always on top" })).toHaveAttribute("aria-checked", "true");
+    expect(page.getByRole("switch", { name: "Hotkey overlay" })).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(page.getByRole("button", { name: "Theme" }));
+    fireEvent.click(within(document.body).getByRole("option", { name: "Light" }));
+    expect(document.documentElement.dataset.v2Theme).toBe("light");
+    fireEvent.click(page.getByRole("switch", { name: "Global shortcuts" }));
+    fireEvent.click(page.getByRole("button", { name: "Menu key: ;" }));
+    fireEvent.keyDown(window, { code: "KeyK", key: "k" });
+
+    expect(page.getByRole("button", { name: "Menu key: K" })).toBeTruthy();
+    const actions = page.getByRole("contentinfo", { name: "Unsaved settings actions" });
+    const undo    = within(actions).getByRole("button", { name: "Undo unsaved settings" });
+    const save    = within(actions).getByRole("button", { name: "Save settings" });
+
+    expect(undo).toHaveClass("hover:bg-settings-primary-hover", "hover:border-settings-border-hover");
+    expect(undo).not.toHaveAttribute("style", expect.stringContaining("lab(27.036%"));
+    expect(save).toHaveClass("border-settings-text-primary", "bg-settings-text-primary", "text-settings-full");
+
+    fireEvent.click(save);
+    await waitFor(() => expect(port.update_settings).toHaveBeenCalledWith({
+
+      application: {
+
+        preferences: {
+
+          interface: { theme: "light" },
+          keybinds: { global_shortcuts: false, menu_keybind: 75 },
+
+        },
+
+      },
+
+    }));
+
+  });
+
+  it("confirms before ending the local session", async () => {
+
+    const { view } = render_settings();
+    const page = within(view.container);
+    const profile = await page.findByRole("region", { name: "Discord profile" });
+
+    fireEvent.click(within(profile).getByRole("button", { name: "Sign out" }));
+    const dialog = within(view.container).getByRole("dialog", { name: "Sign out?" });
+
+    expect(within(dialog).getByText("This ends the local session and detaches the active runtime.")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Confirm sign out" })).toHaveClass("text-[#e77777]");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(view.container).queryByRole("dialog", { name: "Sign out?" })).toBeNull());
 
   });
 
@@ -163,7 +308,7 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
 
     expect(view.container.querySelector(".font-mono")).toBeNull();
 
@@ -175,7 +320,7 @@ describe("v2 settings", () => {
     const page = within(view.container);
     let finish_save: () => void = () => undefined;
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     fireEvent.click(page.getByRole("button", { name: "Security" }));
     const streamproof = await page.findByRole("switch", { name: "Streamproof" });
 
@@ -187,9 +332,11 @@ describe("v2 settings", () => {
     const actions = page.getByRole("contentinfo", { name: "Unsaved settings actions" });
     const wrapper = actions.parentElement;
     const scroll  = view.container.querySelector('[data-settings-scroll="content"]');
+    const header  = view.container.querySelector('[data-settings-header="scroll-aware"]');
 
     expect(wrapper).toHaveClass("absolute", "right-8", "bottom-8");
-    expect(scroll).toHaveClass("pb-24");
+    expect(header).toHaveClass("absolute", "overflow-hidden");
+    expect(scroll).toHaveClass("pt-[70px]", "pb-24");
     expect(actions.querySelector('img[src*="arrow-rotate-counter-clockwise.svg"]')).toBeTruthy();
     expect(actions.querySelector('img[src*="floppy-disk-2.svg"]')).toBeTruthy();
     fireEvent.click(within(actions).getByRole("button", { name: "Undo unsaved settings" }));
@@ -247,7 +394,7 @@ describe("v2 settings", () => {
     const { on_notify, port, view } = render_settings(current);
     const page = within(view.container);
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     fireEvent.click(page.getByRole("button", { name: "FFlags" }));
 
     expect(await page.findByRole("columnheader", { name: "Name" })).toBeTruthy();
@@ -259,7 +406,7 @@ describe("v2 settings", () => {
     expect(page.queryByLabelText("FFlag pagination")).toBeNull();
     const select_all = page.getByRole("checkbox", { name: "Select all FFlags" });
 
-    expect(select_all).toHaveClass("bg-white/[0.055]", "opacity-100");
+    expect(select_all).toHaveClass("bg-settings-primary", "opacity-100");
     expect(select_all.className).not.toContain("group-hover");
     fireEvent.click(select_all);
     expect(page.getByRole("checkbox", { name: "Deselect DFIntClientPacketMaxFrameMicroseconds" })).toHaveAttribute("aria-checked", "true");
@@ -340,7 +487,7 @@ describe("v2 settings", () => {
     expect(within(dialog).getByRole("textbox", { name: "Value" })).toBeTruthy();
     expect(within(dialog).queryByText(/"DFIntClientPacketMaxFrameMicroseconds": 200/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "Import" })).toHaveClass("bg-white", "text-[#171717]");
+    expect(within(dialog).getByRole("button", { name: "Import" })).toHaveClass("bg-settings-text-primary", "text-settings-full");
     fireEvent.click(within(dialog).getByRole("tab", { name: "Import JSON" }));
     const json_input = await within(dialog).findByRole("textbox", { name: "FastFlag JSON" });
 
@@ -359,7 +506,7 @@ describe("v2 settings", () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     const navigation = within(page.getByRole("navigation", { name: "Settings sections" }));
 
     expect(navigation.queryByRole("button", { name: "Overview" })).toBeNull();
@@ -370,22 +517,25 @@ describe("v2 settings", () => {
     expect(navigation.queryByRole("button", { name: "Design System" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "Notifications" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "Diagnostics" })).toBeNull();
+    expect(navigation.queryByRole("button", { name: "Updates" })).toBeNull();
 
   });
 
-  it("removes the settings rows selected in the review", async () => {
+  it("keeps removed placeholder rows out of the functional interface page", async () => {
 
     const { view } = render_settings();
     const page = within(view.container);
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     expect(page.queryByText("Authentication")).toBeNull();
-    fireEvent.click(page.getByRole("button", { name: /Preferences/ }));
+    fireEvent.click(page.getByRole("button", { name: "Interface" }));
     expect(await page.findByText("Theme")).toBeTruthy();
-    expect(page.queryByText("Interface scale")).toBeNull();
+    expect(page.getByText("Interface scale")).toBeTruthy();
     expect(page.queryByText("Interface motion")).toBeNull();
-    expect(page.queryByText("Background dimming")).toBeNull();
-    expect(page.queryByText("Dimming strength")).toBeNull();
+    expect(page.getByText("Background dimming")).toBeTruthy();
+    expect(page.getByText("Dimming strength")).toBeTruthy();
+    expect(page.getByText("Menu key")).toBeTruthy();
+    expect(page.getByText("Panic key")).toBeTruthy();
     expect(page.queryByText("Compact dock")).toBeNull();
     expect(page.queryByText("Wallpaper source")).toBeNull();
     expect(page.queryByText("Accent color")).toBeNull();
@@ -398,7 +548,6 @@ describe("v2 settings", () => {
     expect(page.queryByText("Remember device")).toBeNull();
     expect(page.queryByText("Clear saved login")).toBeNull();
 
-    fireEvent.click(page.getByRole("button", { name: "Performance" }));
     fireEvent.click(page.getByRole("button", { name: "Alerts" }));
     expect(await page.findByText("Alert engine")).toBeTruthy();
     expect(page.queryByText("Active alerts")).toBeNull();

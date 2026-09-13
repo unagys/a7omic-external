@@ -23,10 +23,10 @@ export function __UniversalIndicators({ save, settings }: props) {
         <__Card>
           <__SettingRow label="Head Dot"><__Toggle checked={settings.head_dot} label="Indicator head dot" on_change={(head_dot) => save({ head_dot })} /></__SettingRow>
           <__SettingRow label="Look Direction"><__Toggle checked={settings.look_direction} label="Indicator look direction" on_change={(look_direction) => save({ look_direction })} /></__SettingRow>
-          <__SettingRow label="Target Indicator"><__Toggle checked={settings.target_highlight} label="Target indicator" on_change={(target_highlight) => save({ target_highlight })} /></__SettingRow>
+          <__SettingRow label="Target Highlight"><__Toggle checked={settings.target_highlight} label="Target indicator" on_change={(target_highlight) => save({ target_highlight })} /></__SettingRow>
           <__SettingRow label="Target Line"><__Toggle checked={settings.target_line} label="Target line indicator" on_change={(target_line) => save({ target_line })} /></__SettingRow>
-          <__SettingRow label="Target Part Indicator"><__Toggle checked={settings.target_part_dot} label="Target part indicator" on_change={(target_part_dot) => save({ target_part_dot })} /></__SettingRow>
-          <__SettingRow label="Distance Indicator"><__Toggle checked={settings.distance} label="Distance indicator" on_change={(distance) => save({ distance })} /></__SettingRow>
+          <__SettingRow label="Part Dot"><__Toggle checked={settings.target_part_dot} label="Target part indicator" on_change={(target_part_dot) => save({ target_part_dot })} /></__SettingRow>
+          <__SettingRow label="Distance"><__Toggle checked={settings.distance} label="Distance indicator" on_change={(distance) => save({ distance })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
     </div>

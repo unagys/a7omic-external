@@ -95,7 +95,15 @@ mod player_service_helpers {
     pub(super) fn validate_roster(players: &[PlayerSnapshot]) -> Result<(), String> {
         let mut seen = HashSet::new();
         for player in players {
-            if player.key.player_address == 0 || player.character_address == 0 {
+            let characterless_has_world_state = player.character_address == 0
+                && (player.address != 0
+                    || player.position.is_some()
+                    || player.root_velocity.is_some()
+                    || !player.parts.is_empty()
+                    || !player.part_addresses.is_empty()
+                    || !player.part_rotations.is_empty()
+                    || !player.part_sizes.is_empty());
+            if player.key.player_address == 0 || characterless_has_world_state {
                 return Err("player roster contains an invalid address".to_string());
             }
             if !seen.insert(player.key.player_address) {
@@ -241,8 +249,12 @@ mod player_service {
                 local.position = sample.position;
                 local.root_velocity = sample.root_velocity.filter(|velocity| finite(*velocity));
                 if sample.full_pose {
-                    local.parts.clone_from(&sample.parts);
-                    local.part_rotations.clone_from(&sample.part_rotations);
+                    if local.parts != sample.parts {
+                        local.parts.clone_from(&sample.parts);
+                    }
+                    if local.part_rotations != sample.part_rotations {
+                        local.part_rotations.clone_from(&sample.part_rotations);
+                    }
                 } else {
                     local.parts.extend(
                         sample
@@ -446,10 +458,14 @@ mod player_service {
                     changed = true;
                 }
                 if sample.full_pose {
-                    changed |= player.parts != sample.parts;
-                    changed |= player.part_rotations != sample.part_rotations;
-                    player.parts.clone_from(&sample.parts);
-                    player.part_rotations.clone_from(&sample.part_rotations);
+                    if player.parts != sample.parts {
+                        player.parts.clone_from(&sample.parts);
+                        changed = true;
+                    }
+                    if player.part_rotations != sample.part_rotations {
+                        player.part_rotations.clone_from(&sample.part_rotations);
+                        changed = true;
+                    }
                 } else {
                     if player.parts != sample.parts {
                         for (name, position) in &sample.parts {
@@ -668,6 +684,9 @@ mod player_types {
         pub friend: bool,
         pub priority: bool,
         pub ignored: bool,
+        pub custom_npc_id: Option<String>,
+        pub custom_npc_name: Option<String>,
+        pub custom_npc_hostile: bool,
         pub custom_team_id: Option<String>,
         pub custom_team_name: Option<String>,
         pub custom_ally: bool,

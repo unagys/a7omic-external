@@ -15,6 +15,7 @@ pub(crate) fn handle_requests(
     app: &AppHandle,
     state: &SharedState,
     auth: &AuthControl,
+    auth_service: &AuthService,
     session: &mut Option<EngineSession>,
     active_game: &mut Option<Box<dyn GameRuntime>>,
     pending: &mut Option<PendingTransition>,
@@ -361,13 +362,13 @@ pub(crate) fn handle_requests(
                     }
                     let process = session
                         .process
-                        .prepare_clone(true)
-                        .and_then(|start| start.open())
+                        .try_clone(true)
                         .map_err(|error| error.to_string())?;
                     Ok(ExternalLuaVmTarget::live(
                         process,
                         session.addresses.clone(),
                         auth.clone(),
+                        auth_service.clone(),
                         state.clone(),
                         app.clone(),
                         generation,

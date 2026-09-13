@@ -16,7 +16,8 @@ use crate::services::external_luavm::{
     ExternalLuaVmBytecodeDto, ExternalLuaVmCapabilitiesDto, ExternalLuaVmControl,
     ExternalLuaVmDecompileDto, ExternalLuaVmHashDto, ExternalLuaVmRunDto,
     ExternalLuaVmRunRequestDto, ExternalLuaVmScriptRequestDto, ExternalLuaVmScriptScanRequestDto,
-    ExternalLuaVmStateDto, external_luavm_capabilities,
+    ExternalLuaVmStateDto, ExternalLuaVmUiPoll, ExternalLuaVmUiRequest, ExternalLuaVmUiSnapshot,
+    external_luavm_capabilities,
 };
 use crate::services::fastflags::configured_values;
 use crate::services::luau_decompiler::LuauScriptScanDto;
@@ -144,6 +145,31 @@ pub(crate) fn get_external_luavm_state(
     auth.require_active()?;
 
     Ok(luavm.snapshot())
+}
+
+#[tauri::command]
+pub(crate) async fn get_external_luavm_ui(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmUiPoll,
+) -> Result<ExternalLuaVmUiSnapshot, String> {
+    auth.require_active()?;
+    runtime.external_luavm_target(request.target_generation.clone())?;
+    let snapshot = crate::services::external_luavm::wait_external_luavm_ui(&request).await;
+    auth.require_active()?;
+    runtime.external_luavm_target(request.target_generation)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub(crate) fn set_external_luavm_ui(
+    auth: tauri::State<'_, AuthControl>,
+    runtime: tauri::State<'_, RuntimeControl>,
+    request: ExternalLuaVmUiRequest,
+) -> Result<(), String> {
+    auth.require_active()?;
+    runtime.external_luavm_target(request.target_generation.clone())?;
+    crate::services::external_luavm::set_external_luavm_ui(request)
 }
 
 #[tauri::command]

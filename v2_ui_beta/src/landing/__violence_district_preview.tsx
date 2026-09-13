@@ -1189,7 +1189,7 @@ export function __ViolenceDistrictPreview({ controls, model_id: selected_model_i
         </div>
         <motion.button
           aria-label="Reset preview camera"
-          className="absolute top-3 right-3 z-40 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          className="absolute top-3 right-3 z-40 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-primary outline-none hover:border-settings-border-hover hover:bg-settings-primary-hover focus-visible:ring-2 focus-visible:ring-[#478af7]"
           onClick={() => {
 
             __scene_ref.current?.reset_camera();
@@ -1197,7 +1197,6 @@ export function __ViolenceDistrictPreview({ controls, model_id: selected_model_i
 
           }}
           type="button"
-          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
         >
           <motion.span animate={{ rotate: reset_turn * -360 }} className="grid size-3.5 place-items-center" transition={{ duration: __reduced_motion ? 0 : 0.42, ease: [0.22, 1, 0.36, 1] }}>
             <__Icon class_name="size-3.5" src={__reset_icon} />

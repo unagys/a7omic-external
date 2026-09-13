@@ -1,11 +1,13 @@
 use std::io::Read;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::str::FromStr;
 use std::time::Duration;
 
 use reqwest::Method;
 use reqwest::blocking::Client;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
+use reqwest::header::{
+    AUTHORIZATION, COOKIE, HeaderMap, HeaderName, HeaderValue, LOCATION, PROXY_AUTHORIZATION,
+};
 
 use super::*;
 
@@ -14,6 +16,8 @@ const __http_body_limit: usize = 1 * 1_024 * 1_024;
 const __http_url_limit: usize = 4_096;
 const __http_header_limit: usize = 64;
 const __http_header_value_limit: usize = 8 * 1_024;
+const __http_response_header_limit: usize = 64 * 1_024;
+const __http_dns_address_limit: usize = 16;
 const __http_redirect_limit: usize = 4;
 const __http_timeout: Duration = Duration::from_secs(15);
 
@@ -35,26 +39,21 @@ pub(super) struct HttpResponse {
 
 impl LuaVmHost {
     pub(super) fn http_request(&self, request: HttpRequest) -> mlua::Result<HttpResponse> {
-        self.check()?;
+        self.require_unsafe("HTTP requests")?;
         let connect_timeout = self
             .guard
             .bound(__http_timeout)?
             .min(Duration::from_secs(3))
             .max(Duration::from_millis(1));
-        let client = Client::builder()
-            .connect_timeout(connect_timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent("A7OMIC-External-LuaVM/0.1")
-            .build()
-            .map_err(lua_error)?;
         let mut method = request.method;
         let mut url = request.url;
-        let headers = request.headers;
+        let mut headers = request.headers;
         let mut body = request.body;
         for redirect in 0..=__http_redirect_limit {
             self.guard.check()?;
             self.target.require_current().map_err(lua_error)?;
             validate_url(&url).map_err(lua_error)?;
+            let client = client_for_url(&url, connect_timeout).map_err(lua_error)?;
             let mut builder = client
                 .request(method.clone(), url.clone())
                 .headers(headers.clone())
@@ -76,7 +75,19 @@ impl LuaVmHost {
                     .ok_or_else(|| lua_error("external LuaVM HTTP redirect has no location"))?
                     .to_str()
                     .map_err(lua_error)?;
-                url = url.join(location).map_err(lua_error)?;
+                let next = url.join(location).map_err(lua_error)?;
+                validate_url(&next).map_err(lua_error)?;
+                if !same_origin(&url, &next) {
+                    if !body.is_empty() || !matches!(method, Method::GET | Method::HEAD) {
+                        return Err(lua_error(
+                            "external LuaVM HTTP cross-origin redirects cannot forward a request body",
+                        ));
+                    }
+                    headers.remove(AUTHORIZATION);
+                    headers.remove(PROXY_AUTHORIZATION);
+                    headers.remove(COOKIE);
+                }
+                url = next;
                 if status.as_u16() == 303
                     || ((status.as_u16() == 301 || status.as_u16() == 302)
                         && method == Method::POST)
@@ -86,11 +97,20 @@ impl LuaVmHost {
                 }
                 continue;
             }
-            let response_headers = response
-                .headers()
-                .iter()
-                .map(|(name, value)| (name.as_str().to_string(), value.as_bytes().to_vec()))
-                .collect();
+            let mut response_header_bytes = 0_usize;
+            let mut response_headers = Vec::with_capacity(response.headers().len());
+            for (name, value) in response.headers() {
+                response_header_bytes = response_header_bytes
+                    .checked_add(name.as_str().len())
+                    .and_then(|size| size.checked_add(value.as_bytes().len()))
+                    .ok_or_else(|| lua_error("external LuaVM HTTP response headers overflow"))?;
+                if response_header_bytes > __http_response_header_limit {
+                    return Err(lua_error(format!(
+                        "external LuaVM HTTP response headers exceed {__http_response_header_limit} bytes"
+                    )));
+                }
+                response_headers.push((name.as_str().to_string(), value.as_bytes().to_vec()));
+            }
             let mut response_body = Vec::new();
             response
                 .take((__http_response_limit + 1) as u64)
@@ -115,6 +135,63 @@ impl LuaVmHost {
 
         Err(lua_error("external LuaVM HTTP redirect failed"))
     }
+}
+
+fn client_for_url(url: &reqwest::Url, connect_timeout: Duration) -> Result<Client, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "external LuaVM HTTP host is required".to_string())?;
+    let addresses = resolve_public_addresses(url)?;
+    let mut builder = Client::builder()
+        .connect_timeout(connect_timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .user_agent("A7OMIC-External-LuaVM/0.1");
+    if parse_host_ip(host).is_none() {
+        builder = builder.resolve_to_addrs(host, &addresses);
+    }
+    builder.build().map_err(|error| error.to_string())
+}
+
+fn resolve_public_addresses(url: &reqwest::Url) -> Result<Vec<SocketAddr>, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "external LuaVM HTTP host is required".to_string())?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "external LuaVM HTTP port is invalid".to_string())?;
+    let mut addresses = if let Some(address) = parse_host_ip(host) {
+        vec![SocketAddr::new(address, port)]
+    } else {
+        (host, port)
+            .to_socket_addrs()
+            .map_err(|error| format!("external LuaVM HTTP DNS lookup failed: {error}"))?
+            .collect::<Vec<_>>()
+    };
+    addresses.sort_unstable();
+    addresses.dedup();
+    if addresses.is_empty() || addresses.len() > __http_dns_address_limit {
+        return Err(format!(
+            "external LuaVM HTTP DNS must return 1 to {__http_dns_address_limit} addresses"
+        ));
+    }
+    validate_resolved_addresses(&addresses)?;
+
+    Ok(addresses)
+}
+
+fn validate_resolved_addresses(addresses: &[SocketAddr]) -> Result<(), String> {
+    for address in addresses {
+        validate_ip(address.ip())?;
+    }
+
+    Ok(())
+}
+
+fn same_origin(left: &reqwest::Url, right: &reqwest::Url) -> bool {
+    left.scheme() == right.scheme()
+        && left.host_str() == right.host_str()
+        && left.port_or_known_default() == right.port_or_known_default()
 }
 
 pub(super) fn install_http(lua: &Lua, globals: &mlua::Table, host: LuaVmHost) -> mlua::Result<()> {
@@ -338,17 +415,24 @@ fn validate_url(url: &reqwest::Url) -> Result<(), String> {
     {
         return Err("external LuaVM HTTP local hosts are unavailable".to_string());
     }
-    let ip_text = host_lower.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(address) = ip_text.parse::<IpAddr>() {
+    if let Some(address) = parse_host_ip(&host_lower) {
         validate_ip(address)?;
     }
 
     Ok(())
 }
 
+fn parse_host_ip(host: &str) -> Option<IpAddr> {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse()
+        .ok()
+}
+
 fn validate_ip(address: IpAddr) -> Result<(), String> {
     let unavailable = match address {
         IpAddr::V4(address) => {
+            let octets = address.octets();
             address.is_private()
                 || address.is_loopback()
                 || address.is_link_local()
@@ -356,15 +440,34 @@ fn validate_ip(address: IpAddr) -> Result<(), String> {
                 || address.is_documentation()
                 || address.is_unspecified()
                 || address.is_multicast()
-                || address.octets()[0] == 0
+                || octets[0] == 0
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 198 && matches!(octets[1], 18 | 19))
+                || octets[0] >= 240
         }
         IpAddr::V6(address) => {
+            if let Some(address) = address.to_ipv4_mapped() {
+                return validate_ip(IpAddr::V4(address));
+            }
+            let octets = address.octets();
+            let segments = address.segments();
             address.is_loopback()
                 || address.is_unspecified()
                 || address.is_multicast()
-                || (address.segments()[0] & 0xfe00) == 0xfc00
-                || (address.segments()[0] & 0xffc0) == 0xfe80
-                || (address.segments()[0] == 0x2001 && address.segments()[1] == 0x0db8)
+                || octets[..12].iter().all(|octet| *octet == 0)
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xffc0) == 0xfec0
+                || (segments[0] == 0x0064
+                    && segments[1] == 0xff9b
+                    && ((segments[2] == 0
+                        && segments[3] == 0
+                        && segments[4] == 0
+                        && segments[5] == 0)
+                        || segments[2] == 1))
+                || segments[0] == 0x2002
+                || (segments[0] == 0x2001 && matches!(segments[1], 0x0000 | 0x0db8))
         }
     };
     if unavailable {
@@ -411,6 +514,23 @@ mod tests {
         assert!(parse_url("http://[::1]/").is_err());
         assert!(parse_url("http://router.local/").is_err());
         assert!(parse_url("https://user:secret@example.com/").is_err());
+        assert!(parse_url("http://100.64.0.1/").is_err());
+        assert!(parse_url("http://198.18.0.1/").is_err());
+        assert!(parse_url("http://240.0.0.1/").is_err());
+        assert!(parse_url("http://[::ffff:127.0.0.1]/").is_err());
+        assert!(parse_url("http://[::127.0.0.1]/").is_err());
+        assert!(parse_url("http://[64:ff9b::7f00:1]/").is_err());
+        assert!(parse_url("http://[64:ff9b:1::7f00:1]/").is_err());
+        assert!(parse_url("http://[2002:7f00:1::]/").is_err());
+        assert!(parse_url("http://[2001::1]/").is_err());
+        assert!(parse_url("http://[fec0::1]/").is_err());
+        assert!(
+            validate_resolved_addresses(&[
+                "93.184.216.34:443".parse().unwrap(),
+                "127.0.0.1:443".parse().unwrap(),
+            ])
+            .is_err()
+        );
     }
 
     #[test]
@@ -426,5 +546,18 @@ mod tests {
         headers.set("Host", "wrong.example").unwrap();
         options.set("Headers", headers).unwrap();
         assert!(request_from_table(&options).is_err());
+    }
+
+    #[test]
+    fn resolved_http_addresses_reject_dns_rebinding_targets() {
+        let public = "93.184.216.34:443".parse::<SocketAddr>().unwrap();
+        let private = "127.0.0.1:443".parse::<SocketAddr>().unwrap();
+        let metadata = "169.254.169.254:80".parse::<SocketAddr>().unwrap();
+        let mapped = "[::ffff:127.0.0.1]:443".parse::<SocketAddr>().unwrap();
+
+        assert!(validate_resolved_addresses(&[public]).is_ok());
+        assert!(validate_resolved_addresses(&[public, private]).is_err());
+        assert!(validate_resolved_addresses(&[metadata]).is_err());
+        assert!(validate_resolved_addresses(&[mapped]).is_err());
     }
 }

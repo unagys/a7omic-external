@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { use_settings } from "../lib/__use_settings";
+import { useEffect, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import {
@@ -62,16 +63,35 @@ type teleport_receipt = freecam_teleport & {
 
 };
 
-const __empty_snapshot: settings_snapshot = {
+function same_runtime(left: universal_state | null, right: universal_state) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
+  return Boolean(left) === Boolean(right)
+    && Boolean(left?.freecam) === Boolean(right.freecam)
+    && left?.freecam?.active === right.freecam?.active
+    && left?.freecam?.cleanup_pending === right.freecam?.cleanup_pending
+    && left?.freecam?.error === right.freecam?.error
+    && Boolean(left?.freecam?.position) === Boolean(right.freecam?.position);
 
-};
+}
+
+function same_panel(left: settings_snapshot, right: settings_snapshot) {
+
+  return Boolean(left.state) === Boolean(right.state)
+    && left.state?.state_epoch === right.state?.state_epoch
+    && left.error === right.error
+    && left.loading === right.loading
+    && left.save_state === right.save_state
+    && left.revision === right.revision
+    && left.state?.connection === right.state?.connection
+    && left.state?.selected_game === right.state?.selected_game
+    && left.state?.profile_status === right.state?.profile_status
+    && left.state?.profile_error === right.state?.profile_error
+    && left.state?.target_generation === right.state?.target_generation
+    && left.state?.settings.universal.world === right.state?.settings.universal.world
+    && left.state?.settings.universal.player_mods.camera_fov === right.state?.settings.universal.player_mods.camera_fov
+    && left.state?.settings.universal.utilities.freecam === right.state?.settings.universal.utilities.freecam;
+
+}
 
 const __camera_defaults: universal_camera_settings = {
 
@@ -82,18 +102,6 @@ const __camera_defaults: universal_camera_settings = {
 
 const __runtime_poll_ms  = 1_000;
 const __runtime_stale_ms = 3_000;
-
-function empty_subscribe() {
-
-  return () => undefined;
-
-}
-
-function empty_snapshot() {
-
-  return __empty_snapshot;
-
-}
 
 function error_text(error: unknown) {
 
@@ -111,15 +119,12 @@ function freecam_ready(runtime: universal_state | null) {
 export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting", store }: props) {
 
   const __mode                               = get_runtime_mode();
-  const __snapshot                           = useSyncExternalStore(
-    store?.subscribe ?? empty_subscribe,
-    store?.get_snapshot ?? empty_snapshot,
-    store?.get_snapshot ?? empty_snapshot,
-  );
+  const __snapshot                           = use_settings(store, (snapshot) => snapshot, same_panel);
   const __state                              = __snapshot.state as world_app_state | null;
   const [lighting, set_lighting]             = useState<universal_settings["world"]>(__universal_defaults.world);
   const [camera, set_camera]                 = useState<universal_camera_settings>(__camera_defaults);
   const [notice_hidden, set_notice_hidden]   = useState(false);
+  const __runtime_view = useRef<universal_state | null>(null);
   const [runtime, set_runtime]               = useState<universal_state | null>(null);
   const [runtime_error, set_runtime_error]   = useState<string | null>(null);
   const [runtime_verified, set_runtime_verified] = useState(false);
@@ -144,12 +149,12 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
       || camera.freecam.binding.enabled
       || lighting.time.enabled
       || lighting.brightness.enabled
+      || lighting.exposure?.enabled
       || lighting.ambient.enabled
       || lighting.fog.enabled
     );
 
   __generation.current       = __target_generation;
-  __runtime.current          = runtime;
   __runtime_verified.current = runtime_verified;
 
   useEffect(() => {
@@ -174,6 +179,7 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
     __control_version.current += 1;
     __runtime.current          = null;
     __runtime_verified.current = false;
+    __runtime_view.current = null;
     set_runtime(null);
     set_runtime_error(null);
     set_runtime_verified(false);
@@ -188,6 +194,7 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
     let __load_pending          = false;
     let __request_version       = 0;
     let __newest                = 0;
+    let __healthy               = false;
     let __poll: number | null   = null;
     let __stale: number | null  = null;
     let __unlisten: UnlistenFn | null = null;
@@ -211,6 +218,7 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
 
       if (!is_current()) return;
       clear_stale();
+      __healthy = false;
       __control_version.current += 1;
       __runtime_verified.current = false;
       set_runtime_error(error_text(error));
@@ -250,18 +258,34 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
       const __updated_at = value.updated_at_ms ?? 0;
 
       if (__updated_at < __newest) return;
+      const was_ready = freecam_ready(__runtime.current);
+
       __newest                  = __updated_at;
       __request_version        += 1;
       __runtime.current         = value;
       __runtime_verified.current = true;
-      set_runtime(value);
-      set_runtime_error(null);
-      set_runtime_verified(true);
+      if (!same_runtime(__runtime_view.current, value)) {
+
+        __runtime_view.current = value;
+        set_runtime(value);
+
+      }
+      if (!__healthy) {
+
+        set_runtime_error(null);
+        set_runtime_verified(true);
+
+      }
+      __healthy = true;
       if (!freecam_ready(value)) {
 
         __control_version.current += 1;
-        set_teleport(null);
-        set_teleport_pending(false);
+        if (was_ready) {
+
+          set_teleport(null);
+          set_teleport_pending(false);
+
+        }
 
       }
       arm_stale();
@@ -455,7 +479,9 @@ export function __UniversalWorld({ on_hotkey_change, page = "universal_lighting"
 
           ambient: { enabled: false },
           brightness: { enabled: false },
+          exposure: { enabled: false },
           fog: { enabled: false },
+          sky: { enabled: false },
           time: { enabled: false },
 
         },

@@ -88,6 +88,111 @@ function deferred<value>() {
 
 describe("settings state", () => {
 
+  it("reuses settings across one hundred runtime-only state events", async () => {
+
+    const listener: { current: ((value: app_state) => void) | null } = { current: null };
+    const store = create_settings_store({
+
+      get_state: async () => state(1),
+      subscribe: async (next) => {
+
+        listener.current = next;
+        return () => undefined;
+
+      },
+      update_settings: vi.fn(),
+
+    });
+
+    await store.start();
+    const settings = store.get_snapshot().state!.settings;
+    const identities = new Set([settings]);
+
+    for (let revision = 2; revision <= 101; revision++) {
+
+      listener.current?.(state(1, false, "epoch-a", revision, "height", true));
+      identities.add(store.get_snapshot().state!.settings);
+
+    }
+
+    expect(identities.size).toBe(1);
+    expect(store.get_snapshot().state?.state_revision).toBe(101);
+    expect(store.get_snapshot().state?.player_mods_state.jump_applied).toBe(true);
+    store.stop();
+
+  });
+
+  it("keeps untouched settings branches through backend and optimistic updates", async () => {
+
+    const initial = state(1);
+    initial.settings.application.preferences = {
+
+      interface: { scale: 1 },
+
+    } as app_state["settings"]["application"]["preferences"];
+    const listener: { current: ((value: app_state) => void) | null } = { current: null };
+    const saved = deferred<app_state>();
+    const store = create_settings_store({
+
+      get_state: async () => initial,
+      subscribe: async (next) => {
+
+        listener.current = next;
+        return () => undefined;
+
+      },
+      update_settings: () => saved.promise,
+
+    });
+
+    await store.start();
+    const preferences = store.get_snapshot().state!.settings.application.preferences;
+    const save = store.update({ application: { security: { stream_proof: true } } });
+    const optimistic = store.get_snapshot().state!.settings;
+    const runtime = { ...structuredClone(initial), state_revision: 2, menu_open: false };
+
+    listener.current?.(runtime);
+    expect(store.get_snapshot().state!.settings).toBe(optimistic);
+    expect(store.get_snapshot().state!.settings.application.preferences).toBe(preferences);
+
+    const result = { ...structuredClone(runtime), settings_revision: 2, state_revision: 3 };
+    result.settings.application.security.stream_proof = true;
+    saved.resolve(result);
+    await save;
+
+    expect(store.get_snapshot().state!.settings.application.preferences).toBe(preferences);
+    expect(store.get_snapshot().state!.settings).toBe(optimistic);
+    expect(store.get_snapshot().state!.settings.application.security.stream_proof).toBe(true);
+    store.stop();
+
+  });
+
+  it("does not publish duplicate slider values or duplicate save acknowledgements", async () => {
+
+    const store = create_settings_store({
+
+      get_state: async () => state(1),
+      subscribe: async () => () => undefined,
+      update_settings: async () => state(2, true),
+
+    });
+
+    await store.start();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    for (let index = 0; index < 100; index++) {
+
+      store.queue_slider({ application: { security: { stream_proof: true } } });
+
+    }
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.get_snapshot().state?.settings.application.security.stream_proof).toBe(true);
+    await store.flush_slider();
+    expect(store.get_snapshot().save_state).toBe("saved");
+    store.stop();
+
+  });
+
   it("orders state inside one process epoch and rejects a retired epoch", async () => {
 
     const listener: { current: ((value: app_state) => void) | null } = { current: null };

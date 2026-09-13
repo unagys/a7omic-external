@@ -76,6 +76,7 @@ pub(crate) mod player_mods;
 pub(crate) mod players;
 
 pub(crate) mod signal;
+pub(crate) mod string_lease;
 pub(crate) mod value_lease;
 
 #[path = "services/world.services.rs"]

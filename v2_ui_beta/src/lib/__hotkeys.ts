@@ -37,9 +37,17 @@ const __bindings = [
   { id: "trigger", label: "Trigger Bot", path: ["universal", "combat_v2", "trigger", "binding", "keybind"] },
   { id: "walkspeed", label: "Walkspeed", path: ["universal", "player_mods", "walkspeed", "binding", "keybind"] },
   { id: "jump_power", label: "Jump Power", path: ["universal", "player_mods", "jump_power", "binding", "keybind"] },
+  { id: "infinite_jump", label: "Infinite Jump", path: ["universal", "player_mods", "infinite_jump", "keybind"] },
+  { id: "anti_fling", label: "Anti-Fling", path: ["universal", "player_mods", "anti_fling", "keybind"] },
+  { id: "backtrack", label: "Backtrack", path: ["universal", "player_mods", "backtrack", "binding", "keybind"] },
+  { id: "target_hovering", label: "Target Hovering", path: ["universal", "player_mods", "target_hovering", "binding", "keybind"] },
+  { id: "desync", label: "Desync", path: ["universal", "player_mods", "desync", "binding", "keybind"] },
+  { id: "timer", label: "Timer Manipulation", path: ["universal", "player_mods", "timer", "binding", "keybind"] },
+  { id: "click_tp", label: "Click TP", path: ["universal", "player_mods", "click_tp", "keybind"] },
   { id: "camera_fov", label: "Camera FOV", path: ["universal", "player_mods", "camera_fov", "binding", "keybind"] },
   { id: "noclip", label: "Noclip", path: ["universal", "player_mods", "noclip", "keybind"] },
   { id: "fly", label: "Fly", path: ["universal", "player_mods", "fly", "binding", "keybind"] },
+  { id: "float", label: "Float", path: ["universal", "player_mods", "float", "binding", "keybind"] },
   { id: "spinbot", label: "Spinbot", path: ["universal", "player_mods", "spinbot", "binding", "keybind"] },
   { id: "anti_afk", label: "Anti-AFK", path: ["universal", "utilities", "anti_afk", "binding", "keybind"] },
   { id: "auto_clicker", label: "Auto Clicker", path: ["universal", "utilities", "auto_clicker", "binding", "keybind"] },
@@ -66,7 +74,9 @@ export function get_hotkeys(state: app_state | null, include_reserved = false): 
       value = typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
     }
-    return typeof value === "number" ? [{ id, keybind: value, label }] : [];
+    if (typeof value !== "number") return [];
+    if (!include_reserved && value === 0 && id !== "menu" && id !== "panic") return [];
+    return [{ id, keybind: value, label }];
 
   });
 

@@ -56,9 +56,13 @@ impl UniversalSettings {
             next.world.apply(value)?;
         }
         next.utilities.apply(patch.utilities.unwrap_or_default())?;
+        if let Some(value) = patch.npcs {
+            next.npcs = value;
+        }
         if let Some(value) = patch.fastflags {
             next.fastflags.apply(value)?;
         }
+        next.validate_custom_npcs()?;
         next.validate_custom_teams()?;
         *self = next;
         Ok(())
@@ -271,6 +275,7 @@ impl UniversalSilentSettings {
                 notify: value.notify,
             },
             targeting,
+            fire_chance: 100,
             method: UniversalSilentMethod::PrimitiveClickRedirect,
             hold_mode: UniversalRedirectHoldMode::Manual,
             redirect_hold_ms: value.redirect_hold_ms,
@@ -285,11 +290,15 @@ impl UniversalSilentSettings {
         if let Some(value) = patch.targeting {
             next.targeting.apply(value)?;
         }
+        set(&mut next.fire_chance, patch.fire_chance);
         set(&mut next.method, patch.method);
         set(&mut next.hold_mode, patch.hold_mode);
         set(&mut next.redirect_hold_ms, patch.redirect_hold_ms);
         if next.redirect_hold_ms > 50 {
             return Err("Universal Silent redirect hold must be between 0 and 50 ms".to_string());
+        }
+        if next.fire_chance > 100 {
+            return Err("Universal Silent fire chance must be between 0 and 100".to_string());
         }
         *self = next;
         Ok(())

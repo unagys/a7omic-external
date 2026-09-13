@@ -185,7 +185,7 @@ fn run(process: TargetProcess, mailbox: Arc<Mailbox>, running: Arc<AtomicBool>) 
             if !running.load(Ordering::Acquire) {
                 return;
             }
-            if visibility.scan_pending() {
+            if visibility.world_update_pending() {
                 if let Some(next) = mailbox.request.take() {
                     let Some(next) = next else {
                         return;

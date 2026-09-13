@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { __SettingsKeybind, __SettingsNotify, __SettingsRangeSlider, __SettingsSelect, __SettingsSlider, __SettingsToggle } from "./__settings_controls";
+import { __SettingsCollapsibleControls, __SettingsKeybind, __SettingsNotify, __SettingsRangeSlider, __SettingsSelect, __SettingsSlider, __SettingsToggle } from "./__settings_controls";
 
 function pointer_event(type: string, client_x: number, pointer_id: number) {
 
@@ -14,6 +14,85 @@ function pointer_event(type: string, client_x: number, pointer_id: number) {
 }
 
 describe("settings controls", () => {
+
+  it("keeps the inactive dark toggle thumb distinct from its track", () => {
+
+    render(<__SettingsToggle checked={false} label="Inactive feature" on_change={vi.fn()} />);
+
+    const __toggle = screen.getByRole("switch", { name: "Inactive feature" });
+    const __thumb  = __toggle.lastElementChild;
+
+    expect(__toggle).toHaveClass("bg-v2-toggle-track");
+    expect(__thumb).toHaveClass("bg-v2-toggle-thumb");
+    expect(__thumb).not.toHaveClass("border-settings-border");
+
+  });
+
+  it("reveals binding controls horizontally from an unframed chevron", async () => {
+
+    const __change = vi.fn();
+
+    render(
+
+      <__SettingsCollapsibleControls checked={false} label="Aimbot" on_change={__change}>
+        <button type="button">Binding detail</button>
+      </__SettingsCollapsibleControls>,
+
+    );
+
+    const __toggle = screen.getByRole("button", { name: "Aimbot keybind settings" });
+
+    expect(__toggle).toHaveAttribute("aria-expanded", "false");
+    expect(__toggle).toHaveClass("border-0", "bg-transparent");
+    expect(screen.queryByRole("button", { name: "Binding detail" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Aimbot enabled" })).toBeInTheDocument();
+
+    fireEvent.click(__toggle);
+
+    expect(__toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Aimbot binding controls")).toHaveClass("gap-2.5");
+    expect(screen.getByLabelText("Aimbot keybind settings panel")).toHaveClass("flex", "h-8", "items-stretch", "gap-1.5");
+    expect(screen.getByRole("button", { name: "Binding detail" })).toBeInTheDocument();
+
+    fireEvent.click(__toggle);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Binding detail" })).toBeNull());
+
+  });
+
+  it("supports collapsible standalone keybind controls without adding a switch", () => {
+
+    render(
+
+      <__SettingsCollapsibleControls label="Menu Key">
+        <button type="button">Menu binding</button>
+      </__SettingsCollapsibleControls>,
+
+    );
+
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu Key keybind settings" }));
+    expect(screen.getByRole("button", { name: "Menu binding" })).toBeInTheDocument();
+
+  });
+
+  it("renders expanded binding controls as a soft segmented stack", () => {
+
+    render(
+
+      <>
+        <__SettingsNotify checked={false} label="Stack notification" on_change={vi.fn()} shape="start" />
+        <__SettingsSelect label="Stack mode" options={["Hold"]} shape="middle" value="Hold" />
+        <__SettingsKeybind label="Stack keybind" on_change={vi.fn()} shape="end" value={69} />
+      </>,
+
+    );
+
+    expect(screen.getByRole("button", { name: "Stack notification" })).toHaveClass("h-8", "w-10", "rounded-full", "v2-round-corners");
+    expect(screen.getByRole("button", { name: "Stack mode" })).toHaveClass("rounded-md");
+    expect(screen.getByRole("button", { name: "Stack keybind: E" })).toHaveClass("rounded-l-[10px]");
+    expect(screen.getByRole("button", { name: "Clear Stack keybind" })).toHaveClass("rounded-r-full");
+
+  });
 
   it("captures numeric keyboard and mouse keybinds", async () => {
 
@@ -92,6 +171,14 @@ describe("settings controls", () => {
 
   });
 
+  it("pins a full-width Select chevron to the field edge", () => {
+
+    render(<__SettingsSelect full_width label="Match mode" options={["Exact Path", "Name"]} value="Exact Path" />);
+
+    expect(screen.getByRole("button", { name: "Match mode" })).toHaveClass("w-full", "justify-between");
+
+  });
+
   it("renders descriptive flat Select rows with only a check marking the selection", () => {
 
     render(<__SettingsSelect label="Aim type" option_descriptions={{ Camera: "Follow the game camera", Mouse: "Move the cursor toward the target" }} options={["Mouse", "Camera"]} value="Mouse" />);
@@ -146,7 +233,7 @@ describe("settings controls", () => {
     expect(__trigger.textContent).toBe("");
     expect(__trigger.querySelector('[style*="central-icons-fill/circle-dots-center-2.svg"]')).not.toBeNull();
     fireEvent.click(__trigger);
-    expect(screen.getByRole("listbox", { name: "Row actions options" })).toHaveClass("bg-[rgba(36,36,36,0.94)]", "backdrop-blur-xl");
+    expect(screen.getByRole("listbox", { name: "Row actions options" })).toHaveClass("bg-settings-primary", "text-settings-text-primary", "backdrop-blur-xl");
     expect(document.querySelector('[style*="central-icons-fill/eye-open.svg"]')).not.toBeNull();
     expect(document.querySelector('[style*="central-icons-fill/clipboard-2.svg"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("option", { name: "Copy as JSON" }));
@@ -235,7 +322,7 @@ describe("settings controls", () => {
     expect(screen.queryByRole("button", { name: "Camera context menu" })).toBeNull();
     const __menu = screen.getByRole("menu", { name: "Camera context menu" });
 
-    expect(__menu).toHaveClass("bg-[rgba(36,36,36,0.94)]", "origin-top-left");
+    expect(__menu).toHaveClass("bg-settings-primary", "text-settings-text-primary", "origin-top-left");
     expect(__menu).toHaveStyle({ left: "240px", top: "180px" });
     expect(screen.getByRole("menuitem", { name: "Copy" }).querySelector('[style*="central-icons-fill/clipboard-2.svg"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy Path" }));
@@ -258,8 +345,8 @@ describe("settings controls", () => {
     expect(__surface).not.toHaveClass("focus-within:ring-2");
     expect(__surface).toHaveTextContent("34%");
     expect(__surface).not.toHaveTextContent("Aim FOV");
-    expect(__surface?.querySelector("[data-slider-fill]")).toHaveClass("bg-white/[0.14]");
-    expect(__surface?.querySelector('[data-slider-thumb="single"]')).toHaveClass("h-[18px]", "bg-white/[0.48]");
+    expect(__surface?.querySelector("[data-slider-fill]")).toHaveClass("bg-settings-text-primary/14");
+    expect(__surface?.querySelector('[data-slider-thumb="single"]')).toHaveClass("h-[18px]", "bg-settings-text-primary/48");
 
     fireEvent.change(__slider, { target: { value: "60" } });
     expect(__change).toHaveBeenCalledWith(60);
@@ -267,6 +354,10 @@ describe("settings controls", () => {
     const __value_button = screen.getByRole("button", { name: "Set Aim FOV custom value" });
 
     vi.spyOn(__surface as HTMLElement, "getBoundingClientRect").mockReturnValue({ bottom: 32, height: 32, left: 0, right: 200, top: 0, width: 200, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent(__value_button, pointer_event("pointerdown", 200, 1));
+    fireEvent(__value_button, pointer_event("pointerup", 200, 1));
+    expect(__change).toHaveBeenLastCalledWith(100);
+
     fireEvent(__value_button, pointer_event("pointerdown", 150, 1));
     fireEvent(__value_button, pointer_event("pointermove", 180, 1));
     fireEvent(__value_button, pointer_event("pointerup", 180, 1));
@@ -295,9 +386,9 @@ describe("settings controls", () => {
     expect(__surface).toHaveAttribute("data-slider-kind", "range");
     expect(__surface).not.toHaveClass("focus-within:ring-2");
     expect(__surface).toHaveTextContent("20 – 80%");
-    expect(__surface?.querySelector("[data-slider-fill]")).toHaveClass("bg-white/[0.14]");
-    expect(__surface?.querySelector('[data-slider-thumb="lower"]')).toHaveClass("h-[18px]", "bg-white/[0.48]");
-    expect(__surface?.querySelector('[data-slider-thumb="upper"]')).toHaveClass("h-[18px]", "bg-white/[0.48]");
+    expect(__surface?.querySelector("[data-slider-fill]")).toHaveClass("bg-settings-text-primary/14");
+    expect(__surface?.querySelector('[data-slider-thumb="lower"]')).toHaveClass("h-[18px]", "bg-settings-text-primary/48");
+    expect(__surface?.querySelector('[data-slider-thumb="upper"]')).toHaveClass("h-[18px]", "bg-settings-text-primary/48");
 
     fireEvent.change(__minimum, { target: { value: "90" } });
     expect(__change).toHaveBeenLastCalledWith([80, 80]);

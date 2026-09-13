@@ -36,6 +36,7 @@ pub(crate) struct EngineSession {
     pub(super) home_position: crate::services::value_lease::ValueLease<Vec3>,
     pub(super) home_velocity: crate::services::value_lease::ValueLease<Vec3>,
     pub(super) home_root: usize,
+    pub(super) home_fling: Option<super::home::HomeFling>,
     pub(crate) universal: UniversalEngine,
     pub(crate) freecam: universal::Freecam,
     pub(crate) mouse_free: crate::games::violence_district::__mouse_free::Cursor,
@@ -146,6 +147,7 @@ impl EngineSession {
             home_position: Default::default(),
             home_velocity: Default::default(),
             home_root: 0,
+            home_fling: None,
             universal: UniversalEngine::with_auth(auth),
             freecam: universal::Freecam::default(),
             mouse_free,
@@ -212,6 +214,8 @@ impl EngineSession {
 
     pub fn reset_profile_state(&mut self) {
         self.motion_worker.clear();
+        self.home_player_actions = super::home::HomePlayerActions::default();
+        self.home_fling = None;
         self.universal.reset_profile();
         self.freecam = universal::Freecam::default();
         self.camera_teleport = None;

@@ -12,8 +12,11 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetMenu, GetWindowLongW,
+    GetWindowPlacement, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WINDOWPLACEMENT,
 };
 
 use crate::auth_services::{AuthService, CoreCapability};
@@ -437,6 +440,34 @@ impl TargetProcess {
         CleanupProcess { process: self }
     }
 
+    pub fn client_size(&self) -> Option<(u32, u32)> {
+        if !self.identity_current() {
+            return None;
+        }
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(self.hwnd, &mut rect).ok()? };
+        if let Some(size) = positive_rect_size(&rect) {
+            return Some(size);
+        }
+
+        let mut placement = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        unsafe { GetWindowPlacement(self.hwnd, &mut placement).ok()? };
+        let style = WINDOW_STYLE(unsafe { GetWindowLongW(self.hwnd, GWL_STYLE) } as u32);
+        let ex_style = WINDOW_EX_STYLE(unsafe { GetWindowLongW(self.hwnd, GWL_EXSTYLE) } as u32);
+        let has_menu = !unsafe { GetMenu(self.hwnd) }.is_invalid();
+        let dpi = unsafe { GetDpiForWindow(self.hwnd) };
+        if dpi == 0 {
+            return None;
+        }
+        let mut frame = RECT::default();
+        unsafe { AdjustWindowRectExForDpi(&mut frame, style, has_menu, ex_style, dpi).ok()? };
+
+        client_size_from_window_rects(&placement.rcNormalPosition, &frame)
+    }
+
     pub fn client_bounds(&self) -> Option<WindowBounds> {
         if !window_presentable(
             self.identity_current(),
@@ -493,13 +524,30 @@ impl TargetProcess {
     }
 }
 
+fn positive_rect_size(rect: &RECT) -> Option<(u32, u32)> {
+    let width = rect.right.checked_sub(rect.left)?;
+    let height = rect.bottom.checked_sub(rect.top)?;
+    (width > 0 && height > 0).then_some((width as u32, height as u32))
+}
+
+fn client_size_from_window_rects(outer: &RECT, frame: &RECT) -> Option<(u32, u32)> {
+    let (outer_width, outer_height) = positive_rect_size(outer)?;
+    let frame_width = frame.right.checked_sub(frame.left)?;
+    let frame_height = frame.bottom.checked_sub(frame.top)?;
+    let width = i64::from(outer_width).checked_sub(i64::from(frame_width))?;
+    let height = i64::from(outer_height).checked_sub(i64::from(frame_height))?;
+    (width > 0 && height > 0).then_some((width as u32, height as u32))
+}
+
 fn window_presentable(identity_current: bool, visible: bool, iconic: bool) -> bool {
     identity_current && visible && !iconic
 }
 
 #[cfg(test)]
 mod tests {
-    use super::window_presentable;
+    use windows::Win32::Foundation::RECT;
+
+    use super::{client_size_from_window_rects, window_presentable};
 
     #[test]
     fn hidden_or_minimized_target_never_owns_the_overlay() {
@@ -507,6 +555,27 @@ mod tests {
         assert!(!window_presentable(true, false, false));
         assert!(!window_presentable(true, true, true));
         assert!(!window_presentable(false, true, false));
+    }
+
+    #[test]
+    fn minimized_client_size_removes_the_nonclient_frame() {
+        let normal = RECT {
+            left: 1175,
+            top: 502,
+            right: 1991,
+            bottom: 1140,
+        };
+        let frame = RECT {
+            left: -8,
+            top: -31,
+            right: 8,
+            bottom: 8,
+        };
+
+        assert_eq!(
+            client_size_from_window_rects(&normal, &frame),
+            Some((800, 599))
+        );
     }
 }
 

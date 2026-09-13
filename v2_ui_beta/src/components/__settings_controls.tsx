@@ -1,4 +1,5 @@
 import {
+  RiArrowLeftSLine,
   RiArrowDownSLine,
   RiCheckboxCircleLine,
   RiCloseLine,
@@ -8,7 +9,7 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { format_key_code, get_key_code, get_mouse_code } from "../lib/__keybind";
@@ -25,6 +26,7 @@ type button_props = {
   on_click?: () => void;
   pill?: boolean;
   press_scale?: number;
+  shape?: control_shape;
   text_prefix?: string;
   text_suffix?: string;
   tone?: "danger" | "default" | "primary" | "success";
@@ -41,6 +43,18 @@ type color_picker_props = {
 
 };
 
+type collapsible_controls_props = {
+
+  checked?: boolean;
+  children: ReactNode;
+  disabled?: boolean;
+  label: string;
+  on_change?: (checked: boolean) => void;
+
+};
+
+type control_shape = "default" | "end" | "middle" | "single" | "start";
+
 type hsv_color = readonly [number, number, number];
 
 type keybind_props<value_type extends number | string> = {
@@ -48,6 +62,8 @@ type keybind_props<value_type extends number | string> = {
   disabled?: boolean;
   label: string;
   on_change: (value: value_type) => void;
+  pill?: boolean;
+  shape?: control_shape;
   value: value_type;
 
 };
@@ -76,6 +92,8 @@ type notify_props = {
   disabled?: boolean;
   label: string;
   on_change: (checked: boolean) => void;
+  pill?: boolean;
+  shape?: control_shape;
 
 };
 
@@ -85,6 +103,7 @@ type select_props = {
   context_position?: { x: number; y: number };
   disabled?: boolean;
   disabled_options?: readonly string[];
+  full_width?: boolean;
   icon_name?: string;
   icon_style?: icon_style;
   label: string;
@@ -96,6 +115,7 @@ type select_props = {
   option_reasons?: Readonly<Record<string, string>>;
   options?: readonly string[];
   pill?: boolean;
+  shape?: control_shape;
   size?: "md" | "sm";
   value?: string;
 
@@ -116,6 +136,17 @@ type slider_props = {
 
 };
 
+function control_shape_class(shape: control_shape, fallback: string) {
+
+  if (shape === "single") return "rounded-full";
+  if (shape === "start") return "rounded-l-full rounded-r-[10px]";
+  if (shape === "middle") return "rounded-md";
+  if (shape === "end") return "rounded-l-[10px] rounded-r-full";
+
+  return fallback;
+
+}
+
 export type settings_range_value = readonly [number, number];
 
 type range_slider_props = Omit<slider_props, "on_change" | "value"> & {
@@ -131,6 +162,18 @@ type toggle_props = {
   disabled?: boolean;
   label: string;
   on_change: (checked: boolean) => void;
+
+};
+
+type text_input_props = {
+
+  disabled?: boolean;
+  input_mode?: "numeric" | "text";
+  label: string;
+  max_length?: number;
+  on_change: (value: string) => void;
+  placeholder?: string;
+  value: string;
 
 };
 
@@ -280,8 +323,67 @@ function get_picker_position(button: HTMLButtonElement | null, panel: HTMLDivEle
 
 }
 
+/**begin collapsible binding controls */
+export function __SettingsCollapsibleControls({ checked, children, disabled = false, label, on_change }: collapsible_controls_props) {
+
+  const [expanded, set_expanded] = useState(false);
+  const __reduced_motion         = useReducedMotion();
+
+  return (
+
+    <div aria-label={`${label} binding controls`} className="flex items-center justify-end gap-2.5">
+      <motion.button
+        animate={{ color: expanded ? "var(--color-settings-text-primary)" : "var(--color-settings-text-secondary)" }}
+        aria-expanded={expanded}
+        aria-label={`${label} keybind settings`}
+        className={`grid size-5 shrink-0 place-items-center border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+        disabled={disabled}
+        onClick={() => set_expanded((current) => !current)}
+        title="Show keybind settings"
+        transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+        type="button"
+        {...(disabled ? {} : {
+
+          whileHover: { color: "var(--color-settings-text-primary)" },
+          whileTap: { scale: __reduced_motion ? 1 : 0.88 },
+
+        })}
+      >
+        <motion.span animate={{ rotate: expanded ? 180 : 0 }} className="grid place-items-center" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+          <RiArrowLeftSLine aria-hidden="true" className="size-5" />
+        </motion.span>
+      </motion.button>
+
+      <AnimatePresence initial={false}>
+        {expanded ? (
+
+          <motion.div
+            animate={{ opacity: 1, width: "auto" }}
+            aria-label={`${label} keybind settings panel`}
+            className="flex h-8 origin-right items-stretch justify-end gap-1.5 overflow-hidden"
+            exit={{ opacity: 0, width: 0 }}
+            initial={{ opacity: 0, width: 0 }}
+            transition={{ duration: __reduced_motion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {children}
+          </motion.div>
+
+        ) : null}
+      </AnimatePresence>
+
+      {checked !== undefined && on_change ? (
+
+        <__SettingsToggle checked={checked} disabled={disabled} label={`${label} enabled`} on_change={on_change} />
+
+      ) : null}
+    </div>
+
+  );
+
+}
+
 /**begin settings button */
-export function __SettingsButton({ animated_text_weight = "inherit", aria_label, disabled = false, icon: __ButtonIcon, label, on_click, pill = false, press_scale = 0.98, text_prefix = "", text_suffix = "", tone = "default" }: button_props) {
+export function __SettingsButton({ animated_text_weight = "inherit", aria_label, disabled = false, icon: __ButtonIcon, label, on_click, pill = false, press_scale = 0.98, shape = "default", text_prefix = "", text_suffix = "", tone = "default" }: button_props) {
 
   const [settled_label, set_settled_label] = useState(label);
   const __reduced_motion  = useReducedMotion();
@@ -293,33 +395,23 @@ export function __SettingsButton({ animated_text_weight = "inherit", aria_label,
   const __suffix          = label.slice(Math.max(__split_start, __split_end));
   const __animating_text  = settled_label !== label;
   const __tone            = tone === "primary"
-    ? "border-white bg-white text-[#171717]"
+    ? "border-settings-text-primary bg-settings-text-primary text-settings-full"
     : tone === "success"
       ? "border-[#4fbd59] bg-[#4fbd59] text-white"
       : `border-settings-border bg-settings-primary ${tone === "danger" ? "text-[#e77777]" : "text-settings-text-primary"}`;
-  const __surface         = tone === "primary"
-    ? { backgroundColor: "#ffffff", borderColor: "#ffffff", color: "#171717" }
-    : tone === "success"
-      ? { backgroundColor: "#4fbd59", borderColor: "#4fbd59", color: "#ffffff" }
-      : { backgroundColor: "#252525", borderColor: "#404040", color: tone === "danger" ? "#e77777" : "#fafafa" };
-  const __hover           = tone === "primary"
-    ? { backgroundColor: "#e8e8e8", borderColor: "#e8e8e8" }
-    : tone === "success"
-      ? { backgroundColor: "#58c562", borderColor: "#58c562" }
-      : { backgroundColor: "#404040", borderColor: "#747474" };
+  const __shape           = control_shape_class(shape, pill ? "rounded-full" : "rounded-lg");
 
   return (
 
     <motion.button
-      animate={__surface}
       aria-label={aria_label ?? label}
-      className={`flex h-8 shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-1.5 text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${pill ? "rounded-full" : "rounded-lg"} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__tone}`}
+      className={`flex h-8 shrink-0 items-center gap-1 whitespace-nowrap border px-2 py-1.5 text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${__shape} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__tone}`}
       disabled={disabled}
       layout="size"
       onClick={on_click}
       transition={{ duration: __reduced_motion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1], layout: { duration: __reduced_motion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] } }}
       type="button"
-      whileHover={__hover}
+      whileHover={{ opacity: 0.82 }}
       whileTap={{ scale: __reduced_motion ? 1 : press_scale }}
     >
       {__ButtonIcon ? (
@@ -341,6 +433,7 @@ export function __SettingsButton({ animated_text_weight = "inherit", aria_label,
       <span className="flex items-center">
         {__prefix}<AnimatePresence initial={false} mode="popLayout">
           <motion.span
+            animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
             className={`inline-block origin-left ${__animated_weight}`}
             exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(8px)", opacity: 0, scale: __reduced_motion ? 1 : 0.9, y: __reduced_motion ? 0 : -5 }}
             key={__animated_text}
@@ -380,7 +473,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
       aria-checked={checked}
       aria-disabled={disabled}
       aria-label={label}
-      className={`relative h-6 w-[42px] overflow-hidden rounded-full border-0 bg-settings-tertiary p-[3px] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.03)] outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] focus-visible:ring-offset-2 focus-visible:ring-offset-settings-secondary ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+      className={`relative h-6 w-[42px] overflow-hidden rounded-full border-0 bg-v2-toggle-track p-[3px] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.03)] outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] focus-visible:ring-offset-2 focus-visible:ring-offset-settings-secondary ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
       disabled={disabled}
       onClick={() => on_change(!checked)}
       role="switch"
@@ -388,7 +481,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
       whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
     >
       <motion.span animate={{ opacity: checked ? 1 : 0 }} className="absolute inset-0 rounded-full bg-settings-accent-500 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.18)]" initial={false} transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }} />
-      <motion.span animate={{ x: checked ? 18 : 0 }} className="relative block size-[18px] rounded-full bg-white shadow-[0_3px_3px_rgba(0,0,0,0.03),0_0.75px_0_rgba(0,0,0,0.05)]" transition={__reduced_motion ? { duration: 0 } : { damping: 23, mass: 0.55, stiffness: 430, type: "spring" }} />
+      <motion.span animate={{ x: checked ? 18 : 0 }} className="relative block size-[18px] rounded-full bg-v2-toggle-thumb shadow-[0_3px_3px_rgba(0,0,0,0.03),0_0.75px_0_rgba(0,0,0,0.05)]" transition={__reduced_motion ? { duration: 0 } : { damping: 23, mass: 0.55, stiffness: 430, type: "spring" }} />
     </motion.button>
 
   );
@@ -396,7 +489,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
 }
 
 /**begin settings select */
-export function __SettingsSelect({ appearance = "default", context_position, disabled = false, disabled_options = [], icon_name, icon_style = "fill", label, on_change, on_close, option_descriptions = {}, option_icon_style = "fill", option_icons = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], pill = false, size = "sm", value }: select_props) {
+export function __SettingsSelect({ appearance = "default", context_position, disabled = false, disabled_options = [], full_width = false, icon_name, icon_style = "fill", label, on_change, on_close, option_descriptions = {}, option_icon_style = "fill", option_icons = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], pill = false, shape = "default", size = "sm", value }: select_props) {
 
   const [open, set_open]                 = useState(false);
   const [uncontrolled, set_uncontrolled] = useState(value ?? label);
@@ -408,7 +501,9 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
   const __icon_only                      = appearance === "icon";
   const __open                           = __context || open;
   const __reduced_motion                 = useReducedMotion();
-  const __size                           = __icon_only ? "size-7 justify-center rounded-full p-0" : size === "md" ? `h-[38px] px-2.5 py-2 ${pill ? "rounded-full" : "rounded-[10px]"}` : `h-8 px-2 py-1.5 ${pill ? "rounded-full" : "rounded-lg"}`;
+  const __size                           = __icon_only ? "size-7 justify-center p-0" : size === "md" ? "h-[38px] px-2.5 py-2" : "h-8 px-2 py-1.5";
+  const __layout                         = full_width && !__icon_only ? "w-full justify-between" : "";
+  const __shape                          = control_shape_class(shape, __icon_only || pill ? "rounded-full" : size === "md" ? "rounded-[10px]" : "rounded-lg");
   const __surface                        = __icon_only ? "border-0 bg-transparent text-settings-text-tertiary" : "border border-settings-border bg-settings-primary text-settings-text-primary";
   const __context_position               = context_position ? {
 
@@ -517,13 +612,13 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
       {!__context ? <motion.button
         aria-expanded={__open}
         aria-label={label}
-        className={`flex items-center gap-1 font-sans text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${__size} ${__surface}`}
+        className={`flex items-center gap-1 font-sans text-[14px] leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-settings-border-hover hover:bg-settings-tertiary-hover"} ${__size} ${__layout} ${__shape} ${__surface}`}
         disabled={disabled}
         onClick={toggle_menu}
         ref={__button_ref}
         transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
         type="button"
-        {...(!__icon_only ? { whileHover: { backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" } } : {})}
+        {...(!__icon_only ? { whileHover: { opacity: 0.92 } } : {})}
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
         {__icon_only && icon_name ? <__CentralIcon class_name="size-[17px]" icon_name={icon_name} icon_style={icon_style} tint /> : (
@@ -543,7 +638,7 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
             <motion.div
               animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: __reduced_motion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] } }}
               aria-label={__context ? label : `${label} options`}
-              className={`fixed z-[120] w-[218px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] border-0 bg-[rgba(36,36,36,0.94)] p-[3px] font-sans shadow-[0_12px_30px_rgba(0,0,0,0.3)] ring-1 ring-[rgba(255,255,255,0.08)] backdrop-blur-xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${__context ? "origin-top-left" : __menu_position.above ? "origin-bottom-right" : "origin-top-right"}`}
+              className={`fixed z-[120] w-[218px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] border border-settings-border bg-settings-primary p-[3px] font-sans text-settings-text-primary shadow-[0_12px_30px_rgba(0,0,0,0.18)] ring-1 ring-settings-border backdrop-blur-xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${__context ? "origin-top-left" : __menu_position.above ? "origin-bottom-right" : "origin-top-right"}`}
               exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : __menu_position.above ? 2 : -2, transition: { duration: __reduced_motion ? 0 : 0.13, ease: [0.4, 0, 0.2, 1] } }}
               initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.97, y: __reduced_motion ? 0 : __menu_position.above ? 5 : -5 }}
               ref={__menu_ref}
@@ -564,9 +659,9 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
                       aria-disabled={__option_disabled}
                       aria-label={option}
                       aria-selected={__context ? undefined : __active}
-                      className={`flex w-full items-center justify-between gap-1.5 rounded-[11px] border-0 bg-transparent px-[7px] text-left text-[#f5f5f5] ${__description ? "h-auto py-1.5" : "min-h-7 py-0.5"} ${__option_disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+                      className={`flex w-full items-center justify-between gap-1.5 rounded-[11px] border-0 bg-transparent px-[7px] text-left text-settings-text-primary ${__description ? "h-auto py-1.5" : "min-h-7 py-0.5"} ${__option_disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer"}`}
                       disabled={__option_disabled}
-                      {...(!__option_disabled ? { whileHover: { backgroundColor: "rgba(255,255,255,0.055)" } } : {})}
+                      {...(!__option_disabled ? { whileHover: { backgroundColor: "var(--color-settings-primary-hover)" } } : {})}
                       key={option}
                       onClick={() => {
 
@@ -583,7 +678,7 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
                         {__option_icon && <__CentralIcon class_name="size-4 opacity-80" icon_name={__option_icon} icon_style={option_icon_style} tint />}
                         <span className="flex min-w-0 flex-col">
                           <span className="text-[13px] leading-4 font-normal">{option}</span>
-                          {__description && <span className="text-[12px] leading-[15px] font-normal text-[#b2b2b2]">{__description}</span>}
+                          {__description && <span className="text-[12px] leading-[15px] font-normal text-settings-text-secondary">{__description}</span>}
                         </span>
                       </span>
                       {__active && !__context ? <__CentralIcon class_name="size-3" icon_name="checkmark-1-small" /> : null}
@@ -766,13 +861,12 @@ export function __SettingsColorPicker({ disabled = false, label, on_change, swat
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={`${label}: ${__value}`}
-        className={`${swatch_only ? "grid size-8 place-items-center p-0" : "flex h-8 items-center gap-1.5 px-2 py-1.5"} rounded-lg border border-settings-border bg-settings-primary text-[13px] leading-[18px] font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+        className={`${swatch_only ? "grid size-8 place-items-center p-0" : "flex h-8 items-center gap-1.5 px-2 py-1.5"} rounded-lg border border-settings-border bg-settings-primary text-[13px] leading-[18px] font-medium text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-settings-border-hover hover:bg-settings-tertiary-hover"}`}
         disabled={disabled}
         onClick={() => set_open(!open)}
         ref={__button_ref}
         transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
         type="button"
-        whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
         <motion.span animate={{ backgroundColor: __value }} aria-hidden="true" className={`${swatch_only ? "size-5" : "size-4"} rounded-[5px] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.36)]`} transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }} />
@@ -875,11 +969,13 @@ export function __SettingsColorPicker({ disabled = false, label, on_change, swat
 }
 
 /**begin settings keybind */
-export function __SettingsKeybind<value_type extends number | string>({ disabled = false, label, on_change, value }: keybind_props<value_type>) {
+export function __SettingsKeybind<value_type extends number | string>({ disabled = false, label, on_change, pill = false, shape = "default", value }: keybind_props<value_type>) {
 
   const [listening, set_listening] = useState(false);
   const __reduced_motion           = useReducedMotion();
   const __bound                    = typeof value === "number" ? value !== 0 : !["", "None", "Unbound"].includes(value);
+  const __left_shape               = shape === "single" || shape === "start" || shape === "default" && pill ? "rounded-l-full" : shape === "default" ? "rounded-l-lg" : "rounded-l-[10px]";
+  const __right_shape              = shape === "single" || shape === "end" || shape === "default" && pill ? "rounded-r-full" : shape === "default" ? "rounded-r-lg" : "rounded-r-[10px]";
 
   useEffect(() => {
 
@@ -943,12 +1039,11 @@ export function __SettingsKeybind<value_type extends number | string>({ disabled
     <div className="flex h-8 items-stretch">
       <motion.button
         aria-label={`${label}: ${listening ? "press a shortcut" : __value}`}
-        className={`flex min-w-0 items-center gap-1.5 border bg-settings-primary px-2 text-[13px] leading-[18px] font-medium outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${__bound && !listening ? "rounded-l-lg border-r-0" : "rounded-lg"} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${listening ? "border-[#5790f7] text-settings-text-primary ring-1 ring-[#5790f7]/35" : "border-settings-border text-settings-text-secondary"}`}
+        className={`flex min-w-0 items-center gap-1.5 border bg-settings-primary px-2 text-[13px] leading-[18px] font-medium outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${__bound && !listening ? `${__left_shape} border-r-0` : `${__left_shape} ${__right_shape}`} ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-settings-border-hover hover:bg-settings-tertiary-hover hover:text-settings-text-primary"} ${listening ? "border-[#5790f7] text-settings-text-primary ring-1 ring-[#5790f7]/35" : "border-settings-border text-settings-text-secondary"}`}
         disabled={disabled}
         onClick={() => set_listening(true)}
         transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
         type="button"
-        whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
         whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
       >
         <RiKeyboardBoxLine aria-hidden="true" className="size-4" />
@@ -962,13 +1057,12 @@ export function __SettingsKeybind<value_type extends number | string>({ disabled
 
         <motion.button
           aria-label={`Clear ${label}`}
-          className={`grid w-7 place-items-center rounded-r-lg border border-settings-border bg-settings-primary p-0 text-settings-text-tertiary outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+          className={`grid w-7 place-items-center ${__right_shape} border border-settings-border bg-settings-primary p-0 text-settings-text-tertiary outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-settings-border-hover hover:bg-settings-tertiary-hover hover:text-settings-text-primary"}`}
           disabled={disabled}
           onClick={clear_keybind}
           title="Remove keybind"
           transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
           type="button"
-          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
           whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
         >
           <RiCloseLine aria-hidden="true" className="size-3.5" />
@@ -982,30 +1076,32 @@ export function __SettingsKeybind<value_type extends number | string>({ disabled
 }
 
 /**begin settings notify */
-export function __SettingsNotify({ checked, disabled = false, label, on_change }: notify_props) {
+export function __SettingsNotify({ checked, disabled = false, label, on_change, pill = false, shape = "default" }: notify_props) {
 
   const __reduced_motion = useReducedMotion();
+  const __shape          = shape === "start" ? "rounded-full v2-round-corners" : control_shape_class(shape, pill ? "rounded-full" : "rounded-lg");
+  const __size           = shape === "start" ? "h-8 w-10" : "size-8";
 
   return (
 
     <motion.button
       animate={{
 
-        backgroundColor: checked ? "rgba(71,138,247,0.16)" : "lab(23.519% 0 0)",
-        borderColor: checked ? "rgba(87,144,247,0.48)" : "lab(33.01% 0 0)",
-        color: checked ? "rgb(120,164,251)" : "lab(71.411% 0 0)",
+        backgroundColor: checked ? "var(--color-settings-secondary-hover)" : "var(--color-settings-primary)",
+        borderColor: checked ? "var(--color-settings-border-hover)" : "var(--color-settings-border)",
+        color: checked ? "var(--color-settings-text-primary)" : "var(--color-settings-text-secondary)",
 
       }}
       aria-label={label}
       aria-pressed={checked}
-      className={`grid size-8 place-items-center rounded-lg border p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+      className={`grid ${__size} place-items-center ${__shape} border p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
       disabled={disabled}
       initial={false}
       onClick={() => on_change(!checked)}
       title={checked ? "Disable shortcut notification" : "Enable shortcut notification"}
       transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
       type="button"
-      whileHover={{ borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
+      whileHover={{ borderColor: "var(--color-settings-border-hover)", color: "var(--color-settings-text-primary)" }}
       whileTap={{ scale: __reduced_motion ? 1 : 0.96 }}
     >
       <__CentralIcon class_name={`size-4 ${checked ? "opacity-100" : "opacity-55"}`} icon_name={checked ? "bell" : "bell-off"} />
@@ -1093,6 +1189,56 @@ function parse_slider_range(value: string) {
 
 }
 
+/**begin settings text input */
+export function __SettingsTextInput({ disabled = false, input_mode = "text", label, max_length = 255, on_change, placeholder, value }: text_input_props) {
+
+  const [draft, set_draft] = useState(value);
+
+  useEffect(() => {
+
+    set_draft(value);
+
+  }, [value]);
+
+  function commit() {
+
+    const __next = draft.trim();
+
+    if (__next !== value) on_change(__next);
+
+  }
+
+  return (
+
+    <input
+      aria-label={label}
+      autoComplete="off"
+      className="h-8 w-[218px] rounded-lg border border-settings-border bg-settings-primary px-2.5 text-[13px] text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed disabled:opacity-45"
+      disabled={disabled}
+      inputMode={input_mode}
+      maxLength={max_length}
+      onBlur={commit}
+      onChange={(event) => set_draft(input_mode === "numeric" ? event.target.value.replace(/\D/g, "") : event.target.value)}
+      onKeyDown={(event) => {
+
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") {
+
+          set_draft(value);
+          event.currentTarget.blur();
+
+        }
+
+      }}
+      placeholder={placeholder}
+      type="text"
+      value={draft}
+    />
+
+  );
+
+}
+
 /**begin settings slider */
 export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, on_change, step = 1, suffix = "%", value }: slider_props) {
 
@@ -1145,6 +1291,7 @@ export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, 
     if (disabled || event.button !== 0) return;
 
     __value_drag.current = { pointer_id: event.pointerId, start_x: event.clientX };
+    on_change(slider_pointer_value(event.clientX, event.currentTarget.parentElement, min, max, step));
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.stopPropagation();
 
@@ -1170,9 +1317,9 @@ export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, 
 
   return (
 
-    <div className={`relative h-8 w-[218px] overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-white/[0.06] ${disabled ? "opacity-40" : ""}`} data-slider-kind="single">
-      <motion.span animate={{ right: __fill_inset }} className="pointer-events-none absolute inset-y-0 left-0 rounded-[10px] bg-white/[0.14]" data-slider-fill transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
-      <motion.span animate={{ left: __thumb_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="single" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+    <div className={`relative h-8 w-[218px] overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-settings-border ${disabled ? "opacity-40" : ""}`} data-slider-kind="single">
+      <motion.span animate={{ right: __fill_inset }} className="pointer-events-none absolute inset-y-0 left-0 rounded-[10px] bg-settings-text-primary/14" data-slider-fill transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
+      <motion.span animate={{ left: __thumb_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-settings-text-primary/48 shadow-[0_1px_3px_rgba(0,0,0,0.2)]" data-slider-thumb="single" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }} />
       <input aria-label={label} className={`absolute inset-0 z-20 size-full opacity-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`} disabled={disabled} max={max} min={min} onChange={(event) => on_change(Number(event.target.value))} step={step} type="range" value={__value} />
       {editing ? (
 
@@ -1350,16 +1497,16 @@ export function __SettingsRangeSlider({ disabled = false, label, max = 100, min 
   return (
 
     <div
-      className={`relative h-8 w-[218px] touch-none overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-white/[0.06] ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+      className={`relative h-8 w-[218px] touch-none overflow-hidden rounded-[10px] bg-settings-tertiary ring-1 ring-inset ring-settings-separator ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
       data-slider-kind="range"
       onPointerCancel={stop_pointer}
       onPointerDown={start_pointer}
       onPointerMove={move_pointer}
       onPointerUp={stop_pointer}
     >
-      <motion.span animate={{ left: __lower_fill_inset, right: __upper_fill_inset }} className="pointer-events-none absolute inset-y-0 rounded-[10px] bg-white/[0.14]" data-slider-fill transition={__transition} />
-      <motion.span animate={{ left: __lower_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="lower" transition={__transition} />
-      <motion.span animate={{ left: __upper_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.48] shadow-[0_1px_3px_rgba(0,0,0,0.28)]" data-slider-thumb="upper" transition={__transition} />
+      <motion.span animate={{ left: __lower_fill_inset, right: __upper_fill_inset }} className="pointer-events-none absolute inset-y-0 rounded-[10px] bg-settings-text-primary/14" data-slider-fill transition={__transition} />
+      <motion.span animate={{ left: __lower_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-settings-text-primary/48 shadow-[0_1px_3px_rgba(0,0,0,0.2)]" data-slider-thumb="lower" transition={__transition} />
+      <motion.span animate={{ left: __upper_position }} className="pointer-events-none absolute top-1/2 z-10 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-settings-text-primary/48 shadow-[0_1px_3px_rgba(0,0,0,0.2)]" data-slider-thumb="upper" transition={__transition} />
       <input aria-label={`${label} minimum`} className="pointer-events-none absolute inset-0 size-full opacity-0" disabled={disabled} max={max} min={min} onChange={(event) => change_thumb("lower", Number(event.target.value))} step={step} type="range" value={__lower} />
       <input aria-label={`${label} maximum`} className="pointer-events-none absolute inset-0 size-full opacity-0" disabled={disabled} max={max} min={min} onChange={(event) => change_thumb("upper", Number(event.target.value))} step={step} type="range" value={__upper} />
       {editing ? (
@@ -1405,7 +1552,7 @@ export function __SettingsNotice({ description, on_close, title, tone = "info" }
         <p className="m-0 truncate text-[14px] leading-5 text-settings-text-primary">{title}</p>
         <p className="m-0 truncate text-[13px] leading-[18px] text-settings-text-secondary">{description}</p>
       </div>
-      <motion.button aria-label={`Dismiss ${title}`} className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ backgroundColor: "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-4" /></motion.button>
+      <motion.button aria-label={`Dismiss ${title}`} className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" onClick={on_close} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-4" /></motion.button>
     </motion.div>
 
   );

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { __violence_district_defaults, create_settings_store, type app_state, type settings_port, type settings_store } from "../lib/__settings_state";
+import { __violence_district_defaults, create_settings_store, type app_state, type settings_port, type settings_snapshot, type settings_store } from "../lib/__settings_state";
 import { __ViolenceDistrict, type violence_district_page } from "./__violence_district";
 
 const __bridge = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 
   vd_combat: {
 
-    actionable: 49,
+    actionable: 55,
     disabled: 0,
     labels: [
 
@@ -47,7 +48,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_misc: {
 
-    actionable: 10,
+    actionable: 13,
     disabled: 0,
     labels: [
 
@@ -67,8 +68,8 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_player: {
 
-    actionable: 23,
-    disabled: 2,
+    actionable: 26,
+    disabled: 4,
     labels: [
 
       "Movement", "Walk Speed", "Speed", "Jump Mode", "Jump Power", "Jump Height",
@@ -98,14 +99,14 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_visuals: {
 
-    actionable: 52,
+    actionable: 57,
     disabled: 0,
     labels: [
 
       "ESP Presets", "Players", "ESP", "Survivor ESP", "Show Avatar", "Show Display Name", "Box", "Name", "Distance", "Health Bar", "Skeleton", "Tracer", "Role", "Equipped Item", "Item Readiness", "Survivor Status", "Max Distance",
       "Killer", "Killer ESP", "Show Killer Avatar", "Show Killer Display Name", "Facing Direction",
       "World", "Generators", "Pallets", "Windows", "Exit Gates", "Hooks", "Hatch", "Generator Progress",
-      "Ability & Hazard ESP", "Map Radar",
+      "Round Status", "SCP ESP", "Ability & Hazard ESP",
       "ESP Settings", "Occluded Fill", "Fade During Interactions", "Box Thickness", "Skeleton Thickness", "Tracer Thickness", "Text Size", "Text Outline", "ESP Opacity", "Fade by Distance",
 
     ],
@@ -117,7 +118,7 @@ const __page_contract: Record<violence_district_page, page_contract> = {
   },
   vd_world: {
 
-    actionable: 35,
+    actionable: 42,
     disabled: 0,
     labels: [
 
@@ -139,6 +140,75 @@ const __page_contract: Record<violence_district_page, page_contract> = {
 };
 
 describe("Violence District V2 structure", () => {
+
+  it.each(["vd_combat", "vd_misc", "vd_player", "vd_settings", "vd_visuals", "vd_world"] as const)("skips irrelevant runtime churn on %s and preserves live receipts", (page) => {
+
+    __bridge.mode = "template";
+    const district = structuredClone(__violence_district_defaults);
+
+    district.player.jump_mode = "power";
+    let snapshot = {
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: {
+        connection: "attached", profile_status: "active", profile_error: null, selected_game: "violence_district",
+        target_generation: "vd-session", target_identity_verified: true, state_revision: 1,
+        settings: { violence_district: district },
+        player_mods_state: { last_error: null, requested_jump: "power", jump_applied: false, updated_at_ms: 1 },
+        notification_receipt: { status: "idle", notification_id: null, reason: null, source_key: null, source_sequence: null, observed_at_ms: null, visible: false, focused: false },
+      },
+    } as unknown as settings_snapshot;
+    const listeners = new Set<() => void>();
+    const store = {
+      get_snapshot: () => snapshot,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      update: vi.fn(),
+    } as unknown as settings_store;
+
+    function install(patch: Partial<app_state>) {
+
+      snapshot = { ...snapshot, revision: snapshot.revision + 1, state: { ...snapshot.state!, ...patch } };
+      for (const listener of listeners) listener();
+
+    }
+
+    let commits = 0;
+
+    render(<Profiler id={page} onRender={() => { commits += 1; }}><__ViolenceDistrict page={page} store={store} /></Profiler>);
+    commits = 0;
+    for (let index = 0; index < 100; index += 1) {
+      act(() => install({
+        state_revision: index + 2,
+        error: `unrelated runtime ${index}`,
+        player_mods_state: { ...snapshot.state!.player_mods_state!, updated_at_ms: index + 2 },
+        notification_receipt: { ...snapshot.state!.notification_receipt! },
+      }));
+    }
+    expect(commits).toBe(0);
+    if (page === "vd_player") {
+      act(() => install({ player_mods_state: { ...snapshot.state!.player_mods_state!, last_error: "jump failed" } }));
+      expect(screen.getByText("jump failed")).toBeInTheDocument();
+      act(() => install({ player_mods_state: { ...snapshot.state!.player_mods_state!, last_error: null, jump_applied: true } }));
+      expect(screen.getByText("Applied")).toBeInTheDocument();
+    } else if (page === "vd_misc") {
+      act(() => install({ notification_receipt: { ...snapshot.state!.notification_receipt!, status: "presented", observed_at_ms: 42, visible: true } }));
+      expect(screen.getAllByText(/Latest backend notification receipt: presented.*observed 42 ms.*visible true/)).toHaveLength(2);
+    } else if (page === "vd_combat") {
+      const next = structuredClone(district);
+
+      __bridge.mode = "native";
+      __bridge.invoke_backend.mockReturnValue(new Promise(() => undefined));
+      next.combat.auto_parry = true;
+      act(() => install({ settings: { ...snapshot.state!.settings, violence_district: next } }));
+      expect(screen.getByRole("switch", { name: "Violence District Auto Parry" })).toBeChecked();
+      act(() => install({ target_identity_verified: false }));
+      expect(screen.getByRole("switch", { name: "Violence District Auto Parry" })).toBeDisabled();
+      act(() => install({ target_identity_verified: true, profile_error: "profile failed" }));
+      expect(screen.getByRole("switch", { name: "Violence District Auto Parry" })).toBeDisabled();
+      act(() => install({ profile_error: null }));
+      expect(screen.getByRole("switch", { name: "Violence District Auto Parry" })).not.toBeDisabled();
+    }
+
+  });
 
   it("enables experimental silent aim with profile-local configuration", () => {
 
@@ -221,7 +291,7 @@ describe("Violence District V2 structure", () => {
     expect(__controls).toHaveLength(contract.disabled + contract.actionable);
     expect(__disabled).toHaveLength(contract.disabled);
     expect(__controls.length - __disabled.length).toBe(contract.actionable);
-    expect(__totals).toEqual({ actionable: 169, disabled: 3 });
+    expect(__totals).toEqual({ actionable: 193, disabled: 5 });
 
     for (const __control of __disabled) {
 

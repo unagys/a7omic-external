@@ -62,16 +62,23 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         let visual_error =
             crate::games::game_runtime::restore_game_modifiers(active_game, active).err();
         let input_error = active.clear_universal_input(true).err();
+        let home_error = active.clear_home_player_actions().err();
         *last_player_mods = active.restore_player_mods();
         *last_fastflags = active.restore_fastflags();
         *active_fastflags = FastFlagSettings::default();
         emit_player_mods(app, last_player_mods);
         let _ = app.emit("app://fastflags-state", &last_fastflags);
+        let generation = state.read(|current| current.target_generation.clone());
+        let _ = app.emit(
+            "app://player-actions",
+            &(generation, active.home_player_actions()),
+        );
         let action_note = active_game.as_ref().and_then(|game| game.action_note());
         let errors = [
             camera_error.map(|error| format!("Freecam: {error}")),
             visual_error.map(|error| format!("World modifiers: {error}")),
             input_error.map(|error| format!("Input: {error}")),
+            home_error.map(|error| format!("Home: {error}")),
             last_player_mods
                 .last_error
                 .as_ref()
@@ -94,27 +101,6 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         return true;
     }
 
-    match active.update_home_targets() {
-        Ok(true) => {
-            let generation = state.read(|current| current.target_generation.clone());
-            let _ = app.emit(
-                "app://player-actions",
-                &(generation, active.home_player_actions()),
-            );
-        }
-        Ok(false) => {}
-        Err(error) => {
-            if profile_report.record(
-                state,
-                active_game.as_ref().and_then(|game| game.action_note()),
-                Some(error),
-            ) {
-                emit(app, state);
-            }
-            return false;
-        }
-    }
-
     let menu_open = state.read(|current| current.menu_open);
     let input_allowed = input_ready
         && auth.is_active()
@@ -134,14 +120,40 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
     {
         modifier_errors.push(format!("Session tools: {error}"));
     }
-    if let Err(error) = crate::games::game_runtime::update_game_modifiers(
-        active_game,
-        active,
-        settings,
-        input_allowed,
-        now,
-    ) {
+    let fling_active = active.home_fling_active();
+    let game_modifier = if fling_active {
+        crate::games::game_runtime::restore_game_modifiers(active_game, active)
+    } else {
+        crate::games::game_runtime::update_game_modifiers(
+            active_game,
+            active,
+            settings,
+            input_allowed,
+            now,
+        )
+    };
+    if let Err(error) = game_modifier {
+        if fling_active
+            && let Err(cleanup) = active.fail_home_fling(format!(
+                "fling stopped because game modifier release failed: {error}"
+            ))
+            && !cleanup.contains(&error)
+        {
+            modifier_errors.push(cleanup);
+        }
         modifier_errors.push(error);
+    }
+    let home_result = active.update_home_targets(now);
+    let home_changed = matches!(home_result, Ok(true));
+    if let Err(error) = home_result {
+        modifier_errors.push(error);
+    }
+    if home_changed || modifier_errors.last().is_some() && fling_active {
+        let generation = state.read(|current| current.target_generation.clone());
+        let _ = app.emit(
+            "app://player-actions",
+            &(generation, active.home_player_actions()),
+        );
     }
     let modifier_result = if modifier_errors.is_empty() {
         Ok(())
@@ -175,12 +187,23 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         game_player_mods,
         game_owns_camera_fov,
     );
+    if active.home_fling_active() {
+        player_mods.walkspeed_enabled = false;
+        player_mods.jump = PlayerJump::Disabled;
+        player_mods.infinite_jump_enabled = false;
+        player_mods.anti_fling_enabled = false;
+        player_mods.noclip_enabled = false;
+        player_mods.fly_enabled = false;
+        player_mods.float_enabled = false;
+        player_mods.spinbot_enabled = false;
+    }
     if !input_allowed {
         player_mods.walkspeed_enabled = false;
         player_mods.jump = PlayerJump::Disabled;
         player_mods.infinite_jump_enabled = false;
         player_mods.noclip_enabled = false;
         player_mods.fly_enabled = false;
+        player_mods.float_enabled = false;
         player_mods.spinbot_enabled = false;
     }
     if active.freecam.state.active {
@@ -188,6 +211,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         player_mods.walkspeed = 0.0;
         player_mods.jump = PlayerJump::Power(0.0);
         player_mods.fly_enabled = false;
+        player_mods.float_enabled = false;
         player_mods.spinbot_enabled = false;
     }
     let player_mods_interval = if game_demand.universal_tools
@@ -196,6 +220,7 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         || player_mods.infinite_jump_enabled
         || player_mods.anti_fling_enabled
         || player_mods.fly_enabled
+        || player_mods.float_enabled
         || player_mods.spinbot_enabled
     {
         cadence.render_interval()
@@ -318,6 +343,10 @@ fn resolve_player_mods(
     if universal.fly_enabled {
         resolved.fly_enabled = true;
         resolved.fly_speed = universal.fly_speed;
+    }
+    if universal.float_enabled {
+        resolved.float_enabled = true;
+        resolved.float_height = universal.float_height;
     }
     if universal.spinbot_enabled {
         resolved.spinbot_enabled = true;

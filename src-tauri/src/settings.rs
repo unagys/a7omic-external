@@ -13,6 +13,8 @@ mod bladeball_profile_types;
 mod bladeball_types;
 #[path = "settings/core.services.rs"]
 mod core_services;
+#[path = "settings/__custom_npcs.rs"]
+mod custom_npcs;
 #[path = "settings/__custom_teams.rs"]
 mod custom_teams;
 mod profile_types;

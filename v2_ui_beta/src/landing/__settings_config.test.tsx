@@ -132,7 +132,7 @@ describe("v2 configuration center", () => {
     );
     const page = within(view.container);
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     fireEvent.click(page.getByRole("button", { name: "Configuration" }));
     expect(await page.findByText("night setup")).toBeTruthy();
     expect(page.getByText("Saved configurations")).toBeTruthy();
@@ -182,7 +182,7 @@ describe("v2 configuration center", () => {
     );
     const page = within(view.container);
 
-    await page.findByText("Account");
+    await page.findByRole("region", { name: "Discord profile" });
     fireEvent.click(page.getByRole("button", { name: "Configuration" }));
 
     await waitFor(() => expect(on_notify).toHaveBeenCalledWith({

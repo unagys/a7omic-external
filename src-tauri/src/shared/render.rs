@@ -1,3 +1,6 @@
+use std::sync::OnceLock;
+use std::time::Instant;
+
 use crate::process::WindowBounds;
 use crate::services::players::PlayerSnapshot;
 use crate::shared::frame::DrawCommand;
@@ -12,26 +15,34 @@ pub(crate) use color::{parse_color, with_alpha};
 pub(crate) use player_pills::{PlayerPillLabels, draw_player_pills};
 pub(crate) use text::push_text_with_outline;
 
+static __crosshair_epoch: OnceLock<Instant> = OnceLock::new();
+
 pub(crate) fn draw_crosshair(
     frame: &mut crate::shared::frame::RenderFrame,
     bounds: WindowBounds,
     settings: &crate::settings::UniversalCrosshairSettings,
 ) {
-    draw_crosshair_with_target(frame, bounds, settings, false);
+    draw_crosshair_with_target(frame, bounds, settings, None);
 }
 
 pub(crate) fn draw_crosshair_with_target(
     frame: &mut crate::shared::frame::RenderFrame,
     bounds: WindowBounds,
     settings: &crate::settings::UniversalCrosshairSettings,
-    targeted: bool,
+    target_point: Option<Vec2>,
 ) {
     if !settings.enabled {
         return;
     }
-    let center = Vec2 {
+    let screen_center = Vec2 {
         x: bounds.width as f32 * 0.5,
         y: bounds.height as f32 * 0.5,
+    };
+    let targeted = target_point.is_some();
+    let center = if settings.follow_target {
+        target_point.unwrap_or(screen_center)
+    } else {
+        screen_center
     };
     let alpha = (settings.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let color = with_alpha(
@@ -42,55 +53,38 @@ pub(crate) fn draw_crosshair_with_target(
         }),
         alpha,
     );
-    let radians = settings.rotation.to_radians();
+    let spin = settings.spin_enabled.then(|| {
+        __crosshair_epoch
+            .get_or_init(Instant::now)
+            .elapsed()
+            .as_secs_f32()
+            * settings.spin_speed
+    });
+    let radians = (settings.rotation + spin.unwrap_or_default()).to_radians();
     let sin = radians.sin();
     let cos = radians.cos();
     let rotate = |point: Vec2| Vec2 {
         x: center.x + (point.x - center.x) * cos - (point.y - center.y) * sin,
         y: center.y + (point.x - center.x) * sin + (point.y - center.y) * cos,
     };
-    let lines = [
+    let segment_count = settings.segments.clamp(2, 12);
+    let lines = (0..segment_count).map(|index| {
+        let angle = std::f32::consts::TAU * f32::from(index) / f32::from(segment_count);
+        let direction = Vec2 {
+            x: angle.cos(),
+            y: angle.sin(),
+        };
         (
             Vec2 {
-                x: center.x - settings.gap - settings.size,
-                y: center.y,
+                x: center.x + direction.x * settings.gap,
+                y: center.y + direction.y * settings.gap,
             },
             Vec2 {
-                x: center.x - settings.gap,
-                y: center.y,
+                x: center.x + direction.x * (settings.gap + settings.size),
+                y: center.y + direction.y * (settings.gap + settings.size),
             },
-        ),
-        (
-            Vec2 {
-                x: center.x + settings.gap,
-                y: center.y,
-            },
-            Vec2 {
-                x: center.x + settings.gap + settings.size,
-                y: center.y,
-            },
-        ),
-        (
-            Vec2 {
-                x: center.x,
-                y: center.y - settings.gap - settings.size,
-            },
-            Vec2 {
-                x: center.x,
-                y: center.y - settings.gap,
-            },
-        ),
-        (
-            Vec2 {
-                x: center.x,
-                y: center.y + settings.gap,
-            },
-            Vec2 {
-                x: center.x,
-                y: center.y + settings.gap + settings.size,
-            },
-        ),
-    ];
+        )
+    });
     if settings.lines {
         for (start, end) in lines {
             if settings.outline {
@@ -98,7 +92,7 @@ pub(crate) fn draw_crosshair_with_target(
                     start: rotate(start),
                     end: rotate(end),
                     color: with_alpha(parse_color(&settings.outline_color), alpha),
-                    thickness: settings.thickness + 2.0,
+                    thickness: settings.thickness + settings.outline_thickness * 2.0,
                 });
             }
             frame.commands.push(DrawCommand::Line {
@@ -110,18 +104,57 @@ pub(crate) fn draw_crosshair_with_target(
         }
     }
     if settings.dot {
+        let radius = settings.thickness.max(1.0) * settings.dot_scale;
+        let dot_color = if settings.dot_color_enabled {
+            with_alpha(parse_color(&settings.dot_color), alpha)
+        } else {
+            color
+        };
         if settings.outline {
             frame.commands.push(DrawCommand::FilledCircle {
                 center,
-                radius: settings.thickness + 1.5,
+                radius: radius + settings.outline_thickness + 0.5,
                 color: with_alpha(parse_color(&settings.outline_color), alpha),
             });
         }
         frame.commands.push(DrawCommand::FilledCircle {
             center,
-            radius: settings.thickness.max(1.0),
-            color,
+            radius,
+            color: dot_color,
         });
+    }
+}
+
+#[cfg(test)]
+mod crosshair_tests {
+    use super::*;
+
+    #[test]
+    fn center_dot_uses_its_own_color() {
+        let mut frame = crate::shared::frame::RenderFrame::default();
+        let settings = crate::settings::UniversalCrosshairSettings {
+            enabled: true,
+            dot: true,
+            dot_color: "#12ABEF".to_string(),
+            dot_color_enabled: true,
+            lines: false,
+            ..Default::default()
+        };
+
+        draw_crosshair(
+            &mut frame,
+            WindowBounds {
+                width: 100,
+                height: 100,
+                ..Default::default()
+            },
+            &settings,
+        );
+
+        assert!(frame.commands.iter().any(|command| matches!(
+            command,
+            DrawCommand::FilledCircle { color, .. } if *color == [0x12, 0xAB, 0xEF, 255]
+        )));
     }
 }
 

@@ -11,7 +11,11 @@ describe("v2 loader panel", () => {
 
     render(<__LoaderPanel brand="A7OMIC" discord_icon="discord.svg" logo="logo.svg" progress={0.2} status="Checking..." />);
 
+    const __loader = screen.getByRole("region", { name: "A7OMIC bootstrap status" });
+
     expect(screen.getByRole("banner").hasAttribute("data-tauri-drag-region")).toBe(true);
+    expect(__loader).toHaveClass("bg-v2-loader-shell", "ring-v2-loader-border");
+    expect(screen.getByRole("progressbar")).toHaveClass("bg-v2-loader-track");
 
   });
 

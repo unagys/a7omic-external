@@ -9,6 +9,7 @@ import {
   type settings_store,
 } from "../lib/__settings_state";
 import { __universal_defaults } from "../lib/__universal";
+import { __UniversalServerBrowser } from "./__universal_server_browser";
 import { __UniversalUtilities, type universal_misc_page } from "./__universal_utilities";
 
 const __bridge = vi.hoisted(() => ({
@@ -121,7 +122,9 @@ function home_state(player_count: number, target_generation?: string | null) {
 
   return {
 
+    job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     player_count,
+    server_region: "United States",
     server_capacity: 20,
     ...(target_generation === undefined ? {} : { target_generation }),
 
@@ -249,51 +252,89 @@ describe("Universal misc leaf pages", () => {
     const write_text = vi.fn().mockResolvedValue(undefined);
 
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write_text } });
-    __bridge.invoke.mockResolvedValue({ player_count: 7, server_capacity: 20, target_generation: "misc-session" });
+    __bridge.invoke.mockImplementation((command: string, args?: { serverId?: string | null }) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve(home_state(7, "misc-session"));
+      if (command === "get_v2_server_list") return Promise.resolve({
+
+        current_job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        next_page_cursor: "next-page",
+        place_id: "987654321",
+        previous_page_cursor: null,
+        servers: [
+
+          { current: true, fps: 59.9, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", joinable: true, max_players: 20, ping_ms: 82, playing: 7 },
+          { current: false, fps: 60, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", joinable: true, max_players: 20, ping_ms: 34, playing: 4 },
+
+        ],
+        target_generation: "misc-session",
+
+      });
+      if (command === "launch_v2_server") return Promise.resolve({
+
+        launch_requested: true,
+        place_id: "987654321",
+        rejoin: args?.serverId === null,
+        server_id: args?.serverId ?? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        target_generation: "misc-session",
+
+      });
+
+      return Promise.reject(new Error(`unexpected command ${command}`));
+
+    });
     const { container, update } = render_page("universal_server");
     const page = container.querySelector<HTMLElement>("[data-misc-page='server']")!;
 
     await waitFor(() => expect(within(page).getByText("7 / 20")).toBeInTheDocument());
     expect(within(page).getByText("987654321")).toBeInTheDocument();
+    expect(within(page).getByText("United States")).toBeInTheDocument();
     expect(__bridge.invoke).toHaveBeenCalledWith("get_v2_home_state");
-    for (const label of ["Rejoin unavailable", "Server Hop unavailable", "Copy Job ID unavailable", "Reconnect delay unavailable"]) {
-
-      expect(within(page).queryByLabelText(label)).toBeNull();
-
-    }
+    await waitFor(() => expect(within(page).getByText("bbbbbbbb…bbbb")).toBeInTheDocument());
+    expect(within(page).getByText("4 / 20 players")).toBeInTheDocument();
+    expect(within(page).getByText("34 ms")).toBeInTheDocument();
+    expect(within(page).queryByRole("combobox", { name: "Server region" })).toBeNull();
 
     fireEvent.click(within(page).getByRole("button", { name: "Copy Place ID" }));
     await waitFor(() => expect(write_text).toHaveBeenCalledWith("987654321"));
     expect(await screen.findByText("Place ID copied")).toHaveAttribute("role", "status");
-    fireEvent.click(within(page).getByRole("switch", { name: "Auto Reconnect" }));
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { auto_reconnect: true } } } });
-    await screen.findByText("Auto Reconnect enabled");
+    expect(update).not.toHaveBeenCalled();
+
+    fireEvent.click(within(page).getByRole("button", { name: "Copy Job ID" }));
+    await waitFor(() => expect(write_text).toHaveBeenCalledWith("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
+    fireEvent.click(within(page).getByRole("button", { name: "Rejoin server" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("launch_v2_server", { serverId: null, targetGeneration: "misc-session" }));
+    fireEvent.click(within(page).getByRole("button", { name: "Hop server" }));
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("launch_v2_server", { serverId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", targetGeneration: "misc-session" }));
 
   });
 
-  it("persists the working Utility overlay toggles", async () => {
+  it("auto refreshes the current server page every ten seconds and stops on cleanup", async () => {
 
-    __bridge.invoke.mockResolvedValue(undefined);
-    const { container, update } = render_page("universal_utility");
-    const page = container.querySelector<HTMLElement>("[data-misc-page='utility']")!;
+    vi.useFakeTimers();
+    __bridge.invoke.mockResolvedValue({
 
-    for (const label of ["FPS Counter", "Ping Display", "Notifications", "Keybind List", "Target HUD enabled"]) expect(within(page).getByRole("switch", { name: label })).toBeEnabled();
-    for (const label of ["Session Timer unavailable", "Player Count unavailable", "Watermark unavailable"]) expect(within(page).queryByLabelText(label)).toBeNull();
-    fireEvent.click(within(page).getByRole("switch", { name: "FPS Counter" }));
-    fireEvent.click(within(page).getByRole("switch", { name: "Ping Display" }));
-    fireEvent.click(within(page).getByRole("switch", { name: "Notifications" }));
-    fireEvent.click(within(page).getByRole("switch", { name: "Keybind List" }));
-    fireEvent.click(within(page).getByRole("switch", { name: "Target HUD enabled" }));
+      current_job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      next_page_cursor: null,
+      place_id: "987654321",
+      previous_page_cursor: null,
+      servers: [],
+      target_generation: "misc-session",
 
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { display_fps: false } } } });
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { display_ping: false } } } });
-    expect(update).toHaveBeenCalledWith({ application: { notifications: { enabled: false } } });
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { hotkey_overlay_visible: false } } } });
-    expect(update).toHaveBeenCalledWith({ universal: { utilities: { target_hud_enabled: true } } });
+    });
+    const view = render(<__UniversalServerBrowser actions_ready current_job_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" target_generation="misc-session" />);
 
-    fireEvent.click(within(page).getByRole("button", { name: "Stop features" }));
-    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("panic_stop"));
-    expect(screen.queryByRole("switch", { name: "Auto Clicker enabled" })).toBeNull();
+    await flush();
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_v2_server_list")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("switch", { name: "Auto refresh servers" }));
+    await act(async () => vi.advanceTimersByTimeAsync(9_999));
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_v2_server_list")).toHaveLength(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_v2_server_list")).toHaveLength(2);
+
+    view.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_v2_server_list")).toHaveLength(2);
 
   });
 
@@ -307,6 +348,7 @@ describe("Universal misc leaf pages", () => {
     expect(within(page).getByRole("switch", { name: "Auto Clicker enabled" })).toBeDisabled();
     expect(within(page).getByRole("switch", { name: "Anti-AFK enabled" })).toBeDisabled();
     expect(within(page).getByRole("button", { name: "Record macro" })).toBeDisabled();
+    expect(within(page).queryByText("Waiting for a runtime receipt")).toBeNull();
     expect(update).not.toHaveBeenCalled();
 
   });
@@ -745,7 +787,7 @@ describe("Universal misc leaf pages", () => {
 
   });
 
-  it("announces Server action failures without publishing stale clipboard success", async () => {
+  it("does not publish a stale Server clipboard success", async () => {
 
     const clipboard = deferred<void>();
     const write_text = vi.fn(() => clipboard.promise);
@@ -771,47 +813,6 @@ describe("Universal misc leaf pages", () => {
 
     });
     expect(screen.queryByText("Place ID copied")).toBeNull();
-
-    next.update.mockResolvedValueOnce({ error: "settings save failed", state: next.state, status: "failed" });
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("settings save failed");
-    expect(screen.queryByText("Auto Reconnect enabled")).toBeNull();
-
-  });
-
-  it("waits for an authoritative Auto Reconnect barrier after a superseded save", async () => {
-
-    __bridge.invoke.mockResolvedValue(home_state(7, "misc-session"));
-    const owner = create_store();
-    const final = structuredClone(owner.state);
-
-    final.settings.application.preferences.behavior.auto_reconnect = true;
-    owner.update.mockResolvedValueOnce({ error: null, state: owner.state, status: "superseded" });
-    owner.barrier.mockResolvedValueOnce({ error: null, state: final, status: "saved" });
-    render(<__UniversalUtilities page="universal_server" store={owner.store} />);
-
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    await waitFor(() => expect(owner.barrier).toHaveBeenCalledOnce());
-    expect(await screen.findByText("Auto Reconnect enabled")).toHaveAttribute("role", "status");
-
-  });
-
-  it("checks the drained Auto Reconnect state after a saved receipt loses to a queued write", async () => {
-
-    __bridge.invoke.mockResolvedValue(home_state(7, "misc-session"));
-    const owner   = create_store();
-    const enabled = structuredClone(owner.state);
-    const final   = structuredClone(owner.state);
-
-    enabled.settings.application.preferences.behavior.auto_reconnect = true;
-    owner.update.mockResolvedValueOnce({ error: null, state: enabled, status: "saved" });
-    owner.barrier.mockResolvedValueOnce({ error: null, state: final, status: "saved" });
-    render(<__UniversalUtilities page="universal_server" store={owner.store} />);
-
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    await waitFor(() => expect(owner.barrier).toHaveBeenCalledOnce());
-    expect(await screen.findByRole("alert")).toHaveTextContent("Auto Reconnect save could not be verified.");
-    expect(screen.queryByText("Auto Reconnect enabled")).toBeNull();
 
   });
 

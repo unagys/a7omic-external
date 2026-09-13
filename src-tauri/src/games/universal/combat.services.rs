@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -181,6 +181,159 @@ mod combat_input {
         ignore_mouse_event(flags, extra)
     }
 }
+mod damage_reticles {
+    use super::*;
+
+    pub(crate) const __lifetime: Duration = Duration::from_millis(900);
+    const __max_events: usize = 24;
+
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct DamageReticle {
+        pub(crate) created_at: Instant,
+        pub(crate) damage: f32,
+        pub(crate) position: Vec3,
+        pub(crate) sequence: u64,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct HealthSample {
+        current: f32,
+        maximum: f32,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct DamageReticles {
+        active: VecDeque<DamageReticle>,
+        health: HashMap<PlayerKey, HealthSample>,
+        seen: HashSet<PlayerKey>,
+        sequence: u64,
+    }
+
+    impl DamageReticles {
+        pub(crate) fn update(&mut self, players: &[PlayerData], enabled: bool, now: Instant) {
+            if !enabled {
+                self.clear();
+                return;
+            }
+            self.active
+                .retain(|reticle| now.saturating_duration_since(reticle.created_at) < __lifetime);
+            self.seen.clear();
+            for player in players {
+                self.seen.insert(player.key);
+                if !valid_health(player.health, player.max_health) {
+                    self.health.remove(&player.key);
+                    continue;
+                }
+                let sample = HealthSample {
+                    current: player.health,
+                    maximum: player.max_health,
+                };
+                let previous = self.health.insert(player.key, sample);
+                let Some(previous) = previous else {
+                    continue;
+                };
+                let maximum_slop = player.max_health.abs().mul_add(0.01, 0.1);
+                let damage = previous.current - player.health;
+                if (previous.maximum - player.max_health).abs() > maximum_slop || damage <= 0.01 {
+                    continue;
+                }
+                let Some(position) = reticle_position(player) else {
+                    continue;
+                };
+                self.sequence = self.sequence.wrapping_add(1).max(1);
+                self.active.push_back(DamageReticle {
+                    created_at: now,
+                    damage,
+                    position,
+                    sequence: self.sequence,
+                });
+                while self.active.len() > __max_events {
+                    self.active.pop_front();
+                }
+            }
+            self.health.retain(|key, _| self.seen.contains(key));
+        }
+
+        pub(crate) fn active(&self) -> impl Iterator<Item = &DamageReticle> {
+            self.active.iter()
+        }
+
+        fn clear(&mut self) {
+            self.active.clear();
+            self.health.clear();
+            self.seen.clear();
+        }
+    }
+
+    fn reticle_position(player: &PlayerData) -> Option<Vec3> {
+        ["Head", "UpperTorso", "HumanoidRootPart"]
+            .iter()
+            .find_map(|name| player.parts.get(*name).copied())
+            .or(player.position)
+            .filter(|position| {
+                position.x.is_finite() && position.y.is_finite() && position.z.is_finite()
+            })
+    }
+
+    fn valid_health(current: f32, maximum: f32) -> bool {
+        current.is_finite() && maximum.is_finite() && current >= 0.0 && maximum > 0.0
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn player(health: f32, generation: u64) -> PlayerData {
+            PlayerData {
+                key: PlayerKey {
+                    player_address: 10,
+                    generation,
+                },
+                health,
+                max_health: 100.0,
+                position: Some(Vec3 {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0,
+                }),
+                ..Default::default()
+            }
+        }
+
+        #[test]
+        fn emits_only_same_generation_health_loss_and_expires_it() {
+            let now = Instant::now();
+            let mut reticles = DamageReticles::default();
+            reticles.update(&[player(100.0, 1)], true, now);
+            reticles.update(&[player(72.5, 1)], true, now + Duration::from_millis(10));
+
+            let active = reticles.active().copied().collect::<Vec<_>>();
+            assert_eq!(active.len(), 1);
+            assert!((active[0].damage - 27.5).abs() < 0.001);
+
+            reticles.update(&[player(50.0, 2)], true, now + Duration::from_millis(20));
+            assert_eq!(reticles.active().count(), 1);
+
+            reticles.update(&[], true, now + Duration::from_millis(10) + __lifetime);
+            assert_eq!(reticles.active().count(), 0);
+        }
+
+        #[test]
+        fn disable_clears_events_and_resets_the_health_baseline() {
+            let now = Instant::now();
+            let mut reticles = DamageReticles::default();
+            reticles.update(&[player(100.0, 1)], true, now);
+            reticles.update(&[player(80.0, 1)], true, now + Duration::from_millis(10));
+            reticles.update(&[player(60.0, 1)], false, now + Duration::from_millis(20));
+            reticles.update(&[player(40.0, 1)], true, now + Duration::from_millis(30));
+
+            assert_eq!(reticles.active().count(), 0);
+        }
+    }
+}
+pub(crate) use damage_reticles::{
+    __lifetime as __damage_reticle_lifetime, DamageReticle, DamageReticles,
+};
 mod combat_types {
     use super::*;
 
@@ -743,6 +896,13 @@ mod control {
             #[serde(default)]
             pub district_aim_key: bool,
             pub freecam: bool,
+            pub click_tp: bool,
+            pub backtrack: bool,
+            pub target_hovering: bool,
+            #[serde(default)]
+            pub desync: bool,
+            #[serde(default)]
+            pub timer: bool,
             pub anti_afk: bool,
             pub auto_clicker: bool,
             pub session_input_blocked: bool,
@@ -759,7 +919,13 @@ mod control {
 
         impl UniversalActivity {
             pub(crate) fn busy(self) -> bool {
-                self.combat_busy() || self.auto_clicker || self.freecam
+                self.combat_busy()
+                    || self.auto_clicker
+                    || self.freecam
+                    || self.click_tp
+                    || self.target_hovering
+                    || self.desync
+                    || self.timer
             }
 
             pub(crate) fn combat_busy(self) -> bool {
@@ -827,6 +993,18 @@ mod control {
             pub active: bool,
             pub session_tools: SessionToolsStateDto,
             pub freecam: FreecamStateDto,
+            #[serde(default)]
+            pub click_tp: crate::games::universal::engine::ClickTpStateDto,
+            #[serde(default)]
+            pub hitbox_extender: crate::games::universal::engine::HitboxExtenderStateDto,
+            #[serde(default)]
+            pub backtrack: crate::games::universal::engine::BacktrackStateDto,
+            #[serde(default)]
+            pub target_hovering: crate::games::universal::engine::TargetHoveringStateDto,
+            #[serde(default)]
+            pub desync: crate::games::universal::engine::DesyncStateDto,
+            #[serde(default)]
+            pub timer: crate::games::universal::engine::TimerStateDto,
             pub input_allowed: bool,
             pub input_block_reason: Option<String>,
             pub wallcheck_supported: bool,
@@ -1063,6 +1241,14 @@ mod control {
 
         pub struct UniversalEngine {
             pub(crate) input: WindowsInput,
+            pub(crate) damage_reticles: DamageReticles,
+            pub(crate) click_tp_state: crate::games::universal::engine::ClickTpStateDto,
+            pub(crate) hitbox_extender: crate::games::universal::engine::hitbox::HitboxExtender,
+            pub(crate) backtrack: crate::games::universal::engine::backtrack::Backtrack,
+            pub(crate) target_hovering:
+                crate::games::universal::engine::target_hovering::TargetHovering,
+            pub(crate) desync: crate::games::universal::engine::desync::Desync,
+            pub(crate) timer: crate::games::universal::engine::timer::TimerManipulation,
             pub(crate) session_tools: SessionTools,
             pub(crate) visibility: VisibilityCache,
             pub(crate) viewport: ViewportTracker,
@@ -1111,6 +1297,13 @@ mod control {
             fn default() -> Self {
                 Self {
                     input: WindowsInput::default(),
+                    damage_reticles: DamageReticles::default(),
+                    click_tp_state: Default::default(),
+                    hitbox_extender: Default::default(),
+                    backtrack: Default::default(),
+                    target_hovering: Default::default(),
+                    desync: Default::default(),
+                    timer: Default::default(),
                     session_tools: SessionTools::default(),
                     visibility: VisibilityCache::default(),
                     viewport: ViewportTracker::default(),
@@ -1227,6 +1420,16 @@ mod control {
                 }
             }
 
+            fn process_access(
+                can_write: impl FnOnce() -> bool,
+                is_alive: impl FnOnce() -> bool,
+            ) -> (bool, bool) {
+                let writable = can_write();
+                // a successful write-capability check already validates the live target.
+                let readable = writable || is_alive();
+                (readable, writable)
+            }
+
             #[allow(clippy::too_many_arguments)]
             pub(super) fn build_combat_frame(
                 started: Instant,
@@ -1242,6 +1445,7 @@ mod control {
                 cursor_anchor: Option<Vec2>,
                 process: &TargetProcess,
                 camera: Option<CameraAccess<'_>>,
+                camera_position: Option<Vec3>,
                 viewport_generation: Option<u64>,
                 viewport_anchor_mode: Option<ViewportAnchorMode>,
                 viewport_captured_at: Option<Instant>,
@@ -1266,12 +1470,7 @@ mod control {
                     .sampled_at
                     .map(|sampled| sampled.saturating_duration_since(started))
                     .unwrap_or_default();
-                let camera_position = camera.and_then(|camera| {
-                    process
-                        .read::<Vec3>(camera.address + offsets::camera::__position)
-                        .ok()
-                        .filter(|position| finite_vec3(*position))
-                });
+                let camera_position = camera_position.filter(|position| finite_vec3(*position));
                 let camera_rotation = camera.and_then(|camera| {
                     process
                         .read::<Mat3>(camera.address + offsets::camera::__rotation)
@@ -1285,6 +1484,8 @@ mod control {
                     })
                     .unwrap_or_default();
                 let identity = process.identity_token();
+                let (readable, writable) =
+                    process_access(|| process.can_write(), || process.is_alive());
                 CombatFrame {
                     frame_id,
                     timestamp_qpc,
@@ -1323,9 +1524,9 @@ mod control {
                     capabilities: CombatCapabilities {
                         relative_mouse: true,
                         camera_read: camera_position.is_some() && camera_rotation.is_some(),
-                        camera_write: camera.is_some() && process.can_write(),
-                        primitive_read: process.is_alive(),
-                        primitive_write: process.can_write(),
+                        camera_write: camera.is_some() && writable,
+                        primitive_read: readable,
+                        primitive_write: writable,
                         precise_parts: has_precise_parts(players),
                         visibility: visibility.capability == VisibilityCapability::Ready,
                         trajectory: false,
@@ -1425,6 +1626,56 @@ mod control {
                 }
 
                 #[test]
+                fn process_capabilities_share_one_live_write_check() {
+                    use std::cell::Cell;
+
+                    for (writable, alive, expected, alive_checks) in [
+                        (true, true, (true, true), 0),
+                        (false, true, (true, false), 1),
+                        (false, false, (false, false), 1),
+                    ] {
+                        let writes = Cell::new(0);
+                        let reads = Cell::new(0);
+                        let access = process_access(
+                            || {
+                                writes.set(writes.get() + 1);
+                                writable
+                            },
+                            || {
+                                reads.set(reads.get() + 1);
+                                alive
+                            },
+                        );
+
+                        assert_eq!(access, expected);
+                        assert_eq!(writes.get(), 1);
+                        assert_eq!(reads.get(), alive_checks);
+                    }
+                }
+
+                #[test]
+                fn process_capabilities_recheck_each_frame() {
+                    use std::cell::Cell;
+
+                    let checks = Cell::new(0);
+                    let live = Cell::new(true);
+                    let sample = || {
+                        process_access(
+                            || {
+                                checks.set(checks.get() + 1);
+                                live.get()
+                            },
+                            || live.get(),
+                        )
+                    };
+
+                    assert_eq!(sample(), (true, true));
+                    live.set(false);
+                    assert_eq!(sample(), (false, false));
+                    assert_eq!(checks.get(), 2);
+                }
+
+                #[test]
                 fn shadow_target_comparison_explains_every_difference() {
                     assert_eq!(
                         compare_shadow_target(None, None, None),
@@ -1495,11 +1746,13 @@ mod control {
                 world_generation: u64,
                 world_updated_at_ms: u64,
                 local_position: Vec3,
+                local_root_address: usize,
                 matrix: Mat4,
                 bounds: WindowBounds,
                 crosshair: Vec2,
                 process: &TargetProcess,
                 camera: Option<CameraAccess<'_>>,
+                camera_position: Option<Vec3>,
                 settings: &UniversalSettings,
                 settings_revision: u64,
                 activity: UniversalActivity,
@@ -1514,7 +1767,9 @@ mod control {
                 render_interval: Duration,
                 control_interval: Duration,
                 now: Instant,
-            ) -> UniversalStateDto {
+            ) {
+                let memory_allowed =
+                    input_allowed && authenticated && focused && !menu_open && process.can_write();
                 let session_allowed = input_allowed
                     && authenticated
                     && focused
@@ -1566,18 +1821,63 @@ mod control {
                     .flatten();
                 self.observed_at_ms = unix_ms();
                 self.part_sequence = self.part_sequence.wrapping_add(1).max(1);
-                self.resolver.sample(players);
+                self.hitbox_extender.update(
+                    process,
+                    players,
+                    &settings.player_mods.hitbox_extender,
+                    now,
+                );
+                self.timer.update(
+                    process,
+                    &settings.player_mods.timer,
+                    activity.timer,
+                    memory_allowed,
+                    now,
+                );
+                self.desync.update(
+                    process,
+                    local_root_address,
+                    local_position,
+                    &settings.player_mods.desync,
+                    activity.desync,
+                    memory_allowed,
+                    now,
+                );
+                self.target_hovering.update(
+                    process,
+                    local_root_address,
+                    local_position,
+                    players,
+                    matrix,
+                    bounds,
+                    crosshair,
+                    &settings.player_mods.target_hovering,
+                    activity.target_hovering,
+                    input_allowed,
+                    now,
+                );
+                let backtracked_players = self.backtrack.update(
+                    players,
+                    local_position,
+                    &settings.player_mods.backtrack,
+                    activity.backtrack,
+                    now,
+                );
+                let combat_players_arc = backtracked_players.as_ref().unwrap_or(players);
+                let combat_players = combat_players_arc.as_ref();
+
+                self.resolver.sample(combat_players);
                 let resolved_players = (settings.aimbot.resolver || settings.silent_aim.resolver)
-                    .then(|| self.resolver.resolved_players(players));
+                    .then(|| self.resolver.resolved_players(combat_players));
                 let aimbot_players = if settings.aimbot.resolver {
-                    resolved_players.as_deref().unwrap_or(players)
+                    resolved_players.as_deref().unwrap_or(combat_players)
                 } else {
-                    players
+                    combat_players
                 };
                 let silent_players = if settings.silent_aim.resolver {
-                    resolved_players.as_deref().unwrap_or(players)
+                    resolved_players.as_deref().unwrap_or(combat_players)
                 } else {
-                    players
+                    combat_players
                 };
                 self.state = UniversalStateDto {
                     active: activity.aimbot
@@ -1585,8 +1885,20 @@ mod control {
                         || activity.auto_clicker
                         || activity.silent_aim
                         || activity.triggerbot
+                        || settings.utilities.damage_reticles_enabled
+                        || settings.player_mods.hitbox_extender.enabled
+                        || settings.player_mods.backtrack.binding.enabled
+                        || settings.player_mods.target_hovering.binding.enabled
+                        || settings.player_mods.desync.binding.enabled
+                        || settings.player_mods.timer.binding.enabled
                         || settings.esp.enabled,
                     input_allowed,
+                    click_tp: self.click_tp_state.clone(),
+                    hitbox_extender: self.hitbox_extender.state.clone(),
+                    backtrack: self.backtrack.state.clone(),
+                    target_hovering: self.target_hovering.state.clone(),
+                    desync: self.desync.state.clone(),
+                    timer: self.timer.state.clone(),
                     wallcheck_supported: visibility.capability == VisibilityCapability::Ready,
                     visibility_capability: visibility.capability,
                     visibility_generation: visibility.generation,
@@ -1637,6 +1949,11 @@ mod control {
                     updated_at_ms: self.observed_at_ms,
                     ..Default::default()
                 };
+                self.damage_reticles.update(
+                    players,
+                    settings.utilities.damage_reticles_enabled,
+                    now,
+                );
                 self.combat_mode_transition
                     .apply(settings.combat_v2.runtime_mode, &mut self.state);
                 let v2_active = activity.aimbot || activity.triggerbot || activity.silent_aim;
@@ -1686,7 +2003,7 @@ mod control {
                             self.started,
                             self.part_sequence,
                             settings_revision,
-                            players,
+                            combat_players_arc,
                             world_generation,
                             world_updated_at_ms,
                             local_position,
@@ -1696,6 +2013,7 @@ mod control {
                             self.last_viewport.and_then(|viewport| viewport.cursor),
                             process,
                             camera,
+                            camera_position,
                             self.last_viewport.map(|viewport| viewport.generation),
                             self.last_viewport.map(|viewport| viewport.anchor_mode),
                             self.last_viewport.map(|viewport| viewport.captured_at),
@@ -1814,7 +2132,7 @@ mod control {
                         self.part_sequence ^ 0x5A5A_5A5A_5A5A_5A5A,
                     );
                     self.update_triggerbot(
-                        players,
+                        combat_players,
                         local_position,
                         matrix,
                         bounds,
@@ -2021,7 +2339,6 @@ mod control {
                     });
                     self.state.aimbot_status.clone_from(&aim.status);
                 }
-                self.state.clone()
             }
         }
 
@@ -2392,6 +2709,8 @@ mod control {
                 self.targeting_v2.reset(ResetReason::InputLost);
                 self.dispatcher_v2.reset();
                 self.combat_frame_v2 = None;
+                self.backtrack.clear();
+                self.target_hovering.clear();
                 self.combat_mode_events.clear();
                 self.combat_mode_waiting_for_physical_up = false;
                 self.combat_mode_transition = CombatModeTransition::default();
@@ -4507,6 +4826,7 @@ mod dispatch {
         last_event_frame: Option<u64>,
         pending_events: VecDeque<PhysicalButtonEvent>,
         silent: Option<SilentDispatchTransaction>,
+        silent_roll_sequence: u64,
         silent_phase: SilentDispatchPhase,
         silent_blocked: bool,
     }
@@ -4537,6 +4857,7 @@ mod dispatch {
                 last_event_frame: None,
                 pending_events: VecDeque::new(),
                 silent: None,
+                silent_roll_sequence: 0,
                 silent_phase: SilentDispatchPhase::Armed,
                 silent_blocked: false,
             }
@@ -4922,6 +5243,14 @@ mod dispatch {
                 if wants_silent {
                     receipt.owner = Some(CombatInputOwner::Silent);
                     let silent = decision.silent.expect("checked above");
+                    self.silent_roll_sequence = self.silent_roll_sequence.wrapping_add(1).max(1);
+                    let roll = hitchance_roll(self.silent_roll_sequence, silent.key.player_address);
+                    if roll > settings.silent.fire_chance {
+                        let replayed = self.replay_next_event(backend, &mut receipt);
+                        receipt.applied = replayed;
+                        receipt.physical_replayed = replayed;
+                        return self.finish_receipt(receipt, started, backend);
+                    }
                     match self.start_silent(frame, settings, backend, silent) {
                         Ok(()) => {
                             receipt.applied = true;
@@ -6471,6 +6800,28 @@ mod dispatch {
                     .unwrap(),
                 );
                 (backend, position_address, original)
+            }
+
+            #[test]
+            fn silent_hit_chance_miss_replays_the_original_click_without_redirecting() {
+                let first = frame(&[PhysicalButtonEvent::Down]);
+                let decision = silent_decision(&first);
+                let mut settings = UniversalCombatSettingsV2::default();
+                settings.silent.fire_chance = 0;
+                let (mut backend, position_address, original_position) = silent_backend(&first);
+
+                let receipt = CombatDispatcher::default().dispatch(
+                    &decision,
+                    &first,
+                    &settings,
+                    &mut backend,
+                );
+
+                assert!(receipt.applied);
+                assert!(receipt.physical_replayed);
+                assert!(!receipt.silent_redirected);
+                assert_eq!(backend.vec3_values[&position_address], original_position);
+                assert_eq!(backend.operations, [Operation::Button(true)]);
             }
 
             #[test]

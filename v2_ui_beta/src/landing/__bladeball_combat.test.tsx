@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { __auto_spam_defaults, __manual_spam_defaults, __trigger_defaults } from "../lib/__bladeball";
-import type { settings_store } from "../lib/__settings_state";
+import type { settings_snapshot, settings_store } from "../lib/__settings_state";
+import { __BladeBallBallStats } from "./__bladeball_ball_stats";
 import { __BladeBallCombat } from "./__bladeball_combat";
 import { __BladeBallSpam } from "./__bladeball_spam";
 import { __BladeBallVisuals } from "./__bladeball_visuals";
@@ -46,7 +48,7 @@ const __auto_parry = {
 function make_store(error: string | null = null) {
 
   const update = vi.fn().mockResolvedValue(undefined);
-  const snapshot = {
+  let snapshot = {
 
     error,
     loading: false,
@@ -62,23 +64,72 @@ function make_store(error: string | null = null) {
       ability_triggerbot: { ...structuredClone(__trigger_defaults), reaction_ms: 30 },
       trigger_singularity_check: false,
       esp: { enabled: false, ability_esp: true, ability_esp_color: "#AABBCC" },
+      ball_stats: Object.fromEntries(["distance", "peak_speed", "speed", "targeting", "dot", "curve_check"].map((key) => [key, { color: "#FFFFFF", enabled: false }])),
 
     } } },
 
-  };
+  } as unknown as settings_snapshot;
+  const listeners = new Set<() => void>();
   const store = {
 
     get_snapshot: () => snapshot,
-    subscribe: () => () => undefined,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     update,
 
   } as unknown as settings_store;
 
-  return { store, update };
+  function publish(next: settings_snapshot) {
+
+    snapshot = next;
+    for (const listener of listeners) listener();
+
+  }
+
+  return { publish, store, update };
 
 }
 
 describe("Blade Ball settings", () => {
+
+  it.each(["combat", "visuals", "stats"] as const)("skips irrelevant runtime events on %s without delaying settings or errors", (page) => {
+
+    const { publish, store } = make_store();
+    let commits = 0;
+    const panel = page_component();
+
+    function page_component() {
+
+      if (page === "combat") return <__BladeBallCombat page="blade_auto_parry" store={store} />;
+      if (page === "visuals") return <__BladeBallVisuals store={store} />;
+      return <__BladeBallBallStats store={store} />;
+
+    }
+
+    render(<Profiler id={page} onRender={() => { commits += 1; }}>{panel}</Profiler>);
+    commits = 0;
+    for (let index = 0; index < 100; index += 1) {
+      act(() => {
+        const current = store.get_snapshot();
+
+        publish({ ...current, revision: index + 2, state: { ...current.state!, state_revision: index + 2, error: `runtime ${index}` } });
+      });
+    }
+    expect(commits).toBe(0);
+    const current = store.get_snapshot();
+    const blade = structuredClone(current.state!.settings.blade_ball) as Record<string, Record<string, unknown>>;
+
+    if (page === "combat") blade.auto_parry!.enabled = true;
+    else if (page === "visuals") blade.esp!.enabled = true;
+    else blade.ball_stats!.speed = { color: "#FFFFFF", enabled: true };
+    act(() => publish({ ...current, state: { ...current.state!, settings: { ...current.state!.settings, blade_ball: blade } } }));
+    const label = page === "combat" ? "Auto Parry enabled" : page === "visuals" ? "Blade Ball Ability ESP enabled" : "Ball Speed enabled";
+
+    expect(screen.getByRole("switch", { name: label })).toBeChecked();
+    act(() => publish({ ...store.get_snapshot(), loading: true, error: "settings unavailable" }));
+    expect(screen.getByRole("switch", { name: label })).toBeDisabled();
+    expect(screen.getByText("settings unavailable")).toBeInTheDocument();
+
+  });
 
   afterEach(cleanup);
 

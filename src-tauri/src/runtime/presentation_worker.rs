@@ -197,6 +197,7 @@ impl PresentationWorker {
                 let mut latest = None;
                 let mut last_presented_at = None;
                 let mut smoothed_fps = None;
+                let trace_phases = metrics.trace_enabled();
                 while worker_running.load(Ordering::Acquire) {
                     let interval =
                         Duration::from_nanos(worker_frame_nanos.load(Ordering::Relaxed).max(1));
@@ -213,7 +214,7 @@ impl PresentationWorker {
                     if let Some(queued) = latest.as_ref() {
                         let render_started = Instant::now();
                         let mut present_wait = Duration::ZERO;
-                        let result = renderer.render(&queued.frame, || {
+                        let result = renderer.render(&queued.frame, trace_phases, || {
                             let wait_started = Instant::now();
                             let missed =
                                 wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
@@ -257,6 +258,13 @@ impl PresentationWorker {
                                 }
                                 worker_processed_generation
                                     .store(queued.generation, Ordering::Release);
+                                if let Some(phases) = receipt.phases {
+                                    metrics.record_render_phases(
+                                        queued.generation,
+                                        interval,
+                                        phases,
+                                    );
+                                }
                                 if queued.clear && receipt.presented {
                                     worker_presented.store(false, Ordering::Release);
                                     metrics.pause_present();

@@ -81,6 +81,30 @@ describe("v2 feature profile wiring", () => {
 
   });
 
+  it("uses the current Roblox game thumbnail for Universal", async () => {
+
+    const __thumbnail = "https://tr.rbxcdn.com/current-game/512/512/Image/Png/noFilter";
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Current Experience", thumbnail_url: __thumbnail });
+
+      return Promise.reject(new Error("not needed for this test"));
+
+    });
+    render(<__Features on_close={vi.fn()} />);
+
+    const __prompt = await screen.findByRole("complementary", { name: "Universal supported game" });
+
+    expect(Array.from(__prompt.querySelectorAll("img")).map((image) => image.src)).toEqual([
+
+      __thumbnail,
+      __thumbnail,
+
+    ]);
+
+  });
+
   it("applies the same gate through the local browser bridge", async () => {
 
     __bridge.get_runtime_mode.mockReturnValue("app");

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, type app_state, type settings_snapshot, type settings_store } from "../lib/__settings_state";
@@ -179,15 +180,6 @@ function runtime_state(updated_at_ms = 1): universal_state & { esp_players: numb
 
 }
 
-function expect_support(label: string, value: "Partial" | "Supported" | "Unsupported") {
-
-  const row = screen.getByText(label).parentElement?.parentElement;
-
-  expect(row).not.toBeNull();
-  expect(within(row!).getByText(value)).toBeInTheDocument();
-
-}
-
 function expect_value(label: string, value: string) {
 
   const row = screen.getByText(label).parentElement?.parentElement;
@@ -199,10 +191,44 @@ function expect_value(label: string, value: string) {
 
 describe("Universal Settings", () => {
 
+  it.each(["general", "appearance", "overlay", "diagnostics"] as const)("skips irrelevant store commits on %s", (suffix) => {
+
+    const { install, store } = create_store();
+    let commits = 0;
+
+    render(<Profiler id={suffix} onRender={() => { commits += 1; }}><__UniversalSettings page={`universal_settings_${suffix}`} store={store} /></Profiler>);
+    commits = 0;
+    for (let index = 0; index < 100; index += 1) act(() => install({ error: `runtime ${index}` }));
+    expect(commits).toBe(0);
+    if (suffix === "general") {
+      const settings = structuredClone(store.get_snapshot().state!.settings);
+
+      settings.application.launch.auto_attach = false;
+      act(() => install({ settings }));
+      expect(screen.getByRole("switch", { name: "Auto Attach" })).not.toBeChecked();
+    }
+
+  });
+
+  it("copies current revision metadata after skipped store events", async () => {
+
+    const { install, store } = create_store();
+    const write = vi.fn().mockResolvedValue(undefined);
+
+    vi.stubGlobal("navigator", { clipboard: { writeText: write } });
+    render(<__UniversalSettings page="universal_settings_diagnostics" store={store} />);
+    act(() => install({ error: "latest runtime" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy Debug Info" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(write.mock.calls[0]![0]).application.state_revision).toBe(store.get_snapshot().state!.state_revision);
+
+  });
+
   afterEach(() => {
 
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
 
   });
 
@@ -225,12 +251,20 @@ describe("Universal Settings", () => {
 
     const { update } = render_page("universal_settings_general");
 
-    for (const label of ["Menu Key", "Panic Key", "Auto Attach", "Start Minimized"]) {
+    for (const label of ["Menu Key", "Panic Key", "Auto Attach", "Start Minimized", "Auto Reconnect", "Performance Mode"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    expect(screen.queryByRole("button", { name: /Menu Key:/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Panic Key:/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu Key keybind settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Panic Key keybind settings" }));
+    expect(screen.getByRole("button", { name: /Menu Key:/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Panic Key:/ })).toBeInTheDocument();
     for (const label of ["Auto Update", "Remember Window Position", "Auto Save Settings"]) expect(screen.queryByText(label)).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Auto Attach" }));
     expect(update).toHaveBeenCalledWith({ application: { launch: { auto_attach: false } } });
+    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
+    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { auto_reconnect: true } } } });
 
   });
 
@@ -238,51 +272,31 @@ describe("Universal Settings", () => {
 
     const appearance = render_page("universal_settings_appearance");
 
-    for (const label of ["UI Scale", "UI Opacity", "Animations", "Reduced Motion"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    for (const label of ["UI Scale", "UI Opacity", "Motion"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     for (const label of ["Theme", "Accent Color", "Compact Mode"]) expect(screen.queryByText(label)).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Reduced Motion" }));
+    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Full");
+    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
+    fireEvent.click(screen.getByRole("option", { name: "Reduced" }));
     expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: false } } } });
+    const settings = structuredClone(appearance.store.get_snapshot().state!.settings);
+
+    settings.application.preferences.interface.motion = false;
+    act(() => appearance.install({ settings }));
+    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Reduced");
+    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
+    fireEvent.click(screen.getByRole("option", { name: "Full" }));
+    expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: true } } } });
     cleanup();
-    render_page("universal_settings_overlay");
-    for (const label of ["Keybind List", "FPS Counter", "Ping", "Notifications"]) expect(screen.getByText(label)).toBeInTheDocument();
+    const overlay = render_page("universal_settings_overlay");
+
+    for (const label of ["Keybind List", "FPS Counter", "Ping", "Notifications", "Target HUD", "Array List", "Damage Reticles", "Lag Notifier", "Music Player"]) expect(screen.getByText(label)).toBeInTheDocument();
     for (const label of ["Watermark", "Player Count", "Current Target", "Current Config", "Watermark Position", "Keybind List Position", "Notification Position"]) expect(screen.queryByText(label)).toBeNull();
-
-  });
-
-  it("keeps presentation at native refresh and exposes only working tuning", () => {
-
-    render_page("universal_settings_performance");
-    expect(screen.getByText("Native refresh", { selector: "span" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Reduced Animations" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Performance Mode" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Overlay FPS" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Background Throttling" })).toBeNull();
-
-  });
-
-  it("reports Compatibility from current state and exposes working detection", () => {
-
-    const { update } = render_page("universal_settings_compatibility");
-
-    for (const label of ["Roblox", "Character", "Camera", "Rig", "Humanoid", "Teams", "Aimbot", "Silent Aim", "Triggerbot", "ESP", "Movement"]) expect(screen.getByText(label)).toBeInTheDocument();
-    expect_support("Roblox", "Supported");
-    expect_support("Character", "Partial");
-    expect_support("Camera", "Unsupported");
-    expect_support("Teams", "Partial");
-    expect_support("Triggerbot", "Partial");
-    expect(screen.queryByText("Object ESP")).toBeNull();
-    for (const label of ["Auto Rig Detection", "Auto Character Detection", "Auto Respawn Detection"]) expect(screen.queryByRole("switch", { name: label })).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { auto_reconnect: true } } } });
-
-  });
-
-  it("reports Teams unsupported without an active profile", () => {
-
-    const { store } = create_store({ profile_status: "idle" });
-
-    render(<__UniversalSettings page="universal_settings_compatibility" store={store} />);
-    expect_support("Teams", "Unsupported");
+    for (const label of ["Target HUD enabled", "Array List enabled", "Damage Reticles enabled", "Lag Notifier enabled", "Music Player enabled"]) fireEvent.click(screen.getByRole("switch", { name: label }));
+    expect(overlay.update).toHaveBeenCalledWith({ universal: { utilities: { target_hud_enabled: true } } });
+    expect(overlay.update).toHaveBeenCalledWith({ universal: { utilities: { array_list_enabled: true } } });
+    expect(overlay.update).toHaveBeenCalledWith({ universal: { utilities: { damage_reticles_enabled: true } } });
+    expect(overlay.update).toHaveBeenCalledWith({ universal: { utilities: { lag_notifier_enabled: true } } });
+    expect(overlay.update).toHaveBeenCalledWith({ universal: { utilities: { music_player_enabled: true } } });
 
   });
 
@@ -346,45 +360,9 @@ describe("Universal Settings", () => {
 
     });
     expect(screen.getByText("241.0 FPS")).toBeInTheDocument();
-    view.rerender(<__UniversalSettings page="universal_settings_compatibility" store={create_store().store} />);
-    expect_support("Aimbot", "Supported");
     view.unmount();
     await act(async () => undefined);
     expect(__events.listeners.size).toBe(0);
-
-  });
-
-  it("clears Compatibility support when panic retires the Universal session", async () => {
-
-    __bridge.mode = "native";
-    const current = runtime_state(240);
-
-    current.combat_v2_capabilities.camera_read     = true;
-    current.combat_v2_capabilities.camera_write    = true;
-    current.combat_v2_capabilities.primitive_read  = true;
-    current.combat_v2_capabilities.primitive_write = true;
-    __bridge.invoke.mockImplementation(async (command: string) => command === "get_runtime_performance" ? performance_sample(240) : current);
-    const owner = create_store();
-
-    render(<__UniversalSettings page="universal_settings_compatibility" store={owner.store} />);
-    await waitFor(() => expect_support("Aimbot", "Supported"));
-    const old_runtime_listener = __events.listeners.get("app://universal-state");
-
-    act(() => owner.install({
-
-      connection: "stopped",
-      profile_status: "idle",
-      selected_game: null,
-      target_generation: null,
-      target_pid: null,
-
-    }));
-    expect_support("Aimbot", "Unsupported");
-    expect_support("Silent Aim", "Unsupported");
-
-    act(() => old_runtime_listener?.({ payload: current }));
-    expect_support("Aimbot", "Unsupported");
-    expect_support("Silent Aim", "Unsupported");
 
   });
 
@@ -404,17 +382,16 @@ describe("Universal Settings", () => {
     });
     const owner = create_store();
 
-    render(<__UniversalSettings page="universal_settings_compatibility" store={owner.store} />);
+    render(<__UniversalSettings page="universal_settings_diagnostics" store={owner.store} />);
     await waitFor(() => expect(runtime_requests).toBe(1));
     await waitFor(() => expect(__events.listeners.has("app://universal-state")).toBe(true));
     const old_runtime_listener = __events.listeners.get("app://universal-state");
     const stale                = runtime_state(241);
 
-    stale.combat_v2_capabilities.camera_read  = true;
-    stale.combat_v2_capabilities.camera_write = true;
+    stale.world_snapshot.player_count = 41;
     act(() => owner.install({ target_generation: "settings-session-two" }));
     await waitFor(() => expect(runtime_requests).toBe(2));
-    expect_support("Aimbot", "Unsupported");
+    expect_value("Players Tracked", "Waiting");
 
     await act(async () => {
 
@@ -423,19 +400,18 @@ describe("Universal Settings", () => {
 
     });
     act(() => old_runtime_listener?.({ payload: stale }));
-    expect_support("Aimbot", "Unsupported");
+    expect_value("Players Tracked", "Waiting");
 
     const current = runtime_state(242);
 
-    current.combat_v2_capabilities.camera_read  = true;
-    current.combat_v2_capabilities.camera_write = true;
+    current.world_snapshot.player_count = 42;
     await act(async () => {
 
       next_request.resolve(current);
       await next_request.promise;
 
     });
-    await waitFor(() => expect_support("Aimbot", "Supported"));
+    await waitFor(() => expect_value("Players Tracked", "42.0"));
 
   });
 

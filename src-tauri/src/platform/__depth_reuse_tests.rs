@@ -388,6 +388,77 @@ fn reused_depth_matches_fresh_pixels_through_scene_changes() {
 }
 
 #[test]
+fn native_avatar_cache_matches_fresh_pixels_through_roster_changes() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+        let mut cached_renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut fresh_renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let (_, mut scene) = scenes();
+        let original = scene.avatars[0].clone();
+        let mut meshes = (0..4)
+            .map(|index| {
+                let mut mesh = original.clone();
+                mesh.vertices = mesh.vertices.to_vec().into();
+                mesh.indices = mesh.indices.to_vec().into();
+                mesh.model.data[0] = 0.35;
+                mesh.model.data[5] = 0.75;
+                mesh.model.data[3] = index as f32 * 0.3 - 0.6;
+                mesh.occluded_color = [40 + index * 50, 180 - index * 30, 230, 255];
+                mesh
+            })
+            .collect::<Vec<_>>();
+        let mut duplicate = meshes[0].clone();
+        duplicate.model.data[3] = 0.55;
+        duplicate.occluded_color = [240, 180, 60, 255];
+        meshes.push(duplicate);
+        let wall = scene.depth_meshes[0].clone();
+        let orders = [
+            vec![0, 1, 2, 4],
+            vec![3, 0, 1, 2, 4],
+            vec![0, 1, 3, 2, 4],
+            vec![4, 2, 0, 1, 3],
+            vec![4, 0],
+            [vec![3; 32], vec![4, 0]].concat(),
+            vec![3, 4, 0],
+        ];
+        for (step, order) in orders.into_iter().enumerate() {
+            if step == 6 {
+                meshes[3].bones = Arc::from([identity(); 16]);
+                Arc::make_mut(&mut meshes[3].bones)[0].data[3] = 0.125;
+            }
+            scene.avatars = order
+                .iter()
+                .map(|&index| meshes[index].clone())
+                .collect::<Vec<_>>()
+                .into();
+            let mut moved_wall = wall.clone();
+            moved_wall.model.data[3] = step as f32 * 0.025;
+            scene.depth_meshes = if step % 2 == 0 {
+                Arc::from([wall.clone(), moved_wall, wall.clone()])
+            } else {
+                Arc::from([moved_wall, wall.clone(), wall.clone()])
+            };
+            let color = target(&device, 32);
+            let view = color.create_view(&Default::default());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            assert!(cached_renderer.render(&device, &queue, &mut encoder, &view, &scene, 32, 32));
+            let cached = pixels(&device, &queue, &color, encoder, 32);
+            assert!(cached.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            fresh_renderer.deactivate();
+            let mut encoder = device.create_command_encoder(&Default::default());
+            assert!(fresh_renderer.render(&device, &queue, &mut encoder, &view, &scene, 32, 32));
+            let fresh = pixels(&device, &queue, &color, encoder, 32);
+            assert_eq!(
+                cached, fresh,
+                "cached avatar pixels changed at step {step}, order {order:?}"
+            );
+        }
+    });
+}
+
+#[test]
 #[ignore = "manual GPU timestamp comparison; not a live cadence gate"]
 fn depth_reuse_gpu_timing() {
     depth_gpu_timing(false);

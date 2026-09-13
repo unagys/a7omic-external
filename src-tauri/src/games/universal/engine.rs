@@ -16,7 +16,7 @@ use crate::sdk::Instance;
 use crate::services::players::{PlayerKey, PlayerSnapshot as PlayerData};
 use crate::settings::{
     UniversalAimLogic, UniversalAimPart, UniversalAimbotSettings, UniversalCombatRuntimeMode,
-    UniversalEspSettings, UniversalOutputMode, UniversalPredictionMathMode,
+    UniversalEspSettings, UniversalNpcSettings, UniversalOutputMode, UniversalPredictionMathMode,
     UniversalPredictionType, UniversalSettings, UniversalSilentAimSettings,
     UniversalTriggerbotSettings,
 };
@@ -55,16 +55,28 @@ const __aim_parts: [UniversalAimPart; 16] = [
 
 #[path = "world_depth.services.rs"]
 mod __world_depth;
+#[path = "backtrack.services.rs"]
+mod backtrack;
+#[path = "click_tp.services.rs"]
+mod click_tp;
 #[path = "combat.services.rs"]
 pub(crate) mod combat;
+#[path = "desync.services.rs"]
+mod desync;
 #[path = "__esp_preview.rs"]
 pub(crate) mod esp_preview;
+#[path = "hitbox.services.rs"]
+mod hitbox;
 #[path = "scene.services.rs"]
 pub(crate) mod scene;
 #[path = "session.services.rs"]
 mod session;
+#[path = "target_hovering.services.rs"]
+mod target_hovering;
 #[path = "targeting.services.rs"]
 mod targeting;
+#[path = "timer.services.rs"]
+mod timer;
 #[cfg(test)]
 #[path = "engine.tests.rs"]
 mod universal_engine_tests;
@@ -73,20 +85,28 @@ mod visuals;
 
 #[cfg(test)]
 use crate::platform::platform_input::__synthetic_mouse_marker;
+pub use backtrack::BacktrackStateDto;
+pub use click_tp::ClickTpStateDto;
+pub(crate) use click_tp::click_tp_destination;
 #[cfg(test)]
 pub use combat::CombatShadowDiffDto;
 pub use combat::{
     CombatDropReason, CombatShadowReason, UniversalActivity, UniversalEngine, UniversalStateDto,
 };
+pub use desync::DesyncStateDto;
+pub(crate) use desync::reserve_fastflags;
+pub use hitbox::HitboxExtenderStateDto;
 use scene::*;
 pub(crate) use session::Freecam;
 pub use session::FreecamStateDto;
 pub(crate) use session::{MacroAction, MacroStateDto};
 use session::{SessionTools, SessionToolsStateDto};
+pub use target_hovering::TargetHoveringStateDto;
 pub use targeting::ViewportAnchorMode;
 use targeting::*;
+pub use timer::TimerStateDto;
 #[cfg(test)]
-use visuals::{build_frame, draw_combat_v2_overlay, validated_target};
+use visuals::{build_frame, draw_combat_v2_overlay, draw_damage_reticles, validated_target};
 pub(crate) use visuals::{build_runtime_frame, update_runtime};
 
 /**begin profile silent aim field of view */

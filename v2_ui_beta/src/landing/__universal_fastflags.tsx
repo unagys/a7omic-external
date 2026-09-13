@@ -1,5 +1,6 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { use_settings } from "../lib/__use_settings";
 
 import {
   __SettingsNotice as __Notice,
@@ -35,7 +36,6 @@ const __presets: readonly fastflag_item[] = [
 
   { description: "Apply the bundled frame-rate preset.", key: "fps_boost", label: "FPS Boost" },
   { description: "Replace the sky rendering flags with the bundled gray-sky preset.", key: "gray_sky", label: "Gray Sky" },
-  { description: "Apply the bundled region-selection preset.", key: "force_region", label: "Force Region" },
   { description: "Apply the bundled ball-network preset.", key: "lag_ball", label: "Lag Ball" },
   { description: "Override the frame manager quality level.", key: "disable_shadows", label: "Disable Shadows" },
   { description: "Apply the bundled network latency preset.", key: "ping_boost", label: "Ping Boost" },
@@ -45,26 +45,22 @@ const __presets: readonly fastflag_item[] = [
 
 ];
 
-const __empty_snapshot: settings_snapshot = {
+function select_snapshot(snapshot: settings_snapshot) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
-
-};
-
-function empty_subscribe() {
-
-  return () => undefined;
+  return snapshot;
 
 }
 
-function empty_snapshot() {
+function same_fastflags(left: settings_snapshot, right: settings_snapshot) {
 
-  return __empty_snapshot;
+  return left.loading === right.loading
+    && left.error === right.error
+    && left.state?.settings.universal.fastflags === right.state?.settings.universal.fastflags
+    && left.state?.connection === right.state?.connection
+    && left.state?.selected_game === right.state?.selected_game
+    && left.state?.profile_status === right.state?.profile_status
+    && left.state?.profile_error === right.state?.profile_error
+    && left.state?.target_generation === right.state?.target_generation;
 
 }
 
@@ -93,11 +89,7 @@ function preset_status(settings: universal_fastflag_settings, runtime: fastflag_
 export function __UniversalFastFlags({ store }: { store?: settings_store | undefined }) {
 
   const __mode                            = get_runtime_mode();
-  const __snapshot                        = useSyncExternalStore(
-    store?.subscribe ?? empty_subscribe,
-    store?.get_snapshot ?? empty_snapshot,
-    store?.get_snapshot ?? empty_snapshot,
-  );
+  const __snapshot                        = use_settings(store, select_snapshot, same_fastflags);
   const __state                           = __snapshot.state;
   const settings                          = __state?.settings.universal.fastflags ?? __universal_defaults.fastflags;
   const [runtime, set_runtime]             = useState<fastflag_state | null>(null);
@@ -219,16 +211,16 @@ export function __UniversalFastFlags({ store }: { store?: settings_store | undef
         title={__notice_title}
         tone="warning"
       /> : null}
-      <__SettingsGroup label="Runtime">
+      <__SettingsGroup label="General">
         <__Card>
-          <__Row description="A preset only reports success after its writes are read back." label="Status">
-            <span className="max-w-80 text-right text-[13px] text-white/55" role="status">{__mode === "template" ? "Template preview" : format_status(runtime?.status ?? "waiting")}</span>
+          <__Row tooltip="A preset reports success after its changes are read back." label="Status">
+            <span className="max-w-80 text-right text-[13px] text-settings-text-secondary" role="status">{__mode === "template" ? "Template preview" : format_status(runtime?.status ?? "waiting")}</span>
           </__Row>
-          <__Row label="Target version">
-            <span className="max-w-80 text-right text-[13px] text-white/55">{runtime?.target_version || __state?.target_version || "Waiting"}</span>
+          <__Row label="Target Version">
+            <span className="max-w-80 text-right text-[13px] text-settings-text-secondary">{runtime?.target_version || __state?.target_version || "Waiting"}</span>
           </__Row>
-          <__Row description="Profile switch, detach, panic stop, and shutdown restore captured values." label="Rollback">
-            <span className="max-w-80 text-right text-[13px] text-white/55">{__mode === "template" ? "Preview only" : format_status(runtime?.rollback_status ?? "waiting")}</span>
+          <__Row tooltip="Changing profiles, detaching, or stopping restores the original values." label="Restore Status">
+            <span className="max-w-80 text-right text-[13px] text-settings-text-secondary">{__mode === "template" ? "Preview only" : format_status(runtime?.rollback_status ?? "waiting")}</span>
           </__Row>
         </__Card>
       </__SettingsGroup>
@@ -244,16 +236,16 @@ export function __UniversalFastFlags({ store }: { store?: settings_store | undef
           </__Row>)}
         </__Card>
       </__SettingsGroup>
-      <__SettingsGroup label="Preset values">
+      <__SettingsGroup label="Values">
         <__Card>
-          <__Row description="Frame manager quality override used by Disable Shadows." label="Disable Shadows Value">
+          <__Row tooltip="Frame manager quality override used by Disable Shadows." label="Disable Shadows Value">
             <__Slider disabled={!__can_enable} label="Disable Shadows Value" max={21} min={0} on_change={(value) => save_value("disable_shadows_value", value)} step={1} suffix="" value={settings.disable_shadows_value} />
           </__Row>
-          <__Row description="Texture mip levels skipped by Low Quality." label="Low Quality Value">
+          <__Row tooltip="Texture mip levels skipped by Low Quality." label="Low Quality Value">
             <__Slider disabled={!__can_enable} label="Low Quality Value" max={255} min={0} on_change={(value) => save_value("low_quality_value", value)} step={1} suffix="" value={settings.low_quality_value} />
           </__Row>
         </__Card>
-        <p className="text-[12px] text-white/45">{settings.continuously_set_fastflags
+        <p className="text-[12px] text-settings-text-secondary">{settings.continuously_set_fastflags
           ? "Enabled presets are reapplied every five seconds and restored when the Universal session ends."
           : "Enabled presets apply on change and are restored when the Universal session ends. Periodic reapply is disabled in this imported configuration."}</p>
       </__SettingsGroup>

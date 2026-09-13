@@ -117,6 +117,21 @@ describe("live metrics", () => {
 
   });
 
+  it("shows the native sustained ping alert as a lag notifier", async () => {
+
+    __invoke_backend.mockResolvedValue({
+
+      alerts: [{ level: "critical", metric: "ping", threshold: 250, value: 312.4 }],
+      ping_ms: 312.4,
+      roblox_fps: 120,
+
+    });
+    render(<__LiveMetrics lag_notifier />);
+
+    expect(await screen.findByRole("complementary", { name: "Lag notifier" })).toHaveTextContent("Network lag312 ms");
+
+  });
+
   it("releases a native listener that finishes registering after unmount", async () => {
 
     const __stop = vi.fn();

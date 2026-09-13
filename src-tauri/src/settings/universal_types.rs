@@ -326,6 +326,7 @@ impl Default for UniversalTriggerSettings {
 pub struct UniversalSilentSettings {
     pub binding: BoundFeatureSettings,
     pub targeting: UniversalTargetingSettings,
+    pub fire_chance: u8,
     pub method: UniversalSilentMethod,
     pub hold_mode: UniversalRedirectHoldMode,
     pub redirect_hold_ms: u16,
@@ -341,6 +342,7 @@ impl Default for UniversalSilentSettings {
                 notify: false,
             },
             targeting: UniversalTargetingSettings::default(),
+            fire_chance: 100,
             method: UniversalSilentMethod::PrimitiveClickRedirect,
             hold_mode: UniversalRedirectHoldMode::Auto,
             redirect_hold_ms: 16,

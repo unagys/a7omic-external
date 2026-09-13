@@ -340,7 +340,7 @@ impl LuaInstance {
     where
         T: bytemuck::Pod + PartialEq,
     {
-        self.check()?;
+        self.host.require_unsafe(property)?;
         if !self.host.target.process.can_write() {
             return Err(lua_error(format!("{property} write access is unavailable")));
         }
@@ -378,7 +378,7 @@ impl LuaInstance {
         value: &str,
         property: &str,
     ) -> mlua::Result<()> {
-        self.check()?;
+        self.host.require_unsafe(property)?;
         if !self.host.target.process.can_write() {
             return Err(lua_error(format!("{property} write access is unavailable")));
         }
@@ -1260,10 +1260,10 @@ impl UserData for LuaInstance {
             this.host
                 .target
                 .process
-                .client_bounds()
-                .map(|bounds| LuaVector2 {
-                    x: bounds.width as f32,
-                    y: bounds.height as f32,
+                .client_size()
+                .map(|(width, height)| LuaVector2 {
+                    x: width as f32,
+                    y: height as f32,
                 })
                 .ok_or_else(|| lua_error("Roblox viewport is unavailable"))
         });
@@ -1335,6 +1335,10 @@ impl UserData for LuaInstance {
         fields.add_field_method_get("AbsolutePosition", |_, this| {
             this.require_class("GuiObject", "AbsolutePosition")?;
             this.read_vec2(offsets::gui_base_2d::__absolute_position)
+        });
+        fields.add_field_method_get("AbsoluteSize", |_, this| {
+            this.require_class("GuiObject", "AbsoluteSize")?;
+            this.read_vec2(offsets::gui_base_2d::__absolute_size)
         });
         fields.add_field_method_get("Text", |_, this| {
             let class = this.class()?;

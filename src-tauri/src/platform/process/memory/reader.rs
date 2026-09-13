@@ -53,25 +53,45 @@ fn verify_cloned_reader_identity(
 }
 
 impl TargetProcess {
-    pub(crate) fn prepare_clone(&self, writable: bool) -> Result<ProcessStart, ProcessError> {
-        let mut write_handle = None;
-        if let Some(source) = self.write_handle.filter(|_| writable) {
-            let mut write = HANDLE::default();
-            // self keeps the source alive; only the new duplicate becomes owned.
-            unsafe {
-                let current = GetCurrentProcess();
-                DuplicateHandle(
-                    current,
-                    source,
-                    current,
-                    &mut write,
-                    0,
-                    false,
-                    DUPLICATE_SAME_ACCESS,
-                )?;
-                write_handle = Some(OwnedHandle::from_raw_handle(write.0));
-            }
+    pub(crate) fn try_clone(&self, writable: bool) -> Result<Self, ProcessError> {
+        if !self.identity_current() {
+            return Err(ProcessError::Identity(
+                "process target identity changed before cloning".to_string(),
+            ));
         }
+        let handle = duplicate_handle(self.handle)?;
+        let start = self.prepare_clone(writable)?;
+        let process = Self {
+            account: start.account,
+            auth: start.auth,
+            handle: HANDLE(handle.into_raw_handle()),
+            write_handle: start
+                .write_handle
+                .map(|write| HANDLE(write.into_raw_handle())),
+            pid: start.pid,
+            hwnd: HWND(start.hwnd as *mut _),
+            module_base: start.module_base,
+            module_size: start.module_size,
+            version: start.version,
+            executable_path: start.executable_path,
+            identity_manifest: start.identity_manifest,
+            identity_mode: start.identity_mode,
+            process_start_time_100ns: start.process_start_time_100ns,
+        };
+        if !process.identity_current() {
+            return Err(ProcessError::Identity(
+                "cloned process target identity is no longer current".to_string(),
+            ));
+        }
+        Ok(process)
+    }
+
+    pub(crate) fn prepare_clone(&self, writable: bool) -> Result<ProcessStart, ProcessError> {
+        let write_handle = self
+            .write_handle
+            .filter(|_| writable)
+            .map(duplicate_handle)
+            .transpose()?;
         Ok(ProcessStart {
             account: self.account,
             auth: self.auth.clone(),
@@ -86,6 +106,25 @@ impl TargetProcess {
             identity_mode: self.identity_mode,
             process_start_time_100ns: self.process_start_time_100ns,
         })
+    }
+}
+
+fn duplicate_handle(source: HANDLE) -> Result<OwnedHandle, ProcessError> {
+    let mut duplicate = HANDLE::default();
+    // the duplicate keeps the verified process object, even if its pid is reused.
+    unsafe {
+        let current = GetCurrentProcess();
+        DuplicateHandle(
+            current,
+            source,
+            current,
+            &mut duplicate,
+            0,
+            false,
+            DUPLICATE_SAME_ACCESS,
+        )?;
+        // only the successful duplicate is transferred into owned storage.
+        Ok(OwnedHandle::from_raw_handle(duplicate.0))
     }
 }
 
@@ -180,6 +219,25 @@ impl ProcessStart {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::Threading::{GetCurrentProcessId, GetProcessId};
+
+    #[test]
+    fn duplicate_keeps_the_same_process_after_the_original_closes() {
+        let source = duplicate_handle(unsafe { GetCurrentProcess() }).unwrap();
+        let duplicate = duplicate_handle(HANDLE(source.as_raw_handle())).unwrap();
+        let expected = unsafe { GetCurrentProcessId() };
+        drop(source);
+        assert_eq!(
+            unsafe { GetProcessId(HANDLE(duplicate.as_raw_handle())) },
+            expected
+        );
+    }
+
+    #[test]
+    fn duplicate_rejects_a_null_handle() {
+        assert!(duplicate_handle(HANDLE::default()).is_err());
+    }
 
     #[test]
     fn cloned_reader_rejects_mismatched_cached_identity() {

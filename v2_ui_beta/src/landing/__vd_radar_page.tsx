@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { motion } from "motion/react";
-import { RiCloseLine, RiLockLine, RiGroupLine, RiFlashlightLine, RiLayoutGridLine, RiDoorOpenLine, RiFocus3Line, RiStackLine, RiMap2Line } from "@remixicon/react";
 
+import { __RadarSurfaceControls } from "../components/__radar_surface_controls";
 import { invoke_backend, invoke_backend_buffer } from "../lib/__bridge";
-import { get_icon } from "../lib/__icon_services";
-import { draw_radar, type radar_bitmap, type radar_icon, type radar_resources } from "../lib/__radar_canvas";
+import { draw_radar, type radar_bitmap, type radar_resources } from "../lib/__radar_canvas";
+import { load_radar_icons } from "../lib/__radar_resources";
 import type { map_job } from "../lib/__radar_worker";
 import { __radar_defaults, frame_fresh, map_fresh, parse_radar_packet, type radar_map, type radar_packet, type vd_radar_settings } from "../lib/__vd_radar";
 
@@ -18,59 +17,7 @@ type map_meta = {
 type worker_reply = { geometry?: radar_map; epoch: number; resolution: number; bitmap?: ImageBitmap; explore?: ImageBitmap; explore_bounds?: [number, number, number, number]; explore_error?: string; error?: string };
 type page_map_job = map_job & { floor_y: number | null };
 
-const __radar_icons = {
-
-  local: ["compass-pointer", "#f1f7f7"],
-  player: ["user", "#9ad6e5"],
-  killer: ["sword", "#ef777d"],
-  generator: ["bolt", "#efc56f"],
-  pallet: ["building-blocks", "#90c6a5"],
-  window: ["window", "#87b9d2"],
-  gate: ["door", "#e1ded3"],
-  hook: ["hook", "#c2a0cf"],
-  hatch: ["home-roof-door", "#c4bc96"],
-  chase: ["target-arrow", "#9ac8ca"],
-  hazard: ["warning-sign", "#d8a29c"],
-  scp: ["eye-open", "#b7a5c8"],
-
-} satisfies Record<radar_icon, readonly [string, string]>;
-
-let __icon_cache: Promise<radar_resources["icons"]> | null = null;
 const __frame_decoder = new TextDecoder();
-
-async function tint_icon(name: string, color: string): Promise<ImageBitmap> {
-
-  const image = new Image();
-  image.decoding = "async";
-  image.src = get_icon(name);
-  await image.decode();
-  const canvas = new OffscreenCanvas(48, 48);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Radar icon canvas is unavailable");
-  context.drawImage(image, 0, 0, 48, 48);
-  context.globalCompositeOperation = "source-in";
-  context.fillStyle = color;
-  context.fillRect(0, 0, 48, 48);
-  return canvas.transferToImageBitmap();
-
-}
-
-function load_icons(): Promise<radar_resources["icons"]> {
-
-  if (typeof OffscreenCanvas === "undefined" || typeof Image === "undefined" || typeof Image.prototype.decode !== "function") {
-    return Promise.resolve({});
-  }
-  __icon_cache ??= Promise.all(Object.entries(__radar_icons).map(async ([key, [name, color]]) => [key, await tint_icon(name, color)] as const))
-    .then((icons) => Object.fromEntries(icons) as radar_resources["icons"])
-    .catch((reason) => {
-
-      console.warn("Radar icons are unavailable", reason);
-      return {};
-
-    });
-  return __icon_cache;
-
-}
 
 /**begin live radar window */
 export function __UniversalRadarPage() {
@@ -122,7 +69,7 @@ export function __UniversalRadarPage() {
     const resources: radar_resources = { icons: {}, avatars: new Map<string, ImageBitmap>() };
     const avatar_attempts = new Map<string, number>();
     const avatar_pending = new Set<string>();
-    void load_icons().then((icons) => { if (active) resources.icons = icons; });
+    void load_radar_icons().then((icons) => { if (active) resources.icons = icons; });
     try {
       metrics_worker = new Worker(new URL("../lib/__radar_metrics_worker.ts", import.meta.url), { type: "module" });
       metrics_worker.onmessage = ({ data }: MessageEvent<{ epoch: number; metrics: { refresh_hz: number | null } }>) => {
@@ -555,44 +502,7 @@ export function __UniversalRadarPage() {
       <canvas key="minimap" ref={canvas} className="ml-[44px] block h-full w-[calc(100%-88px)]" aria-label="Observed map and current player positions" />
       <p ref={message} className="pointer-events-none absolute left-1/2 top-[73%] -translate-x-1/2 whitespace-nowrap rounded bg-settings-full px-2 py-0.5 text-center text-[10px] leading-4 text-[#a4b0b1]">Waiting for players</p>
       {error && <p role="alert" title={error} className="pointer-events-none absolute inset-x-10 top-[36%] text-center text-[10px] text-[#c3a9a1]">Map unavailable</p>}
-      <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-label="Quick map layers">
-        {["lock", "view", "close", ...meta.settings.quick_layers].map((control, index) => {
-          const left = index < 3;
-          const layer = left ? null : control as typeof meta.settings.quick_layers[number];
-          const radius = Math.max(1, (Math.min(size.width, size.height) - 10) / 2);
-          const cx = 44 + size.width / 2;
-          const cy = size.height / 2;
-          const inner = radius + 3;
-          const outer = radius + 36;
-          const slot = left ? 2 - index : index - 3;
-          const start = ((left ? -231 : -51) + slot * 34 + 1) * Math.PI / 180;
-          const end = ((left ? -231 : -51) + (slot + 1) * 34 - 1) * Math.PI / 180;
-          const point = (r: number, a: number) => `${cx + Math.cos(a) * r},${cy + Math.sin(a) * r}`;
-          const path = `M${point(inner, start)} L${point(outer, start)} A${outer},${outer} 0 0 1 ${point(outer, end)} L${point(inner, end)} A${inner},${inner} 0 0 0 ${point(inner, start)} Z`;
-          const x = cx + Math.cos((start + end) / 2) * (inner + outer) / 2;
-          const y = cy + Math.sin((start + end) / 2) * (inner + outer) / 2;
-          const icons = { players: RiGroupLine, generators: RiFlashlightLine, pallets: RiLayoutGridLine, windows: RiMap2Line, gates: RiDoorOpenLine, specials: RiFocus3Line };
-          const Icon = layer ? icons[layer] : control === "lock" ? RiLockLine : control === "close" ? RiCloseLine : meta.settings.view === "chase" ? RiMap2Line : RiStackLine;
-          const enabled = layer ? meta.settings[layer] && (layer === "players" || meta.settings.objectives) : control === "lock" ? locked : control === "view" && meta.settings.view === "explore";
-          const label = layer ? `Toggle ${layer}` : control === "lock" ? "Lock radar" : control === "close" ? "Close radar" : "Switch map view";
-          const activate = () => {
-
-            if (layer) update({ [layer]: !enabled, ...(layer !== "players" && !enabled ? { objectives: true } : {}) });
-            else if (control === "lock") update({ locked: !locked });
-            else if (control === "close") update({ enabled: false });
-            else update({ view: meta.settings.view === "chase" ? "explore" : "chase" });
-
-          };
-          return <g key={control} role="button" aria-label={label} aria-pressed={enabled} tabIndex={0} onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }} className="group pointer-events-auto cursor-pointer outline-none">
-            <title>{control === "lock" ? locked ? "Unlock position" : "Lock position" : control === "view" ? `Switch to ${meta.settings.view === "chase" ? "3D / Explore" : "2D / Chase"}` : label}</title>
-            <motion.path d={path} fill={enabled ? "var(--color-settings-primary)" : "var(--color-settings-full)"} stroke="var(--color-settings-border)" strokeWidth={1} className="group-focus-visible:stroke-white" whileHover={{ fill: "var(--color-settings-tertiary-hover)" }} />
-            {control === "view"
-              ? <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fill="#e5e5e5" className="pointer-events-none text-[11px] font-semibold">{meta.settings.view === "explore" ? "3D" : "2D"}</text>
-              : <Icon x={x - 9} y={y - 9} size={18} color={enabled ? "#e5e5e5" : "#777777"} className="pointer-events-none" />}
-
-          </g>;
-        })}
-      </svg>
+      <__RadarSurfaceControls canvas_height={size.height} canvas_width={size.width} on_change={update} settings={meta.settings} />
     </main>
 
   );

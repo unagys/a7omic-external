@@ -5,11 +5,13 @@ pub(crate) fn append_external_drawings(
     generation: &str,
     bounds: WindowBounds,
 ) {
+    let mut hotkeys = Vec::new();
     let mut objects = active_drawing_states()
         .into_iter()
         .filter_map(|state| {
             let state = state.lock();
             (state.generation == generation).then(|| {
+                hotkeys.extend(state.hotkeys.iter().cloned());
                 state
                     .objects
                     .values()
@@ -20,7 +22,7 @@ pub(crate) fn append_external_drawings(
         })
         .flatten()
         .collect::<Vec<_>>();
-    if objects.is_empty() {
+    if objects.is_empty() && hotkeys.is_empty() {
         return;
     }
     if frame.width == 0 || frame.height == 0 {
@@ -30,6 +32,27 @@ pub(crate) fn append_external_drawings(
     objects.sort_by_key(|(session_id, object)| (object.z_index, *session_id, object.id));
     for (_, object) in &objects {
         push_object(&mut frame.commands, object);
+    }
+    let visible = (bounds.height.saturating_sub(120) / 20) as usize;
+    for (index, (text, active)) in hotkeys.into_iter().take(visible).enumerate() {
+        frame.commands.push(DrawCommand::TextLine {
+            position: Vec2 {
+                x: 24.0,
+                y: 100.0 + index as f32 * 20.0,
+            },
+            segments: vec![TextSegment {
+                text,
+                color: if active {
+                    [112, 216, 121, 255]
+                } else {
+                    [185, 185, 190, 230]
+                },
+            }],
+            size: 13.0,
+            font: TextFont::InterMedium,
+            centered: false,
+            outline: true,
+        });
     }
 }
 

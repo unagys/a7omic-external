@@ -2,6 +2,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use egui::{
     ClippedPrimitive, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2,
@@ -28,6 +29,17 @@ struct PaintSignature {
 pub struct OverlayRenderReceipt {
     pub presented: bool,
     pub world_drawn: bool,
+    pub phases: Option<[u64; 5]>,
+}
+
+fn phase_elapsed(started: &mut Option<Instant>) -> u64 {
+    let Some(previous) = started.as_mut() else {
+        return 0;
+    };
+    let now = Instant::now();
+    let elapsed = now.saturating_duration_since(*previous);
+    *previous = now;
+    elapsed.as_micros().min(u64::MAX as u128) as u64
 }
 
 fn fonts() -> FontDefinitions {
@@ -183,6 +195,7 @@ impl OverlayRenderer {
     pub fn render(
         &mut self,
         frame: &RenderFrame,
+        trace: bool,
         before_present: impl FnOnce(),
     ) -> Result<OverlayRenderReceipt, String> {
         if frame.exact_scene.is_none() {
@@ -198,6 +211,7 @@ impl OverlayRenderer {
             return Ok(OverlayRenderReceipt {
                 presented: false,
                 world_drawn: false,
+                phases: None,
             });
         }
         if self.config.width != frame.width || self.config.height != frame.height {
@@ -208,6 +222,7 @@ impl OverlayRenderer {
             self.paint_signature = None;
         }
 
+        let mut phase_started = trace.then(Instant::now);
         let texture = match self.surface.get_current_texture() {
             Ok(texture) => texture,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -218,16 +233,19 @@ impl OverlayRenderer {
                 return Ok(OverlayRenderReceipt {
                     presented: false,
                     world_drawn: false,
+                    phases: None,
                 });
             }
             Err(wgpu::SurfaceError::Timeout) => {
                 return Ok(OverlayRenderReceipt {
                     presented: false,
                     world_drawn: false,
+                    phases: None,
                 });
             }
             Err(error) => return Err(error.to_string()),
         };
+        let acquire_us = phase_elapsed(&mut phase_started);
 
         let images_changed = self.avatars.update(&self.context, frame);
         let signature = paint_signature(frame);
@@ -235,6 +253,7 @@ impl OverlayRenderer {
             || self.paint_size != (frame.width, frame.height)
             || images_changed;
         let mut free_textures = Vec::new();
+        let mut texture_upload_us = 0;
         let pixels_per_point = if repaint {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(
@@ -250,10 +269,13 @@ impl OverlayRenderer {
                     paint(&painter, command, avatars);
                 }
             });
+            let mut upload_started =
+                (trace && !output.textures_delta.set.is_empty()).then(Instant::now);
             for (id, delta) in &output.textures_delta.set {
                 self.renderer
                     .update_texture(&self.device, &self.queue, *id, delta);
             }
+            texture_upload_us = phase_elapsed(&mut upload_started);
             free_textures = output.textures_delta.free;
             let pixels_per_point = output.pixels_per_point;
             self.paint_jobs = self.context.tessellate(output.shapes, pixels_per_point);
@@ -268,6 +290,7 @@ impl OverlayRenderer {
             size_in_pixels: [frame.width, frame.height],
             pixels_per_point,
         };
+        let paint_us = phase_elapsed(&mut phase_started).saturating_sub(texture_upload_us);
 
         let view = texture
             .texture
@@ -334,12 +357,18 @@ impl OverlayRenderer {
             self.renderer
                 .render(&mut pass.forget_lifetime(), &self.paint_jobs, &descriptor);
         }
+        let commands = encoder.finish();
+        let encode_us = phase_elapsed(&mut phase_started).saturating_add(texture_upload_us);
         self.queue
-            .submit(command_buffers.into_iter().chain([encoder.finish()]));
+            .submit(command_buffers.into_iter().chain([commands]));
+        let submit_us = phase_elapsed(&mut phase_started);
         self.check_device()?;
         before_present();
         self.check_device()?;
+        // the planned display wait is not gpu presentation work.
+        phase_started = trace.then(Instant::now);
         texture.present();
+        let present_us = phase_elapsed(&mut phase_started);
         self.check_device()?;
 
         for id in free_textures {
@@ -348,6 +377,7 @@ impl OverlayRenderer {
         Ok(OverlayRenderReceipt {
             presented: true,
             world_drawn: world_rendered,
+            phases: trace.then_some([acquire_us, paint_us, encode_us, submit_us, present_us]),
         })
     }
 

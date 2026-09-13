@@ -2708,11 +2708,12 @@ mod __cache {
             outline_colors: Option<
                 &[(crate::services::players::PlayerKey, [u8; 4], ExactMeshStyle)],
             >,
+            custom_chams: &[ExactPlayerChams],
             target_key: Option<crate::services::players::PlayerKey>,
         ) -> ExactSceneBuild {
             self.frustum = Frustum::new(view_projection);
             preview::capture(self, local_preview, settings);
-            if !exact_scene_enabled(settings) {
+            if !exact_scene_enabled(settings) && custom_chams.is_empty() {
                 return ExactSceneBuild {
                     scene: None,
                     players: HashSet::new(),
@@ -2743,7 +2744,9 @@ mod __cache {
             let mut mesh_parts = 0;
             let mut block_parts = 0;
             for player in players.iter().filter(|player| {
-                eligible(player, settings) && self.frustum.intersects_player(player)
+                (eligible(player, settings)
+                    || custom_chams.iter().any(|style| style.key == player.key))
+                    && self.frustum.intersects_player(player)
             }) {
                 eligible_players += 1;
                 let live_pose = player
@@ -2813,12 +2816,16 @@ mod __cache {
                         (*key == player.key).then_some((*color, *style))
                     })
                 });
+                let custom_chams = custom_chams.iter().find(|style| style.key == player.key);
                 // a missing body asset must not erase the other known outline meshes.
                 let partial_outline = rendered_body_parts > 0
                     && outline.is_some_and(|(_, style)| {
                         matches!(style, ExactMeshStyle::Silhouette | ExactMeshStyle::Outline)
                     });
-                let partial_chams = rendered_body_parts > 0 && chams_layers_enabled(settings);
+                let partial_chams = rendered_body_parts > 0
+                    && custom_chams
+                        .map(|style| style.fill || style.outline)
+                        .unwrap_or_else(|| chams_layers_enabled(settings));
                 if partial_outline
                     || partial_chams
                     || avatar_ready(expected_body_parts, rendered_body_parts, rendered_parts)
@@ -2828,6 +2835,28 @@ mod __cache {
                             mesh.occluded_color = color;
                             mesh.style = style;
                         }
+                    } else if let Some(style) = custom_chams {
+                        let mut layers = Vec::with_capacity(
+                            player_meshes.len()
+                                * (usize::from(style.fill) + usize::from(style.outline)),
+                        );
+                        if style.fill {
+                            layers.extend(player_meshes.iter().cloned().map(|mut mesh| {
+                                mesh.occluded_color =
+                                    with_alpha(style.color, opacity_alpha(style.fill_opacity));
+                                mesh.style = ExactMeshStyle::OccludedFill;
+                                mesh
+                            }));
+                        }
+                        if style.outline {
+                            layers.extend(player_meshes.iter().cloned().map(|mut mesh| {
+                                mesh.occluded_color =
+                                    with_alpha(style.color, opacity_alpha(style.outline_opacity));
+                                mesh.style = ExactMeshStyle::Outline;
+                                mesh
+                            }));
+                        }
+                        player_meshes = layers;
                     } else if chams_layers_enabled(settings) {
                         let color = chams_color(player, settings, target_key);
                         let mut layers = Vec::with_capacity(
@@ -2947,6 +2976,7 @@ mod __cache {
             players: &[PlayerData],
             local_preview: Option<&PlayerData>,
             settings: &UniversalEspSettings,
+            custom_chams: &[ExactPlayerChams],
         ) {
             if !self.pose_bound || self.pose_pending {
                 return;
@@ -2955,7 +2985,7 @@ mod __cache {
                 .into_iter()
                 .flat_map(|player| player.part_addresses.values().copied())
                 .chain(
-                    tracked_players(players, None, settings)
+                    tracked_players(players, None, settings, custom_chams)
                         .filter(|player| self.frustum.intersects_player(player))
                         .flat_map(|player| {
                             player
@@ -2988,9 +3018,10 @@ mod __cache {
             players: &[PlayerData],
             local_preview: Option<&PlayerData>,
             settings: &UniversalEspSettings,
+            custom_chams: &[ExactPlayerChams],
         ) {
             let now = Instant::now();
-            let active = tracked_players(players, local_preview, settings)
+            let active = tracked_players(players, local_preview, settings, custom_chams)
                 .flat_map(|player| player.part_addresses.values().copied())
                 .collect::<HashSet<_>>();
             let previous_parts = self.part_assets.len();
@@ -3002,7 +3033,7 @@ mod __cache {
             let due = local_preview
                 .into_iter()
                 .chain(
-                    tracked_players(players, None, settings)
+                    tracked_players(players, None, settings, custom_chams)
                         .filter(|player| self.frustum.intersects_player(player)),
                 )
                 .find_map(|player| {
@@ -3151,7 +3182,16 @@ mod __cache {
             }
             assert!(
                 cache
-                    .build(&players, None, Mat4::default(), &[], 0, &settings, None)
+                    .build(
+                        &players,
+                        None,
+                        Mat4::default(),
+                        &[],
+                        0,
+                        &settings,
+                        &[],
+                        None
+                    )
                     .scene
                     .is_none()
             );
@@ -3212,6 +3252,7 @@ mod __cache {
                 &[],
                 0,
                 &settings,
+                &[],
                 Some(target_key),
             );
             let scene = build.scene.expect("chams must not depend on 2D ESP");
@@ -4873,6 +4914,16 @@ pub(super) struct ExactSceneBuild {
     pub(super) asset_error: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ExactPlayerChams {
+    pub(super) key: crate::services::players::PlayerKey,
+    pub(super) color: [u8; 4],
+    pub(super) fill: bool,
+    pub(super) fill_opacity: f32,
+    pub(super) outline: bool,
+    pub(super) outline_opacity: f32,
+}
+
 struct DepthChunk {
     geometry: Vec<VisibilityObb>,
     dirty: bool,
@@ -4901,6 +4952,8 @@ pub(crate) struct ExactSceneCache {
     world_depth_ignored: Arc<[usize]>,
     world_depth_geometry: Vec<VisibilityObb>,
     world_depth_chunks: Vec<DepthChunk>,
+    world_asset_candidates: Vec<(u64, usize)>,
+    world_asset_cursor: usize,
     world_extra: Option<DepthChunk>,
     world_full: Arc<[DepthMesh]>,
     world_full_base: Arc<[DepthMesh]>,
@@ -4971,6 +5024,8 @@ mod defaults {
                 world_depth_ignored: Arc::from([]),
                 world_depth_geometry: Vec::new(),
                 world_depth_chunks: Vec::new(),
+                world_asset_candidates: Vec::new(),
+                world_asset_cursor: 0,
                 world_extra: None,
                 world_full: Arc::from([]),
                 world_full_base: Arc::from([]),
@@ -4996,6 +5051,8 @@ impl ExactSceneCache {
         self.world_depth_ignored = Arc::from([]);
         self.world_depth_geometry.clear();
         self.world_depth_chunks.clear();
+        self.world_asset_candidates.clear();
+        self.world_asset_cursor = 0;
         self.world_extra = None;
         self.world_full = Arc::from([]);
         self.world_full_base = Arc::from([]);
@@ -5049,6 +5106,15 @@ impl ExactSceneCache {
         self.world_depth_generation = Some(generation);
         self.world_depth_ignored = ignored_parts;
         if source_changed {
+            let mut seen = HashSet::new();
+            self.world_asset_candidates.clear();
+            self.world_asset_candidates.extend(
+                geometry
+                    .iter()
+                    .filter_map(|part| part.mesh_id().map(|id| (id, part.address())))
+                    .filter(|(id, _)| seen.insert(*id)),
+            );
+            self.world_asset_cursor = 0;
             self.retain_assets();
         }
         self.request_world_assets();
@@ -5122,26 +5188,22 @@ impl ExactSceneCache {
     fn request_world_assets(&mut self) {
         let now = Instant::now();
 
-        while self.requested.len() < __max_world_asset_requests {
-            let Some((id, address)) = self
-                .world_depth_geometry
-                .iter()
-                .chain(
-                    self.world_extra
-                        .iter()
-                        .flat_map(|extra| extra.geometry.iter()),
-                )
-                .find_map(|part| {
-                    let id = part.mesh_id()?;
-
-                    (!self.depth_assets.contains_key(&id)
-                        && !self.requested.contains(&id)
-                        && self.retry_at.get(&id).is_none_or(|retry| now >= *retry))
-                    .then_some((id, part.address()))
-                })
-            else {
-                break;
-            };
+        if self.world_asset_cursor >= self.world_asset_candidates.len()
+            && self.retry_at.values().any(|retry| now >= *retry)
+        {
+            self.world_asset_cursor = 0;
+        }
+        while self.requested.len() < __max_world_asset_requests
+            && self.world_asset_cursor < self.world_asset_candidates.len()
+        {
+            let (id, address) = self.world_asset_candidates[self.world_asset_cursor];
+            self.world_asset_cursor += 1;
+            if self.depth_assets.contains_key(&id)
+                || self.requested.contains(&id)
+                || self.retry_at.get(&id).is_some_and(|retry| now < *retry)
+            {
+                continue;
+            }
             if self
                 .request
                 .send(AssetRequest::Load {
@@ -5171,6 +5233,7 @@ impl ExactSceneCache {
         players: &[PlayerData],
         local_preview: Option<&PlayerData>,
         settings: &UniversalEspSettings,
+        custom_chams: &[ExactPlayerChams],
     ) {
         self.bind_assets(process);
         if !self.pose_bound
@@ -5189,9 +5252,9 @@ impl ExactSceneCache {
                 && !crate::shared::esp_preview_scene::ready()
         });
 
-        if local_preview.is_some() || exact_scene_enabled(settings) {
-            self.refresh_one_part(process, players, local_preview, settings);
-            self.request_pose(players, local_preview, settings);
+        if local_preview.is_some() || exact_scene_enabled(settings) || !custom_chams.is_empty() {
+            self.refresh_one_part(process, players, local_preview, settings, custom_chams);
+            self.request_pose(players, local_preview, settings, custom_chams);
         }
     }
 
@@ -5229,6 +5292,7 @@ impl ExactSceneCache {
             0,
             settings,
             Some(colors),
+            &[],
             None,
         )
         .scene
@@ -5243,6 +5307,7 @@ impl ExactSceneCache {
         geometry: &[VisibilityObb],
         geometry_generation: u64,
         settings: &UniversalEspSettings,
+        custom_chams: &[ExactPlayerChams],
         target_key: Option<crate::services::players::PlayerKey>,
     ) -> ExactSceneBuild {
         self.build_with_outline_colors(
@@ -5253,6 +5318,7 @@ impl ExactSceneCache {
             geometry_generation,
             settings,
             None,
+            custom_chams,
             target_key,
         )
     }
@@ -5411,18 +5477,24 @@ fn scaled_alpha(opacity: f32, player: &PlayerData, settings: &UniversalEspSettin
     (opacity.clamp(0.0, 1.0) * fade * 255.0).round() as u8
 }
 
+fn opacity_alpha(opacity: f32) -> u8 {
+    (opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
 fn tracked_players<'a>(
     players: &'a [PlayerData],
     local_preview: Option<&'a PlayerData>,
     settings: &'a UniversalEspSettings,
+    custom_chams: &'a [ExactPlayerChams],
 ) -> impl Iterator<Item = &'a PlayerData> {
     let __remote_enabled = exact_scene_enabled(settings);
 
-    local_preview.into_iter().chain(
-        players
-            .iter()
-            .filter(move |player| __remote_enabled && eligible(player, settings)),
-    )
+    local_preview
+        .into_iter()
+        .chain(players.iter().filter(move |player| {
+            __remote_enabled && eligible(player, settings)
+                || custom_chams.iter().any(|style| style.key == player.key)
+        }))
 }
 
 fn avatar_part(name: &str) -> bool {
@@ -5666,6 +5738,38 @@ mod __world_depth_cache_tests {
         assert!(cache.world_depth(&parts, 1, Arc::from([])).is_empty());
         assert!(requests.try_recv().is_err());
         assert_eq!(cache.requested.len(), __max_world_asset_requests);
+    }
+
+    #[test]
+    fn exhausted_world_asset_candidates_wait_for_a_due_retry() {
+        let mut cache = ExactSceneCache::world_cache();
+        let (request, requests) = mpsc::channel();
+        cache.request = request;
+        let parts = [wall(41, Some(11))];
+        cache
+            .retry_at
+            .insert(11, Instant::now() + Duration::from_secs(60));
+
+        assert!(cache.world_depth(&parts, 1, Arc::from([])).is_empty());
+        assert_eq!(cache.world_asset_cursor, 1);
+        for _ in 0..16 {
+            cache.world_depth(&parts, 1, Arc::from([]));
+        }
+        assert_eq!(cache.world_asset_cursor, 1);
+        assert!(requests.try_recv().is_err());
+
+        cache
+            .retry_at
+            .insert(11, Instant::now() - Duration::from_millis(1));
+        cache.world_depth(&parts, 1, Arc::from([]));
+
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(AssetRequest::Load {
+                id: 11,
+                character: 41
+            })
+        ));
     }
 
     #[test]
@@ -5982,7 +6086,7 @@ mod __frustum_tests {
             actor(2, 50.0, 10.0),
             actor(3, 0.0, -10.0),
         ];
-        cache.request_pose(&players, None, &settings());
+        cache.request_pose(&players, None, &settings(), &[]);
         assert!(
             pending.try_recv().is_err(),
             "the shared pose must not be read a second time"
@@ -5992,7 +6096,7 @@ mod __frustum_tests {
         }
         let mut preview = actor(4, 0.0, -10.0);
         preview.part_rotations.clear();
-        cache.request_pose(&players, Some(&preview), &settings());
+        cache.request_pose(&players, Some(&preview), &settings(), &[]);
         let PoseRequest::Scan(addresses) = pending.try_recv().unwrap() else {
             panic!("expected pose work");
         };
@@ -6035,7 +6139,7 @@ mod __frustum_tests {
             },
         )];
         let mut view = matrix();
-        let first = cache.build(&players, None, view, &walls, 1, &settings(), None);
+        let first = cache.build(&players, None, view, &walls, 1, &settings(), &[], None);
         assert_eq!(
             first.players,
             HashSet::from([players[0].key, players[2].key])
@@ -6043,11 +6147,11 @@ mod __frustum_tests {
         let depth = first.scene.unwrap().depth_meshes;
         assert!(!depth.is_empty());
         view.data[14] = -1.0;
-        let turned = cache.build(&players, None, view, &walls, 1, &settings(), None);
+        let turned = cache.build(&players, None, view, &walls, 1, &settings(), &[], None);
         assert_eq!(turned.players, HashSet::from([players[1].key]));
         assert!(Arc::ptr_eq(&depth, &turned.scene.unwrap().depth_meshes));
         view.data[14] = 1.0;
-        let returned = cache.build(&players, None, view, &walls, 1, &settings(), None);
+        let returned = cache.build(&players, None, view, &walls, 1, &settings(), &[], None);
         assert_eq!(returned.players, first.players);
         assert!(Arc::ptr_eq(&depth, &returned.scene.unwrap().depth_meshes));
         assert_eq!(cache.part_assets.len(), 3);

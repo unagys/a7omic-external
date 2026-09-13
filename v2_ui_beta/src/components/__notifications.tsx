@@ -97,15 +97,15 @@ export function __NotificationBody({ description, expanded = false, icon, time, 
   return (
 
     <span className="flex min-h-full w-full items-start gap-2.5 py-2.5 pr-4 pl-[15px] text-left">
-      <span className="grid size-8 shrink-0 self-center place-items-center rounded-full bg-[#3a3a3a] text-[#cccccc]">{icon}</span>
+      <span className="grid size-8 shrink-0 self-center place-items-center rounded-full bg-v2-panel-muted text-settings-text-primary">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[15px] leading-[22px] font-normal tracking-[-0.02em] text-[#cccccc]">{title}</span>
+        <span className="truncate text-[15px] leading-[22px] font-normal tracking-[-0.02em] text-settings-text-primary">{title}</span>
         <span className={`flex min-w-0 justify-between gap-2 text-[14px] leading-[18px] font-normal tracking-[-0.02em] ${expanded ? "min-h-[18px] items-start" : "h-[18px] items-center"}`}>
-          <span className={`${expanded ? "whitespace-normal" : "truncate"} text-[#999999]`}>{description}</span>
-          {time && <time className="shrink-0 text-[#666666]">{time}</time>}
+          <span className={`${expanded ? "whitespace-normal" : "truncate"} text-settings-text-secondary`}>{description}</span>
+          {time && <time className="shrink-0 text-settings-text-tertiary">{time}</time>}
         </span>
       </span>
-      {trailing && <span className="grid size-5 shrink-0 self-center place-items-center text-[#777777]">{trailing}</span>}
+      {trailing && <span className="grid size-5 shrink-0 self-center place-items-center text-settings-text-secondary">{trailing}</span>}
     </span>
 
   );
@@ -427,7 +427,7 @@ export function __NotificationHost() {
       >
         <__NotificationCard
           aria_label="Dismiss desktop notification"
-          class_name="bg-[#292929] shadow-[0_0_1px_rgba(0,0,0,0.05)] hover:bg-[#494949]"
+          class_name="border border-settings-border bg-v2-panel shadow-[0_8px_30px_rgba(0,0,0,0.18)] hover:bg-v2-panel-hover"
           description={notification.description}
           icon={<__NotificationIcon kind={notification.kind} />}
           on_click={dismiss_notification}
@@ -509,7 +509,7 @@ export function __NotificationStack({ notification = null, sequence = 0, visible
             >
               <__NotificationCard
                 aria_label={`Dismiss ${notification.title}`}
-                class_name="pointer-events-auto bg-[#292929] shadow-[0_0_1px_rgba(0,0,0,0.05)] hover:bg-[#494949]"
+                class_name="pointer-events-auto border border-settings-border bg-v2-panel shadow-[0_8px_30px_rgba(0,0,0,0.18)] hover:bg-v2-panel-hover"
                 description={notification.description}
                 icon={<__NotificationIcon kind={notification.kind} />}
                 on_click={() => dismiss_notification(notification.id)}

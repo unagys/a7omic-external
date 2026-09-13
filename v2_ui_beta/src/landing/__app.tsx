@@ -1,12 +1,15 @@
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Variants } from "motion/react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { __Dock } from "../components/__dock";
 import { __Home } from "../components/__home";
 import { __HotkeyList } from "../components/__hotkey_list";
+import { __ArrayList } from "../components/__array_list";
 import { __LiveMetrics } from "../components/__live_metrics";
+import { __MusicPlayer } from "../components/__music_player";
 import { __NotificationHost, __NotificationStack, type a7omic_notification } from "../components/__notifications";
 import { __RequestModal } from "../components/__request_modal";
+import { __SnowEffect } from "../components/__snow_effect";
 import {
   get_hotkeys,
   hotkey_batch_conflicts,
@@ -18,15 +21,60 @@ import {
 import { format_key_code, get_key_code } from "../lib/__keybind";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { dock_item } from "../lib/__navigation";
-import { create_settings_port, create_settings_store } from "../lib/__settings_state";
+import { create_settings_port, create_settings_store, type settings_snapshot } from "../lib/__settings_state";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
+
+function select_shell(snapshot: settings_snapshot) {
+
+  return {
+
+    behavior: snapshot.state?.settings.application.preferences.behavior,
+    cleanup: snapshot.state?.cleanup_receipt,
+    has_state: Boolean(snapshot.state),
+    hotkeys: get_hotkeys(snapshot.state),
+    interface: snapshot.state?.settings.application.preferences.interface,
+    keybinds: snapshot.state?.settings.application.preferences.keybinds,
+    menu_open: snapshot.state?.menu_open,
+    panic_stopped: snapshot.state?.panic_stopped,
+    save_state: snapshot.save_state,
+    target_generation: snapshot.state?.target_generation,
+    selected_game: snapshot.state?.selected_game,
+    universal: snapshot.state?.settings.universal,
+
+  };
+
+}
+
+function same_shell(left: ReturnType<typeof select_shell>, right: ReturnType<typeof select_shell>) {
+
+  return left.behavior === right.behavior
+    && left.has_state === right.has_state
+    && left.interface === right.interface
+    && left.keybinds === right.keybinds
+    && left.menu_open === right.menu_open
+    && left.panic_stopped === right.panic_stopped
+    && left.save_state === right.save_state
+    && left.target_generation === right.target_generation
+    && left.selected_game === right.selected_game
+    && left.universal === right.universal
+    && Boolean(left.cleanup) === Boolean(right.cleanup)
+    && left.cleanup?.status === right.cleanup?.status
+    && shallow_equal(left.cleanup?.pending, right.cleanup?.pending)
+    && shallow_equal(left.cleanup?.errors, right.cleanup?.errors)
+    && left.hotkeys.length === right.hotkeys.length
+    && left.hotkeys.every((item, index) => shallow_equal(item, right.hotkeys[index]));
+
+}
 
 let __explorer_module: Promise<typeof import("./__explorer")> | undefined;
 let __features_module: Promise<typeof import("./__features")> | undefined;
 let __settings_module: Promise<typeof import("./__settings")> | undefined;
+let __workspace_module: Promise<typeof import("./__universal_luavm")> | undefined;
 
 const __Explorer = lazy(() => load_explorer().then((module) => ({ default: module.__Explorer })));
 const __Features = lazy(() => load_features().then((module) => ({ default: module.__Features })));
 const __Settings = lazy(() => load_settings().then((module) => ({ default: module.__Settings })));
+const __Workspace = lazy(() => load_workspace().then((module) => ({ default: module.__UniversalLuaVm })));
 
 type shell_stage = "hidden" | "visible";
 
@@ -111,6 +159,114 @@ const __notification_motion = {
 
 } as const;
 
+const __page_motion: Variants = {
+
+  exit: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : ["blur(0px)", "blur(6px)", "blur(6px)"],
+    opacity: reduced ? 0 : [1, 0, 0],
+    scale: reduced ? 1 : [1, 0.98, 0.98],
+    transition: reduced ? { duration: 0 } : { duration: 0.3, ease: [0.4, 0, 0.2, 1], times: [0, 0.62, 1] },
+    y: reduced ? 0 : [0, -26, 34],
+
+  }),
+  parked: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(6px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.98,
+    y: reduced ? 0 : 34,
+
+  }),
+  visible: (reduced: boolean) => ({
+
+    filter: "blur(0px)",
+    opacity: 1,
+    scale: 1,
+    transition: reduced ? { duration: 0 } : {
+
+      filter: { duration: 0.3, ease: __shell_ease },
+      opacity: { duration: 0.24, ease: __shell_ease },
+      scale: { damping: 28, mass: 0.78, stiffness: 270, type: "spring" },
+      y: { damping: 28, mass: 0.78, stiffness: 270, type: "spring" },
+
+    },
+    y: 0,
+
+  }),
+
+};
+
+const __overlay_page_motion: Variants = {
+
+  exit: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(6px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.98,
+    transition: reduced ? { duration: 0 } : { duration: 0.2, ease: [0.4, 0, 0.2, 1] },
+    y: reduced ? 0 : -26,
+
+  }),
+  parked: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(6px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.98,
+    y: reduced ? 0 : 34,
+
+  }),
+  visible: (reduced: boolean) => ({
+
+    filter: "blur(0px)",
+    opacity: 1,
+    scale: 1,
+    transition: reduced ? { duration: 0 } : {
+
+      filter: { duration: 0.3, ease: __shell_ease },
+      opacity: { duration: 0.24, ease: __shell_ease },
+      scale: { damping: 28, mass: 0.78, stiffness: 270, type: "spring" },
+      y: { damping: 28, mass: 0.78, stiffness: 270, type: "spring" },
+
+    },
+    y: 0,
+
+  }),
+
+};
+
+const __workspace_motion = {
+
+  closed: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : "blur(3px)",
+    opacity: 0,
+    scale: reduced ? 1 : 0.965,
+    transition: { duration: reduced ? 0 : 0.18, ease: __shell_ease },
+    y: reduced ? 0 : 34,
+
+  }),
+  minimized: (reduced: boolean) => ({
+
+    filter: reduced ? "blur(0px)" : ["blur(0px)", "blur(4px)", "blur(4px)"],
+    opacity: reduced ? 0 : [1, 0, 0],
+    scale: reduced ? 1 : [1, 0.96, 0.96],
+    transition: reduced ? { duration: 0 } : { duration: 0.3, ease: __shell_ease, times: [0, 0.62, 1] },
+    y: reduced ? 0 : [0, -26, 34],
+
+  }),
+  visible: (reduced: boolean) => ({
+
+    filter: "blur(0px)",
+    opacity: 1,
+    scale: 1,
+    transition: { duration: reduced ? 0 : 0.32, ease: __shell_ease },
+    y: 0,
+
+  }),
+
+} as const;
+
 const __hotkey_motion = {
 
   hidden: (reduced: boolean) => ({ filter: reduced ? "blur(0px)" : "blur(3px)", opacity: 0, scale: reduced ? 1 : 0.98, transition: { duration: reduced ? 0 : 0.2, ease: __shell_ease }, x: reduced ? 0 : 12 }),
@@ -161,6 +317,7 @@ function prepare_page(id: dock_item["id"]) {
   if (id === "features") void load_features().catch(() => undefined);
   if (id === "settings") void load_settings().catch(() => undefined);
   if (id === "explorer") void load_explorer().catch(() => undefined);
+  if (id === "workspace") void load_workspace().catch(() => undefined);
 
 }
 
@@ -182,6 +339,12 @@ function load_settings() {
 
 }
 
+function load_workspace() {
+
+  return __workspace_module ??= import("./__universal_luavm");
+
+}
+
 function __Shell() {
 
   const __params                                           = new URLSearchParams(window.location.search);
@@ -191,6 +354,9 @@ function __Shell() {
   const [active_id, set_active_id]                         = useState<dock_item["id"]>("home");
   const [dock_ready, set_dock_ready]                       = useState(false);
   const [features_mounted, set_features_mounted]           = useState(false);
+  const [features_closing, set_features_closing]           = useState(false);
+  const [workspace_mounted, set_workspace_mounted]         = useState(false);
+  const [workspace_present, set_workspace_present]         = useState(false);
   const [features_present, set_features_present]           = useState(false);
   const [shell_present, set_shell_present]                 = useState(false);
   const [waiting_for_roblox, set_waiting_for_roblox]       = useState(false);
@@ -204,19 +370,34 @@ function __Shell() {
   const [shell_open, set_shell_open]                       = useState(() => (window as v2_window).__A7MC_V2_SHELL_OPEN__ === true);
   const [settings_store]                                   = useState(() => create_settings_store(create_settings_port()));
   const __shell_ref                                        = useRef<HTMLElement>(null);
+  const __pending_active_id                                = useRef<dock_item["id"] | null>(null);
   const __hotkey_save_generation                           = useRef(0);
   const __hotkey_saves                                     = useRef(0);
-  const __settings_snapshot                                = useSyncExternalStore(settings_store.subscribe, settings_store.get_snapshot, settings_store.get_snapshot);
-  const __backend_menu_open                                = __settings_snapshot.state?.menu_open;
-  const __interface                                        = __settings_snapshot.state?.settings.application.preferences.interface;
-  const __behavior                                         = __settings_snapshot.state?.settings.application.preferences.behavior;
-  const __keybinds                                         = __settings_snapshot.state?.settings.application.preferences.keybinds;
+  const __settings_snapshot                                = use_settings(settings_store, select_shell, same_shell);
+  const __backend_menu_open                                = __settings_snapshot.menu_open;
+  const __interface                                        = __settings_snapshot.interface;
+  const __behavior                                         = __settings_snapshot.behavior;
+  const __keybinds                                         = __settings_snapshot.keybinds;
   const __allow_while_typing                               = __keybinds?.allow_while_typing ?? false;
-  const __hotkey_items                                     = get_hotkeys(__settings_snapshot.state);
-  const __cleanup                                          = __settings_snapshot.state?.cleanup_receipt;
+  const __hotkey_items                                     = __settings_snapshot.hotkeys;
+  const __cleanup                                          = __settings_snapshot.cleanup;
+  const __universal                                        = __settings_snapshot.universal;
   const __interface_scale                                  = __interface?.scale ?? 1;
+  const __interface_theme                                  = __interface?.theme ?? "dark";
   const __system_reduced_motion                            = useReducedMotion();
   const __reduced_motion                                   = Boolean(__system_reduced_motion || __interface?.motion === false);
+
+  useEffect(() => {
+
+    document.documentElement.dataset.v2Theme = __interface_theme;
+
+    return () => {
+
+      delete document.documentElement.dataset.v2Theme;
+
+    };
+
+  }, [__interface_theme]);
   const __stage: shell_stage                               = shell_open ? "visible" : "hidden";
 
   async function save_hotkeys(request: hotkey_batch_request, release: readonly hotkey_item[] = []) {
@@ -326,9 +507,46 @@ function __Shell() {
 
     prepare_page(id);
     if (id === "features") set_features_mounted(true);
+    if (id === "workspace") set_workspace_mounted(true);
+
+    if (features_closing) {
+
+      if (id === "features") {
+
+        __pending_active_id.current = null;
+        set_features_closing(false);
+        return;
+
+      }
+
+      __pending_active_id.current = id;
+      return;
+
+    }
+
+    if (id === active_id) return;
+
+    if (active_id === "features") {
+
+      __pending_active_id.current = id;
+      set_features_closing(true);
+      return;
+
+    }
+
     set_active_id(id);
 
   }
+
+  const finish_features_close = useCallback(() => {
+
+    const __next = __pending_active_id.current;
+
+    __pending_active_id.current = null;
+    set_features_closing(false);
+    if (__next !== null) set_active_id(__next);
+
+  }, []);
 
   const show_dock = useCallback(() => {
 
@@ -476,7 +694,7 @@ function __Shell() {
     <MotionConfig reducedMotion={__interface?.motion === false ? "always" : "user"}>
     <main
       aria-hidden={false}
-      className="pointer-events-none relative isolate size-full min-w-0 overflow-hidden bg-transparent font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] text-[#f5f7fb]"
+      className="pointer-events-none relative isolate size-full min-w-0 overflow-hidden bg-transparent font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] text-settings-text-primary"
       ref={__shell_ref}
       style={{ height: `${100 / __interface_scale}%`, width: `${100 / __interface_scale}%`, zoom: __interface_scale, opacity: (__interface?.menu_opacity ?? 100) / 100 }}
     >
@@ -506,16 +724,21 @@ function __Shell() {
         custom={{ opacity: __interface?.background_dimming === false ? 0 : (__interface?.dimming_strength ?? 100) / 100, reduced: __reduced_motion }}
         variants={__backdrop_motion}
       />}
+      {dock_ready && shell_present && __interface?.snow_effect && <__SnowEffect reduced={__reduced_motion} />}
       {!__loading_only && !waiting_for_roblox && <motion.div className="absolute inset-0 z-10" custom={__reduced_motion} variants={__content_motion}>
         {dock_ready && (
 
           <motion.div
-            animate={active_id === "home" ? __stage : "hidden"}
+            animate={active_id === "home" ? "visible" : "exit"}
             aria-hidden={active_id !== "home"}
             className={`absolute inset-0 z-0 origin-left ${active_id === "home" ? "pointer-events-auto" : "pointer-events-none"}`}
-            initial="hidden"
+            custom={__reduced_motion}
+            data-page-motion="up"
+            data-shell-page="home"
+            initial="parked"
             inert={active_id !== "home"}
             key="home"
+            variants={__page_motion}
           >
             <__Home active={(shell_open || shell_present) && active_id === "home"} store={settings_store} />
           </motion.div>
@@ -524,10 +747,13 @@ function __Shell() {
         {dock_ready && features_mounted && (
 
           <motion.div
-            animate={{ opacity: active_id === "features" ? 1 : 0 }}
+            animate={active_id === "features" ? "visible" : "exit"}
             aria-hidden={active_id !== "features"}
             className={`absolute inset-0 z-30 ${active_id === "features" ? "pointer-events-auto" : "pointer-events-none"}`}
-            initial={{ opacity: 0 }}
+            custom={__reduced_motion}
+            data-page-motion="up"
+            data-shell-page="features"
+            initial="parked"
             inert={active_id !== "features"}
             key="features"
             style={{ visibility: active_id === "features" || features_present ? "visible" : "hidden" }}
@@ -541,34 +767,74 @@ function __Shell() {
               if (active_id === "features") set_features_present(true);
 
             }}
+            variants={__page_motion}
           >
             <Suspense fallback={null}>
               <__Features
-                on_close={() => set_active_id("home")}
+                on_close={() => navigate("home")}
                 on_hotkey_batch_change={update_hotkeys}
                 on_hotkey_change={update_hotkey}
+                on_prompt_exit_complete={finish_features_close}
                 preview_active={(shell_open || shell_present) && (active_id === "features" || features_present)}
+                prompt_active={active_id === "features" && !features_closing}
                 store={settings_store}
               />
             </Suspense>
           </motion.div>
 
         )}
-        <AnimatePresence mode="wait">
+        <AnimatePresence initial={false} onExitComplete={() => set_workspace_present(false)}>
+          {dock_ready && workspace_mounted && (
+
+            <motion.div
+              animate          = {active_id === "workspace" ? "visible" : "minimized"}
+              aria-hidden      = {active_id !== "workspace"}
+              className        = {`absolute inset-0 z-30 origin-bottom ${active_id === "workspace" ? "pointer-events-auto" : "pointer-events-none"}`}
+              custom           = {__reduced_motion}
+              data-page-motion = "up"
+              exit             = "closed"
+              initial          = "closed"
+              inert            = {active_id !== "workspace"}
+              key              = "workspace"
+              onAnimationComplete={(stage) => {
+
+                if (stage === "minimized" && active_id !== "workspace") set_workspace_present(false);
+
+              }}
+              onAnimationStart={(stage) => {
+
+                if (stage === "visible") set_workspace_present(true);
+
+              }}
+              style            = {{ visibility: active_id === "workspace" || workspace_present ? "visible" : "hidden" }}
+              variants         = {__workspace_motion}
+            >
+              <Suspense fallback={null}>
+                <__Workspace on_close={() => { navigate("home"); set_workspace_mounted(false); }} on_minimize={() => navigate("home")} store={settings_store} workspace />
+              </Suspense>
+            </motion.div>
+
+          )}
+        </AnimatePresence>
+        <AnimatePresence custom={__reduced_motion} mode="sync">
           {dock_ready && active_id === "settings" && (
 
             <motion.div
-              animate={{ opacity: 1 }}
+              animate="visible"
               className="absolute inset-0 z-30"
-              exit={{ opacity: 0 }}
-              initial={{ opacity: 0 }}
+              custom={__reduced_motion}
+              data-page-motion="up"
+              data-shell-page="settings"
+              exit="exit"
+              initial="parked"
               key="settings"
+              variants={__overlay_page_motion}
             >
               <Suspense fallback={null}>
                 <__Settings
                   hotkey_list_visible={hotkey_list_visible}
                   manage_store={false}
-                  on_close={() => set_active_id("home")}
+                  on_close={() => navigate("home")}
                   on_hotkey_change={update_hotkey}
                   on_hotkey_list_change={set_hotkey_list_visible}
                   on_notify={show_notification_preview}
@@ -581,14 +847,18 @@ function __Shell() {
           {dock_ready && active_id === "explorer" && (
 
             <motion.div
-              animate={{ opacity: 1 }}
+              animate="visible"
               className="absolute inset-0 z-30"
-              exit={{ opacity: 0 }}
-              initial={{ opacity: 0 }}
+              custom={__reduced_motion}
+              data-page-motion="up"
+              data-shell-page="explorer"
+              exit="exit"
+              initial="parked"
               key="explorer"
+              variants={__overlay_page_motion}
             >
               <Suspense fallback={null}>
-                <__Explorer on_close={() => set_active_id("home")} />
+                <__Explorer on_close={() => navigate("home")} target_generation={__settings_snapshot.target_generation ?? null} />
               </Suspense>
             </motion.div>
 
@@ -633,15 +903,19 @@ function __Shell() {
         initial="hidden"
         variants={__metrics_motion}
       >
-        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} />
+        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} lag_notifier={__universal?.utilities.lag_notifier_enabled} />
       </motion.div>}
+      {!__loading_only && !waiting_for_roblox && dock_ready && (__settings_snapshot.selected_game === "universal" || __settings_snapshot.selected_game === "hypershot") ? <>
+        <__ArrayList right_offset={hotkey_list_visible} settings={__universal ?? null} visible={Boolean(__universal?.utilities.array_list_enabled)} />
+        <__MusicPlayer visible={Boolean(__universal?.utilities.music_player_enabled)} />
+      </> : null}
       <AnimatePresence initial={false}>
-        {!__loading_only && !waiting_for_roblox && dock_ready && (active_id !== "settings" || !shell_open) && hotkey_list_visible && (
+        {!__loading_only && !waiting_for_roblox && dock_ready && ((active_id !== "settings" && active_id !== "workspace") || !shell_open) && hotkey_list_visible && (
 
           <motion.aside
             animate="visible"
             aria-label="Hotkey list overlay"
-            className="pointer-events-auto absolute top-6 right-6 z-50 cursor-grab touch-none active:cursor-grabbing"
+            className="pointer-events-auto absolute top-6 right-10 z-50 cursor-grab touch-none active:cursor-grabbing"
             custom={__reduced_motion}
             data-v2-frame="hotkey-list"
             drag
@@ -655,7 +929,7 @@ function __Shell() {
           >
             <__HotkeyList
               collapsed={hotkey_list_collapsed}
-              disabled={!__settings_snapshot.state || __settings_snapshot.save_state === "saving" || hotkey_conflict !== null}
+              disabled={!__settings_snapshot.has_state || __settings_snapshot.save_state === "saving" || hotkey_conflict !== null}
               items={__hotkey_items}
               on_change={update_hotkey}
               on_collapsed_change={set_hotkey_list_collapsed}
@@ -667,7 +941,7 @@ function __Shell() {
       {hotkey_saving && <aside className="pointer-events-auto absolute top-6 right-6 z-[270] max-w-[320px] rounded-xl bg-settings-full p-3 text-[12px] shadow-xl">
         <p className="m-0 text-settings-text-secondary" role="status">Saving shortcut…</p>
       </aside>}
-      {hotkey_conflict && <div className="pointer-events-auto absolute inset-0 z-[260] flex items-center justify-center bg-black/35">
+      {hotkey_conflict && <div className="pointer-events-auto absolute inset-0 z-[260] flex items-center justify-center bg-v2-overlay">
         <div
           aria-labelledby="hotkey-conflict-title"
           aria-modal="true"
@@ -698,15 +972,15 @@ function __Shell() {
           </div>
         </div>
       </div>}
-      {__cleanup && (__cleanup.status === "pending" || __cleanup.status === "failed" || __settings_snapshot.state?.panic_stopped) && <aside
+      {__cleanup && (__cleanup.status === "pending" || __cleanup.status === "failed" || __settings_snapshot.panic_stopped) && <aside
         aria-label="Runtime cleanup"
         className="pointer-events-auto absolute right-6 bottom-6 z-[250] max-h-[35vh] w-[320px] overflow-y-auto rounded-2xl bg-settings-full p-4 text-[13px] shadow-xl"
         role={__cleanup.status === "failed" ? "alert" : "status"}
       >
-        <p className="m-0 font-semibold">{__settings_snapshot.state?.panic_stopped ? "Panic stop" : "Runtime cleanup"}</p>
+        <p className="m-0 font-semibold">{__settings_snapshot.panic_stopped ? "Panic stop" : "Runtime cleanup"}</p>
         <p className="my-2 text-settings-text-secondary">{__cleanup.status === "succeeded" ? "Cleanup finished. Select a profile to resume." : __cleanup.status === "failed" ? "Cleanup needs attention." : "Stopping active features…"}</p>
         {__cleanup.pending.length > 0 && <p className="my-2 text-settings-text-secondary">Pending: {__cleanup.pending.join(", ")}</p>}
-        {__cleanup.errors.map((error, index) => <p className="my-2 text-red-300" key={index}>{error}</p>)}
+        {__cleanup.errors.map((error, index) => <p className="my-2 text-v2-danger" key={index}>{error}</p>)}
       </aside>}
     </main>
     </MotionConfig>

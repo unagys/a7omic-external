@@ -1501,6 +1501,14 @@ mod target_visibility {
             end: Vec3,
             obb: VisibilityObb,
         ) -> bool {
+            segment_hit_obb(start, end, obb).is_some()
+        }
+
+        pub(in crate::games::universal::engine) fn segment_hit_obb(
+            start: Vec3,
+            end: Vec3,
+            obb: VisibilityObb,
+        ) -> Option<(f32, Vec3)> {
             let local_start = to_local(start, obb);
             let local_end = to_local(end, obb);
             let direction = Vec3 {
@@ -1513,31 +1521,53 @@ mod target_visibility {
                 y: obb.size.y.abs() * 0.5,
                 z: obb.size.z.abs() * 0.5,
             };
-            let mut minimum = 0.0_f32;
-            let mut maximum = 1.0_f32;
-            for (origin, delta, extent) in [
-                (local_start.x, direction.x, half.x),
-                (local_start.y, direction.y, half.y),
-                (local_start.z, direction.z, half.z),
+            let mut minimum = f32::NEG_INFINITY;
+            let mut maximum = f32::INFINITY;
+            let mut near_normal = Vec3::default();
+            let mut far_normal = Vec3::default();
+            for (axis, origin, delta, extent) in [
+                (0_usize, local_start.x, direction.x, half.x),
+                (1_usize, local_start.y, direction.y, half.y),
+                (2_usize, local_start.z, direction.z, half.z),
             ] {
                 if delta.abs() <= f32::EPSILON {
                     if origin < -extent || origin > extent {
-                        return false;
+                        return None;
                     }
                     continue;
                 }
                 let mut near = (-extent - origin) / delta;
                 let mut far = (extent - origin) / delta;
+                let mut near_axis = axis_vector(axis, -1.0);
+                let mut far_axis = axis_vector(axis, 1.0);
                 if near > far {
                     std::mem::swap(&mut near, &mut far);
+                    std::mem::swap(&mut near_axis, &mut far_axis);
                 }
-                minimum = minimum.max(near);
-                maximum = maximum.min(far);
+                if near > minimum {
+                    minimum = near;
+                    near_normal = near_axis;
+                }
+                if far < maximum {
+                    maximum = far;
+                    far_normal = far_axis;
+                }
                 if minimum > maximum {
-                    return false;
+                    return None;
                 }
             }
-            true
+            if maximum < 0.0 || minimum > 1.0 {
+                return None;
+            }
+            let (fraction, local_normal) = if minimum >= 0.0 {
+                (minimum, near_normal)
+            } else {
+                (maximum, far_normal)
+            };
+            if !(0.0..=1.0).contains(&fraction) {
+                return None;
+            }
+            Some((fraction, rotate_to_world(local_normal, obb.rotation)))
         }
 
         fn field_address(primitive: usize, offset: usize) -> Option<usize> {
@@ -1560,6 +1590,37 @@ mod target_visibility {
                 z: offset.x * obb.rotation.data[2]
                     + offset.y * obb.rotation.data[5]
                     + offset.z * obb.rotation.data[8],
+            }
+        }
+
+        fn rotate_to_world(value: Vec3, rotation: Mat3) -> Vec3 {
+            Vec3 {
+                x: value.x * rotation.data[0]
+                    + value.y * rotation.data[1]
+                    + value.z * rotation.data[2],
+                y: value.x * rotation.data[3]
+                    + value.y * rotation.data[4]
+                    + value.z * rotation.data[5],
+                z: value.x * rotation.data[6]
+                    + value.y * rotation.data[7]
+                    + value.z * rotation.data[8],
+            }
+        }
+
+        fn axis_vector(axis: usize, sign: f32) -> Vec3 {
+            match axis {
+                0 => Vec3 {
+                    x: sign,
+                    ..Default::default()
+                },
+                1 => Vec3 {
+                    y: sign,
+                    ..Default::default()
+                },
+                _ => Vec3 {
+                    z: sign,
+                    ..Default::default()
+                },
             }
         }
 
@@ -1659,25 +1720,45 @@ mod target_visibility {
             ) -> VisibilityStatus {
                 if workspace == 0 {
                     self.scan = None;
+                    self.refresh = None;
                     self.snapshot.clear();
                     self.published_at = None;
                     self.next_update_at = None;
+                    self.next_full_scan_at = None;
                     self.capability = VisibilityCapability::Unsupported;
                     return self.status(now);
                 }
                 if self.scan.is_none()
-                    && (self.published_at.is_some()
-                        || self.next_update_at.is_none_or(|next| now >= next))
+                    && self.refresh.is_none()
+                    && self.next_update_at.is_none_or(|next| now >= next)
                 {
-                    // anchored parts can still move, disappear, or be replaced.
-                    self.start_scan(process, workspace, local_root, players, now, false);
+                    if self.published_at.is_none()
+                        || self.next_full_scan_at.is_none_or(|next| now >= next)
+                    {
+                        // topology walks catch scripted anchored moves and replacements.
+                        self.start_scan(process, workspace, local_root, players, now, false);
+                    } else {
+                        // known moving parts stay current between full topology walks.
+                        self.refresh = Some(VisibilityRefresh {
+                            cursor: 0,
+                            parts: Vec::with_capacity(self.snapshot.len()),
+                        });
+                    }
                 }
-                self.scan_step(process, now);
+                if self.scan.is_some() {
+                    self.scan_step(process, now);
+                } else {
+                    self.refresh_step(process, now);
+                }
                 self.status(Instant::now().max(now))
             }
 
             pub(in crate::games::universal::engine) fn scan_pending(&self) -> bool {
                 self.scan.is_some()
+            }
+
+            pub(in crate::games::universal::engine) fn world_update_pending(&self) -> bool {
+                self.scan.is_some() || self.refresh.is_some()
             }
 
             pub(super) fn start_scan(
@@ -1835,6 +1916,9 @@ mod target_visibility {
                 }
                 self.published_at = Some(scan.started_at);
                 self.next_update_at = Some(now + __refresh_interval);
+                if !scan.query_only {
+                    self.next_full_scan_at = Some(now + __world_scan_interval);
+                }
                 self.capability = VisibilityCapability::Ready;
             }
         }
@@ -2049,6 +2133,9 @@ mod target_visibility {
                 local_root: usize,
                 players: &[PlayerData],
             ) {
+                let now = Instant::now();
+                cache.next_update_at = Some(now);
+                cache.next_full_scan_at = Some(now);
                 for _ in 0..2000 {
                     let status = cache.update_world_geometry(
                         memory,
@@ -2389,16 +2476,112 @@ mod target_visibility {
             }
 
             #[test]
-            fn unchanged_geometry_keeps_its_generation_without_waiting_for_a_refresh_timer() {
+            fn repeated_due_scans_keep_the_generation_for_unchanged_geometry() {
                 let memory = memory();
                 let mut cache = VisibilityCache::default();
                 scan(&mut cache, &memory, 0, &[]);
                 let generation = cache.generation;
-                cache.next_update_at = Some(Instant::now() + Duration::from_secs(3600));
                 for _ in 0..4 {
                     scan(&mut cache, &memory, 0, &[]);
                     assert_eq!(cache.generation, generation);
                 }
+            }
+
+            #[test]
+            fn world_geometry_waits_for_its_refresh_deadline() {
+                let memory = memory();
+                let mut cache = VisibilityCache::default();
+                scan(&mut cache, &memory, 0, &[]);
+                let published_at = cache.geometry_published_at().unwrap();
+                let generation = cache.generation;
+                let due = published_at + Duration::from_secs(1);
+                cache.next_update_at = Some(due);
+                cache.next_full_scan_at = Some(due + Duration::from_secs(1));
+
+                cache.update_world_geometry(
+                    &memory,
+                    __root,
+                    0,
+                    &[],
+                    due - Duration::from_millis(1),
+                );
+
+                assert!(!cache.scan_pending());
+                assert_eq!(cache.geometry_published_at(), Some(published_at));
+                assert_eq!(cache.generation, generation);
+
+                cache.update_world_geometry(&memory, __root, 0, &[], due);
+
+                assert_eq!(cache.geometry_published_at(), Some(due));
+                assert_eq!(cache.generation, generation);
+            }
+
+            #[test]
+            fn moving_parts_refresh_between_full_topology_scans() {
+                let memory = memory();
+                memory.set(__wall + 0x3000 + offsets::primitive::__flags, 32_u32);
+                let mut cache = VisibilityCache::default();
+                scan(&mut cache, &memory, 0, &[]);
+                let due = Instant::now();
+                cache.next_update_at = Some(due);
+                cache.next_full_scan_at = Some(due + Duration::from_secs(1));
+                memory.set(
+                    __wall + 0x3000 + offsets::primitive::__position,
+                    Vec3 {
+                        x: 12.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                );
+
+                cache.update_world_geometry(&memory, __root, 0, &[], due);
+
+                assert_eq!(cache.snapshot[0].position.x, 12.0);
+                assert_eq!(cache.geometry_published_at(), Some(due));
+                assert_eq!(cache.generation, 2);
+            }
+
+            #[test]
+            fn transient_moving_part_reads_keep_the_last_complete_geometry() {
+                let memory = memory();
+                memory.set(__wall + 0x3000 + offsets::primitive::__flags, 32_u32);
+                let mut cache = VisibilityCache::default();
+                scan(&mut cache, &memory, 0, &[]);
+                let due = Instant::now();
+                cache.next_update_at = Some(due);
+                cache.next_full_scan_at = Some(due + Duration::from_secs(1));
+                *memory.unreadable.lock().unwrap() =
+                    Some(__wall + 0x3000 + offsets::primitive::__position);
+
+                cache.update_world_geometry(&memory, __root, 0, &[], due);
+
+                assert_eq!(cache.snapshot.len(), 1);
+                assert_eq!(cache.snapshot[0].position.x, 0.0);
+                assert_eq!(cache.geometry_published_at(), Some(due));
+                assert_eq!(cache.generation, 1);
+            }
+
+            #[test]
+            fn new_parts_wait_for_the_full_topology_deadline() {
+                let memory = memory();
+                let mut cache = VisibilityCache::default();
+                scan(&mut cache, &memory, 0, &[]);
+                let refresh_due = Instant::now();
+                let topology_due = refresh_due + Duration::from_secs(1);
+                cache.next_update_at = Some(refresh_due);
+                cache.next_full_scan_at = Some(topology_due);
+                let replacement = 0x50000;
+                memory.wall(replacement, __root, 10.0);
+                memory.children(__root, &[__wall, replacement]);
+
+                cache.update_world_geometry(&memory, __root, 0, &[], refresh_due);
+
+                assert_eq!(cache.snapshot.len(), 1);
+
+                cache.update_world_geometry(&memory, __root, 0, &[], topology_due);
+
+                assert_eq!(cache.snapshot.len(), 2);
+                assert_eq!(cache.geometry_published_at(), Some(topology_due));
             }
 
             #[test]
@@ -2471,7 +2654,9 @@ mod target_visibility {
         }
     }
 
-    pub(in crate::games::universal::engine) use geometry::{VisibilityObb, segment_intersects_obb};
+    pub(in crate::games::universal::engine) use geometry::{
+        VisibilityObb, segment_hit_obb, segment_intersects_obb,
+    };
     use geometry::{instance_primitive, read_depth_part, read_obb};
 
     const __scan_budget: Duration = Duration::from_micros(500);
@@ -2479,6 +2664,7 @@ mod target_visibility {
     const __locked_refresh_interval: Duration = Duration::from_millis(4);
     const __scan_retry: Duration = Duration::from_millis(250);
     const __refresh_interval: Duration = Duration::from_millis(100);
+    const __world_scan_interval: Duration = Duration::from_millis(500);
     const __snapshot_stale: Duration = Duration::from_millis(750);
     const __max_parts: usize = 25_000;
     const __max_scan_nodes: usize = 100_000;
@@ -2534,6 +2720,7 @@ mod target_visibility {
         snapshot: Vec<VisibilityObb>,
         published_at: Option<Instant>,
         next_update_at: Option<Instant>,
+        next_full_scan_at: Option<Instant>,
         generation: u64,
         capability: VisibilityCapability,
         player_visibility: HashMap<PlayerKey, PlayerVisibility>,
@@ -2576,6 +2763,7 @@ mod target_visibility {
                 self.snapshot.clear();
                 self.published_at = None;
                 self.next_update_at = None;
+                self.next_full_scan_at = None;
                 self.capability = VisibilityCapability::Unsupported;
                 return self.status(now);
             }
@@ -2723,13 +2911,14 @@ mod target_visibility {
                 refresh.cursor += 1;
                 if part.anchored() {
                     refresh.parts.push(part);
-                } else if let Some(part) = read_obb(process, part.address(), part.primitive())
-                    .or_else(|| {
-                        instance_primitive(process, part.address())
-                            .and_then(|primitive| read_obb(process, part.address(), primitive))
-                    })
-                {
-                    refresh.parts.push(part);
+                } else {
+                    let current =
+                        read_obb(process, part.address(), part.primitive()).or_else(|| {
+                            instance_primitive(process, part.address())
+                                .and_then(|primitive| read_obb(process, part.address(), primitive))
+                        });
+                    // transient reads keep the last complete geometry until the topology pass.
+                    refresh.parts.push(current.unwrap_or(part));
                 }
                 if started.elapsed() >= __refresh_budget {
                     return;
@@ -2738,10 +2927,12 @@ mod target_visibility {
             let Some(refresh) = self.refresh.take() else {
                 return;
             };
-            self.snapshot = refresh.parts;
+            if self.snapshot != refresh.parts {
+                self.snapshot = refresh.parts;
+                self.generation = self.generation.wrapping_add(1).max(1);
+            }
             self.published_at = Some(now);
             self.next_update_at = Some(now + __refresh_interval);
-            self.generation = self.generation.wrapping_add(1).max(1);
             self.capability = VisibilityCapability::Ready;
         }
 

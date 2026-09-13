@@ -4,7 +4,6 @@ import {
   RiCloseLine,
   RiDeleteBin6Line,
   RiFileCopyLine,
-  RiLogoutCircleRLine,
   RiRefreshLine,
   RiSubtractLine,
   RiUploadCloud2Line,
@@ -14,6 +13,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import __player_fallback from "../assets/__player_fallback.jpg";
 import {
   __SettingsButton as __Button,
   __SettingsKeybind as __Keybind,
@@ -29,10 +29,9 @@ import {
   __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
+import { __CentralIcon } from "../components/__central_icon";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import { sign_out as sign_out_auth } from "../lib/__auth";
-import { get_icon } from "../lib/__icon_services";
-import { __Icon } from "../components/__icon";
 import type {
   app_state,
   application_settings,
@@ -57,8 +56,7 @@ export type settings_page_id =
   | "preferences_interface"
   | "preferences_keybinds"
   | "profile"
-  | "security"
-  | "updates";
+  | "security";
 
 type settings_pages_props = {
 
@@ -90,8 +88,12 @@ type auth_state = {
 type profile_state = {
 
   active_since_s: string | null;
+  discord_avatar_url?: string | null;
+  discord_display_name?: string | null;
+  discord_id?: string | null;
   discord_username: string | null;
   license_key: string | null;
+  streak_days?: number | null;
 
 };
 
@@ -206,7 +208,7 @@ function error_text(error: unknown) {
 
 }
 
-function format_active_since(value: string | null) {
+function format_profile_date(value: string | null) {
 
   if (!value) return "Unavailable";
   const seconds = Number(value);
@@ -221,6 +223,98 @@ function format_active_since(value: string | null) {
     year: "numeric",
 
   }).format(new Date(seconds * 1_000));
+
+}
+
+function format_profile_status(value: auth_state["status"] | null | undefined) {
+
+  if (!value) return get_runtime_mode() === "template" ? "Active" : "Unavailable";
+  return value
+    .split("_")
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+
+}
+
+function format_streak(value: number | null | undefined) {
+
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) return "Unavailable";
+  const days = Math.round(value);
+
+  return `${days.toLocaleString()} ${days === 1 ? "day" : "days"}`;
+
+}
+
+function get_profile_stack_shape(index: number, length: number) {
+
+  if (length === 1) return "rounded-[18px]";
+  if (index === 0) return "rounded-t-[18px] rounded-b-[8px]";
+  if (index === length - 1) return "rounded-t-[8px] rounded-b-[18px]";
+  return "rounded-[8px]";
+
+}
+
+function __SignOutModal({ on_close, on_confirm }: { on_close: () => void; on_confirm: () => Promise<void> }) {
+
+  const [busy, set_busy]     = useState(false);
+  const __close_ref          = useRef<HTMLButtonElement>(null);
+  const __reduced_motion     = Boolean(useReducedMotion());
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape" || busy) return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [busy, on_close]);
+
+  async function confirm_sign_out() {
+
+    set_busy(true);
+
+    try {
+
+      await on_confirm();
+      on_close();
+
+    } finally {
+
+      set_busy(false);
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[70] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close sign out confirmation" className="absolute inset-0 cursor-default border-0 bg-transparent" disabled={busy} onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="sign-out-description" aria-labelledby="sign-out-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-settings-primary text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.36)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex shrink-0 items-start justify-between px-[14px] py-[13px]">
+          <span className="min-w-0 pr-3">
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="sign-out-title">Sign out?</h2>
+            <p className="mt-1 mb-0 text-[13px] leading-5 text-settings-text-secondary" id="sign-out-description">This ends the local session and detaches the active runtime.</p>
+          </span>
+          <motion.button aria-label="Close sign out confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-default disabled:opacity-40" disabled={busy} onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 px-[14px] py-3">
+          <__Button disabled={busy} label="Cancel" on_click={on_close} pill />
+          <__Button aria_label="Confirm sign out" disabled={busy} label={busy ? "Signing out" : "Sign out"} on_click={() => void confirm_sign_out()} pill tone="danger" />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
 
 }
 
@@ -323,7 +417,7 @@ function __FflagsCheck({ checked, label, mixed = false, on_click }: { checked: b
     <motion.button
       aria-checked={mixed ? "mixed" : checked}
       aria-label={label}
-      className={`grid size-[17px] cursor-pointer place-items-center rounded-[5px] border opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${__active ? "border-white bg-white text-[#171717]" : "border-white/20 bg-white/[0.055] text-transparent"}`}
+      className={`grid size-[17px] cursor-pointer place-items-center rounded-[5px] border opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${__active ? "border-settings-accent-500 bg-settings-accent-500 text-white" : "border-settings-border bg-settings-primary text-transparent"}`}
       onClick={on_click}
       role="checkbox"
       transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
@@ -362,19 +456,19 @@ function __FflagsDetailModal({ name, on_close, value }: { name: string; on_close
 
   return (
 
-    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
       <motion.button aria-label="Close FFlag details" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
-      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-detail-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-detail-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
         <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
-          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-detail-title">FFlag details</h2>
-          <motion.button aria-label="Close FFlag details" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-detail-title">FFlag details</h2>
+          <motion.button aria-label="Close FFlag details" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
         </header>
         <dl className="m-0 grid grid-cols-[58px_minmax(0,1fr)] gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
-          <dt className="text-[#929292]">Name</dt><dd className="m-0 break-words text-[#eeeeee]">{name}</dd>
-          <dt className="text-[#929292]">Value</dt><dd className="m-0 break-words text-[#eeeeee]">{flag_value(value)}</dd>
-          <dt className="text-[#929292]">Type</dt><dd className="m-0 text-[#eeeeee]">{flag_type(value)}</dd>
+          <dt className="text-settings-text-secondary">Name</dt><dd className="m-0 break-words text-settings-text-primary">{name}</dd>
+          <dt className="text-settings-text-secondary">Value</dt><dd className="m-0 break-words text-settings-text-primary">{flag_value(value)}</dd>
+          <dt className="text-settings-text-secondary">Type</dt><dd className="m-0 text-settings-text-primary">{flag_type(value)}</dd>
         </dl>
-        <footer className="flex min-h-[54px] shrink-0 items-center justify-end bg-[#1b1b1b] px-[14px] py-3">
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end border-t border-settings-separator px-[14px] py-3">
           <__Button label="Close" on_click={on_close} pill />
         </footer>
       </motion.section>
@@ -426,20 +520,20 @@ function __FflagsEditModal({ name, on_close, on_save, value }: { name: string; o
 
   return (
 
-    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
       <motion.button aria-label="Close FFlag editor" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
-      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-edit-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-edit-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
         <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
-          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-edit-title">Edit FFlag</h2>
-          <motion.button aria-label="Close FFlag editor" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-edit-title">Edit FFlag</h2>
+          <motion.button aria-label="Close FFlag editor" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
         </header>
         <div className="grid grid-cols-[58px_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
-          <span className="text-[#929292]">Name</span><span className="min-w-0 break-words text-[#eeeeee]">{name}</span>
-          <label className="text-[#929292]" htmlFor="fflags-edit-value">Value</label>
-          <input autoFocus autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-edit-value" onChange={(event) => set_input(event.target.value)} value={input} />
+          <span className="text-settings-text-secondary">Name</span><span className="min-w-0 break-words text-settings-text-primary">{name}</span>
+          <label className="text-settings-text-secondary" htmlFor="fflags-edit-value">Value</label>
+          <input autoFocus autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-edit-value" onChange={(event) => set_input(event.target.value)} value={input} />
           {error && <span aria-live="polite" className="col-span-2 text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
         </div>
-        <footer className="flex min-h-[54px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
           <__Button label="Cancel" on_click={on_close} pill />
           <__Button label="Save" on_click={() => void save_value()} pill />
         </footer>
@@ -496,17 +590,17 @@ function __FflagsCopyModal({ content, count, on_close, on_notify }: fflags_expor
 
   return (
 
-    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
       <motion.button aria-label="Close FFlags export confirmation" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
-      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-copy-description" aria-labelledby="fflags-copy-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-copy-description" aria-labelledby="fflags-copy-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
         <header className="flex shrink-0 items-start justify-between px-[14px] py-[13px]">
           <span className="min-w-0 pr-3">
-            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-copy-title">Export FFlags</h2>
-            <p className="mt-1 mb-0 text-[13px] leading-5 text-[#b7b7b7]" id="fflags-copy-description">Would you like to copy all {count} configured FFlags to your clipboard?</p>
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-copy-title">Export FFlags</h2>
+            <p className="mt-1 mb-0 text-[13px] leading-5 text-settings-text-secondary" id="fflags-copy-description">Would you like to copy all {count} configured FFlags to your clipboard?</p>
           </span>
-          <motion.button aria-label="Close FFlags export confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+          <motion.button aria-label="Close FFlags export confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
         </header>
-        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
           <__Button label="Cancel" on_click={on_close} pill />
           <__Button animated_text_weight={copied ? "normal" : "inherit"} aria_label={copied ? "Copied to clipboard" : "Copy to clipboard"} icon={copied ? RiCheckboxCircleFill : RiFileCopyLine} label={copied ? "Copied" : "Copy"} on_click={() => { if (!copied) void copy_json(); }} pill press_scale={1.035} text_prefix="Cop" tone={copied ? "success" : "primary"} />
           {copied ? <__FeedbackClock on_complete={() => set_copied(false)} /> : null}
@@ -600,17 +694,17 @@ function __FflagsImportModal({ on_close, on_import }: fflags_import_modal_props)
 
   return (
 
-    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-black/84 px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
       <motion.button aria-label="Close FFlags import" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
-      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex w-full max-w-[482px] flex-col overflow-hidden rounded-[14px] border border-white/[0.055] bg-[#212121] text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.72),inset_0_1px_rgba(255,255,255,0.025)] outline-none" data-v2-frame="fflags-export-modal" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex w-full max-w-[482px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" data-v2-frame="fflags-export-modal" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
         <header className="flex min-h-[58px] shrink-0 items-center justify-between px-[14px]">
           <span>
-            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-[#f4f4f4]" id="fflags-export-title">Import FFlags</h2>
-            <p className="mt-1 mb-0 text-[12px] leading-4 tracking-[-0.015em] text-[#9d9d9d]" id="fflags-export-description">Add one flag or merge a JSON object.</p>
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-export-title">Import FFlags</h2>
+            <p className="mt-1 mb-0 text-[12px] leading-4 tracking-[-0.015em] text-settings-text-secondary" id="fflags-export-description">Add one flag or merge a JSON object.</p>
           </span>
-          <motion.button aria-label="Close FFlags import" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a7a7a7] outline-none focus-visible:ring-2 focus-visible:ring-white/35" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "#2b2b2b", color: "#f4f4f4" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+          <motion.button aria-label="Close FFlags import" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
         </header>
-        <div className="mx-[14px] flex h-9 rounded-[10px] bg-[#181818] p-1" role="tablist" aria-label="FFlags import input">
+        <div className="mx-[14px] flex h-9 rounded-[10px] bg-settings-primary p-1" role="tablist" aria-label="FFlags import input">
           {(["single", "json"] as const).map((item) => {
 
             const __active = tab === item;
@@ -618,8 +712,8 @@ function __FflagsImportModal({ on_close, on_import }: fflags_import_modal_props)
 
             return (
 
-              <motion.button aria-controls={`fflags-export-${item}`} aria-selected={__active} className={`relative flex-1 cursor-pointer rounded-[7px] border-0 bg-transparent text-[12px] leading-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${__active ? "text-white" : "text-[#929292]"}`} id={`fflags-export-${item}-tab`} key={item} onClick={() => { set_tab(item); set_error(null); }} role="tab" type="button" whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}>
-                {__active ? <motion.span className="absolute inset-0 rounded-[7px] bg-[#2a2a2a] shadow-[inset_0_1px_rgba(255,255,255,0.04)]" layoutId="fflags-export-active-tab" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }} /> : null}
+                <motion.button aria-controls={`fflags-export-${item}`} aria-selected={__active} className={`relative flex-1 cursor-pointer rounded-[7px] border-0 bg-transparent text-[12px] leading-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500 ${__active ? "text-white" : "text-settings-text-secondary"}`} id={`fflags-export-${item}-tab`} key={item} onClick={() => { set_tab(item); set_error(null); }} role="tab" type="button" whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}>
+                  {__active ? <motion.span className="absolute inset-0 rounded-[7px] bg-[#2a2a2a] shadow-[inset_0_1px_rgba(255,255,255,0.04)]" layoutId="fflags-export-active-tab" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }} /> : null}
                 <span className="relative z-10">{__label}</span>
               </motion.button>
 
@@ -632,23 +726,23 @@ function __FflagsImportModal({ on_close, on_import }: fflags_import_modal_props)
             {tab === "single" ? (
 
               <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-single-tab" className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-x-3 gap-y-3" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-single" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="single" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
-                <label className="text-[13px] leading-5 text-[#d1d1d1]" htmlFor="fflags-export-name">Name</label>
-                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-name" onChange={(event) => set_flag_name(event.target.value)} placeholder="DFIntS2PhysicsSenderRate" value={flag_name} />
-                <label className="text-[13px] leading-5 text-[#d1d1d1]" htmlFor="fflags-export-value">Value</label>
-                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-value" onChange={(event) => set_flag_value_input(event.target.value)} placeholder="15" value={flag_value_input} />
+                <label className="text-[13px] leading-5 text-settings-text-primary" htmlFor="fflags-export-name">Name</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-name" onChange={(event) => set_flag_name(event.target.value)} placeholder="DFIntS2PhysicsSenderRate" value={flag_name} />
+                <label className="text-[13px] leading-5 text-settings-text-primary" htmlFor="fflags-export-value">Value</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-value" onChange={(event) => set_flag_value_input(event.target.value)} placeholder="15" value={flag_value_input} />
               </motion.div>
 
             ) : (
 
               <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-json-tab" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-json" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="json" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
                 <label className="sr-only" htmlFor="fflags-export-json-input">FastFlag JSON</label>
-                <textarea className="min-h-[116px] w-full resize-none rounded-[9px] border border-white/[0.07] bg-[#181818] px-3 py-2.5 font-sans text-[13px] leading-5 text-white outline-none placeholder:text-[#666] focus:border-white/20 focus:ring-2 focus:ring-white/[0.06]" id="fflags-export-json-input" onChange={(event) => set_json_input(event.target.value)} placeholder={'{\n  "FFlagDebugDisplayFPS": true\n}'} spellCheck={false} value={json_input} />
+                <textarea className="min-h-[116px] w-full resize-none rounded-[9px] border border-settings-border bg-settings-primary px-3 py-2.5 font-sans text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-json-input" onChange={(event) => set_json_input(event.target.value)} placeholder={'{\n  "FFlagDebugDisplayFPS": true\n}'} spellCheck={false} value={json_input} />
               </motion.div>
 
             )}
           </AnimatePresence>
         </div>
-        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 bg-[#1b1b1b] px-[14px] py-3">
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
           {error && <span aria-live="polite" className="mr-auto text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
           <__Button label="Cancel" on_click={on_close} pill />
           <__Button label="Import" on_click={() => void import_values()} pill tone="primary" />
@@ -674,7 +768,19 @@ function __Unavailable({ label = "Unavailable" }: { label?: string }) {
 
 function use_auth_state() {
 
-  const [state, set_state] = useState<auth_state | null>(null);
+  const [state, set_state] = useState<auth_state | null>(() => get_runtime_mode() === "template" ? {
+
+    build_id: "preview",
+    device_id: null,
+    expires_at_s: String(Math.floor(Date.now() / 1_000) + 30 * 86_400),
+    failure_code: null,
+    generation: null,
+    release_id: null,
+    retryable: false,
+    session_id: null,
+    status: "active",
+
+  } : null);
   const [error, set_error] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -708,8 +814,12 @@ function use_profile_state() {
   const [state, set_state] = useState<profile_state | null>(() => get_runtime_mode() === "template" ? {
 
     active_since_s: String(Math.floor(Date.now() / 1_000) - 86_400),
+    discord_avatar_url: null,
+    discord_display_name: "Discord User",
+    discord_id: "123456789012345678",
     discord_username: "xxxx",
     license_key: "0123456789ABCDEF0123456789ABCDEF",
+    streak_days: 7,
 
   } : null);
   const [error, set_error] = useState<string | null>(null);
@@ -864,7 +974,7 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
 
   if (page === "profile") content = <__ProfilePage />;
   else if (page === "preferences") content = <__PreferencesOverview application={snapshot.state.settings.application} />;
-  else if (page === "preferences_interface") content = <__InterfacePage />;
+  else if (page === "preferences_interface") content = <__InterfacePage {...props} />;
   else if (page === "preferences_behavior") content = <__BehaviorPage {...props} />;
   else if (page === "preferences_keybinds") content = <__KeybindsPage {...props} />;
   else if (page === "configuration") content = <__ConfigurationPage on_notify={on_notify} />;
@@ -876,13 +986,12 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
   else if (page === "launch") content = <__LaunchPage {...props} />;
   else if (page === "fflags") content = <__FflagsPage on_notify={on_notify} state={snapshot.state} update={update} />;
   else if (page === "notifications") content = <__NotificationsPage on_notify={on_notify} {...props} />;
-  else if (page === "updates") content = <__UpdatesPage />;
   else if (page === "designsystem") content = <__DesignSystemPage />;
   else content = <__AboutPage />;
 
   return (
 
-    <div className="flex w-full flex-col gap-4">
+    <div className={`flex w-full flex-col gap-4 ${page === "profile" ? "h-full" : ""}`}>
       {content}
     </div>
 
@@ -892,11 +1001,27 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
 
 function __ProfilePage() {
 
-  const auth                         = use_auth_state();
-  const profile                      = use_profile_state();
+  const __reduced_motion               = Boolean(useReducedMotion());
+  const auth                           = use_auth_state();
+  const profile                        = use_profile_state();
+  const [avatar_failed, set_avatar_failed] = useState(false);
+  const [confirm_open, set_confirm_open] = useState(false);
   const [key_visible, set_key_visible] = useState(false);
-  const key                          = profile.state?.license_key ?? null;
-  const key_label                    = key ? (key_visible ? key : "•".repeat(key.length)) : "Unavailable";
+  const display_name                   = profile.state?.discord_display_name?.trim() || profile.state?.discord_username?.trim() || "Discord User";
+  const username                       = profile.state?.discord_username?.trim() || "Unavailable";
+  const avatar_url                     = profile.state?.discord_avatar_url?.trim() || null;
+  const key                            = profile.state?.license_key ?? null;
+  const key_label                      = key ? (key_visible ? key : "•".repeat(Math.min(key.length, 18))) : "Unavailable";
+  const __details                      = [
+
+    { icon: "people-id-card", label: "Discord ID", value: profile.state?.discord_id?.trim() || "Unavailable" },
+    { icon: "calendar-clock", label: "Active Since", value: format_profile_date(profile.state?.active_since_s ?? null) },
+    { icon: "hourglass", label: "Expires", value: format_profile_date(auth.state?.expires_at_s ?? null) },
+    { icon: "fire-1", label: "Streak", value: format_streak(profile.state?.streak_days) },
+    { icon: "shield-check", label: "Status", value: format_profile_status(auth.state?.status) },
+
+  ] as const;
+  const __modal_root                    = document.querySelector<HTMLElement>('[data-v2-frame="settings-sections"]') ?? document.body;
 
   async function sign_out() {
 
@@ -907,34 +1032,113 @@ function __ProfilePage() {
 
   return (
 
-    <div className="flex flex-col gap-6">
+    <div className="flex h-full flex-col gap-4">
       {auth.error ? <__Notice description={auth.error} on_close={() => void auth.load()} title="Authentication state unavailable" tone="warning" /> : null}
       {profile.error ? <__Notice description={profile.error} on_close={() => void profile.load()} title="Profile state unavailable" tone="warning" /> : null}
-      <__SettingsGroup label="Account">
-        <__Card>
-          <__Row label="Discord Username"><__Value>{profile.state?.discord_username ?? "xxxx"}</__Value></__Row>
-          <__Row label="Key">
-            <span className="flex min-w-0 items-center gap-2">
-              <__Value>{key_label}</__Value>
-              <button
+      <motion.section
+        animate={{ opacity: 1, y: 0 }}
+        aria-label="Discord profile"
+        className="flex h-full w-full flex-col"
+        initial={{ opacity: 0, y: __reduced_motion ? 0 : 8 }}
+        transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="flex flex-col items-center pt-1">
+          <div className="size-[92px] overflow-hidden rounded-full border border-settings-border bg-settings-secondary p-[3px] shadow-[0_14px_32px_rgba(0,0,0,0.18)]">
+            <div className="grid size-full place-items-center overflow-hidden rounded-full bg-[#202225] text-white/82">
+              {avatar_url && !avatar_failed ? (
+
+                <img alt={`${display_name} avatar`} className="size-full object-cover" onError={() => set_avatar_failed(true)} src={avatar_url} />
+
+              ) : (
+
+                <img alt={`${display_name} default avatar`} className="size-full object-cover object-[center_34%]" src={__player_fallback} />
+
+              )}
+            </div>
+          </div>
+          <p className="mt-[10px] mb-0 max-w-full truncate text-[24px] leading-[30px] font-medium tracking-[-0.035em] text-settings-text-primary">{display_name}</p>
+          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-settings-text-secondary">{username === "Unavailable" ? username : `@${username}`}</p>
+        </div>
+
+        <div className="mt-[12px] grid gap-[2px]" data-profile-fields>
+          {__details.map((detail, index) => (
+
+            <div className={`flex h-[48px] items-center gap-2.5 bg-settings-secondary px-3.5 text-[12px] leading-none ${get_profile_stack_shape(index, __details.length)}`} data-profile-field={detail.label} key={detail.label}>
+              <span className="grid shrink-0 place-items-center text-settings-text-tertiary">
+                <__CentralIcon class_name="size-[18px]" icon_name={detail.icon} tint />
+              </span>
+              <span className="shrink-0 font-normal text-settings-text-secondary">{detail.label}</span>
+              <span className="ml-auto min-w-0 truncate text-right font-medium text-settings-text-primary" title={detail.value}>{detail.value}</span>
+            </div>
+
+          ))}
+        </div>
+
+        <div className="mt-[12px]">
+          <p className="mb-[7px] text-[11px] leading-none font-normal text-settings-text-secondary">Actions</p>
+          <div className="grid gap-[2px]" data-profile-actions>
+            <div className="flex h-[50px] items-center gap-2.5 rounded-t-[18px] rounded-b-[8px] bg-settings-secondary px-3.5">
+              <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="key-3" tint /></span>
+              <span className="text-[12px] font-normal text-settings-text-primary">License Key</span>
+              <span className="ml-auto max-w-[160px] truncate text-right text-[12px] font-medium text-settings-text-secondary" title={key_visible && key ? key : undefined}>{key_label}</span>
+              <motion.button
                 aria-label={key_visible ? "Hide key" : "Show key"}
-                className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+                className="grid size-7 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff] disabled:cursor-default disabled:opacity-[0.35]"
                 disabled={!key}
                 onClick={() => set_key_visible((current) => !current)}
+                transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
                 type="button"
+                whileHover={{ color: "var(--color-settings-text-primary)" }}
+                whileTap={{ scale: __reduced_motion ? 1 : 0.92 }}
               >
-                <__Icon class_name="size-4" src={get_icon(key_visible ? "eye-closed" : "eye-open")} />
-              </button>
-            </span>
-          </__Row>
-          <__Row label="Active Since"><__Value>{format_active_since(profile.state?.active_since_s ?? null)}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Session controls">
-        <__Card>
-          <__Row description="End this local session and detach the active runtime" label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} /></__Row>
-        </__Card>
-      </__SettingsGroup>
+                <__CentralIcon class_name="size-4" icon_name={key_visible ? "eye-closed" : "eye-open"} tint />
+              </motion.button>
+            </div>
+            <motion.button
+              aria-label="Sign out"
+              className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[8px] rounded-b-[18px] border-0 bg-settings-secondary px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+              onClick={() => set_confirm_open(true)}
+              transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+              type="button"
+              whileHover={{ backgroundColor: "var(--color-settings-secondary-hover)" }}
+              whileTap={{ scale: __reduced_motion ? 1 : 0.99 }}
+            >
+              <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="door" tint /></span>
+              <span className="text-[12px] font-normal text-settings-text-primary">Sign out</span>
+              <span className="ml-auto text-[12px] font-medium text-[#e77777]">End session</span>
+              <span className="text-[#e77777]/65"><__CentralIcon class_name="size-[15px]" icon_name="arrow-right" tint /></span>
+            </motion.button>
+          </div>
+        </div>
+        <div className="mt-[12px]">
+          <p className="mb-[7px] text-[11px] leading-none font-normal text-settings-text-secondary">A7OMIC</p>
+          <motion.a
+            aria-label="Join A7OMIC Discord"
+            className="flex h-[50px] w-full items-center gap-2.5 rounded-[18px] bg-settings-secondary px-3.5 text-left no-underline outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+            href="https://discord.gg/getsades"
+            rel="noopener noreferrer"
+            target="_blank"
+            transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+            whileHover={{ backgroundColor: "var(--color-settings-secondary-hover)" }}
+            whileTap={{ scale: __reduced_motion ? 1 : 0.99 }}
+          >
+            <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="discord" tint /></span>
+            <span className="text-[12px] font-normal text-settings-text-primary">Join Discord</span>
+            <span className="ml-auto text-[12px] font-medium text-settings-text-secondary">Join</span>
+            <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[15px]" icon_name="arrow-out-of-box" tint /></span>
+          </motion.a>
+        </div>
+        <footer className="mt-auto pt-8 pb-5 text-[11px] leading-[16px] font-normal text-settings-text-tertiary" aria-label="Profile credits">
+          <p className="m-0">© 2026 A7OMIC — Backed by 7Conductor</p>
+          <p className="mt-0.5 mb-0">UI Made by Tibo</p>
+        </footer>
+      </motion.section>
+      {createPortal(
+
+        <AnimatePresence>{confirm_open && <__SignOutModal on_close={() => set_confirm_open(false)} on_confirm={sign_out} />}</AnimatePresence>,
+        __modal_root,
+
+      )}
     </div>
 
   );
@@ -970,14 +1174,53 @@ type application_page_props = {
 
 };
 
-function __InterfacePage() {
+function __InterfacePage({ on_hotkey_change, queue_slider, state, update }: application_page_props) {
+
+  const value    = state.settings.application.preferences.interface;
+  const behavior = state.settings.application.preferences.behavior;
+  const keybinds = state.settings.application.preferences.keybinds;
+  const set_interface = (patch: Partial<typeof value>) => void update({ application: { preferences: { interface: patch } } });
+  const set_behavior  = (patch: Partial<typeof behavior>) => void update({ application: { preferences: { behavior: patch } } });
+  const set_keybinds  = (patch: Partial<typeof keybinds>) => void update({ application: { preferences: { keybinds: patch } } });
 
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Only the existing dark token system is exposed." label="Interface">
+      <__SettingsGroup description="Appearance changes apply across every V2 surface after saving." label="Appearance">
         <__Card>
-          <__Row description="Light theme stays hidden until every V2 surface supports it" label="Theme"><__Select disabled label="Dark" options={["Dark"]} value="Dark" /></__Row>
+          <__Row description="Switch every V2 surface between light and dark colors" label="Theme"><__Select label="Theme" on_change={(theme) => set_interface({ theme: theme === "Light" ? "light" : "dark" })} options={["Light", "Dark"]} value={value.theme === "light" ? "Light" : "Dark"} /></__Row>
+          <__Row label="Interface scale"><__Slider label="Interface scale" max={1.25} min={0.75} on_change={(scale) => queue_slider({ application: { preferences: { interface: { scale } } } })} step={0.05} suffix="x" value={value.scale} /></__Row>
+          <__Row label="Interface opacity"><__Slider label="Interface opacity" max={100} min={35} on_change={(menu_opacity) => queue_slider({ application: { preferences: { interface: { menu_opacity } } } })} suffix="%" value={value.menu_opacity} /></__Row>
+          <__Row description="Reduce movement while keeping state changes immediate" label="Motion"><__Select label="Motion" on_change={(motion) => set_interface({ motion: motion === "Full" })} options={["Full", "Reduced"]} value={value.motion ? "Full" : "Reduced"} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Window">
+        <__Card>
+          <__Row description="Keep A7OMIC above the Roblox window" label="Always on top"><__Toggle checked={value.always_on_top} label="Always on top" on_change={(always_on_top) => set_interface({ always_on_top })} /></__Row>
+          <__Row description="Dim the game while the menu is open" label="Background dimming"><__Toggle checked={value.background_dimming} label="Background dimming" on_change={(background_dimming) => set_interface({ background_dimming })} /></__Row>
+          <__Row label="Dimming strength"><__Slider disabled={!value.background_dimming} label="Dimming strength" on_change={(dimming_strength) => queue_slider({ application: { preferences: { interface: { dimming_strength } } } })} suffix="%" value={value.dimming_strength} /></__Row>
+          <__Row description="Show the active shortcut list beside the menu" label="Hotkey overlay"><__Toggle checked={behavior.hotkey_overlay_visible} label="Hotkey overlay" on_change={(hotkey_overlay_visible) => set_behavior({ hotkey_overlay_visible })} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup description="Click a key field, then press the replacement key." label="Shortcuts">
+        <__Card>
+          <__Row label="Menu key">
+            <div aria-label="Menu key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={keybinds.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set_keybinds({ menu_key_notify })} />
+              <__Select label="Menu key activation" on_change={(next) => set_keybinds({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={keybinds.menu_key_mode === "hold" ? "Hold" : "Toggle"} />
+              <__Keybind disabled={!keybinds.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => on_hotkey_change ? on_hotkey_change("menu", menu_keybind) : set_keybinds({ menu_keybind })} value={keybinds.menu_keybind} />
+              <__Toggle checked={keybinds.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set_keybinds({ menu_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row label="Panic key">
+            <div aria-label="Panic key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={keybinds.panic_key_notify} label="Panic key notification" on_change={(panic_key_notify) => set_keybinds({ panic_key_notify })} />
+              <__Keybind disabled={!keybinds.panic_key_enabled} label="Panic key" on_change={(panic_keybind) => on_hotkey_change ? on_hotkey_change("panic", panic_keybind) : set_keybinds({ panic_keybind })} value={keybinds.panic_keybind} />
+              <__Toggle checked={keybinds.panic_key_enabled} label="Panic key enabled" on_change={(panic_key_enabled) => set_keybinds({ panic_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row description="Enable the active menu and panic shortcuts" label="Global shortcuts"><__Toggle checked={keybinds.global_shortcuts} label="Global shortcuts" on_change={(global_shortcuts) => set_keybinds({ global_shortcuts })} /></__Row>
+          <__Row description="Allow menu shortcuts while an input is focused" label="Allow while typing"><__Toggle checked={keybinds.allow_while_typing} label="Allow while typing" on_change={(allow_while_typing) => set_keybinds({ allow_while_typing })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -1428,18 +1671,18 @@ function __FflagsPage({ on_notify, state, update }: { on_notify: (notification?:
       >
         <div className="overflow-hidden">
           <table aria-label="FFlags" className="w-full table-fixed border-collapse text-left">
-            <thead className="text-[12px] leading-4 font-normal text-white">
+            <thead className="text-[12px] leading-4 font-normal text-settings-text-primary">
               <tr className="h-9">
-                <th className="w-10 rounded-l-full bg-[#252525] pl-4 font-normal" scope="col"><__FflagsCheck checked={__all_selected} label="Select all FFlags" mixed={__some_selected} on_click={toggle_all} /></th>
-                <th className="w-[58%] bg-[#252525] px-2 font-normal" scope="col">Name</th>
-                <th className="bg-[#252525] px-3 font-normal" scope="col">Value</th>
-                <th className="w-10 rounded-r-full bg-[#252525] pr-2 font-normal" scope="col"><span className="sr-only">Details</span></th>
+                <th className="w-10 rounded-l-full bg-settings-primary px-2 pl-4 font-normal" scope="col"><__FflagsCheck checked={__all_selected} label="Select all FFlags" mixed={__some_selected} on_click={toggle_all} /></th>
+                <th className="w-[58%] bg-settings-primary px-2 font-normal" scope="col">Name</th>
+                <th className="bg-settings-primary px-3 font-normal" scope="col">Value</th>
+                <th className="w-10 rounded-r-full bg-settings-primary pr-2 font-normal" scope="col"><span className="sr-only">Details</span></th>
               </tr>
             </thead>
             <tbody>
               {entries.length ? entries.map(([name, value]) => (
 
-                <tr className={`h-[46px] border-b border-settings-separator ${selected_flags.has(name) ? "bg-white/[0.025]" : ""}`} key={name}>
+                <tr className={`h-[46px] border-b border-settings-separator ${selected_flags.has(name) ? "bg-settings-primary-hover" : ""}`} key={name}>
                   <td className="w-10 pl-4"><__FflagsCheck checked={selected_flags.has(name)} label={`${selected_flags.has(name) ? "Deselect" : "Select"} ${name}`} on_click={() => toggle_flag(name)} /></td>
                   <th className="min-w-0 px-2 py-2.5 font-normal" scope="row">
                     <span className="block truncate text-[14px] leading-5 text-settings-text-primary" title={name}>{name}</span>
@@ -1641,13 +1884,6 @@ function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_
     </div>
 
   );
-
-}
-
-
-function __UpdatesPage() {
-
-  return <__SettingsGroup label="Updates"><__Card><__Row description="No authoritative update service is exposed by the current backend" label="Update status"><__Unavailable /></__Row></__Card></__SettingsGroup>;
 
 }
 

@@ -27,6 +27,6 @@ mod __userdata;
 pub(crate) use __render::append_external_drawings;
 pub(super) use __state::{
     DrawingKind, DrawingObjectState, DrawingState, active_drawing_states, begin_drawing_state,
-    has_drawings, next_image_key,
+    has_drawings, next_image_key, set_hotkeys,
 };
 pub(super) use __userdata::{LuaDrawingObject, install_drawing};

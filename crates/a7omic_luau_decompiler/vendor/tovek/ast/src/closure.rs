@@ -1,0 +1,115 @@
+use std::fmt;
+
+use by_address::ByAddress;
+use parking_lot::Mutex;
+use triomphe::Arc;
+
+use crate::{
+    Block, Literal, LocalRw, RcLocal, Reduce, SideEffects, Traverse, Type,
+    formatter::Formatter,
+    type_system::{Infer, TypeSystem},
+};
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Upvalue {
+    Copy(RcLocal),
+    Ref(RcLocal),
+}
+
+#[derive(Default, Debug, PartialEq, Clone)]
+pub struct Function {
+    /// Index of the Luau bytecode prototype this function was lifted from.
+    ///
+    /// The same prototype can be instantiated at several closure sites (most
+    /// notably after `-O2` inlining), so pointer identity is not sufficient to
+    /// recognise equivalent closure constructors. Keeping the prototype id lets
+    /// the de-inliner compare those constructors exactly, together with their
+    /// capture modes and mapped upvalues. Functions synthesized by AST cleanup
+    /// passes deliberately leave this as `None`.
+    pub bytecode_proto_id: Option<usize>,
+    /// Deterministic static occurrence id inside one immutable analysis artifact.
+    ///
+    /// Unlike `bytecode_proto_id`, this distinguishes multiple closure sites that
+    /// instantiate the same prototype. Synthetic functions leave it as `None`.
+    pub bytecode_function_id: Option<String>,
+    pub name: Option<String>,
+    pub parameters: Vec<RcLocal>,
+    /// Source-recoverable Luau type annotation per parameter (aligned with
+    /// `parameters`, `self` included), rendered from the compiler's bytecode
+    /// type information.  `None` when the bytecode records no exact type.
+    pub parameter_annotations: Vec<Option<String>>,
+    /// Naming hint per parameter derived from its bytecode type (for example
+    /// `cframe` for a tagged `CFrame`), consulted only when usage-based naming
+    /// found nothing better.
+    pub parameter_name_hints: Vec<Option<String>>,
+    pub is_variadic: bool,
+    pub body: Block,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct Closure {
+    pub function: ByAddress<Arc<Mutex<Function>>>,
+    pub upvalues: Vec<Upvalue>,
+}
+
+impl Reduce for Closure {
+    fn reduce(self) -> crate::RValue {
+        self.into()
+    }
+
+    fn reduce_condition(self) -> crate::RValue {
+        Literal::Boolean(true).into()
+    }
+}
+
+impl Infer for Closure {
+    fn infer<'a: 'b, 'b>(&'a mut self, _system: &mut TypeSystem<'b>) -> Type {
+        todo!()
+        // let return_values = system.analyze_block(&mut self.body);
+        // let parameters = self
+        //     .parameters
+        //     .iter_mut()
+        //     .map(|l| l.infer(system))
+        //     .collect_vec();
+
+        // Type::Function(parameters, return_values)
+    }
+}
+
+impl fmt::Display for Closure {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        Formatter {
+            indentation_level: 0,
+            indentation_mode: Default::default(),
+            output: f,
+            colon_method_calls: Vec::new(),
+            position_query: None,
+            closure_observer: None,
+        }
+        .format_closure(self)
+    }
+}
+
+impl LocalRw for Closure {
+    fn values_read(&self) -> Vec<&RcLocal> {
+        self.upvalues
+            .iter()
+            .map(|u| match u {
+                Upvalue::Copy(l) | Upvalue::Ref(l) => l,
+            })
+            .collect()
+    }
+
+    fn values_read_mut(&mut self) -> Vec<&mut RcLocal> {
+        self.upvalues
+            .iter_mut()
+            .map(|u| match u {
+                Upvalue::Copy(l) | Upvalue::Ref(l) => l,
+            })
+            .collect()
+    }
+}
+
+impl SideEffects for Closure {}
+
+impl Traverse for Closure {}

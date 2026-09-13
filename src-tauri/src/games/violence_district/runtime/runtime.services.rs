@@ -261,16 +261,14 @@ mod __runtime {
                     self.latest_players
                         .players
                         .iter()
-                        .filter(|player| {
-                            match player_role::detect_player_role(player) {
-                                player_role::ViolenceDistrictRole::Survivor => {
-                                    visuals.survivor_esp && visuals.survivor_avatar
-                                }
-                                player_role::ViolenceDistrictRole::Killer => {
-                                    visuals.killer_esp && visuals.killer_avatar
-                                }
-                                player_role::ViolenceDistrictRole::Unknown => false,
+                        .filter(|player| match player_role::detect_player_role(player) {
+                            player_role::ViolenceDistrictRole::Survivor => {
+                                visuals.survivor_esp && visuals.survivor_avatar
                             }
+                            player_role::ViolenceDistrictRole::Killer => {
+                                visuals.killer_esp && visuals.killer_avatar
+                            }
+                            player_role::ViolenceDistrictRole::Unknown => false,
                         })
                         .filter_map(|player| player.user_id),
                 );
@@ -295,7 +293,7 @@ mod __runtime {
 
                 if let Some(reader) = self.avatar_reader.as_ref() {
                     self.avatar_scene
-                        .prepare(reader, &players, None, &avatar_settings);
+                        .prepare(reader, &players, None, &avatar_settings, &[]);
                 }
             } else {
                 self.avatar_error = None;

@@ -4,9 +4,9 @@ use crate::process::{ProcessError, ProcessIo, read_value};
 
 use super::{add, read_string};
 
-const __layout_version: &str = "version-e7d81637d42c4b23";
+const __layout_version: &str = "version-c5aecda2245e4fae";
 const __component_map: usize = 0x38;
-const __attribute_component: usize = 10;
+const __attribute_component: usize = 13;
 const __stride: usize = 0x58;
 const __max_components: usize = 64;
 const __max_attributes: usize = 128;

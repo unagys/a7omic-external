@@ -76,6 +76,14 @@ fn update_player_mod_keys(
         state_changed,
         shortcuts_allowed,
     );
+    let float = bound_feature_active(
+        &mut settings.float.binding,
+        &mut keys.universal_float,
+        "Universal Float",
+        notices,
+        state_changed,
+        shortcuts_allowed,
+    );
 
     PlayerModsSettings {
         walkspeed_enabled: walkspeed,
@@ -95,6 +103,8 @@ fn update_player_mod_keys(
         noclip_enabled: noclip,
         fly_enabled: fly,
         fly_speed: settings.fly.value,
+        float_enabled: float && !fly,
+        float_height: settings.float.value,
         spinbot_enabled: spinbot,
         spinbot_speed: settings.spinbot.value,
     }
@@ -407,6 +417,44 @@ pub(crate) fn update_universal_keys(
                 &mut state_changed,
                 freecam_shortcuts,
             );
+            let click_tp = action_feature_pressed(
+                current.universal.player_mods.click_tp.enabled,
+                current.universal.player_mods.click_tp.keybind,
+                &mut keys.universal_click_tp,
+                shortcuts_allowed,
+            );
+            let backtrack = bound_feature_active(
+                &mut current.universal.player_mods.backtrack.binding,
+                &mut keys.universal_backtrack,
+                "Universal Backtrack",
+                &mut notices,
+                &mut state_changed,
+                shortcuts_allowed,
+            );
+            let target_hovering = bound_feature_active(
+                &mut current.universal.player_mods.target_hovering.binding,
+                &mut keys.universal_target_hovering,
+                "Universal Target Hovering",
+                &mut notices,
+                &mut state_changed,
+                shortcuts_allowed,
+            );
+            let desync = bound_feature_active(
+                &mut current.universal.player_mods.desync.binding,
+                &mut keys.universal_desync,
+                "Universal Desync",
+                &mut notices,
+                &mut state_changed,
+                shortcuts_allowed,
+            );
+            let timer = bound_feature_active(
+                &mut current.universal.player_mods.timer.binding,
+                &mut keys.universal_timer,
+                "Universal Timer",
+                &mut notices,
+                &mut state_changed,
+                shortcuts_allowed,
+            );
             (
                 UniversalActivity {
                     mouse_free: false,
@@ -414,6 +462,11 @@ pub(crate) fn update_universal_keys(
                     district_aim: None,
                     district_aim_key: false,
                     freecam,
+                    click_tp,
+                    backtrack,
+                    target_hovering,
+                    desync,
+                    timer,
                     anti_afk,
                     auto_clicker,
                     session_input_blocked: false,

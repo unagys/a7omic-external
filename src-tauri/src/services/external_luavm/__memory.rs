@@ -1,6 +1,9 @@
 use super::*;
 
 const __memory_value_limit: usize = 8;
+const __memory_string_limit: usize = 4 * 1_024;
+const __memory_string_chunk: usize = 256;
+const __memory_page_size: usize = 4 * 1_024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum MemoryKind {
@@ -14,6 +17,7 @@ enum MemoryKind {
     Pointer,
     F32,
     F64,
+    String,
 }
 
 impl MemoryKind {
@@ -27,25 +31,28 @@ impl MemoryKind {
             "uint" | "uint32" | "u32" => Ok(Self::U32),
             "long" | "int64" | "i64" => Ok(Self::I64),
             "pointer" | "uintptr" | "usize" => Ok(Self::Pointer),
+            "uintptr_t" => Ok(Self::Pointer),
             "float" | "f32" => Ok(Self::F32),
             "double" | "f64" => Ok(Self::F64),
+            "string" => Ok(Self::String),
             _ => Err(lua_error(
-                "unsupported memory type; use byte, bool, short, ushort, int, uint, long, pointer, float, or double",
+                "unsupported memory type; use byte, bool, short, ushort, int, uint, long, uintptr_t, float, double, or string",
             )),
         }
     }
 
-    fn width(self) -> usize {
-        match self {
+    fn width(self) -> Option<usize> {
+        Some(match self {
             Self::U8 | Self::Bool => 1,
             Self::I16 | Self::U16 => 2,
             Self::I32 | Self::U32 | Self::F32 => 4,
             Self::I64 | Self::Pointer | Self::F64 => 8,
-        }
+            Self::String => return None,
+        })
     }
 
     fn decode(self, bytes: &[u8]) -> mlua::Result<Value> {
-        if bytes.len() != self.width() || bytes.len() > __memory_value_limit {
+        if self.width() != Some(bytes.len()) || bytes.len() > __memory_value_limit {
             return Err(lua_error("memory value width is invalid"));
         }
         Ok(match self {
@@ -64,6 +71,7 @@ impl MemoryKind {
             }
             Self::F32 => Value::Number(f64::from(f32::from_le_bytes(copy_bytes(bytes)))),
             Self::F64 => Value::Number(f64::from_le_bytes(copy_bytes(bytes))),
+            Self::String => return Err(lua_error("string memory values use bounded byte reads")),
         })
     }
 
@@ -97,6 +105,21 @@ impl MemoryKind {
                 Ok(narrowed.to_le_bytes().to_vec())
             }
             Self::F64 => Ok(finite_number(value, "double")?.to_le_bytes().to_vec()),
+            Self::String => {
+                let Value::String(value) = value else {
+                    return Err(lua_error("string memory writes require a string value"));
+                };
+                let value = value.as_bytes();
+                if value.len() > __memory_string_limit || value.contains(&0) {
+                    return Err(lua_error(format!(
+                        "string memory writes must be null-free and at most {__memory_string_limit} bytes"
+                    )));
+                }
+                let mut bytes = Vec::with_capacity(value.len() + 1);
+                bytes.extend_from_slice(value.as_ref());
+                bytes.push(0);
+                Ok(bytes)
+            }
         }
     }
 }
@@ -109,16 +132,22 @@ pub(super) fn install_memory(
     let read_host = host.clone();
     globals.set(
         "memory_read",
-        lua.create_function(move |_, (kind, address): (String, i64)| {
+        lua.create_function(move |lua, (kind, address): (String, i64)| {
             let kind = MemoryKind::parse(&kind)?;
-            let address = memory_address(address, kind.width())?;
-            read_host.check()?;
+            read_host.require_unsafe("memory_read")?;
+            let address = memory_address(address, kind.width().unwrap_or(1))?;
+            if kind == MemoryKind::String {
+                return Ok(Value::String(
+                    lua.create_string(read_string_bytes(&read_host, address)?)?,
+                ));
+            }
+            let width = kind.width().expect("fixed memory kind");
             read_host
                 .target
                 .process
-                .check_private_data(address, kind.width(), false)
+                .check_private_data(address, width, false)
                 .map_err(lua_error)?;
-            let mut bytes = vec![0_u8; kind.width()];
+            let mut bytes = vec![0_u8; width];
             read_host
                 .target
                 .process
@@ -133,9 +162,9 @@ pub(super) fn install_memory(
         "memory_write",
         lua.create_function(move |_, (kind, address, value): (String, i64, Value)| {
             let kind = MemoryKind::parse(&kind)?;
-            let address = memory_address(address, kind.width())?;
+            host.require_unsafe("memory_write")?;
             let bytes = kind.encode(value)?;
-            host.check()?;
+            let address = memory_address(address, bytes.len())?;
             if !host.target.process.can_write() {
                 return Err(lua_error(
                     "external LuaVM memory write access is unavailable",
@@ -151,6 +180,41 @@ pub(super) fn install_memory(
     )?;
 
     Ok(())
+}
+
+fn read_string_bytes(host: &LuaVmHost, address: usize) -> mlua::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while bytes.len() <= __memory_string_limit {
+        host.guard.check()?;
+        host.target.require_current().map_err(lua_error)?;
+        let next = address
+            .checked_add(bytes.len())
+            .ok_or_else(|| lua_error("memory string address overflow"))?;
+        let page_remaining = __memory_page_size - (next & (__memory_page_size - 1));
+        let remaining = (__memory_string_limit + 1).saturating_sub(bytes.len());
+        let length = __memory_string_chunk.min(page_remaining).min(remaining);
+        if length == 0 {
+            break;
+        }
+        host.target
+            .process
+            .check_private_data(next, length, false)
+            .map_err(lua_error)?;
+        let mut chunk = vec![0_u8; length];
+        host.target
+            .process
+            .read_bytes(next, &mut chunk)
+            .map_err(lua_error)?;
+        if let Some(end) = chunk.iter().position(|byte| *byte == 0) {
+            bytes.extend_from_slice(&chunk[..end]);
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    Err(lua_error(format!(
+        "memory string is not null terminated within {__memory_string_limit} bytes"
+    )))
 }
 
 fn memory_address(address: i64, width: usize) -> mlua::Result<usize> {
@@ -224,7 +288,8 @@ mod tests {
 
     #[test]
     fn memory_types_encode_exact_bounded_values() {
-        assert_eq!(MemoryKind::parse("float").unwrap().width(), 4);
+        assert_eq!(MemoryKind::parse("float").unwrap().width(), Some(4));
+        assert_eq!(MemoryKind::parse("uintptr_t").unwrap().width(), Some(8));
         assert_eq!(
             MemoryKind::parse("int")
                 .unwrap()
@@ -238,7 +303,13 @@ mod tests {
                 .encode(Value::Integer(256))
                 .is_err()
         );
-        assert!(MemoryKind::parse("string").is_err());
+        assert_eq!(MemoryKind::parse("string").unwrap().width(), None);
+        assert_eq!(
+            MemoryKind::String
+                .encode(Value::String(Lua::new().create_string("probe").unwrap()))
+                .unwrap(),
+            b"probe\0"
+        );
     }
 
     #[test]

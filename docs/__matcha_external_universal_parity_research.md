@@ -1,8 +1,10 @@
 # Matcha External Universal Parity Research
 
+September 13 update: the [six-showcase UI inventory](__matcha_showcase_inventory.md) and the pinned [32-page GitBook contract](__matcha_luavm_contract.json) now drive the comparison. The original September 9 source review remains below for provenance. Runtime parity still requires feature-specific live receipts.
+
 ## Scope
 
-This note checks the public Matcha feature baseline against the current A7OMIC Universal source on **September 9, 2026**. Only Matcha-controlled or Matcha-branded sources are used. No Matcha binary, buyer-only Discord channel, or live Roblox behavior was tested.
+This note checks the public Matcha feature baseline against the current A7OMIC Universal source through **September 13, 2026**. Only Matcha-controlled or Matcha-branded sources are used for Matcha feature claims. No Matcha binary or buyer-only Discord channel was tested.
 
 The comparison separates three different things:
 
@@ -14,17 +16,13 @@ Source presence is not live acceptance. A7OMIC still needs a controlled native a
 
 ## Conclusion
 
-**A7OMIC is at or above Matcha's public built-in baseline by source breadth, but it is not fully Matcha-equivalent.**
+**A7OMIC now covers Matcha's public built-in categories and registers the complete public GitBook LuaVM contract. Exact live behavior is still feature-specific.**
 
-A7OMIC now covers Matcha's advertised aim assist, basic ESP, speed, fly, freecam, silent aim, and external-overlay categories. It also exposes substantially more public built-in detail: Trigger Bot, prediction, target and visibility filters, richer player ESP, world controls, player modifiers, input utilities, a macro recorder, a target HUD, a crosshair, and FastFlag presets.
+A7OMIC covers Matcha's advertised aim assist, ESP, speed, fly, freecam, silent aim, decompiler, server-sided Desync, Timer, and external-overlay categories. Universal also includes Backtrack, Hitbox Extender, Target Hovering, Click TP, Custom Sky, custom NPCs and teams, server browsing and hopping, player actions, music, Array List, Lag Notifier, Damage Reticles, Trigger Bot, prediction, richer ESP, world controls, input utilities, macro recording, Target HUD, crosshair, and FastFlags.
 
-The concrete Matcha-advertised built-in gaps are:
+The formerly recorded source gaps are implemented. The decompiler has a user-facing Lua workspace path, Desync is always server-sided and restores its reserved FastFlags and motion leases, and Timer applies verified integer world-step overrides with rollback. The external LuaVM provides code loading, an emulated Roblox object model, Drawing, V2 UI binding, input primitives, bounded HTTP, a capability-rooted workspace, GC value editing, and opt-in raw memory access.
 
-- a built-in decompiler;
-- Pro desync;
-- the Pro `Timer` feature, advertised as speeding up actions and movement.
-
-If the current MatchaScripts/LuaVM ecosystem is treated as part of the purchased product, A7OMIC also lacks a user-facing script runtime with code loading, an emulated Roblox object model, custom Drawing, UI binding, script input primitives, HTTP, workspace file access, garbage-collector value editing, and opt-in raw memory access. That larger gap is **not counted as confirmed built-in product parity**. Matcha's current product hub says the overlay is not a Lua executor and does not inject Lua scripts; the separate MatchaScripts site publishes scripts and links a current external-LuaVM reference, but the product hub does not link MatchaScripts or map those APIs to a current tier/version. External LuaVM emulation may explain the wording, but the current product relationship is not publicly explicit.
+This does not establish side-by-side equivalence with a Matcha binary. Matcha's public material does not publish enough implementation detail to reproduce every product quirk, and external emulation cannot supply Roblox-native signals, simulation phases, remotes, or private engine calls.
 
 ## Current Matcha built-in baseline
 
@@ -79,10 +77,10 @@ The older branded [Matcha GitBook](https://matcha-latte.gitbook.io/matcha/) inde
 | Utilities | Auto Clicker, Anti-AFK, one-session macro recording/playback, Target HUD, crosshair, and panic stop (`v2_ui_beta/src/landing/__universal_utilities.tsx:337`) | None of these are publicly named | A7OMIC-only from current public evidence |
 | World | Camera FOV, clock time, brightness, ambient color, and fog controls (`v2_ui_beta/src/landing/__universal_world.tsx:226`) | Timer is advertised, but its exact mechanism is unpublished | Not equivalent to Matcha Timer |
 | FastFlags | Read-back-gated presets and rollback UI (`v2_ui_beta/src/landing/__universal_fastflags.tsx:215`) | LuaVM docs mark `setfflag` and `getfflag` incomplete | A7OMIC has a product control; not a script-API match |
-| Decompiler | No user-facing decompiler or active `decompile` / `getscriptbytecode` implementation found in `v2_ui_beta/src` or `src-tauri/src` | Built-in decompiler advertised | Matcha gap |
-| Desync | No Universal product control found | Pro desync advertised | Matcha gap |
-| Timer | Speed exists, but no general Universal action/movement timer product control was found | Pro Timer advertised | Matcha gap |
-| Script runtime | No Matcha-style user-facing LuaVM/profile SDK found | Current MatchaScripts hub and LuaVM docs | Platform gap if those separately published APIs apply to the purchased product |
+| Decompiler | User-facing Lua workspace plus bounded `decompile`, `getscripts`, `getscriptbytecode`, and `getscripthash` paths | Built-in decompiler advertised | Source category covered; output quality remains input-dependent |
+| Desync | Always-server-sided pulse with three reserved network FastFlags, readback, rollback, optional server-position marker, animation control, and reset | Pro server-sided desync advertised | Source category covered; side-by-side server behavior is unpublished |
+| Timer | Version/hash-gated integer world-step override with readback and exact restoration | Pro Timer advertised | Source category covered; exact Matcha scaling is unpublished |
+| Script runtime | Sandboxed external Luau host, complete GitBook registration contract, Drawing, V2 controls, HTTP, workspace, GC, FastFlags, and raw-memory permission gates | Current MatchaScripts hub and LuaVM docs | Public registration parity; individual script behavior still needs execution receipts |
 
 ## Change since the August 29 repo report
 
@@ -94,7 +92,7 @@ A7OMIC's current source has materially moved forward since that report:
 - Skeleton, tracer, off-screen indicator, and bot-filter controls are now exposed in the active V2 Universal Visuals page instead of existing only in backend settings/rendering.
 - Auto Clicker, Anti-AFK, macro recording/playback, Target HUD, and crosshair controls are now present in the Universal Utilities surface.
 
-This closes the earlier direct Freecam and hidden-ESP gaps. It does not close decompiler, desync, Timer, or LuaVM/platform-extensibility gaps.
+This closes the earlier direct Freecam, hidden-ESP, decompiler, Desync, Timer, and LuaVM registration gaps. The remaining limits are runtime evidence and capabilities that an external emulator cannot truthfully provide.
 
 ## Evidence limits
 
@@ -102,7 +100,7 @@ This closes the earlier direct Freecam and hidden-ESP gaps. It does not close de
 - The Matcha buyer Discord and binary were not accessed, so buyer-only toggles, current release notes, and real behavior remain unverified.
 - The product hub and MatchaScripts docs use different language around Lua execution. Treat the LuaVM as a separate documented surface until Matcha publishes a product-hub cross-link and current tier/version mapping.
 - The A7OMIC checkout is heavily dirty and actively changing. This is a source snapshot, not a release inventory.
-- No current A7OMIC live Roblox attach or Matcha side-by-side runtime test was performed for this note.
+- A7OMIC has current live host/UI receipts on the verified `biixiann` client, but no Matcha binary was available for a side-by-side runtime comparison.
 
 ## First-party source register
 

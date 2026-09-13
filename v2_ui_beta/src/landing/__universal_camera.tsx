@@ -1,5 +1,6 @@
 import {
   __SettingsButton as __Button,
+  __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
   __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
@@ -101,52 +102,51 @@ export function __UniversalCamera({ cancel_teleport, command_available, confirm_
     <div className="flex min-w-0 flex-col gap-6" data-world-page="camera">
       <__SettingsGroup label="Camera">
         <__Card>
-          <__Row description="Restores the original camera field of view when disabled or detached." label="Camera FOV">
-            <__Toggle checked={camera_fov.binding.enabled} label="Camera FOV enabled" on_change={(enabled) => save_fov(
-              { binding: { enabled } },
-              { ...camera_fov, binding: { ...camera_fov.binding, enabled } },
-            )} />
-          </__Row>
-          <__Row label="FOV Value">
-            <__Slider disabled={!camera_fov.binding.enabled} label="Camera FOV value" max={120} min={1} on_change={(value) => save_fov(
-              { value },
-              { ...camera_fov, value },
-              true,
-            )} suffix="°" value={camera_fov.value} />
+          <__Row tooltip="Restore the original field of view when disabled or detached." label="Camera FOV">
+            <div className="flex items-center gap-2">
+              <__Slider disabled={!camera_fov.binding.enabled} label="Camera FOV value" max={120} min={1} on_change={(value) => save_fov(
+                { value },
+                { ...camera_fov, value },
+                true,
+              )} suffix="°" value={camera_fov.value} />
+              <__Toggle checked={camera_fov.binding.enabled} label="Camera FOV enabled" on_change={(enabled) => save_fov(
+                { binding: { enabled } },
+                { ...camera_fov, binding: { ...camera_fov.binding, enabled } },
+              )} />
+            </div>
           </__Row>
         </__Card>
       </__SettingsGroup>
       <fieldset aria-label="Freecam controls" className="contents" disabled={!__freecam_available}>
         <__SettingsGroup label="Freecam">
           <__Card>
-            <__Row description="Move with WASD and Q/E, hold Shift to boost, and hold right mouse to look." label="Activation">
-              <div aria-label="Freecam activation controls" className="flex items-center justify-end gap-2">
+          <__Row tooltip="Move with WASD and Q/E, hold Shift to boost, and hold right mouse to look." label="Freecam">
+              <__BindingControls checked={freecam.binding.enabled} label="Freecam" on_change={(enabled) => save_binding({ enabled })}>
                 <__Notify checked={freecam.binding.notify} label="Freecam notifications" on_change={(notify) => save_binding({ notify })} />
                 <__Select label="Freecam activation" on_change={(value) => save_binding({ mode: mode_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[freecam.binding.mode]} />
                 <__Keybind label="Freecam keybind" on_change={(keybind) => on_hotkey_change
                   ? on_hotkey_change("freecam", keybind)
                   : save_binding({ keybind })} value={freecam.binding.keybind} />
-                <__Toggle checked={freecam.binding.enabled} label="Freecam enabled" on_change={(enabled) => save_binding({ enabled })} />
-              </div>
+              </__BindingControls>
             </__Row>
-            <__Row label="Freecam Speed">
+            <__Row label="Speed">
               <__Slider label="Freecam speed" max={200} min={1} on_change={(speed) => save_freecam(
                 { speed },
                 { ...freecam, speed },
                 true,
               )} step={1} suffix=" studs/s" value={freecam.speed} />
             </__Row>
-            <__Row label="Mouse Sensitivity">
+            <__Row label="Sensitivity">
               <__Slider label="Freecam sensitivity" max={2} min={0.01} on_change={(sensitivity) => save_freecam(
                 { sensitivity },
                 { ...freecam, sensitivity },
                 true,
               )} step={0.01} suffix="" value={freecam.sensitivity} />
             </__Row>
-            <__Row description="Menu or focus changes restore the camera." label="Camera Status">
-              <span className="max-w-80 text-right text-[13px] text-white/55" role="status">{__camera_status}</span>
+            <__Row tooltip="Menu or focus changes restore the camera." label="Status">
+              <span className="max-w-80 text-right text-[13px] text-settings-text-secondary" role="status">{__camera_status}</span>
             </__Row>
-            <__Row description="Review the last verified camera position before moving your character." label="Teleport to Camera">
+            <__Row description="Confirm the destination before moving your character." label="Teleport to Camera">
               <__Button disabled={!command_available || !__freecam_ready || teleport_pending} label="Review destination" on_click={review_teleport} />
             </__Row>
             {teleport ? <__Row description={`X ${teleport.position.x.toFixed(1)} · Y ${teleport.position.y.toFixed(1)} · Z ${teleport.position.z.toFixed(1)}`} label={teleport.applied ? "Position written and read back" : "Confirm this destination"}>

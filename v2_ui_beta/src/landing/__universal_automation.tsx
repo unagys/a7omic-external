@@ -1,10 +1,10 @@
 import {
   __SettingsButton as __Button,
+  __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
   __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
-  __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
 import {
   __SettingsCard as __Card,
@@ -16,7 +16,6 @@ import type {
   bound_feature_settings,
   feature_mode,
   macro_state,
-  session_tool_state,
   universal_state,
   universal_utilities_settings,
 } from "../lib/__universal";
@@ -32,7 +31,6 @@ type props = {
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_macro_action: (action: universal_macro_action) => void;
   runtime: universal_state | null;
-  runtime_error: string | null;
   save: (patch: settings_patch, slider?: boolean) => void;
   settings: universal_utilities_settings;
   tools_available: boolean;
@@ -45,17 +43,6 @@ const __mode_labels: Record<feature_mode, string> = {
   toggle: "Toggle",
 
 };
-
-function input_status(receipt: session_tool_state | undefined) {
-
-  if (!receipt) return "Waiting for a runtime receipt";
-  if (receipt.error) return receipt.error;
-  if (receipt.status === "submitted") return `${receipt.submitted} input requests submitted`;
-  if (receipt.status === "paused") return "Paused while input is unavailable or combat is active";
-  if (receipt.status === "waiting") return "Waiting for input";
-  return receipt.status === "failed" ? "Input failed" : "Disabled";
-
-}
 
 function option_value(label: string) {
 
@@ -89,13 +76,12 @@ function __BindingOptions({ binding, description, feature, on_change, on_keybind
 
   return (
 
-    <__Row description={description} label={feature}>
-      <div aria-label={`${feature} shortcut controls`} className="flex items-center justify-end gap-2">
+    <__Row tooltip={description} label={feature}>
+      <__BindingControls checked={binding.enabled} label={feature} on_change={(enabled) => on_change({ enabled })}>
         <__Notify checked={binding.notify} label={`${feature} notifications`} on_change={(notify) => on_change({ notify })} />
         <__Select label={`${feature} activation`} on_change={(value) => on_change({ mode: option_value(value) })} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
         <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
-        <__Toggle checked={binding.enabled} label={`${feature} enabled`} on_change={(enabled) => on_change({ enabled })} />
-      </div>
+      </__BindingControls>
     </__Row>
 
   );
@@ -103,7 +89,7 @@ function __BindingOptions({ binding, description, feature, on_change, on_keybind
 }
 
 /**begin universal automation */
-export function __UniversalAutomation({ available, command_available, macro_error, macro_pending, on_hotkey_change, on_macro_action, runtime, runtime_error, save, settings, tools_available }: props) {
+export function __UniversalAutomation({ available, command_available, macro_error, macro_pending, on_hotkey_change, on_macro_action, runtime, save, settings, tools_available }: props) {
 
   const auto_clicker = settings.auto_clicker;
   const anti_afk     = settings.anti_afk;
@@ -139,45 +125,41 @@ export function __UniversalAutomation({ available, command_available, macro_erro
         <fieldset aria-label="Universal automation runtime controls" className="contents" disabled={!tools_available}>
           <__SettingsGroup label="Auto Clicker">
             <__Card>
-              <__BindingOptions binding={auto_clicker.binding} description="Send left clicks while Roblox is focused. Combat takes priority." feature="Auto Clicker" on_change={(binding) => save_auto_clicker({ binding })} on_keybind={(keybind) => on_hotkey_change
+              <__BindingOptions binding={auto_clicker.binding} description={runtime?.session_tools?.auto_clicker.error ?? "Send left clicks while Roblox is focused. Combat takes priority."} feature="Auto Clicker" on_change={(binding) => save_auto_clicker({ binding })} on_keybind={(keybind) => on_hotkey_change
                 ? on_hotkey_change("auto_clicker", keybind)
                 : save_auto_clicker({ binding: { keybind } })} />
               <__Row label="CPS">
                 <__Slider label="Auto Clicker CPS" max={30} min={1} on_change={(clicks_per_second) => save_auto_clicker({ clicks_per_second }, true)} step={1} suffix=" /s" value={auto_clicker.clicks_per_second} />
               </__Row>
-              <__Row label="Status">
-                <span className="max-w-80 text-right text-[13px] text-settings-text-secondary" role="status">{runtime_error ?? runtime?.input_block_reason ?? input_status(runtime?.session_tools?.auto_clicker)}</span>
-              </__Row>
             </__Card>
           </__SettingsGroup>
           <__SettingsGroup label="Macro">
             <__Card>
-              <__Row description="One session clip, up to 30 seconds or 8,192 events." label="Record / Stop / Play">
-                <div className="flex items-center gap-2">
-                  <__Button disabled={macro_disabled("record")} label="Record macro" on_click={() => on_macro_action("record")} />
-                  <__Button disabled={macro_disabled("stop")} label="Stop macro" on_click={() => on_macro_action("stop")} />
-                  <__Button disabled={macro_disabled("play")} label="Play macro" on_click={() => on_macro_action("play")} />
-                  <__Button disabled={macro_disabled("clear")} label="Clear macro" on_click={() => on_macro_action("clear")} />
+              <__Row tooltip="Record one clip, up to 30 seconds or 8,192 events." label="Controls">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <__Button aria_label="Record macro" disabled={macro_disabled("record")} label="Record" on_click={() => on_macro_action("record")} />
+                  <__Button aria_label="Stop macro" disabled={macro_disabled("stop")} label="Stop" on_click={() => on_macro_action("stop")} />
+                  <__Button aria_label="Play macro" disabled={macro_disabled("play")} label="Play" on_click={() => on_macro_action("play")} />
+                  <__Button aria_label="Clear macro" disabled={macro_disabled("clear")} label="Clear" on_click={() => on_macro_action("clear")} />
                 </div>
               </__Row>
-              <__Row description={macro ? `${macro.events} events · ${(macro.duration_ms / 1000).toFixed(1)} s` : "No current session clip receipt."} label="Status">
+              <__Row description={macro ? `${macro.events} events · ${(macro.duration_ms / 1000).toFixed(1)} s` : "No recording available."} label="Status">
                 <span className="max-w-96 text-right text-[13px] text-settings-text-secondary" role="status">{macro_status(macro, macro_error)}</span>
               </__Row>
             </__Card>
           </__SettingsGroup>
           <__SettingsGroup label="Anti-AFK">
             <__Card>
-              <__BindingOptions binding={anti_afk.binding} description="Press a key after idling. Pauses outside Roblox and during combat." feature="Anti-AFK" on_change={(binding) => save_anti_afk({ binding })} on_keybind={(keybind) => on_hotkey_change
+              <__BindingOptions binding={anti_afk.binding} description={runtime?.session_tools?.anti_afk.error ?? "Press a key after idling. Pauses outside Roblox and during combat."} feature="Anti-AFK" on_change={(binding) => save_anti_afk({ binding })} on_keybind={(keybind) => on_hotkey_change
                 ? on_hotkey_change("anti_afk", keybind)
                 : save_anti_afk({ binding: { keybind } })} />
               <__Row label="Idle Time">
                 <__Slider label="Anti-AFK idle time" max={900} min={60} on_change={(idle_seconds) => save_anti_afk({ idle_seconds }, true)} step={30} suffix=" s" value={anti_afk.idle_seconds} />
               </__Row>
               <__Row label="Idle Key">
-                <__Keybind label="Anti-AFK key" on_change={(key) => save_anti_afk({ key })} value={anti_afk.key} />
-              </__Row>
-              <__Row label="Status">
-                <span className="max-w-80 text-right text-[13px] text-settings-text-secondary" role="status">{runtime_error ?? runtime?.input_block_reason ?? input_status(runtime?.session_tools?.anti_afk)}</span>
+                <__BindingControls label="Anti-AFK idle key">
+                  <__Keybind label="Anti-AFK key" on_change={(key) => save_anti_afk({ key })} value={anti_afk.key} />
+                </__BindingControls>
               </__Row>
             </__Card>
           </__SettingsGroup>

@@ -60,9 +60,9 @@ function __StatusRow({ label, value }: { label: string; value: string }) {
 
   return (
 
-    <div className="flex min-h-12 items-center justify-between gap-5 border-b border-white/[0.06] py-3 last:border-b-0">
-      <span className="text-[12px] leading-4 font-medium tracking-[-0.015em] text-white/38">{label}</span>
-      <span className="max-w-[230px] truncate text-right text-[12px] leading-4 font-semibold tracking-[-0.015em] text-white/82" title={value}>{value}</span>
+    <div className="flex min-h-12 items-center justify-between gap-5 border-b border-settings-separator py-3 last:border-b-0">
+      <span className="text-[12px] leading-4 font-medium tracking-[-0.015em] text-settings-text-secondary">{label}</span>
+      <span className="max-w-[230px] truncate text-right text-[12px] leading-4 font-semibold tracking-[-0.015em] text-settings-text-primary" title={value}>{value}</span>
     </div>
 
   );
@@ -85,24 +85,24 @@ function __Overview() {
           <span className="size-1.5 rounded-full bg-[#3be0bc] shadow-[0_0_14px_rgba(59,224,188,0.7)]" />
           Foundation build
         </div>
-        <h1 className="m-0 max-w-[340px] text-[42px] leading-[0.98] font-medium tracking-[-0.055em] text-[#f4f6f4]">The new shell is ready.</h1>
-        <p className="mt-5 mb-0 max-w-[360px] text-[13px] leading-[1.55] font-medium tracking-[-0.018em] text-white/42">
+        <h1 className="m-0 max-w-[340px] text-[42px] leading-[0.98] font-medium tracking-[-0.055em] text-settings-text-primary">The new shell is ready.</h1>
+        <p className="mt-5 mb-0 max-w-[360px] text-[13px] leading-[1.55] font-medium tracking-[-0.018em] text-settings-text-secondary">
           V2 now owns the interface and authentication flow. Game modules stay out of this build until their migration starts.
         </p>
       </div>
 
       <div className="mt-8 grid gap-2.5">
-        <div className="flex items-center justify-between rounded-[18px] border border-white/[0.055] bg-white/[0.025] px-4 py-3.5">
-          <span className="text-[12px] font-medium tracking-[-0.015em] text-white/52">Interface shell</span>
+        <div className="flex items-center justify-between rounded-[18px] border border-settings-border bg-settings-primary px-4 py-3.5">
+          <span className="text-[12px] font-medium tracking-[-0.015em] text-settings-text-secondary">Interface shell</span>
           <span className="text-[11px] font-semibold text-[#71cdb7]">Ready</span>
         </div>
-        <div className="flex items-center justify-between rounded-[18px] border border-white/[0.055] bg-white/[0.025] px-4 py-3.5">
-          <span className="text-[12px] font-medium tracking-[-0.015em] text-white/52">Authentication</span>
+        <div className="flex items-center justify-between rounded-[18px] border border-settings-border bg-settings-primary px-4 py-3.5">
+          <span className="text-[12px] font-medium tracking-[-0.015em] text-settings-text-secondary">Authentication</span>
           <span className="text-[11px] font-semibold text-[#71cdb7]">Connected</span>
         </div>
-        <div className="flex items-center justify-between rounded-[18px] border border-white/[0.055] bg-white/[0.025] px-4 py-3.5">
-          <span className="text-[12px] font-medium tracking-[-0.015em] text-white/52">Game modules</span>
-          <span className="text-[11px] font-semibold text-white/30">Next migration</span>
+        <div className="flex items-center justify-between rounded-[18px] border border-settings-border bg-settings-primary px-4 py-3.5">
+          <span className="text-[12px] font-medium tracking-[-0.015em] text-settings-text-secondary">Game modules</span>
+          <span className="text-[11px] font-semibold text-settings-text-tertiary">Next migration</span>
         </div>
       </div>
     </motion.div>
@@ -138,12 +138,12 @@ function __SessionDetails({ auth, on_sign_out }: session_props) {
       transition={{ duration: __reduced_motion ? 0 : 0.28, ease: __ease }}
     >
       <div>
-        <p className="m-0 text-[11px] leading-none font-semibold tracking-[0.08em] text-white/30 uppercase">Current device</p>
-        <h1 className="mt-3 mb-0 text-[28px] leading-none font-medium tracking-[-0.045em] text-[#f4f6f4]">Authenticated session</h1>
-        <p className="mt-3 mb-0 text-[12px] leading-[1.5] font-medium tracking-[-0.015em] text-white/38">These values come from the active native auth lease.</p>
+        <p className="m-0 text-[11px] leading-none font-semibold tracking-[0.08em] text-settings-text-tertiary uppercase">Current device</p>
+        <h1 className="mt-3 mb-0 text-[28px] leading-none font-medium tracking-[-0.045em] text-settings-text-primary">Authenticated session</h1>
+        <p className="mt-3 mb-0 text-[12px] leading-[1.5] font-medium tracking-[-0.015em] text-settings-text-secondary">These values come from the active native auth lease.</p>
       </div>
 
-      <div className="mt-7 rounded-[20px] border border-white/[0.06] bg-black/20 px-4">
+      <div className="mt-7 rounded-[20px] border border-settings-border bg-settings-primary px-4">
         <__StatusRow label="Status" value="Active" />
         <__StatusRow label="Build" value={auth.build_id ?? "Not provided"} />
         <__StatusRow label="Device" value={short_id(auth.device_id)} />
@@ -153,12 +153,12 @@ function __SessionDetails({ auth, on_sign_out }: session_props) {
 
       <div className="mt-auto pt-7">
         <motion.button
-          className="h-11 w-full cursor-pointer rounded-full border border-white/[0.08] bg-white/[0.045] text-[12px] font-semibold tracking-[-0.015em] text-white/68 outline-none focus-visible:ring-2 focus-visible:ring-[#3be0bc]/70 disabled:cursor-wait disabled:opacity-50"
+          className="h-11 w-full cursor-pointer rounded-full border border-settings-border bg-settings-primary text-[12px] font-semibold tracking-[-0.015em] text-[#d44f5b] outline-none focus-visible:ring-2 focus-visible:ring-[#3be0bc]/70 disabled:cursor-wait disabled:opacity-50"
           disabled={signing_out}
           onClick={() => void handle_sign_out()}
           transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeOut" }}
           type="button"
-          whileHover={signing_out ? {} : { backgroundColor: "rgba(238,96,105,0.12)", borderColor: "rgba(238,143,148,0.22)", color: "rgba(255,205,208,0.92)" }}
+          whileHover={signing_out ? {} : { backgroundColor: "rgba(238,96,105,0.12)", borderColor: "rgba(218,74,86,0.42)", color: "rgb(187,45,58)" }}
           whileTap={signing_out ? {} : { scale: __reduced_motion ? 1 : 0.985 }}
         >
           {signing_out ? "Signing out..." : "Sign out"}
@@ -180,7 +180,7 @@ export function __Session({ auth, on_sign_out }: session_props) {
 
     <motion.main
       animate={{ opacity: 1 }}
-      className="fixed inset-0 z-[500] grid place-items-center overflow-hidden bg-transparent p-3 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] text-[#f4f6f4]"
+      className="fixed inset-0 z-[500] grid place-items-center overflow-hidden bg-transparent p-3 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] text-settings-text-primary"
       exit={{ opacity: 0 }}
       initial={{ opacity: 0 }}
       transition={{ duration: __reduced_motion ? 0 : 0.32, ease: __ease }}
@@ -188,7 +188,7 @@ export function __Session({ auth, on_sign_out }: session_props) {
       <motion.section
         animate={{ opacity: 1, scale: 1, y: 0 }}
         aria-label="A7OMIC V2 foundation"
-        className="relative flex h-[min(650px,calc(100dvh-40px))] w-[min(460px,calc(100vw-40px))] overflow-hidden rounded-[32px] bg-[#121212] shadow-[0_1px_2px_rgba(0,0,0,0.22)] max-[500px]:h-[calc(100dvh-24px)] max-[500px]:w-[calc(100vw-24px)]"
+        className="relative flex h-[min(650px,calc(100dvh-40px))] w-[min(460px,calc(100vw-40px))] overflow-hidden rounded-[32px] bg-settings-full shadow-[0_1px_2px_rgba(0,0,0,0.22)] max-[500px]:h-[calc(100dvh-24px)] max-[500px]:w-[calc(100vw-24px)]"
         data-v2-frame="session"
         initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.99, y: __reduced_motion ? 0 : 8 }}
         transition={{ duration: __reduced_motion ? 0 : 0.38, ease: __ease }}
@@ -198,8 +198,8 @@ export function __Session({ auth, on_sign_out }: session_props) {
           <__LaserEffect class_name="block h-[500px] w-full -translate-y-[180px]" preset="nxtgen" />
         </div>
 
-        <header className="absolute inset-x-0 top-[30px] z-20 flex items-center justify-center gap-2.5 text-[18px] leading-none font-medium tracking-[-0.025em] text-white/92" data-tauri-drag-region>
-          <img alt="" aria-hidden="true" className="size-6 object-contain" draggable={false} src={__logo} />
+        <header className="absolute inset-x-0 top-[30px] z-20 flex items-center justify-center gap-2.5 text-[18px] leading-none font-medium tracking-[-0.025em] text-settings-text-primary" data-tauri-drag-region>
+          <img alt="" aria-hidden="true" className="v2-themed-logo size-6 object-contain" draggable={false} src={__logo} />
           <span>A7OMIC</span>
         </header>
 
@@ -212,7 +212,7 @@ export function __Session({ auth, on_sign_out }: session_props) {
             </AnimatePresence>
           </div>
 
-          <nav aria-label="V2 foundation navigation" className="mx-auto mt-6 grid h-12 w-[176px] grid-cols-2 rounded-[14px] border border-white/[0.045] bg-[#0d0e10] p-1 shadow-[0_12px_34px_rgba(0,0,0,0.34)]">
+          <nav aria-label="V2 foundation navigation" className="mx-auto mt-6 grid h-12 w-[176px] grid-cols-2 rounded-[14px] border border-settings-border bg-v2-panel-strong p-1 shadow-[0_12px_34px_rgba(0,0,0,0.22)]">
             {__pages.map((item) => {
 
               const __active = item.id === page;
@@ -222,15 +222,15 @@ export function __Session({ auth, on_sign_out }: session_props) {
                 <motion.button
                   aria-current={__active ? "page" : undefined}
                   aria-label={item.label}
-                  className={`relative grid cursor-pointer place-items-center rounded-[10px] border-0 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#3be0bc]/70 ${__active ? "text-white" : "text-white/28"}`}
+                  className={`relative grid cursor-pointer place-items-center rounded-[10px] border-0 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#3be0bc]/70 ${__active ? "text-settings-text-primary" : "text-settings-text-tertiary"}`}
                   key={item.id}
                   onClick={() => set_page(item.id)}
                   transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}
                   type="button"
-                  whileHover={{ color: "rgba(255,255,255,0.9)" }}
+                  whileHover={{ color: "var(--color-settings-text-primary)" }}
                   whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}
                 >
-                  {__active && <motion.span className="absolute inset-0 rounded-[10px] bg-white/[0.075]" layoutId="foundation-active-page" transition={__reduced_motion ? { duration: 0 } : { damping: 25, mass: 0.72, stiffness: 330, type: "spring" }} />}
+                  {__active && <motion.span className="absolute inset-0 rounded-[10px] bg-settings-primary" layoutId="foundation-active-page" transition={__reduced_motion ? { duration: 0 } : { damping: 25, mass: 0.72, stiffness: 330, type: "spring" }} />}
                   <__Icon class_name="relative z-10 size-[18px]" src={item.icon} />
                 </motion.button>
 

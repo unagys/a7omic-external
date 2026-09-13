@@ -27,7 +27,7 @@ export type esp_preview_settings = {
   box_mode?: "corner" | "full";
   box_outline?: boolean;
   box_thickness?: number;
-  box_type?: "corner" | "full";
+  box_type?: "corner" | "cube" | "full";
   chams_enabled?: boolean;
   chams_fill?: boolean;
   chams_fill_opacity?: number;
@@ -43,7 +43,7 @@ export type esp_preview_settings = {
   enemy_esp?: boolean;
   enabled: boolean;
   fade_distance?: number;
-  font?: "inter" | "inter_medium";
+  font?: "inter" | "inter_medium" | "monospace";
   font_size?: number;
   head_dot?: boolean;
   health_bar: boolean;
@@ -59,6 +59,7 @@ export type esp_preview_settings = {
   offscreen_style?: "avatar_chip" | "minimal_chevron" | "segmented_arc";
   opacity?: number;
   prediction_dot?: boolean;
+  profile_picture?: boolean;
   skeleton?: boolean;
   skeleton_thickness?: number;
   snapline?: boolean;
@@ -71,6 +72,10 @@ export type esp_preview_settings = {
   team_esp?: boolean;
   team_label?: boolean;
   text_color: string;
+  text_background?: boolean;
+  text_background_color?: string;
+  text_gradient?: boolean;
+  text_gradient_color?: string;
   text_outline?: boolean;
   text_shadow?: boolean;
   tracer_origin?: "bottom" | "center" | "mouse";
@@ -113,6 +118,39 @@ type screen_box = {
   width: number;
 
 };
+
+type pill_style = CSSProperties & {
+
+  text_gradient?: string | undefined;
+
+};
+
+type rig_cache = {
+
+  bounds: Map<THREE.Object3D, THREE.Box3>;
+  curves: Map<THREE.Object3D, ReturnType<typeof limb_curve>>;
+  fronts: Map<THREE.Object3D, THREE.Vector3>;
+  objects: Map<string, THREE.Object3D | undefined>;
+
+};
+
+function create_rig_cache(): rig_cache {
+
+  return { bounds: new Map(), curves: new Map(), fronts: new Map(), objects: new Map() };
+
+}
+
+function object_bounds(object: THREE.Object3D, cache: rig_cache) {
+
+  let bounds = cache.bounds.get(object);
+
+  if (!bounds) {
+    bounds = new THREE.Box3().setFromObject(object);
+    cache.bounds.set(object, bounds);
+  }
+  return bounds;
+
+}
 
 type scene_api = {
 
@@ -308,7 +346,7 @@ function front_point(object: THREE.Object3D, origin: THREE.Vector3, forward: THR
 
 }
 
-function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width: number, height: number) {
+function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width: number, height: number, cache: rig_cache) {
 
   const __objects = new Map<string, THREE.Object3D>();
   const __bounds  = new Map<string, THREE.Box3>();
@@ -346,10 +384,11 @@ function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width:
   }
 
   for (const [__name, __aliases] of __rig_parts) {
-    const __object = __aliases.map((alias) => group.getObjectByName(alias)).find(Boolean);
+    if (!cache.objects.has(__name)) cache.objects.set(__name, __aliases.map((alias) => group.getObjectByName(alias)).find(Boolean));
+    const __object = cache.objects.get(__name);
 
     if (!__object) continue;
-    const __box    = new THREE.Box3().setFromObject(__object);
+    const __box    = object_bounds(__object, cache);
     const __center = __box.getCenter(new THREE.Vector3());
 
     __objects.set(__name, __object);
@@ -390,7 +429,10 @@ function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width:
 
       if (!__box) continue;
       const __center     = __box.getCenter(new THREE.Vector3());
-      const __curve      = limb_curve(__objects.get(__name)!, __box);
+      const __object     = __objects.get(__name)!;
+
+      if (!cache.curves.has(__object)) cache.curves.set(__object, limb_curve(__object, __box));
+      const __curve      = cache.curves.get(__object);
       const __top        = `${__name} ${__proximal}`;
       const __bottom     = `${__name} Bottom`;
       const __top_point  = __curve?.top ?? new THREE.Vector3(__center.x, __box.max.y, __center.z);
@@ -427,7 +469,8 @@ function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width:
     const __object = __objects.get(__direction_name)!;
     const __center  = __world.get(__direction_name)!;
     const __forward = new THREE.Vector3(0, 0, 1).transformDirection(__object.matrixWorld);
-    const __origin  = front_point(__object, __center, __forward);
+    if (!cache.fronts.has(__object)) cache.fronts.set(__object, front_point(__object, __center, __forward));
+    const __origin  = cache.fronts.get(__object)!;
     const __start   = project_point(__origin, camera, width, height);
     const __end     = project_point(__origin.clone().add(__forward), camera, width, height);
 
@@ -461,9 +504,9 @@ function project_rig(group: THREE.Group, camera: THREE.PerspectiveCamera, width:
 
 }
 
-function project_character(group: THREE.Group, camera: THREE.PerspectiveCamera, width: number, height: number) {
+function project_character(group: THREE.Group, camera: THREE.PerspectiveCamera, width: number, height: number, cache: rig_cache) {
 
-  const __bounds  = new THREE.Box3().setFromObject(group);
+  const __bounds  = object_bounds(group, cache);
   const __screen  = project_bounds(__bounds, camera, width, height);
 
   return {
@@ -472,7 +515,7 @@ function project_character(group: THREE.Group, camera: THREE.PerspectiveCamera, 
     height: __screen.bottom - __screen.top,
     left: __screen.left,
     right: __screen.right,
-    rig: project_rig(group, camera, width, height),
+    rig: project_rig(group, camera, width, height, cache),
     top: __screen.top,
     viewport_height: height,
     viewport_width: width,
@@ -493,6 +536,7 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
     new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.02, roughness: 0.94 }),
   );
   let __avatar           = new THREE.Group();
+  let __rig_cache         = create_rig_cache();
   let __focus_y          = 3;
   let __camera_distance  = 12;
   let __disposed         = false;
@@ -506,8 +550,10 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
   let __chams_style: chams_style | null = null;
 
   __renderer.outputColorSpace = THREE.SRGBColorSpace;
-  __renderer.shadowMap.enabled = true;
-  __renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
+  __renderer.shadowMap.enabled     = true;
+  __renderer.shadowMap.type        = THREE.PCFSoftShadowMap;
+  __renderer.shadowMap.autoUpdate  = false;
+  __renderer.shadowMap.needsUpdate = true;
   __camera.position.set(4.8, 4.6, 10.8);
   __controls.target.set(0, 3, 0);
   __controls.enableDamping = false;
@@ -608,7 +654,7 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
 
     if (__avatar.children.length === 0) return;
     __scene.updateMatrixWorld(true);
-    on_box(project_character(__avatar, __camera, host.clientWidth, host.clientHeight));
+    on_box(project_character(__avatar, __camera, host.clientWidth, host.clientHeight, __rig_cache));
 
   }
 
@@ -776,8 +822,34 @@ function create_scene(canvas: HTMLCanvasElement, host: HTMLElement, on_box: (box
       __scene.remove(__avatar);
       dispose_avatar_preview(__avatar);
       __avatar = __next;
+      // geometry and world transforms stay fixed until the avatar is replaced
+      __rig_cache = create_rig_cache();
+      const __shadow_maps = new Set<THREE.Texture>();
+
+      __avatar.traverse((object) => {
+
+        if (!(object instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial && material.alphaTest > 0 && material.map) __shadow_maps.add(material.map);
+        }
+
+      });
+      for (const texture of __shadow_maps) {
+        const update = texture.onUpdate;
+
+        texture.onUpdate = (value) => {
+
+          update?.(value);
+          // cutout textures can finish uploading after the first shadow pass
+          if (!__disposed && __avatar === __next) __renderer.shadowMap.needsUpdate = true;
+
+        };
+      }
       __scene.add(__avatar);
       fit_character();
+      __renderer.shadowMap.needsUpdate = true;
       if (__chams_style) set_chams(__chams_style);
       return true;
 
@@ -811,15 +883,23 @@ async function load_scene(active: () => boolean, signal: AbortSignal) {
 
 }
 
-function __Pill({ avatar = false, children, style }: { avatar?: boolean; children: ReactNode; style: CSSProperties }) {
+function __Pill({ avatar = false, children, style }: { avatar?: boolean; children: ReactNode; style: pill_style }) {
 
   const __avatar_size = typeof style.height === "number" ? Math.max(12, style.height - 6) : 14;
+  const { text_gradient, ...__container_style } = style;
+  const __text_style = text_gradient ? {
+
+    backgroundImage: text_gradient,
+    WebkitBackgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+
+  } satisfies CSSProperties : undefined;
 
   return (
 
-    <div className="flex items-center whitespace-nowrap rounded-full bg-[rgba(8,9,10,0.9)] font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.34)]" data-esp-identity={avatar || undefined} style={{ ...style, gap: avatar ? Math.max(3, __avatar_size * 0.22) : undefined }}>
+    <div className="flex items-center whitespace-nowrap rounded-full bg-[rgba(8,9,10,0.9)] font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.34)]" data-esp-identity={avatar || undefined} style={{ ...__container_style, gap: avatar ? Math.max(3, __avatar_size * 0.22) : undefined }}>
       {avatar ? <img alt="" aria-hidden="true" className="shrink-0 rounded-full object-contain" data-esp-avatar draggable={false} height={__avatar_size} src={__mock_avatar} width={__avatar_size} /> : null}
-      <span>{children}</span>
+      <span style={__text_style}>{children}</span>
     </div>
 
   );
@@ -865,6 +945,7 @@ function __EspHud({ avatar, box, preview_state, settings }: { avatar: avatar_pre
         : settings.visible_color;
   const __pill_style      = {
 
+    backgroundColor: settings.text_background ? settings.text_background_color ?? "#000000" : undefined,
     color: settings.text_color,
     fontFamily: "Inter Variable, Inter, sans-serif",
     fontSize: __font_size,
@@ -874,8 +955,9 @@ function __EspHud({ avatar, box, preview_state, settings }: { avatar: avatar_pre
     paddingInline: __pill_height * 0.34,
     textShadow: settings.text_shadow ? "0 1px 3px rgba(0,0,0,0.95)" : "none",
     WebkitTextStroke: settings.text_outline ? "0.65px rgba(0,0,0,0.95)" : "0 transparent",
+    text_gradient: settings.text_gradient ? `linear-gradient(90deg, ${settings.text_color}, ${settings.text_gradient_color ?? settings.visible_color})` : undefined,
 
-  } satisfies CSSProperties;
+  } satisfies pill_style;
   const __names = [
 
     settings.display_name ? avatar.display_name || avatar.username : null,
@@ -950,7 +1032,7 @@ function __EspHud({ avatar, box, preview_state, settings }: { avatar: avatar_pre
       ) : null}
       {__names.length > 0 || settings.health_text ? (
         <div className="absolute flex flex-wrap items-center justify-center" data-esp-top-labels style={{ gap: __gap, left: __center_x, top: box.top - __label_gap - __pill_height, transform: "translateX(-50%)", width: Math.max(box.width * 1.8, 190) }}>
-          {__names.map((name, index) => <__Pill avatar={index === 0} key={name} style={__pill_style}>{name}</__Pill>)}
+          {__names.map((name, index) => <__Pill avatar={settings.profile_picture === true && index === 0} key={name} style={__pill_style}>{name}</__Pill>)}
           {settings.health_text ? <__Pill style={{ ...__pill_style, color: settings.health_bar_color }}>{Math.round(avatar.health).toString()}</__Pill> : null}
         </div>
       ) : null}
@@ -967,7 +1049,7 @@ function __EspHud({ avatar, box, preview_state, settings }: { avatar: avatar_pre
 
 }
 
-function __OffscreenIndicator({ avatar, box, color, pill_style, settings }: { avatar: avatar_preview_avatar; box: screen_box; color: string; pill_style: CSSProperties; settings: esp_preview_settings }) {
+function __OffscreenIndicator({ avatar, box, color, pill_style, settings }: { avatar: avatar_preview_avatar; box: screen_box; color: string; pill_style: pill_style; settings: esp_preview_settings }) {
 
   const __size           = clamp(settings.arrow_size ?? 12, 6, 32);
   const __scale          = __size / 12;
@@ -1047,6 +1129,8 @@ export function __EspPreview({ controls, preview_state = "enemy", settings, view
   const [box, set_box]               = useState<screen_box | null>(null);
   const [frame, set_frame]           = useState<esp_draw_frame | null>(null);
   const [status, set_status]         = useState<preview_status>("loading");
+  const __frame_queue                = useRef<{ running: boolean; pending: (() => Promise<void>) | null }>({ running: false, pending: null });
+  const __frame_context              = useRef({ active: false, valid: false });
 
   useEffect(() => {
 
@@ -1097,48 +1181,91 @@ export function __EspPreview({ controls, preview_state = "enemy", settings, view
 
   useEffect(() => {
 
-    let __active = true;
+    const context = { active: true, valid: false };
+
+    __frame_context.current = context;
+    set_frame(null);
+    return () => {
+
+      context.active = false;
+
+    };
+
+  }, [avatar, preview_state, settings]);
+
+  useEffect(() => {
+
+    const __context = __frame_context.current;
+    const __queue = __frame_queue.current;
 
     if (!avatar || !box || box.viewport_width < 1 || box.viewport_height < 1 || ![box.left, box.right, box.top, box.bottom].every(Number.isFinite)) {
+      __context.valid = false;
+      __queue.pending = null;
       set_frame(null);
       return;
     }
-    set_frame(null);
-    void invoke_preview_backend<esp_draw_frame>("get_esp_preview_frame", {
+    __context.valid = true;
+    const __box = box;
 
-      request: {
+    async function request_frame() {
 
-        height: Math.round(box.viewport_height),
-        max: { x: box.right, y: box.bottom },
-        min: { x: box.left, y: box.top },
-        parts: box.rig.parts,
-        settings: {
+      if (!__context.active || !__context.valid) return;
+      try {
+        const next_frame = await invoke_preview_backend<esp_draw_frame>("get_esp_preview_frame", {
 
-          ...settings,
-          box_type: settings.box_type ?? settings.box_mode ?? "full",
+          request: {
 
-        },
-        state: preview_state,
-        width: Math.round(box.viewport_width),
+            height: Math.round(__box.viewport_height),
+            max: { x: __box.right, y: __box.bottom },
+            min: { x: __box.left, y: __box.top },
+            parts: __box.rig.parts,
+            settings: {
 
-      },
+              ...settings,
+              box_type: settings.box_type ?? settings.box_mode ?? "full",
 
-    }).then((next_frame) => {
+            },
+            state: preview_state,
+            width: Math.round(__box.viewport_width),
 
-      if (__active && next_frame.width > 0 && next_frame.height > 0 && Array.isArray(next_frame.commands)) set_frame(next_frame);
+          },
 
-    }).catch((error) => {
+        });
 
-      if (__active) {
-        console.warn("ESP preview renderer is unavailable", error);
-        set_frame(null);
+        // camera motion replaces pending work without starving completed frames
+        if (__context.active && __context.valid && next_frame.width > 0 && next_frame.height > 0 && Array.isArray(next_frame.commands)) set_frame(next_frame);
+      } catch (error) {
+        if (__context.active && __context.valid) {
+          console.warn("ESP preview renderer is unavailable", error);
+          set_frame(null);
+        }
       }
 
-    });
+    }
+
+    async function drain_frames() {
+
+      if (__queue.running) return;
+      __queue.running = true;
+      try {
+        while (__queue.pending) {
+          const request = __queue.pending;
+
+          __queue.pending = null;
+          await request();
+        }
+      } finally {
+        __queue.running = false;
+      }
+
+    }
+
+    __queue.pending = request_frame;
+    void drain_frames();
 
     return () => {
 
-      __active = false;
+      if (__queue.pending === request_frame) __queue.pending = null;
 
     };
 
@@ -1198,10 +1325,9 @@ export function __EspPreview({ controls, preview_state = "enemy", settings, view
         ) : null}
         {status === "ready" ? <motion.button
           aria-label="Reset preview camera"
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-full border border-settings-border bg-settings-primary text-settings-text-secondary outline-none hover:border-settings-border-hover hover:bg-settings-primary-hover hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7]"
           onClick={() => __scene_ref.current?.reset_camera()}
           type="button"
-          whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)" }}
           {...(!__reduced_motion ? { whileTap: { scale: 0.94 } } : {})}
         >
           <__Icon class_name="size-3.5" src={__camera_icon} />

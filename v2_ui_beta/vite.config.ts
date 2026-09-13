@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -116,6 +116,96 @@ function latest_scene() {
 
 }
 
+function latest_roblox_universe() {
+
+  const __local = process.env.LOCALAPPDATA;
+
+  if (!__local) return null;
+  try {
+    const __logs = join(__local, "Roblox", "logs");
+    const __file = readdirSync(__logs)
+      .filter((name) => /_Player_.*_last\.log$/i.test(name))
+      .map((name) => ({ name, modified: statSync(join(__logs, name)).mtimeMs }))
+      .sort((left, right) => right.modified - left.modified)[0];
+
+    if (!__file) return null;
+    const __path   = join(__logs, __file.name);
+    const __size   = statSync(__path).size;
+    const __length = Math.min(__size, 2 * 1024 * 1024);
+    const __buffer = Buffer.alloc(__length);
+    const __handle = openSync(__path, "r");
+
+    try {
+      readSync(__handle, __buffer, 0, __length, __size - __length);
+    } finally {
+      closeSync(__handle);
+    }
+    const __text    = __buffer.toString("utf8");
+    const __matches = Array.from(__text.matchAll(/universeid\s*:\s*(\d+)/gi));
+    const __value   = __matches.at(-1)?.[1];
+
+    return __value && /^\d{1,20}$/.test(__value) ? __value : null;
+  } catch {
+    return null;
+  }
+
+}
+
+let __current_game_thumbnail_request: { universe: string; value: Promise<string> } | null = null;
+
+function current_game_thumbnail(universe: string) {
+
+  if (__current_game_thumbnail_request?.universe === universe) return __current_game_thumbnail_request.value;
+  const __value = fetch(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${universe}&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false`, {
+
+    headers: { "user-agent": "A7OMIC local preview" },
+
+  }).then(async (request) => {
+
+    if (!request.ok) throw new Error(`Roblox thumbnail request failed (${request.status}).`);
+    const __payload = await request.json() as { data?: Array<{ imageUrl?: unknown }> };
+    const __url     = __payload.data?.[0]?.imageUrl;
+
+    if (typeof __url !== "string" || !__url.startsWith("https://")) throw new Error("Roblox thumbnail response is empty.");
+
+    return __url;
+
+  });
+
+  __current_game_thumbnail_request = { universe, value: __value };
+  void __value.catch(() => {
+
+    if (__current_game_thumbnail_request?.value === __value) __current_game_thumbnail_request = null;
+
+  });
+
+  return __value;
+
+}
+
+async function send_current_game_thumbnail(response: import("node:http").ServerResponse) {
+
+  response.setHeader("cache-control", "no-store");
+  const __universe = latest_roblox_universe();
+
+  if (!__universe) {
+    response.statusCode = 404;
+    response.end(JSON.stringify({ error: "current Roblox game is unavailable" }));
+    return;
+  }
+  try {
+    const __url = await current_game_thumbnail(__universe);
+
+    response.statusCode = 302;
+    response.setHeader("location", __url);
+    response.end();
+  } catch {
+    response.statusCode = 502;
+    response.end(JSON.stringify({ error: "current Roblox game thumbnail is unavailable" }));
+  }
+
+}
+
 function avatar_preview_plugin(): Plugin {
 
   return {
@@ -126,6 +216,10 @@ function avatar_preview_plugin(): Plugin {
 
         const __url = request.url?.split("?", 1)[0] ?? "";
 
+        if (__url === "/__current-game-thumbnail") {
+          void send_current_game_thumbnail(response);
+          return;
+        }
         if (__url === "/__esp-preview/scene.json") {
           const __scene = latest_scene();
 

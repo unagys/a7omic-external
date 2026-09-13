@@ -1170,6 +1170,202 @@ fn row_major_matrices_are_transposed_for_wgsl() {
     );
 }
 
+#[test]
+fn native_avatar_cache_preserves_geometry_through_roster_changes() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+        let meshes = (0..4)
+            .map(|_| SkinnedMesh {
+                vertices: Arc::from([
+                    skin_vertex(-1.0, -1.0, 0.5),
+                    skin_vertex(1.0, -1.0, 0.5),
+                    skin_vertex(0.0, 1.0, 0.5),
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                bones: Arc::from([identity()]),
+                model: identity(),
+                occluded_color: [255; 4],
+                style: ExactMeshStyle::Silhouette,
+            })
+            .collect::<Vec<_>>();
+        let cases = [
+            vec![3, 0, 1, 2, 0],
+            vec![0, 3, 1, 2, 0],
+            vec![1, 2, 0],
+            vec![2, 0, 1, 0],
+            vec![0, 1, 2, 0],
+            [vec![3; 32], vec![0, 1, 2, 0]].concat(),
+        ];
+        for order in cases {
+            let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+            let mut scene = ExactScene {
+                view_projection: identity(),
+                depth_meshes: Arc::from([]),
+                avatars: [0, 1, 2, 0].map(|index| meshes[index].clone()).into(),
+            };
+            renderer.prepare_targets(&device, &queue, &scene);
+            let mut retained = renderer
+                .target_uploads
+                .iter()
+                .map(|upload| {
+                    (
+                        Arc::clone(&upload.source_vertices),
+                        upload.vertices.clone(),
+                        upload.indices.clone(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            scene.avatars = order
+                .iter()
+                .map(|&index| meshes[index].clone())
+                .collect::<Vec<_>>()
+                .into();
+            renderer.prepare_targets(&device, &queue, &scene);
+            assert_eq!(renderer.target_uploads.len(), order.len());
+            for (slot, (mesh, upload)) in scene
+                .avatars
+                .iter()
+                .zip(&renderer.target_uploads)
+                .enumerate()
+            {
+                assert!(upload.matches(mesh));
+                assert_eq!(upload.bone_offset, slot * renderer.uploads.stride);
+                assert_eq!(
+                    upload.uniform_offset,
+                    upload.bone_offset + renderer.uploads.bone_bytes
+                );
+                assert_eq!(Some(&upload.bones), renderer.uploads.buffer.as_ref());
+                if let Some(index) = retained
+                    .iter()
+                    .position(|(source, _, _)| Arc::ptr_eq(source, &mesh.vertices))
+                {
+                    let (_, vertices, indices) = retained.remove(index);
+                    assert_eq!(
+                        upload.vertices, vertices,
+                        "vertex upload lost for order {order:?}"
+                    );
+                    assert_eq!(
+                        upload.indices, indices,
+                        "index upload lost for order {order:?}"
+                    );
+                }
+            }
+            let old = renderer.target_uploads.last().unwrap().vertices.clone();
+            let neighbor = renderer.target_uploads[0].vertices.clone();
+            let unchanged = scene.avatars[0].clone();
+            let old_stride = renderer.uploads.stride;
+            let mut changed = scene.avatars.last().unwrap().clone();
+            changed.bones = Arc::from([identity(); 16]);
+            scene.avatars = Arc::from([changed, unchanged]);
+            renderer.prepare_targets(&device, &queue, &scene);
+            assert!(renderer.uploads.stride > old_stride);
+            assert_eq!(renderer.target_uploads[0].bone_count, 16);
+            assert_ne!(renderer.target_uploads[0].vertices, old);
+            assert_eq!(renderer.target_uploads[0].bone_data.len(), 16);
+            assert_eq!(renderer.target_uploads[1].vertices, neighbor);
+            assert_eq!(
+                renderer.target_uploads[1].bone_offset,
+                renderer.uploads.stride
+            );
+            assert_eq!(
+                Some(&renderer.target_uploads[0].bones),
+                renderer.uploads.buffer.as_ref()
+            );
+            assert_eq!(
+                Some(&renderer.target_uploads[1].bones),
+                renderer.uploads.buffer.as_ref()
+            );
+        }
+    });
+}
+
+#[test]
+fn native_exact_depth_cache_preserves_duplicate_uploads() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, _) = adapter.request_device(&Default::default()).await.unwrap();
+        let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mesh = DepthMesh {
+            vertices: Arc::from([
+                Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.5,
+                },
+                Vec3 {
+                    x: 0.5,
+                    y: 0.0,
+                    z: 0.5,
+                },
+                Vec3 {
+                    x: 0.0,
+                    y: 0.5,
+                    z: 0.5,
+                },
+            ]),
+            indices: Arc::from([0, 1, 2]),
+            model: identity(),
+        };
+        let mut moved = mesh.clone();
+        moved.model.data[3] = 0.25;
+        let mut scene = ExactScene {
+            view_projection: identity(),
+            depth_meshes: Arc::from([mesh.clone(), moved.clone(), mesh.clone()]),
+            avatars: Arc::from([]),
+        };
+        renderer.prepare_depth(&device, &scene);
+        let retained = renderer
+            .depth_signatures
+            .iter()
+            .copied()
+            .zip(
+                renderer
+                    .depth_uploads
+                    .iter()
+                    .map(|upload| (upload.vertices.clone(), upload.indices.clone())),
+            )
+            .collect::<Vec<_>>();
+        for depth in [
+            vec![mesh.clone(), mesh.clone(), moved.clone()],
+            vec![mesh.clone(), moved.clone()],
+        ] {
+            scene.depth_meshes = depth.into();
+            renderer.prepare_depth(&device, &scene);
+            let mut available = retained.clone();
+            for (signature, upload) in renderer
+                .depth_signatures
+                .iter()
+                .zip(&renderer.depth_uploads)
+            {
+                let index = available
+                    .iter()
+                    .position(|(key, _)| key == signature)
+                    .unwrap();
+                let (_, (vertices, indices)) = available.remove(index);
+                assert_eq!(upload.vertices, vertices);
+                assert_eq!(upload.indices, indices);
+            }
+        }
+        moved.model.data[3] = 0.5;
+        scene.depth_meshes = Arc::from([mesh, moved]);
+        renderer.prepare_depth(&device, &scene);
+        assert_eq!(renderer.depth_uploads.len(), 2);
+        assert_eq!(
+            renderer
+                .depth_uploads
+                .iter()
+                .filter(|upload| retained
+                    .iter()
+                    .any(|(_, (vertices, _))| *vertices == upload.vertices))
+                .count(),
+            1
+        );
+    });
+}
+
 fn identity() -> Mat4 {
     Mat4 {
         data: [
@@ -1194,4 +1390,78 @@ fn skin_vertex_with_normal(x: f32, y: f32, z: f32, normal: [f32; 3]) -> MeshVert
         joints: [0; 4],
         weights: [1.0, 0.0, 0.0, 0.0],
     }
+}
+
+#[test]
+#[ignore = "manual depth matching CPU timing; not a live cadence gate"]
+fn native_depth_matcher_cpu_timing() {
+    pollster::block_on(async {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, _) = adapter.request_device(&Default::default()).await.unwrap();
+        for count in [64, 256, 1024] {
+            let mut renderer = ExactRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+            let mesh = DepthMesh {
+                vertices: Arc::from([
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.5,
+                    },
+                    Vec3 {
+                        x: 0.5,
+                        y: 0.0,
+                        z: 0.5,
+                    },
+                    Vec3 {
+                        x: 0.0,
+                        y: 0.5,
+                        z: 0.5,
+                    },
+                ]),
+                indices: Arc::from([0, 1, 2]),
+                model: identity(),
+            };
+            let first: Arc<[DepthMesh]> = (0..count)
+                .map(|index| {
+                    let mut mesh = mesh.clone();
+                    mesh.model.data[3] = index as f32;
+                    mesh
+                })
+                .collect::<Vec<_>>()
+                .into();
+            let second: Arc<[DepthMesh]> = first.to_vec().into();
+            let mut scene = ExactScene {
+                view_projection: identity(),
+                depth_meshes: Arc::clone(&second),
+                avatars: Arc::from([]),
+            };
+            renderer.prepare_depth(&device, &scene);
+            let original = renderer
+                .depth_uploads
+                .iter()
+                .map(|upload| upload.vertices.clone())
+                .collect::<Vec<_>>();
+            let mut samples = Vec::new();
+            for frame in 0..144 {
+                scene.depth_meshes = Arc::clone(if frame % 2 == 0 { &first } else { &second });
+                let started = std::time::Instant::now();
+                renderer.prepare_depth(&device, &scene);
+                if frame >= 16 {
+                    samples.push(started.elapsed().as_nanos());
+                }
+            }
+            assert!(
+                original
+                    .iter()
+                    .zip(&renderer.depth_uploads)
+                    .all(|(vertices, upload)| *vertices == upload.vertices)
+            );
+            samples.sort_unstable();
+            eprintln!(
+                "exact depth matching CPU: meshes={count}, samples=128, p50={}ns, p95={}ns",
+                samples[64], samples[121]
+            );
+        }
+    });
 }

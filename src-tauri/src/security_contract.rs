@@ -52,6 +52,21 @@ fn privileged_os_calls_stay_behind_core_permits() {
 }
 
 #[test]
+fn luavm_private_writes_do_not_reenter_auth_while_the_permit_is_held() {
+    let source = include_str!("services/external_luavm/__target.rs");
+    let live = section(
+        source,
+        "impl LuaVmProcess for LiveLuaVmProcess",
+        "pub(super) struct RunGuard",
+    );
+    let write = section(live, "fn write_private_data", "fn write_fastflag");
+
+    assert!(write.contains("self.require_current()?;"));
+    assert!(write.contains("|| self.require_target_current())"));
+    assert!(!write.contains("|| self.require_current())"));
+}
+
+#[test]
 fn active_product_registers_only_the_current_v2_game_runtimes() {
     let registry = include_str!("games/registry.rs");
     let runtime = include_str!("runtime/run.rs");

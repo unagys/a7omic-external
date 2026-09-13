@@ -2,6 +2,9 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as three from "three";
 import type { preview_view } from "./__esp_preview";
+import type { esp_draw_frame } from "../components/__esp_draw_frame";
+
+const __shadows: { autoUpdate: boolean; needsUpdate: boolean; enabled?: boolean; type?: number }[] = [];
 
 const __gpu = {
 
@@ -25,6 +28,7 @@ const __texture = {
   colorSpace: "",
   dispose: vi.fn(),
   isTexture: true,
+  onUpdate: null as ((texture: three.Texture) => void) | null,
 
 };
 
@@ -49,7 +53,13 @@ vi.doMock("three", async (import_original) => {
     ...__actual,
     WebGLRenderer: class {
 
-      shadowMap = {};
+      shadowMap = { autoUpdate: true, needsUpdate: false };
+
+      constructor() {
+
+        __shadows.push(this.shadowMap);
+
+      }
       dispose = __gpu.dispose;
       render = __gpu.render;
       setClearColor = __gpu.set_clear_color;
@@ -172,8 +182,10 @@ describe("3D preview resource lifetime", () => {
   beforeEach(() => {
 
     vi.clearAllMocks();
+    __shadows.length = 0;
     __invoke_preview_backend.mockRejectedValue(new Error("preview renderer unavailable"));
     __texture.colorSpace = "";
+    __texture.onUpdate = null;
     __intersection_callback = null;
     __resize_callback       = null;
     __vd_loader.load_async.mockReturnValue(new Promise(() => undefined));
@@ -209,6 +221,186 @@ describe("3D preview resource lifetime", () => {
 
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+
+  });
+
+  it.each(["r6", "r15"])("reuses %s world geometry while preserving camera projection and full rendering", async (rig) => {
+
+    const data = rig_scene();
+
+    if (rig === "r15") {
+      const names = ["Head", "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg"];
+
+      data.avatars[0]!.meshes.forEach((mesh, index) => { mesh.name = names[index]; });
+    }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => data }));
+    __invoke_preview_backend.mockResolvedValue({ commands: [], height: 300, width: 400 });
+    const { container } = render(<__UniversalPreview settings={__universal_defaults.esp} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    await act(async () => __resize_callback?.([], {} as ResizeObserver));
+    const tick = __gpu.set_animation_loop.mock.calls.at(-1)?.[0] as () => void;
+
+    act(tick);
+    const camera = __gpu.render.mock.calls.at(-1)?.[1] as three.PerspectiveCamera;
+    const vertices = vi.spyOn(THREE.Vector3.prototype, "fromBufferAttribute");
+    const bounds = vi.spyOn(THREE.Box3.prototype, "setFromObject");
+    const samples: unknown[] = [];
+
+    __gpu.render.mockClear();
+    for (let index = 0; index < 24; index += 1) {
+      const angle = index * Math.PI / 12;
+
+      camera.position.set(Math.sin(angle) * 8, 3 + index / 24, Math.cos(angle) * 8);
+      camera.lookAt(0, 2, 0);
+      camera.updateMatrixWorld(true);
+      Object.defineProperty(host, "clientWidth", { configurable: true, value: 400 + index % 2 });
+      if (index === 0) Object.defineProperty(host, "clientHeight", { configurable: true, value: 301 });
+      await act(async () => __resize_callback?.([], {} as ResizeObserver));
+      act(tick);
+      samples.push(__invoke_preview_backend.mock.calls.at(-1)?.[1].request);
+    }
+    const serialized = JSON.stringify(samples, (_key, value) => typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value);
+    let hash = 2166136261;
+
+    for (const character of serialized) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
+    console.info("preview operations", { rig, hash, vertices: vertices.mock.calls.length, bounds: bounds.mock.calls.length, renders: __gpu.render.mock.calls.length });
+    // captured from the uncached projection request at the same 24 camera poses
+    expect(hash).toBe(rig === "r6" ? 2253004207 : 842043163);
+    expect(__gpu.render).toHaveBeenCalledTimes(24);
+    expect(vertices.mock.calls.length).toBe(0);
+    expect(bounds.mock.calls.length).toBe(0);
+
+  });
+
+  it("invalidates static shadows once and keeps full visible frame rendering", async () => {
+
+    render(<__UniversalPreview settings={__universal_defaults.esp} />);
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const shadow = __shadows[0]!;
+    const tick = __gpu.set_animation_loop.mock.calls.at(-1)?.[0] as () => void;
+
+    expect(shadow.enabled).toBe(true);
+    expect(shadow.type).toBe(THREE.PCFSoftShadowMap);
+    expect(shadow.autoUpdate).toBe(false);
+    expect(shadow.needsUpdate).toBe(true);
+    shadow.needsUpdate = false;
+    for (let index = 0; index < 120; index += 1) act(tick);
+    expect(__gpu.render).toHaveBeenCalledTimes(120);
+    expect(shadow.needsUpdate).toBe(false);
+    const scene = __gpu.render.mock.calls.at(-1)?.[0] as three.Scene;
+    const light = scene.children.find((child) => child instanceof THREE.DirectionalLight && child.castShadow) as three.DirectionalLight;
+
+    expect(light.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+
+  });
+
+  it("refreshes cutout shadows after texture upload and ignores disposed scenes", async () => {
+
+    const data = scene();
+
+    data.avatars[0]!.meshes[0]!.transparent = true;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => data }));
+    const { unmount } = render(<__UniversalPreview settings={__universal_defaults.esp} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const shadow = __shadows[0]!;
+
+    shadow.needsUpdate = false;
+    expect(typeof __texture.onUpdate).toBe("function");
+    __texture.onUpdate?.(__texture as unknown as three.Texture);
+    expect(shadow.needsUpdate).toBe(true);
+    unmount();
+    shadow.needsUpdate = false;
+    __texture.onUpdate?.(__texture as unknown as three.Texture);
+    expect(shadow.needsUpdate).toBe(false);
+
+  });
+
+  it("presents completed frames during sustained camera changes with a latest pending request", async () => {
+
+    const frame: esp_draw_frame = { commands: [], height: 300, width: 400 };
+
+    __invoke_preview_backend.mockResolvedValue(frame);
+    const { container } = render(<__UniversalPreview settings={__universal_defaults.esp} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    await act(async () => __resize_callback?.([], {} as ResizeObserver));
+    await screen.findByTestId("native-esp-frame");
+    const resolve: ((frame: esp_draw_frame) => void)[] = [];
+
+    __invoke_preview_backend.mockClear();
+    __invoke_preview_backend.mockImplementation(() => new Promise<esp_draw_frame>((done) => resolve.push(done)));
+    for (let cycle = 0; cycle < 4; cycle += 1) {
+      for (let index = 0; index < 5; index += 1) {
+        Object.defineProperty(host, "clientWidth", { configurable: true, value: 401 + cycle * 5 + index });
+        act(() => __resize_callback?.([], {} as ResizeObserver));
+      }
+      expect(__invoke_preview_backend.mock.calls.length).toBe(cycle + 1);
+      await act(async () => resolve[cycle]!({ ...frame, width: 600 + cycle }));
+      expect(screen.getByTestId("native-esp-frame").getAttribute("viewBox")).toBe(`0 0 ${600 + cycle} 300`);
+      expect(__invoke_preview_backend.mock.calls.length).toBe(cycle + 2);
+      expect(__invoke_preview_backend.mock.calls.at(-1)?.[1].request.width).toBe(405 + cycle * 5);
+    }
+    await act(async () => resolve[4]!({ ...frame, width: 700 }));
+    expect(screen.getByTestId("native-esp-frame").getAttribute("viewBox")).toBe("0 0 700 300");
+
+  });
+
+  it("bounds context-change requests and rejects frames for stale settings", async () => {
+
+    const frame: esp_draw_frame = { commands: [], height: 300, width: 400 };
+
+    __invoke_preview_backend.mockResolvedValue(frame);
+    const { container, rerender, unmount } = render(<__UniversalPreview settings={__universal_defaults.esp} />);
+
+    await screen.findByRole("button", { name: "Reset preview camera" });
+    const host = container.querySelector("[data-esp-preview] > div") as HTMLDivElement;
+
+    Object.defineProperties(host, {
+
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 400 },
+
+    });
+    await act(async () => __resize_callback?.([], {} as ResizeObserver));
+    await screen.findByTestId("native-esp-frame");
+    const resolve: ((frame: esp_draw_frame) => void)[] = [];
+
+    __invoke_preview_backend.mockClear();
+    __invoke_preview_backend.mockImplementation(() => new Promise<esp_draw_frame>((done) => resolve.push(done)));
+    for (let index = 0; index < 100; index += 1) {
+      rerender(<__UniversalPreview settings={{ ...__universal_defaults.esp, font_size: 10 + index }} />);
+    }
+    expect(__invoke_preview_backend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("native-esp-frame")).toBeNull();
+    await act(async () => resolve[0]!({ ...frame, width: 999 }));
+    expect(__invoke_preview_backend).toHaveBeenCalledTimes(2);
+    expect(__invoke_preview_backend.mock.calls[1]?.[1].request.settings.font_size).toBe(109);
+    expect(screen.queryByTestId("native-esp-frame")).toBeNull();
+    await act(async () => resolve[1]!({ ...frame, width: 450 }));
+    expect(screen.getByTestId("native-esp-frame").getAttribute("viewBox")).toBe("0 0 450 300");
+    rerender(<__UniversalPreview settings={{ ...__universal_defaults.esp, font_size: 120 }} />);
+    rerender(<__UniversalPreview settings={{ ...__universal_defaults.esp, font_size: 121 }} />);
+    unmount();
+    await act(async () => resolve[2]!(frame));
+    expect(__invoke_preview_backend).toHaveBeenCalledTimes(3);
 
   });
 
@@ -471,6 +663,7 @@ describe("3D preview resource lifetime", () => {
       joint_dots: true,
       look_direction: true,
       prediction_dot: true,
+      profile_picture: true,
       skeleton: true,
       snapline: true,
       target_highlight: true,

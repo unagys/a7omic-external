@@ -4,9 +4,11 @@ use super::*;
 #[serde(default)]
 pub struct InterfaceSettings {
     pub always_on_top: bool,
+    pub theme: String,
     pub menu_opacity: u8,
     pub scale: f32,
     pub motion: bool,
+    pub snow_effect: bool,
     pub background_dimming: bool,
     pub dimming_strength: u8,
     pub compact_dock: bool,
@@ -18,9 +20,11 @@ impl Default for InterfaceSettings {
     fn default() -> Self {
         Self {
             always_on_top: true,
+            theme: "dark".to_string(),
             menu_opacity: 100,
             scale: 1.0,
             motion: true,
+            snow_effect: false,
             background_dimming: true,
             dimming_strength: 70,
             compact_dock: false,
@@ -268,9 +272,11 @@ pub struct ApplicationSettings {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
     pub always_on_top: Option<bool>,
+    pub theme: Option<String>,
     pub menu_opacity: Option<u8>,
     pub scale: Option<f32>,
     pub motion: Option<bool>,
+    pub snow_effect: Option<bool>,
     pub background_dimming: Option<bool>,
     pub dimming_strength: Option<u8>,
     pub compact_dock: Option<bool>,

@@ -446,6 +446,7 @@ mod tests {
             universe_id: None,
             place_id: Some(1818),
             job_id: None,
+            server_region: None,
             session_started_at_ms: 1,
             session_elapsed_ms: 1,
             user_id: Some(1),

@@ -175,6 +175,7 @@ mod player_mods_engine {
                 || settings.camera_fov_enabled
                 || settings.noclip_enabled
                 || settings.fly_enabled
+                || settings.float_enabled
                 || settings.spinbot_enabled
                 || self.previous_walkspeed
                 || self.previous_jump != PlayerJump::Disabled
@@ -184,6 +185,7 @@ mod player_mods_engine {
                 || self.previous_fall_guard
                 || self.previous_fov
                 || self.previous_fly
+                || self.float_anchor.is_some()
                 || self.previous_noclip
                 || self.previous_spinbot;
             if !needs_update {
@@ -221,6 +223,7 @@ mod player_mods_engine {
                     character: self.last_character,
                     humanoid: self.last_humanoid,
                     root_primitive: self.last_root_primitive,
+                    root_part: self.last_root_part,
                     camera: self.last_camera,
                 }
             };
@@ -235,15 +238,18 @@ mod player_mods_engine {
             self.last_humanoid = addresses.humanoid;
             self.last_camera = addresses.camera;
             let root_changed = self.last_root_primitive != 0
-                && self.last_root_primitive != addresses.root_primitive;
+                && self.last_root_primitive != addresses.root_primitive
+                || self.last_root_part != 0 && self.last_root_part != addresses.root_part;
             if root_changed {
                 self.spin_initial = None;
                 self.spin_started = None;
             }
             if character_changed || root_changed {
                 self.reset_fall_guard();
+                self.float_anchor = None;
             }
             self.last_root_primitive = addresses.root_primitive;
+            self.last_root_part = addresses.root_part;
 
             self.update_static(process, &addresses, settings, demand.static_due);
             self.update_fall_guard(process, &addresses, settings.fall_guard_enabled, now);
@@ -279,6 +285,14 @@ mod player_mods_engine {
                 self.record(result);
                 self.previous_fly = self.fly_velocity.active();
             }
+
+            self.update_float(
+                process,
+                local_player,
+                &addresses,
+                settings.float_enabled && !settings.fly_enabled,
+                settings.float_height,
+            );
 
             if settings.spinbot_enabled {
                 if !self.previous_spinbot || self.spin_initial.is_none() {
@@ -323,6 +337,7 @@ mod player_mods_engine {
                 || settings.camera_fov_enabled
                 || settings.noclip_enabled
                 || settings.fly_enabled
+                || settings.float_enabled
                 || settings.spinbot_enabled
             {
                 self.state.status = "applied".to_string();
@@ -333,6 +348,7 @@ mod player_mods_engine {
 
         pub fn restore(&mut self, process: &dyn ProcessMemory) -> PlayerModsStateDto {
             self.infinite_jump_key_down = false;
+            self.float_anchor = None;
             self.state = PlayerModsStateDto {
                 status: "restoring".to_string(),
                 foreground: true,
@@ -397,6 +413,75 @@ mod player_mods_engine {
                 self.fail("no writable character primitives were found".to_string());
             }
             wrote_any && all_written
+        }
+
+        pub(super) fn update_float(
+            &mut self,
+            process: &dyn ProcessMemory,
+            local_player: usize,
+            addresses: &PlayerAddresses,
+            enabled: bool,
+            height: f32,
+        ) {
+            self.state.float_applied = false;
+            if !enabled {
+                self.float_anchor = None;
+                return;
+            }
+            let result = (|| {
+                let read_pointer = |address| {
+                    crate::process::read_value::<usize>(process, address)
+                        .map_err(|error| error.to_string())
+                };
+                if read_pointer(local_player + offsets::player::__model_instance)?
+                    != addresses.character
+                    || read_pointer(addresses.root_part + offsets::instance::__parent)?
+                        != addresses.character
+                    || read_pointer(addresses.root_part + offsets::base_part::__primitive)?
+                        != addresses.root_primitive
+                {
+                    self.float_anchor = None;
+                    return Err("float character or root changed".to_string());
+                }
+                let position_address = addresses.root_primitive + offsets::primitive::__position;
+                let velocity_address =
+                    addresses.root_primitive + offsets::primitive::__assembly_linear_velocity;
+                let position = crate::process::read_value::<Vec3>(process, position_address)
+                    .map_err(|error| error.to_string())?;
+                let velocity = crate::process::read_value::<Vec3>(process, velocity_address)
+                    .map_err(|error| error.to_string())?;
+                let anchor = self.float_anchor.unwrap_or(position.y);
+                let next = float_position(position, anchor, height)?;
+                if !velocity_valid(velocity) {
+                    return Err("float velocity is invalid".to_string());
+                }
+                self.float_anchor = Some(anchor);
+                // keep horizontal physics and stop supplying vertical force when disabled.
+                let vertical = Vec3 { y: 0.0, ..velocity };
+                if !self.write(process, position_address, &next)
+                    || !self.write(process, velocity_address, &vertical)
+                {
+                    return Err("float write failed".to_string());
+                }
+                let observed = crate::process::read_value::<Vec3>(process, position_address)
+                    .map_err(|error| error.to_string())?;
+                if !velocity_valid(observed) || (observed.y - next.y).abs() > 0.05 {
+                    return Err("float height read-back did not match".to_string());
+                }
+                let observed = crate::process::read_value::<Vec3>(process, velocity_address)
+                    .map_err(|error| error.to_string())?;
+                if !velocity_valid(observed) || observed.y.abs() > 0.5 {
+                    return Err("float vertical velocity did not settle".to_string());
+                }
+                Ok(())
+            })();
+            match result {
+                Ok(()) => self.state.float_applied = true,
+                Err(error) => {
+                    self.last_root_primitive = 0;
+                    self.fail(error);
+                }
+            }
         }
 
         fn update_infinite_jump(
@@ -569,6 +654,7 @@ mod player_mods_engine {
                 || settings.infinite_jump_enabled
                 || settings.anti_fling_enabled
                 || settings.fly_enabled
+                || settings.float_enabled
                 || settings.spinbot_enabled,
         }
     }
@@ -594,6 +680,7 @@ mod player_mods_math {
         pub(super) character: usize,
         pub(super) humanoid: usize,
         pub(super) root_primitive: usize,
+        pub(super) root_part: usize,
         pub(super) camera: usize,
     }
 
@@ -629,6 +716,7 @@ mod player_mods_math {
             character: character.address,
             humanoid: humanoid.address,
             root_primitive,
+            root_part: root.address,
             camera,
         })
     }
@@ -672,6 +760,21 @@ mod player_mods_math {
             };
         }
         scale(direction, speed / length)
+    }
+
+    pub(super) fn float_position(position: Vec3, anchor: f32, height: f32) -> Result<Vec3, String> {
+        if !velocity_valid(position)
+            || !anchor.is_finite()
+            || !height.is_finite()
+            || !(-100.0..=100.0).contains(&height)
+        {
+            return Err("float position or height is invalid".to_string());
+        }
+        let y = anchor + height;
+        if !y.is_finite() {
+            return Err("float height overflow".to_string());
+        }
+        Ok(Vec3 { y, ..position })
     }
 
     pub fn rotate_yaw(initial: Mat3, angle: f32) -> Mat3 {
@@ -768,6 +871,7 @@ mod player_mods_types {
         pub camera_fov_applied: bool,
         pub noclip_applied: bool,
         pub fly_applied: bool,
+        pub float_applied: bool,
         pub spinbot_applied: bool,
         pub writes: u32,
         pub last_error: Option<String>,
@@ -800,9 +904,11 @@ mod player_mods_types {
         pub(super) spin_rotation: ValueLease<Mat3>,
         pub(super) spin_initial: Option<Mat3>,
         pub(super) spin_started: Option<Instant>,
+        pub(super) float_anchor: Option<f32>,
         pub(super) last_humanoid: usize,
         pub(super) last_camera: usize,
         pub(super) last_root_primitive: usize,
+        pub(super) last_root_part: usize,
         pub(super) last_character: usize,
         pub(super) last_settings: PlayerModsSettings,
         pub(super) last_verify: Option<Instant>,

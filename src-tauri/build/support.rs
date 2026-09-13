@@ -323,8 +323,10 @@ fn generate_offsets() {
     let manifest_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let source_path = manifest_path.join("offsets").join("__offsets.json");
     let fastflag_path = manifest_path.join("offsets").join("__fastflags.json");
+    let runtime_path = manifest_path.join("offsets").join("__runtime.json");
     println!("cargo:rerun-if-changed={}", source_path.display());
     println!("cargo:rerun-if-changed={}", fastflag_path.display());
+    println!("cargo:rerun-if-changed={}", runtime_path.display());
 
     let source = fs::read_to_string(&source_path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", source_path.display()));
@@ -334,6 +336,10 @@ fn generate_offsets() {
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", fastflag_path.display()));
     let fastflag_data: Value = serde_json::from_str(&fastflag_source)
         .unwrap_or_else(|error| panic!("invalid FastFlag offsets JSON: {error}"));
+    let runtime_source = fs::read_to_string(&runtime_path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", runtime_path.display()));
+    let runtime_data: Value = serde_json::from_str(&runtime_source)
+        .unwrap_or_else(|error| panic!("invalid runtime offsets JSON: {error}"));
     let version = data
         .get("Roblox Version")
         .and_then(Value::as_str)
@@ -345,6 +351,14 @@ fn generate_offsets() {
     assert_eq!(
         version, fastflag_version,
         "FastFlag offsets version does not match the main offset dump"
+    );
+    let runtime_version = runtime_data
+        .get("Roblox Version")
+        .and_then(Value::as_str)
+        .expect("runtime offsets JSON is missing Roblox Version");
+    assert_eq!(
+        version, runtime_version,
+        "runtime offsets version does not match the main offset dump"
     );
     let mut output = String::new();
     writeln!(output, "pub const __client_version: &str = {version:?};").unwrap();
@@ -678,11 +692,25 @@ fn generate_offsets() {
             ("__fog_color", "Lighting", "FogColor"),
             ("__global_shadows", "Lighting", "GlobalShadows"),
             ("__outdoor_ambient", "Lighting", "OutdoorAmbient"),
+            ("__sky", "Lighting", "Sky"),
             (
                 "__exposure_compensation",
                 "Lighting",
                 "ExposureCompensation",
             ),
+        ],
+    );
+    add_module(
+        &mut output,
+        &data,
+        "sky",
+        &[
+            ("__skybox_bk", "Sky", "SkyboxBk"),
+            ("__skybox_dn", "Sky", "SkyboxDn"),
+            ("__skybox_ft", "Sky", "SkyboxFt"),
+            ("__skybox_lf", "Sky", "SkyboxLf"),
+            ("__skybox_rt", "Sky", "SkyboxRt"),
+            ("__skybox_up", "Sky", "SkyboxUp"),
         ],
     );
     add_module(
@@ -719,11 +747,92 @@ fn generate_offsets() {
             ("__value", "Misc", "Value"),
         ],
     );
+    add_runtime_module(&mut output, &runtime_data);
     add_fastflag_module(&mut output, &fastflag_data);
 
     let output_path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("__offsets.rs");
     fs::write(&output_path, output)
         .unwrap_or_else(|error| panic!("failed to write {}: {error}", output_path.display()));
+}
+
+fn add_runtime_module(output: &mut String, data: &Value) {
+    let version = data
+        .get("Roblox Version")
+        .and_then(Value::as_str)
+        .expect("runtime offsets JSON is missing Roblox Version");
+    let executable_sha256 = data
+        .get("Executable SHA256")
+        .and_then(Value::as_str)
+        .expect("runtime offsets JSON is missing Executable SHA256");
+    assert!(
+        executable_sha256.len() == 64
+            && executable_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+        "runtime offsets executable SHA256 is invalid"
+    );
+    let world_step_override = data
+        .get("Offsets")
+        .and_then(|offsets| offsets.get("WorldStepOverride"))
+        .and_then(Value::as_u64)
+        .expect("runtime offsets JSON is missing Offsets.WorldStepOverride");
+
+    writeln!(output, "\npub mod universal_runtime {{").unwrap();
+    writeln!(
+        output,
+        "    pub const __client_version: &str = {version:?};"
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "    pub const __executable_sha256: &str = {executable_sha256:?};"
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "    pub const __world_step_override: usize = 0x{world_step_override:x};"
+    )
+    .unwrap();
+    writeln!(output, "\n    pub mod lua_gc {{").unwrap();
+    for (constant, key) in [
+        ("__state_primary", "StatePrimary"),
+        ("__state_alternate", "StateAlternate"),
+        ("__state_global", "StateGlobal"),
+        ("__state_base", "StateBase"),
+        ("__state_top", "StateTop"),
+        ("__global_gc_state", "GlobalGcState"),
+        ("__global_total_bytes", "GlobalTotalBytes"),
+        ("__global_all_gc_pages", "GlobalAllGcPages"),
+        ("__page_next_all", "PageNextAll"),
+        ("__page_size", "PageSize"),
+        ("__page_block_size", "PageBlockSize"),
+        ("__page_blocks", "PageBlocks"),
+        ("__tvalue_size", "TValueSize"),
+        ("__tvalue_tag", "TValueTag"),
+        ("__node_size", "NodeSize"),
+        ("__node_key", "NodeKey"),
+        ("__node_key_tag_next", "NodeKeyTagNext"),
+        ("__table_node_mask", "TableNodeMask"),
+        ("__table_readonly", "TableReadOnly"),
+        ("__table_safeenv", "TableSafeEnv"),
+        ("__table_lsize_node", "TableLsizeNode"),
+        ("__table_size_array", "TableSizeArray"),
+        ("__table_node", "TableNode"),
+        ("__tstring_hash", "TStringHash"),
+        ("__tstring_length", "TStringLength"),
+        ("__tstring_data", "TStringData"),
+        ("__object_type", "ObjectType"),
+    ] {
+        let value = data
+            .get("Offsets")
+            .and_then(|offsets| offsets.get("LuaGc"))
+            .and_then(|section| section.get(key))
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| panic!("runtime offsets JSON is missing Offsets.LuaGc.{key}"));
+        writeln!(output, "        pub const {constant}: usize = 0x{value:x};").unwrap();
+    }
+    writeln!(output, "    }}").unwrap();
+    writeln!(output, "}}").unwrap();
 }
 
 fn add_fastflag_module(output: &mut String, data: &Value) {

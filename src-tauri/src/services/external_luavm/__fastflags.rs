@@ -41,6 +41,7 @@ fn get_fastflag(host: &LuaVmHost, name: &str) -> mlua::Result<i64> {
 }
 
 fn set_fastflag(host: &LuaVmHost, name: &str, value: Value) -> mlua::Result<()> {
+    host.require_unsafe("setfflag")?;
     let _lock = __fastflag_lock.get_or_init(|| Mutex::new(())).lock();
     let (offset, address, kind) = resolve(host, name)?;
     let value = parse_value(value, kind)?;

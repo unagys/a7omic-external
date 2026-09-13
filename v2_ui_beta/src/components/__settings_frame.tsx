@@ -1,10 +1,23 @@
 import type { RemixiconComponentType } from "@remixicon/react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as react_keyboard_event, type PointerEvent as react_pointer_event, type ReactNode } from "react";
 
 import { __CentralIcon } from "./__central_icon";
 
 type settings_frame_icon = RemixiconComponentType | string;
+
+function __IconSidebarHiddenLeftWide({ className = "" }: { className?: string }) {
+
+  return (
+
+    <svg aria-hidden="true" className={className} data-sidebar-hidden-left-wide fill="none" viewBox="0 0 24 24">
+      <rect height="15" rx="3" stroke="currentColor" strokeWidth="1.5" width="19" x="2.5" y="4.5" />
+      <path d="M7 5.25V18.75" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" />
+    </svg>
+
+  );
+
+}
 
 export type settings_frame_link<id extends string> = {
 
@@ -101,6 +114,7 @@ type frame_interaction = {
 const __frame_default_height = 614;
 const __frame_default_width  = 871;
 const __frame_min_height     = 420;
+const __header_hide_distance = 36;
 const __frame_min_width      = 640;
 const __frame_padding        = 16;
 const __frame_gap            = 16;
@@ -256,19 +270,32 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
   const __side_width                               = get_side_frame_width(side_frame);
   const __scroll_ref                               = useRef<HTMLDivElement>(null);
   const __interaction_ref                          = useRef<frame_interaction | null>(null);
+  const __scroll_y                                 = useMotionValue(0);
+  const __header_opacity                           = useTransform(__scroll_y, [0, __header_hide_distance], [1, 0]);
+  const __header_y                                 = useTransform(__scroll_y, [0, __header_hide_distance], [0, -16]);
   const [frame, set_frame]                         = useState<frame_state>(() => get_initial_frame(default_width, __side_width));
   const [sidebar_width, set_sidebar_width]         = useState(__sidebar_default);
+  const [sidebar_collapsed, set_sidebar_collapsed] = useState(false);
+  const [header_hidden, set_header_hidden]         = useState(false);
   const [interaction_kind, set_interaction_kind]   = useState<frame_interaction["kind"] | null>(null);
   const [open_parents, set_open_parents]           = useState(() => new Set(get_parent_keys(groups, active_id)));
   const __direct_motion                            = interaction_kind !== null || __reduced_motion;
   const __frame_motion                             = __direct_motion ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
   const __sidebar_motion                           = interaction_kind === "sidebar" || __reduced_motion ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const };
 
+  useMotionValueEvent(__scroll_y, "change", (value) => {
+
+    set_header_hidden(value >= __header_hide_distance);
+
+  });
+
   useLayoutEffect(() => {
 
+    set_header_hidden(false);
+    __scroll_y.set(0);
     __scroll_ref.current?.scrollTo?.({ top: 0 });
 
-  }, [active_id]);
+  }, [active_id, __scroll_y]);
 
   useEffect(() => {
 
@@ -483,7 +510,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
       initial={{ opacity: 0 }}
       transition={{ duration: __reduced_motion ? 0 : 0.18, ease: "easeOut" }}
     >
-      <motion.button aria-label={close_label} className="absolute inset-0 cursor-default border-0 bg-black/70" onClick={on_close} type="button" />
+      <motion.button aria-label={close_label} className="absolute inset-0 cursor-default border-0 bg-v2-overlay" onClick={on_close} type="button" />
       <motion.div animate={{ x: frame.x, y: frame.y }} className="relative flex items-start gap-4" initial={{ x: frame.x, y: frame.y }} transition={__frame_motion}>
         <motion.div
           animate={{ filter: "blur(0px)", height: frame.height, opacity: 1, scale: 1, width: frame.width }}
@@ -496,15 +523,37 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           role="dialog"
           transition={__frame_motion}
         >
+        <motion.button
+          animate={{ left: sidebar_collapsed ? 28 : sidebar_width - 38, top: sidebar_collapsed ? 28 : 10 }}
+          aria-controls={`${layout_id}-sidebar`}
+          aria-expanded={!sidebar_collapsed}
+          aria-label={`${sidebar_collapsed ? "Show" : "Hide"} ${nav_label}`}
+          className="absolute z-50 grid size-7 cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-settings-text-secondary hover:bg-settings-primary-hover hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7]"
+          onClick={() => set_sidebar_collapsed((current) => !current)}
+          title={`${sidebar_collapsed ? "Show" : "Hide"} sidebar`}
+          transition={__sidebar_motion}
+          type="button"
+        >
+          {sidebar_collapsed
+            ? <__CentralIcon class_name="size-[18px]" icon_name="sidebar-simple-left-wide" tint />
+            : <__IconSidebarHiddenLeftWide className="size-[18px]" />}
+        </motion.button>
         <motion.div
-          animate={{ width: sidebar_width }}
-          className="relative shrink-0 bg-settings-secondary"
+          animate={{ width: sidebar_collapsed ? 0 : sidebar_width }}
+          className="relative shrink-0 overflow-hidden bg-settings-secondary"
+          data-sidebar-state={sidebar_collapsed ? "collapsed" : "expanded"}
           transition={__sidebar_motion}
         >
-          <nav
+          <motion.nav
+            animate={{ opacity: sidebar_collapsed ? 0 : 1, x: sidebar_collapsed ? -10 : 0 }}
+            aria-hidden={sidebar_collapsed}
             aria-label={nav_label}
-            className={`flex size-full flex-col gap-5 overflow-y-auto p-2.5 [scrollbar-width:none] ${interaction_kind === "drag" ? "cursor-grabbing" : "cursor-grab"}`}
+            className={`flex h-full flex-col gap-5 overflow-y-auto p-2.5 [scrollbar-width:none] ${sidebar_collapsed ? "pointer-events-none" : ""} ${interaction_kind === "drag" ? "cursor-grabbing" : "cursor-grab"}`}
+            id={`${layout_id}-sidebar`}
+            inert={sidebar_collapsed}
             onPointerDown={(event) => start_interaction("drag", event)}
+            style={{ width: sidebar_width }}
+            transition={__sidebar_motion}
           >
             <LayoutGroup id={layout_id}>
               {groups.length === 0 ? (
@@ -569,7 +618,7 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
                                   <div className="relative pl-1" key={child.id}>
                                     <span
                                       aria-hidden="true"
-                                      className={`pointer-events-none absolute -left-3 w-[14px] rounded-bl-[7px] border-b border-l ${index === 0 ? "-top-1 h-5" : "-top-5 h-9"} ${active_id === child.id ? "border-white/28" : "border-white/12"}`}
+                                      className={`pointer-events-none absolute -left-3 w-[14px] rounded-bl-[7px] border-b border-l ${index === 0 ? "-top-1 h-5" : "-top-5 h-9"} ${active_id === child.id ? "border-settings-border-hover" : "border-settings-border"}`}
                                       data-tree-connector="elbow"
                                     />
                                     {render_link(child, true)}
@@ -590,8 +639,8 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
 
               ))}
             </LayoutGroup>
-          </nav>
-          <motion.div
+          </motion.nav>
+          {!sidebar_collapsed ? <motion.div
             aria-label={`Resize ${nav_label}`}
             aria-orientation="vertical"
             aria-valuemax={Math.round(get_sidebar_max(frame.width))}
@@ -604,42 +653,45 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
             tabIndex={0}
           >
             <motion.span
-              animate={{
-                backgroundColor: interaction_kind === "sidebar" ? "rgba(71,138,247,1)" : "rgba(255,255,255,0.08)",
-              }}
               aria-hidden="true"
-              className="absolute inset-y-0 right-0 w-px"
+              className={`absolute inset-y-0 right-0 w-px ${interaction_kind === "sidebar" ? "bg-[#478af7]" : "bg-settings-border"}`}
               transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}
             />
-          </motion.div>
+          </motion.div> : null}
         </motion.div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header
-            className={`flex shrink-0 touch-none items-center justify-between px-8 pt-8 pb-3 ${interaction_kind === "drag" ? "cursor-grabbing" : "cursor-grab"}`}
+        <div className="relative flex min-w-0 flex-1">
+          <motion.header
+            aria-hidden={header_hidden || undefined}
+            className={`absolute inset-x-0 top-0 z-20 flex h-[70px] touch-none items-center justify-between overflow-hidden bg-settings-full px-8 pt-8 pb-3 ${interaction_kind === "drag" ? "cursor-grabbing" : "cursor-grab"}`}
+            data-settings-header="scroll-aware"
             onPointerDown={(event) => start_interaction("drag", event)}
+            style={{ opacity: __reduced_motion ? (header_hidden ? 0 : 1) : __header_opacity, pointerEvents: header_hidden ? "none" : "auto", y: __reduced_motion ? 0 : __header_y }}
           >
-            <h2 className="m-0 text-[18px] leading-[26px] font-medium tracking-[-0.01em]">{title}</h2>
+            <motion.div animate={{ x: sidebar_collapsed ? 36 : 0 }} className="flex min-w-0 items-center" transition={__sidebar_motion}>
+              <h2 className="m-0 truncate text-[18px] leading-[26px] font-medium tracking-[-0.01em]">{title}</h2>
+            </motion.div>
             <motion.button
               aria-label={close_label}
-              className="grid size-6 cursor-pointer place-items-center rounded-full border-0 bg-settings-tertiary p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+              className="grid size-6 cursor-pointer place-items-center rounded-full border-0 bg-settings-tertiary p-0 text-settings-text-secondary outline-none hover:bg-settings-tertiary-hover hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7]"
               onClick={on_close}
               transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+              tabIndex={header_hidden ? -1 : undefined}
               type="button"
-              whileHover={{ backgroundColor: "lab(27.036% 0 0)", color: "lab(98.26% 0 0)" }}
               whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
             >
               <__CentralIcon class_name="size-4" icon_name="cross-small" tint />
             </motion.button>
-          </header>
+          </motion.header>
           <div className="relative min-h-0 flex-1">
             <AnimatePresence initial={false} mode="wait">
               <motion.div
                 animate={{ filter: "blur(0px)", opacity: 1, x: 0 }}
-                className={`absolute inset-0 overflow-y-auto px-8 [scrollbar-color:lab(27.036%_0_0)_transparent] [scrollbar-width:thin] ${footer ? "pb-24" : "pb-8"}`}
+                className={`absolute inset-0 overflow-y-auto px-8 pt-[70px] [scrollbar-color:var(--color-settings-border-hover)_transparent] [scrollbar-width:thin] ${footer ? "pb-24" : "pb-8"}`}
                 data-settings-scroll="content"
                 exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, x: __reduced_motion ? 0 : -5 }}
                 initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(2px)", opacity: 0, x: __reduced_motion ? 0 : 5 }}
                 key={active_id}
+                onScroll={(event) => __scroll_y.set(event.currentTarget.scrollTop)}
                 ref={__scroll_ref}
                 transition={__reduced_motion ? { duration: 0 } : __page_motion}
               >
@@ -671,8 +723,8 @@ export function __SettingsFrame<id extends string>({ active_id, children, close_
           onPointerDown={(event) => start_interaction("frame", event)}
           type="button"
         >
-          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-2.5 rounded-br-[7px] border-r border-b border-white/35" />
-          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-4 rounded-br-[10px] border-r border-b border-white/12" />
+          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-2.5 rounded-br-[7px] border-r border-b border-settings-border-hover" />
+          <span aria-hidden="true" className="absolute right-1.5 bottom-1.5 size-4 rounded-br-[10px] border-r border-b border-settings-border" />
         </motion.button>
         </motion.div>
         {side_frame ? (

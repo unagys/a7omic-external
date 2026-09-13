@@ -168,6 +168,8 @@ pub(crate) fn run() {
             clear_output_log,
             get_external_luavm_capabilities,
             get_external_luavm_state,
+            get_external_luavm_ui,
+            set_external_luavm_ui,
             list_external_luavm_scripts,
             get_external_luavm_script_bytecode,
             get_external_luavm_script_hash,

@@ -1,8 +1,10 @@
+import { use_settings } from "../lib/__use_settings";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
+  __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
   __SettingsNotify as __Notify,
@@ -52,9 +54,9 @@ const __aimbot_part_labels: Record<aimbot_target_part, string> = {
 
   closest_part: "Closest Part",
   head: "Head",
-  humanoid_root_part: "HumanoidRootPart",
-  lower_torso: "LowerTorso",
-  upper_torso: "UpperTorso",
+  humanoid_root_part: "Root",
+  lower_torso: "Lower Torso",
+  upper_torso: "Upper Torso",
 
 };
 
@@ -134,16 +136,30 @@ const __silent_status_labels: Record<string, string> = {
 
 };
 
-const __empty_snapshot: settings_snapshot = {
+function same_runtime(left: universal_state, right: universal_state) {
 
-  error: null,
-  loading: false,
-  pending_fields: [],
-  revision: 0,
-  save_state: "idle",
-  state: null,
+  return left.combat_v2_capabilities.camera_read === right.combat_v2_capabilities.camera_read
+    && left.combat_v2_capabilities.camera_write === right.combat_v2_capabilities.camera_write
+    && left.combat_v2_capabilities.relative_mouse === right.combat_v2_capabilities.relative_mouse
+    && left.silent_aim_restore_error === right.silent_aim_restore_error
+    && left.silent_aim_status === right.silent_aim_status;
 
-};
+}
+
+function same_panel(left: settings_snapshot, right: settings_snapshot) {
+
+  return Boolean(left.state) === Boolean(right.state)
+    && left.state?.state_epoch === right.state?.state_epoch
+    && left.error === right.error
+    && left.loading === right.loading
+    && left.save_state === right.save_state
+    && left.state?.settings.universal.combat_v2 === right.state?.settings.universal.combat_v2
+    && left.state?.connection === right.state?.connection
+    && left.state?.selected_game === right.state?.selected_game
+    && left.state?.profile_status === right.state?.profile_status
+    && left.state?.target_generation === right.state?.target_generation;
+
+}
 
 type notice_state = {
 
@@ -220,12 +236,11 @@ function __BindingRow({ binding, feature, on_enabled, on_keybind, on_mode, on_no
   return (
 
     <__SettingRow label={feature}>
-      <div aria-label={`${feature} binding controls`} className="flex items-center justify-end gap-2">
+      <__BindingControls checked={binding.enabled} label={feature} on_change={on_enabled}>
         <__Notify checked={binding.notify} label={`${feature} notifications`} on_change={on_notify} />
         <__Select label={`${feature} activation`} on_change={(value) => on_mode(option_value(__mode_labels, value, "hold"))} options={Object.values(__mode_labels)} value={__mode_labels[binding.mode]} />
         <__Keybind label={`${feature} keybind`} on_change={on_keybind} value={binding.keybind} />
-        <__Toggle checked={binding.enabled} label={`${feature} enabled`} on_change={on_enabled} />
-      </div>
+      </__BindingControls>
     </__SettingRow>
 
   );
@@ -236,13 +251,10 @@ function __BindingRow({ binding, feature, on_enabled, on_keybind, on_mode, on_no
 export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot", store }: { on_hotkey_change?: ((id: string, keybind: number) => void) | undefined; page?: universal_combat_page; store?: settings_store | undefined }) {
 
   const __mode                            = get_runtime_mode();
-  const __snapshot                        = useSyncExternalStore(
-    store?.subscribe ?? (() => () => undefined),
-    store?.get_snapshot ?? (() => __empty_snapshot),
-    store?.get_snapshot ?? (() => __empty_snapshot),
-  );
+  const __snapshot                        = use_settings(store, (snapshot) => snapshot, same_panel);
   const settings                                            = normalized_settings(__snapshot.state?.settings.universal ?? __universal_defaults);
   const __target_generation                                 = universal_session_generation(__snapshot.state);
+  const __runtime_view = useRef<universal_state>(__runtime_default);
   const [runtime, set_runtime]                              = useState<universal_state>(__runtime_default);
   const [runtime_generation, set_runtime_generation]        = useState<string | null>(null);
   const [runtime_error, set_runtime_error]                  = useState<notice_state | null>(null);
@@ -264,6 +276,7 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
   useEffect(() => {
 
     if (__mode === "template") return;
+    __runtime_view.current = __runtime_default;
     set_runtime(__runtime_default);
     set_runtime_generation(null);
     set_runtime_error(null);
@@ -274,6 +287,7 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
     let __loading                     = false;
     let __load_pending                = false;
     let __newest                      = -1;
+    let __healthy                     = false;
     let __poll: number | null         = null;
     let __request_version             = 0;
     let __unlisten: UnlistenFn | null = null;
@@ -298,15 +312,28 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
 
       }
       __newest = __updated_at;
-      set_runtime({ ...__runtime_default, ...state });
-      set_runtime_generation(__expected_generation);
-      set_runtime_error(null);
+      const next = { ...__runtime_default, ...state };
+
+      if (!same_runtime(__runtime_view.current, next)) {
+
+        __runtime_view.current = next;
+        set_runtime(next);
+
+      }
+      if (!__healthy) {
+
+        set_runtime_generation(__expected_generation);
+        set_runtime_error(null);
+
+      }
+      __healthy = true;
 
     }
 
     function fail_runtime(error: unknown, request?: number) {
 
       if (!is_current() || (request !== undefined && request !== __request_version)) return;
+      __healthy = false;
       set_runtime_error({ description: error_text(error), title: "Universal runtime is unavailable", tone: "warning" });
       set_runtime_generation(null);
 
@@ -499,7 +526,7 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
           <__Card>
             <__BindingRow binding={__aim.binding} feature="Aimbot" on_enabled={set_aimbot_enabled} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("aimbot", keybind) : save_aimbot_binding({ keybind })} on_mode={(mode) => save_aimbot_binding({ mode })} on_notify={(notify) => save_aimbot_binding({ notify })} />
             <__SettingRow label="Aim Type"><__Select disabled_options={__aim_type_disabled} label="Aimbot aim type" on_change={(value) => save_aimbot({ output: { mode: option_value<aimbot_aim_type>(__aim_type_labels, value, "mouse") === "camera" ? "camera_smooth" : "mouse_relative" } })} option_reasons={__aim_type_reasons} options={Object.values(__aim_type_labels)} value={__aim.output.mode === "mouse_relative" ? __aim_type_labels.mouse : __aim_type_labels.camera} /></__SettingRow>
-            <__SettingRow label="Target Part"><__Select label="Aimbot target part" on_change={(value) => {
+            <__SettingRow label="Hit Part"><__Select label="Aimbot target part" on_change={(value) => {
 
               const __part = option_value<aimbot_target_part>(__aimbot_part_labels, value, "head");
 
@@ -514,37 +541,39 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
         <__SettingsGroup label="Targeting">
           <__Card>
             <__SettingRow label="Team Check"><__Toggle checked={__aim.targeting.team_check} label="Aimbot team check" on_change={(team_check) => save_aimbot({ targeting: { team_check } })} /></__SettingRow>
-            <__SettingRow description="Reject targets without current visibility evidence." label="Visibility Check"><__Toggle checked={__aim.targeting.wallcheck} label="Aimbot visibility check" on_change={(wallcheck) => save_aimbot({ targeting: { wallcheck } })} /></__SettingRow>
-            <__SettingRow label="Alive Check"><__Toggle checked={__aim.targeting.health_check} label="Aimbot alive check" on_change={(health_check) => save_aimbot({ targeting: { health_check } })} /></__SettingRow>
+            <__SettingRow tooltip="Only target players with confirmed visibility." label="Visible Check"><__Toggle checked={__aim.targeting.wallcheck} label="Aimbot visibility check" on_change={(wallcheck) => save_aimbot({ targeting: { wallcheck } })} /></__SettingRow>
+            <__SettingRow label="Health Check"><__Toggle checked={__aim.targeting.health_check} label="Aimbot alive check" on_change={(health_check) => save_aimbot({ targeting: { health_check } })} /></__SettingRow>
             <__SettingRow label="Ignore Friends"><__Toggle checked={__aim.targeting.ignore_friends} label="Aimbot ignore friends" on_change={(ignore_friends) => save_aimbot({ targeting: { ignore_friends } })} /></__SettingRow>
-            <__SettingRow description="Keep the current target while it remains valid." label="Sticky Aim"><__Toggle checked={__aim.targeting.sticky} label="Aimbot sticky aim" on_change={(sticky) => save_aimbot({ targeting: { sticky } })} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="FOV">
-          <__Card>
-            <__SettingRow label="FOV"><__Toggle checked={__aim.targeting.fov.gate_enabled} label="Aimbot FOV" on_change={(gate_enabled) => save_aimbot({ targeting: { fov: { gate_enabled } } })} /></__SettingRow>
-            <__SettingRow label="FOV Radius"><__Slider label="Aimbot FOV radius" max={__aim.targeting.fov.unit === "degrees" ? 89.9 : 2000} min={0.1} on_change={(radius) => save_aimbot({ targeting: { fov: { radius } } }, true)} step={__aim.targeting.fov.unit === "degrees" ? 0.1 : 1} suffix={__aim.targeting.fov.unit === "degrees" ? "°" : " px"} value={__aim.targeting.fov.radius} /></__SettingRow>
-            <__SettingRow label="Show FOV"><__Toggle checked={__aim.targeting.fov.circle_visible} label="Aimbot show FOV" on_change={(circle_visible) => save_aimbot({ targeting: { fov: { circle_visible } } })} /></__SettingRow>
-            <__SettingRow label="FOV Thickness"><__Slider label="Aimbot FOV thickness" max={5} min={0.5} on_change={(thickness) => save_aimbot({ targeting: { fov: { thickness } } }, true)} step={0.5} suffix=" px" value={__aim.targeting.fov.thickness} /></__SettingRow>
-            <__SettingRow label="FOV Opacity"><__Slider label="Aimbot FOV opacity" on_change={(opacity) => save_aimbot({ targeting: { fov: { opacity: opacity / 100 } } }, true)} suffix="%" value={Math.round(__aim.targeting.fov.opacity * 100)} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="Smoothing">
-          <__Card>
-            <__SettingRow label="Smoothing"><__Toggle checked={__aim.output.smoothing.method !== "snap"} label="Aimbot smoothing" on_change={(enabled) => save_aimbot({ output: { smoothing: { method: enabled ? "exponential" : "snap" } } })} /></__SettingRow>
-            <__SettingRow label="Smoothness X"><__Slider disabled={__aim.output.smoothing.method === "snap"} label="Aimbot smoothness X" max={500} min={1} on_change={(response_x_ms) => save_aimbot({ output: { smoothing: { response_x_ms } } }, true)} suffix=" ms" value={__aim.output.smoothing.response_x_ms} /></__SettingRow>
-            <__SettingRow label="Smoothness Y"><__Slider disabled={__aim.output.smoothing.method === "snap"} label="Aimbot smoothness Y" max={500} min={1} on_change={(response_y_ms) => save_aimbot({ output: { smoothing: { response_y_ms } } }, true)} suffix=" ms" value={__aim.output.smoothing.response_y_ms} /></__SettingRow>
+            <__SettingRow tooltip="Keep aiming at the same valid target." label="Sticky Aim"><__Toggle checked={__aim.targeting.sticky} label="Aimbot sticky aim" on_change={(sticky) => save_aimbot({ targeting: { sticky } })} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
 
         <__SettingsGroup label="Prediction">
           <__Card>
-            <__SettingRow label="Prediction"><__Toggle checked={__aim.targeting.prediction.enabled} label="Aimbot prediction" on_change={(enabled) => save_aimbot({ targeting: { prediction: { enabled } } })} /></__SettingRow>
-            <__SettingRow description="Use measured capture, dispatch, and supported network latency." label="Auto Prediction"><__Toggle checked={__aim.targeting.prediction.lead_mode === "auto_latency"} label="Aimbot auto prediction" on_change={(enabled) => save_aimbot({ targeting: { prediction: { lead_mode: enabled ? "auto_latency" : "manual_time" } } })} /></__SettingRow>
-            <__SettingRow description="Manual horizontal lead is editable when Auto Prediction is off." label="Prediction X"><__Slider disabled={__aim.targeting.prediction.lead_mode !== "manual_time"} label="Aimbot prediction X" max={500} min={-250} on_change={(manual_horizontal_ms) => save_aimbot({ targeting: { prediction: { manual_horizontal_ms } } }, true)} suffix=" ms" value={__aim.targeting.prediction.manual_horizontal_ms} /></__SettingRow>
-            <__SettingRow description="Manual vertical lead is editable when Auto Prediction is off." label="Prediction Y"><__Slider disabled={__aim.targeting.prediction.lead_mode !== "manual_time"} label="Aimbot prediction Y" max={500} min={-250} on_change={(manual_vertical_ms) => save_aimbot({ targeting: { prediction: { manual_vertical_ms } } }, true)} suffix=" ms" value={__aim.targeting.prediction.manual_vertical_ms} /></__SettingRow>
+            <__SettingRow label="Enabled"><__Toggle checked={__aim.targeting.prediction.enabled} label="Aimbot prediction" on_change={(enabled) => save_aimbot({ targeting: { prediction: { enabled } } })} /></__SettingRow>
+            <__SettingRow tooltip="Adjust lead using measured delay and available ping." label="Auto Prediction"><__Toggle checked={__aim.targeting.prediction.lead_mode === "auto_latency"} label="Aimbot auto prediction" on_change={(enabled) => save_aimbot({ targeting: { prediction: { lead_mode: enabled ? "auto_latency" : "manual_time" } } })} /></__SettingRow>
+            <__SettingRow tooltip="Turn off Auto Prediction to adjust horizontal lead." label="Prediction X"><__Slider disabled={__aim.targeting.prediction.lead_mode !== "manual_time"} label="Aimbot prediction X" max={500} min={-250} on_change={(manual_horizontal_ms) => save_aimbot({ targeting: { prediction: { manual_horizontal_ms } } }, true)} suffix=" ms" value={__aim.targeting.prediction.manual_horizontal_ms} /></__SettingRow>
+            <__SettingRow tooltip="Turn off Auto Prediction to adjust vertical lead." label="Prediction Y"><__Slider disabled={__aim.targeting.prediction.lead_mode !== "manual_time"} label="Aimbot prediction Y" max={500} min={-250} on_change={(manual_vertical_ms) => save_aimbot({ targeting: { prediction: { manual_vertical_ms } } }, true)} suffix=" ms" value={__aim.targeting.prediction.manual_vertical_ms} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+
+        <__SettingsGroup label="Smoothness">
+          <__Card>
+            <__SettingRow label="Enabled"><__Toggle checked={__aim.output.smoothing.method !== "snap"} label="Aimbot smoothing" on_change={(enabled) => save_aimbot({ output: { smoothing: { method: enabled ? "exponential" : "snap" } } })} /></__SettingRow>
+            <__SettingRow label="Smoothness X"><__Slider disabled={__aim.output.smoothing.method === "snap"} label="Aimbot smoothness X" max={500} min={1} on_change={(response_x_ms) => save_aimbot({ output: { smoothing: { response_x_ms } } }, true)} suffix=" ms" value={__aim.output.smoothing.response_x_ms} /></__SettingRow>
+            <__SettingRow label="Smoothness Y"><__Slider disabled={__aim.output.smoothing.method === "snap"} label="Aimbot smoothness Y" max={500} min={1} on_change={(response_y_ms) => save_aimbot({ output: { smoothing: { response_y_ms } } }, true)} suffix=" ms" value={__aim.output.smoothing.response_y_ms} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+
+        <__SettingsGroup label="FOV">
+          <__Card>
+            <__SettingRow label="Enabled"><__Toggle checked={__aim.targeting.fov.gate_enabled} label="Aimbot FOV" on_change={(gate_enabled) => save_aimbot({ targeting: { fov: { gate_enabled } } })} /></__SettingRow>
+            <__SettingRow label="Radius"><__Slider label="Aimbot FOV radius" max={__aim.targeting.fov.unit === "degrees" ? 89.9 : 2000} min={0.1} on_change={(radius) => save_aimbot({ targeting: { fov: { radius } } }, true)} step={__aim.targeting.fov.unit === "degrees" ? 0.1 : 1} suffix={__aim.targeting.fov.unit === "degrees" ? "°" : " px"} value={__aim.targeting.fov.radius} /></__SettingRow>
+            <__SettingRow label="Circle"><div className="flex items-center gap-2">
+              <__Slider label="Aimbot FOV thickness" max={5} min={0.5} on_change={(thickness) => save_aimbot({ targeting: { fov: { thickness } } }, true)} step={0.5} suffix=" px" value={__aim.targeting.fov.thickness} />
+              <__Toggle checked={__aim.targeting.fov.circle_visible} label="Aimbot show FOV" on_change={(circle_visible) => save_aimbot({ targeting: { fov: { circle_visible } } })} />
+            </div></__SettingRow>
+            <__SettingRow label="Opacity"><__Slider label="Aimbot FOV opacity" on_change={(opacity) => save_aimbot({ targeting: { fov: { opacity: opacity / 100 } } }, true)} suffix="%" value={Math.round(__aim.targeting.fov.opacity * 100)} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
       </>}
@@ -554,52 +583,54 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
           <__Card>
             <__BindingRow binding={__silent.binding} feature="Silent Aim" on_enabled={set_silent_enabled} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("silent", keybind) : save_silent_binding({ keybind })} on_mode={(mode) => save_silent_binding({ mode })} on_notify={(notify) => save_silent_binding({ notify })} />
             {__mode !== "template" && <__SettingRow label="Status"><span>{__silent_status_labels[__runtime_current.silent_aim_status] ?? "Unavailable"}</span></__SettingRow>}
-            <__SettingRow label="Target Part"><__Select label="Silent Aim target part" on_change={(value) => {
+            <__SettingRow label="Hit Part"><__Select label="Silent Aim target part" on_change={(value) => {
 
               const __part = option_value<aimbot_target_part>(__aimbot_part_labels, value, "head");
 
               save_silent({ targeting: __part === "closest_part" ? { hit_part_mode: "closest_part" } : { fixed_part: __part, hit_part_mode: "fixed" } });
 
             }} options={Object.values(__aimbot_part_labels)} value={target_part_value(__silent.targeting)} /></__SettingRow>
-            <__SettingRow label="Target Priority"><__Select label="Silent Aim target priority" on_change={(value) => save_silent({ targeting: { priority: option_value(__priority_labels, value, "closest_to_crosshair") } })} options={Object.values(__priority_labels)} value={target_priority_value(__silent.targeting.priority)} /></__SettingRow>
-            <__SettingRow label="Max Distance"><__Slider label="Silent Aim max distance" max={10000} min={1} on_change={(range) => save_silent({ targeting: { range } }, true)} suffix=" studs" value={__silent.targeting.range} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="Silent FOV">
-          <__Card>
-            <__SettingRow label="Silent FOV"><__Toggle checked={__silent.targeting.fov.gate_enabled} label="Silent Aim FOV" on_change={(gate_enabled) => save_silent({ targeting: { fov: { gate_enabled } } })} /></__SettingRow>
-            <__SettingRow label="Silent FOV Radius"><__Slider label="Silent Aim FOV radius" max={__silent.targeting.fov.unit === "degrees" ? 89.9 : 2000} min={0.1} on_change={(radius) => save_silent({ targeting: { fov: { radius } } }, true)} step={__silent.targeting.fov.unit === "degrees" ? 0.1 : 1} suffix={__silent.targeting.fov.unit === "degrees" ? "°" : " px"} value={__silent.targeting.fov.radius} /></__SettingRow>
-            <__SettingRow label="Show Silent FOV"><__Toggle checked={__silent.targeting.fov.circle_visible} label="Silent Aim show FOV" on_change={(circle_visible) => save_silent({ targeting: { fov: { circle_visible } } })} /></__SettingRow>
-            <__SettingRow label="Silent FOV Thickness"><__Slider label="Silent Aim FOV thickness" max={5} min={0.5} on_change={(thickness) => save_silent({ targeting: { fov: { thickness } } }, true)} step={0.5} suffix=" px" value={__silent.targeting.fov.thickness} /></__SettingRow>
-            <__SettingRow label="Silent FOV Opacity"><__Slider label="Silent Aim FOV opacity" on_change={(opacity) => save_silent({ targeting: { fov: { opacity: opacity / 100 } } }, true)} suffix="%" value={Math.round(__silent.targeting.fov.opacity * 100)} /></__SettingRow>
+            <__SettingRow label="Priority"><__Select label="Silent Aim target priority" on_change={(value) => save_silent({ targeting: { priority: option_value(__priority_labels, value, "closest_to_crosshair") } })} options={Object.values(__priority_labels)} value={target_priority_value(__silent.targeting.priority)} /></__SettingRow>
+            <__SettingRow label="Hit Chance"><__Slider label="Silent Aim hit chance" on_change={(fire_chance) => save_silent({ fire_chance }, true)} suffix="%" value={__silent.fire_chance} /></__SettingRow>
+            <__SettingRow label="Distance"><__Slider label="Silent Aim max distance" max={10000} min={1} on_change={(range) => save_silent({ targeting: { range } }, true)} suffix=" studs" value={__silent.targeting.range} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
 
         <__SettingsGroup label="Targeting">
           <__Card>
-            <__SettingRow label="Closest Part"><__Toggle checked={__silent.targeting.hit_part_mode === "closest_part" || __silent.targeting.hit_part_mode === "closest_visible_part"} label="Silent Aim closest part" on_change={(enabled) => save_silent({ targeting: { hit_part_mode: enabled ? "closest_part" : "fixed" } })} /></__SettingRow>
             <__SettingRow label="Team Check"><__Toggle checked={__silent.targeting.team_check} label="Silent Aim team check" on_change={(team_check) => save_silent({ targeting: { team_check } })} /></__SettingRow>
-            <__SettingRow description="Reject targets without current visibility evidence." label="Visibility Check"><__Toggle checked={__silent.targeting.wallcheck} label="Silent Aim visibility check" on_change={(wallcheck) => save_silent({ targeting: { wallcheck } })} /></__SettingRow>
-            <__SettingRow label="Alive Check"><__Toggle checked={__silent.targeting.health_check} label="Silent Aim alive check" on_change={(health_check) => save_silent({ targeting: { health_check } })} /></__SettingRow>
+            <__SettingRow tooltip="Only target players with confirmed visibility." label="Visible Check"><__Toggle checked={__silent.targeting.wallcheck} label="Silent Aim visibility check" on_change={(wallcheck) => save_silent({ targeting: { wallcheck } })} /></__SettingRow>
+            <__SettingRow label="Health Check"><__Toggle checked={__silent.targeting.health_check} label="Silent Aim alive check" on_change={(health_check) => save_silent({ targeting: { health_check } })} /></__SettingRow>
             <__SettingRow label="Ignore Friends"><__Toggle checked={__silent.targeting.ignore_friends} label="Silent Aim ignore friends" on_change={(ignore_friends) => save_silent({ targeting: { ignore_friends } })} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
 
         <__SettingsGroup label="Prediction">
           <__Card>
-            <__SettingRow label="Prediction"><__Toggle checked={__silent.targeting.prediction.enabled} label="Silent Aim prediction" on_change={(enabled) => save_silent({ targeting: { prediction: { enabled } } })} /></__SettingRow>
-            <__SettingRow description="Use measured capture, dispatch, and supported network latency." label="Auto Prediction"><__Toggle checked={__silent.targeting.prediction.lead_mode === "auto_latency"} label="Silent Aim auto prediction" on_change={(enabled) => save_silent({ targeting: { prediction: { lead_mode: enabled ? "auto_latency" : "manual_time" } } })} /></__SettingRow>
-            <__SettingRow description="Manual horizontal lead is editable when Auto Prediction is off." label="Prediction X"><__Slider disabled={__silent.targeting.prediction.lead_mode !== "manual_time"} label="Silent Aim prediction X" max={500} min={-250} on_change={(manual_horizontal_ms) => save_silent({ targeting: { prediction: { manual_horizontal_ms } } }, true)} suffix=" ms" value={__silent.targeting.prediction.manual_horizontal_ms} /></__SettingRow>
-            <__SettingRow description="Manual vertical lead is editable when Auto Prediction is off." label="Prediction Y"><__Slider disabled={__silent.targeting.prediction.lead_mode !== "manual_time"} label="Silent Aim prediction Y" max={500} min={-250} on_change={(manual_vertical_ms) => save_silent({ targeting: { prediction: { manual_vertical_ms } } }, true)} suffix=" ms" value={__silent.targeting.prediction.manual_vertical_ms} /></__SettingRow>
+            <__SettingRow label="Enabled"><__Toggle checked={__silent.targeting.prediction.enabled} label="Silent Aim prediction" on_change={(enabled) => save_silent({ targeting: { prediction: { enabled } } })} /></__SettingRow>
+            <__SettingRow tooltip="Adjust lead using measured delay and available ping." label="Auto Prediction"><__Toggle checked={__silent.targeting.prediction.lead_mode === "auto_latency"} label="Silent Aim auto prediction" on_change={(enabled) => save_silent({ targeting: { prediction: { lead_mode: enabled ? "auto_latency" : "manual_time" } } })} /></__SettingRow>
+            <__SettingRow tooltip="Turn off Auto Prediction to adjust horizontal lead." label="Prediction X"><__Slider disabled={__silent.targeting.prediction.lead_mode !== "manual_time"} label="Silent Aim prediction X" max={500} min={-250} on_change={(manual_horizontal_ms) => save_silent({ targeting: { prediction: { manual_horizontal_ms } } }, true)} suffix=" ms" value={__silent.targeting.prediction.manual_horizontal_ms} /></__SettingRow>
+            <__SettingRow tooltip="Turn off Auto Prediction to adjust vertical lead." label="Prediction Y"><__Slider disabled={__silent.targeting.prediction.lead_mode !== "manual_time"} label="Silent Aim prediction Y" max={500} min={-250} on_change={(manual_vertical_ms) => save_silent({ targeting: { prediction: { manual_vertical_ms } } }, true)} suffix=" ms" value={__silent.targeting.prediction.manual_vertical_ms} /></__SettingRow>
             <__SettingRow label="Velocity Compensation"><__Toggle checked={__silent.targeting.prediction.motion_model !== "current"} label="Silent Aim velocity compensation" on_change={(enabled) => save_silent({ targeting: { prediction: { motion_model: enabled ? "constant_velocity" : "current" } } })} /></__SettingRow>
-            <__SettingRow description="Use fresh client-evaluated ping at the runtime's verified ratio." label="Ping Compensation"><__Toggle checked={__silent.targeting.prediction.network_model === "client_evaluated"} label="Silent Aim ping compensation" on_change={(enabled) => save_silent({ targeting: { prediction: { network_model: enabled ? "client_evaluated" : "unknown" } } })} /></__SettingRow>
+            <__SettingRow tooltip="Account for current ping when available." label="Ping Compensation"><__Toggle checked={__silent.targeting.prediction.network_model === "client_evaluated"} label="Silent Aim ping compensation" on_change={(enabled) => save_silent({ targeting: { prediction: { network_model: enabled ? "client_evaluated" : "unknown" } } })} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
 
-        <__SettingsGroup label="Locking">
+        <__SettingsGroup label="FOV">
           <__Card>
-            <__SettingRow label="Lock Target"><__Toggle checked={__silent.targeting.sticky} label="Silent Aim lock target" on_change={(sticky) => save_silent({ targeting: { sticky } })} /></__SettingRow>
+            <__SettingRow label="Enabled"><__Toggle checked={__silent.targeting.fov.gate_enabled} label="Silent Aim FOV" on_change={(gate_enabled) => save_silent({ targeting: { fov: { gate_enabled } } })} /></__SettingRow>
+            <__SettingRow label="Radius"><__Slider label="Silent Aim FOV radius" max={__silent.targeting.fov.unit === "degrees" ? 89.9 : 2000} min={0.1} on_change={(radius) => save_silent({ targeting: { fov: { radius } } }, true)} step={__silent.targeting.fov.unit === "degrees" ? 0.1 : 1} suffix={__silent.targeting.fov.unit === "degrees" ? "°" : " px"} value={__silent.targeting.fov.radius} /></__SettingRow>
+            <__SettingRow label="Circle"><div className="flex items-center gap-2">
+              <__Slider label="Silent Aim FOV thickness" max={5} min={0.5} on_change={(thickness) => save_silent({ targeting: { fov: { thickness } } }, true)} step={0.5} suffix=" px" value={__silent.targeting.fov.thickness} />
+              <__Toggle checked={__silent.targeting.fov.circle_visible} label="Silent Aim show FOV" on_change={(circle_visible) => save_silent({ targeting: { fov: { circle_visible } } })} />
+            </div></__SettingRow>
+            <__SettingRow label="Opacity"><__Slider label="Silent Aim FOV opacity" on_change={(opacity) => save_silent({ targeting: { fov: { opacity: opacity / 100 } } }, true)} suffix="%" value={Math.round(__silent.targeting.fov.opacity * 100)} /></__SettingRow>
+          </__Card>
+        </__SettingsGroup>
+
+        <__SettingsGroup label="Sticky Aim">
+          <__Card>
+            <__SettingRow label="Enabled"><__Toggle checked={__silent.targeting.sticky} label="Silent Aim lock target" on_change={(sticky) => save_silent({ targeting: { sticky } })} /></__SettingRow>
             <__SettingRow label="Target Switch Delay"><__Slider label="Silent Aim target switch delay" max={1000} on_change={(switch_dwell_ms) => save_silent({ targeting: { switch_dwell_ms } }, true)} suffix=" ms" value={__silent.targeting.switch_dwell_ms} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
@@ -615,16 +646,16 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
         <__SettingsGroup label="General">
           <__Card>
             <__BindingRow binding={__trigger.binding} feature="Trigger Bot" on_enabled={set_trigger_enabled} on_keybind={(keybind) => on_hotkey_change ? on_hotkey_change("trigger", keybind) : save_trigger_binding({ keybind })} on_mode={(mode) => save_trigger_binding({ mode })} on_notify={(notify) => save_trigger_binding({ notify })} />
-            <__SettingRow label="Trigger Delay"><__Slider label="Trigger Bot delay" max={1000} on_change={(delay_min_ms) => save_trigger({ delay_max_ms: delay_min_ms, delay_min_ms, delay_mode: "fixed" }, true)} suffix=" ms" value={__trigger.delay_min_ms} /></__SettingRow>
-            <__SettingRow label="Click Duration"><__Slider label="Trigger Bot click duration" max={250} on_change={(release_ms) => save_trigger({ release_ms }, true)} suffix=" ms" value={__trigger.release_ms} /></__SettingRow>
+            <__SettingRow label="Delay"><__Slider label="Trigger Bot delay" max={1000} on_change={(delay_min_ms) => save_trigger({ delay_max_ms: delay_min_ms, delay_min_ms, delay_mode: "fixed" }, true)} suffix=" ms" value={__trigger.delay_min_ms} /></__SettingRow>
+            <__SettingRow label="Release"><__Slider label="Trigger Bot click duration" max={250} on_change={(release_ms) => save_trigger({ release_ms }, true)} suffix=" ms" value={__trigger.release_ms} /></__SettingRow>
             <__SettingRow label="Hit Chance"><__Slider label="Trigger Bot hit chance" on_change={(fire_chance) => save_trigger({ fire_chance }, true)} value={__trigger.fire_chance} /></__SettingRow>
-            <__SettingRow label="Max Distance"><__Slider label="Trigger Bot max distance" max={10000} min={1} on_change={(range) => save_trigger({ targeting: { range } }, true)} suffix=" studs" value={__trigger.targeting.range} /></__SettingRow>
+            <__SettingRow label="Distance"><__Slider label="Trigger Bot max distance" max={10000} min={1} on_change={(range) => save_trigger({ targeting: { range } }, true)} suffix=" studs" value={__trigger.targeting.range} /></__SettingRow>
           </__Card>
         </__SettingsGroup>
 
         <__SettingsGroup label="Targeting">
           <__Card>
-            <__SettingRow label="Target Part"><__Select label="Trigger Bot target part" on_change={(value) => {
+            <__SettingRow label="Hit Part"><__Select label="Trigger Bot target part" on_change={(value) => {
 
               const __part = option_value<aimbot_target_part>(__aimbot_part_labels, value, "head");
 
@@ -638,8 +669,8 @@ export function __UniversalCombat({ on_hotkey_change, page = "universal_aimbot",
         <__SettingsGroup label="Conditions">
           <__Card>
             <__SettingRow label="Team Check"><__Toggle checked={__trigger.targeting.team_check} label="Trigger Bot team check" on_change={(team_check) => save_trigger({ targeting: { team_check } })} /></__SettingRow>
-            <__SettingRow description="Reject targets without current visibility evidence." label="Visibility Check"><__Toggle checked={__trigger.targeting.wallcheck} label="Trigger Bot visibility check" on_change={(wallcheck) => save_trigger({ targeting: { wallcheck } })} /></__SettingRow>
-            <__SettingRow label="Alive Check"><__Toggle checked={__trigger.targeting.health_check} label="Trigger Bot alive check" on_change={(health_check) => save_trigger({ targeting: { health_check } })} /></__SettingRow>
+            <__SettingRow tooltip="Only target players with confirmed visibility." label="Visible Check"><__Toggle checked={__trigger.targeting.wallcheck} label="Trigger Bot visibility check" on_change={(wallcheck) => save_trigger({ targeting: { wallcheck } })} /></__SettingRow>
+            <__SettingRow label="Health Check"><__Toggle checked={__trigger.targeting.health_check} label="Trigger Bot alive check" on_change={(health_check) => save_trigger({ targeting: { health_check } })} /></__SettingRow>
             <__SettingRow label="Ignore Friends"><__Toggle checked={__trigger.targeting.ignore_friends} label="Trigger Bot ignore friends" on_change={(ignore_friends) => save_trigger({ targeting: { ignore_friends } })} /></__SettingRow>
           </__Card>
         </__SettingsGroup>

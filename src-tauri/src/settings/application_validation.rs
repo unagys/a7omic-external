@@ -10,12 +10,17 @@ impl ApplicationSettings {
                     &mut next.preferences.interface.always_on_top,
                     value.always_on_top,
                 );
+                set(&mut next.preferences.interface.theme, value.theme);
                 set(
                     &mut next.preferences.interface.menu_opacity,
                     value.menu_opacity,
                 );
                 set(&mut next.preferences.interface.scale, value.scale);
                 set(&mut next.preferences.interface.motion, value.motion);
+                set(
+                    &mut next.preferences.interface.snow_effect,
+                    value.snow_effect,
+                );
                 set(
                     &mut next.preferences.interface.background_dimming,
                     value.background_dimming,
@@ -211,6 +216,11 @@ impl ApplicationSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if !matches!(self.preferences.interface.theme.as_str(), "light" | "dark") {
+            return Err(
+                "application.preferences.interface.theme must be light or dark".to_string(),
+            );
+        }
         if !(20..=100).contains(&self.preferences.interface.menu_opacity) {
             return Err(
                 "application.preferences.interface.menu_opacity must be between 20 and 100"

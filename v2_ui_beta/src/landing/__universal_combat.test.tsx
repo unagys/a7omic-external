@@ -156,10 +156,16 @@ describe("Universal Combat state wiring", () => {
 
     const __aimbot_binding = screen.getByLabelText("Aimbot binding controls");
 
+    expect(screen.queryByRole("button", { name: /Aimbot keybind:/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Aimbot keybind settings" }));
     expect(__aimbot_binding.contains(screen.getByRole("button", { name: /Aimbot keybind:/ }))).toBe(true);
     expect(__aimbot_binding.contains(screen.getByRole("button", { name: "Aimbot activation" }))).toBe(true);
     expect(__aimbot_binding.contains(screen.getByRole("button", { name: "Aimbot notifications" }))).toBe(true);
     expect(__aimbot_binding.contains(screen.getByRole("switch", { name: "Aimbot enabled" }))).toBe(true);
+    expect(screen.getByRole("button", { name: "Aimbot notifications" })).toHaveClass("size-8", "rounded-lg");
+    expect(screen.getByRole("button", { name: "Aimbot activation" })).toHaveClass("rounded-lg");
+    expect(screen.getByRole("button", { name: /Aimbot keybind:/ })).toHaveClass("rounded-l-lg");
+    expect(screen.getByRole("button", { name: "Clear Aimbot keybind" })).toHaveClass("rounded-r-lg");
     expect((screen.getByRole("button", { name: /Aimbot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Aimbot team check" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Aimbot sensitivity") as HTMLInputElement).disabled).toBe(false);
@@ -168,6 +174,10 @@ describe("Universal Combat state wiring", () => {
     expect((screen.getByRole("switch", { name: "Aimbot ignore friends" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Aimbot FOV thickness") as HTMLInputElement).disabled).toBe(false);
     expect(screen.queryByRole("switch", { name: "Aimbot deadzone" })).toBeNull();
+    const __prediction_group = screen.getByText("Prediction").closest("section")!;
+
+    expect(within(__prediction_group).getByText("Enabled")).not.toBeNull();
+    expect(__prediction_group.querySelector(":scope > div > [role='switch']")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Aimbot keybind:/ }));
     fireEvent.keyDown(window, { code: "KeyK", key: "k" });
     expect(on_hotkey_change).toHaveBeenCalledWith("aimbot", 75);
@@ -176,16 +186,18 @@ describe("Universal Combat state wiring", () => {
     rerender(<__UniversalCombat store={shared_store()} page="universal_silent_aim" />);
 
     expect(screen.getByLabelText("Silent Aim binding controls").contains(screen.getByRole("switch", { name: "Silent Aim enabled" }))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Silent Aim keybind settings" }));
     expect((screen.getByRole("button", { name: /Silent Aim keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Silent Aim team check" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Silent Aim prediction" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("switch", { name: "Silent Aim ignore friends" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Silent Aim FOV thickness") as HTMLInputElement).disabled).toBe(false);
-    expect(screen.queryByLabelText("Silent Aim hit chance")).toBeNull();
+    expect((screen.getByLabelText("Silent Aim hit chance") as HTMLInputElement).disabled).toBe(false);
 
     rerender(<__UniversalCombat store={shared_store()} page="universal_trigger_bot" />);
 
     expect(screen.getByLabelText("Trigger Bot binding controls").contains(screen.getByRole("switch", { name: "Trigger Bot enabled" }))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Trigger Bot keybind settings" }));
     expect((screen.getByRole("button", { name: /Trigger Bot keybind:/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("Trigger Bot delay") as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByLabelText("Trigger Bot FOV") as HTMLInputElement).disabled).toBe(false);
@@ -630,7 +642,6 @@ describe("Universal Combat state wiring", () => {
       "Silent Aim show FOV",
       "Silent Aim FOV thickness",
       "Silent Aim FOV opacity",
-      "Silent Aim closest part",
       "Silent Aim team check",
       "Silent Aim visibility check",
       "Silent Aim alive check",
@@ -694,7 +705,7 @@ describe("Universal Combat state wiring", () => {
 
     for (const [label, options] of [
       ["Aimbot aim type", ["Camera", "Mouse"]],
-      ["Aimbot target part", ["Closest Part", "Head", "HumanoidRootPart", "LowerTorso", "UpperTorso"]],
+      ["Aimbot target part", ["Closest Part", "Head", "Root", "Lower Torso", "Upper Torso"]],
     ] as const) {
 
       fireEvent.click(screen.getByRole("button", { name: label }));
@@ -791,7 +802,6 @@ describe("Universal Combat state wiring", () => {
       "Aimbot target retention radius",
     ]],
     ["universal_silent_aim", "Silent Aim max distance", [
-      "Silent Aim hit chance",
       "Silent Aim target indicator",
       "Silent Aim target part indicator",
     ]],

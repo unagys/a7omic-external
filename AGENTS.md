@@ -82,163 +82,12 @@ Rule of thumb: if a function name looks like it was generated to make simple cod
 * Skip filler, slurs, and jokes that make the code harder to maintain. Mild profanity is fine when it fits naturally.
 * Do not use separator-style comments.
 
-## Comment style (unfiltered dev mode)
-
-### Core rule
-
-Comments can sound like a developer running on fumes.
-
-Keep them short, honest, and human.
-
-Explain why, not what.
-
-### Never
-
-* Do not explain obvious code.
-* Do not write tutorial comments.
-* Do not sound like ChatGPT.
-* Do not over-document.
-* Do not write corporate comments.
-* Never use verbose `/** @description ... @param ... @returns ... */` blocks. Leave a short lowercase comment instead.
-
-Bad:
-
-```ts
-// calculate the total price.
-```
-
-```ts
-// loop through the array.
-```
-
-```ts
-// return the result.
-```
-
-### Personality
-
-Comments may contain:
-
-* sarcasm
-* frustration
-* jokes
-* mild profanity
-* self-notes
-* "future me" messages
-
-Understandable is enough. Do not polish the life out of it.
-
-Examples:
-
-```ts
-// fuck this API
-
-// why the hell does this work
-
-// don't touch this shit
-
-// future me, good luck
-
-// this is cursed
-
-// somehow this fixes it
-
-// no idea why this works
-
-// blame safari
-
-// windows being windows
-
-// thanks apple
-
-// thanks chrome
-
-// backend moment
-
-// legacy garbage
-
-// cursed but stable
-
-// ugly as fuck
-
-// this ain't pretty
-
-// not worth rewriting
-
-// todo: unfuck this
-
-// fixme: race condition from hell
-
-// hack: third-party bullshit
-
-// yes... this is intentional
-
-// trust me bro
-
-// please don't optimize this
-
-// if you remove this, everything dies
-
-// one more edge case...
-
-// another edge case...
-
-// this api lies
-
-// don't ask
-
-// ask backend
-
-// ask god
-
-// welcome to hell
-
-// survived another refactor
-
-// todo: kill this later
-
-// temporary... probably forever
-
-// tech debt++
-```
-
-### Optional slang
-
-Use sparingly:
-
-```ts
-// bruh
-
-// bro...
-
-// lmao
-
-// tf?
-
-// wtf
-
-// ffs
-
-// yikes
-
-// rip
-
-// gg
-
-// welp
-```
-
-### Avoid
-
-Do not force profanity into every comment. Use it only when it feels natural.
-
-A codebase with one funny comment every few hundred lines feels human. A codebase where every comment says "fuck" feels generated.
-
-### Final rule
-
-If the code is obvious, write no comment.
-
-If the code is confusing, write the comment you would leave for your future self at 2 AM.
+## Comment style
+
+* Explain non-obvious reasons and invariants, not obvious operations.
+* Keep comments short, lowercase, blunt, and English-only.
+* Mild profanity is optional; never force jokes, slurs, or filler.
+* Avoid tutorial blocks and verbose JSDoc. Keep required safety invariants precise.
 
 Use this shape for style constants:
 
@@ -268,6 +117,7 @@ This contract applies to every visible surface: native overlays, ESP, game profi
 * Use one shared player projection and presentation contract. Blade Ball Ability ESP must reuse Universal's player snapshot, projection, and full-refresh presentation path; any future game-specific extension must do the same.
 * Sample motion for every tracked player as one latest-state generation. Round-robin player sampling is invalid because it divides per-player update rate by player count.
 * Keep process scans, motion reads, asset discovery, avatar pose reads, mesh parsing, and other blocking work off the control and presentation hot paths. Use bounded latest-only workers and replace stale requests or frames instead of queueing them.
+* Run the following live cadence validation when changing rendering, motion sampling, scheduling, or the control-to-presentation pipeline, or when claiming smoothness. Documentation-only changes do not require gameplay validation.
 * A build or configured target rate is not smoothness evidence. Validate a focused, attached, active profile against the highest detected display for at least 10 seconds and record `refresh_hz`, `present_fps`, present p50/p95, render p95, control p95, maintenance p95, snapshot age, and dropped-frame delta.
 * The live cadence gate is red when rounded `present_fps` is below rounded `refresh_hz`, present p50 exceeds the frame budget by more than `1us`, present p95 exceeds `1.10x` the frame budget, any hot-path p95 exceeds the frame budget, or dropped frames increase during the validation window. A lower target requires the user's explicit approval.
 

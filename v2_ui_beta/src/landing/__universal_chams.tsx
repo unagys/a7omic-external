@@ -26,11 +26,15 @@ export function __UniversalChams({ save, settings }: props) {
       <__SettingsGroup label="General">
         <__Card>
           <__SettingRow label="Chams"><__Toggle checked={settings.chams_enabled} label="Player chams" on_change={(chams_enabled) => save({ chams_enabled })} /></__SettingRow>
-          <__SettingRow label="Fill"><__Toggle checked={settings.chams_fill} label="Chams fill" on_change={(chams_fill) => save({ chams_fill })} /></__SettingRow>
-          <__SettingRow label="Outline"><__Toggle checked={settings.chams_outline} label="Chams outline" on_change={(chams_outline) => save({ chams_outline })} /></__SettingRow>
-          <__SettingRow description="The current exact-avatar renderer exposes the occluded layer only. Turning this off disables Chams." label="Through Walls"><__Toggle checked={settings.chams_through_walls} label="Chams through walls" on_change={(chams_through_walls) => save({ chams_through_walls })} /></__SettingRow>
-          <__SettingRow label="Fill Opacity"><__Slider label="Chams fill opacity" max={1} min={0.05} on_change={(chams_fill_opacity) => save({ chams_fill_opacity }, true)} step={0.01} value={settings.chams_fill_opacity} /></__SettingRow>
-          <__SettingRow label="Outline Opacity"><__Slider label="Chams outline opacity" max={1} min={0.05} on_change={(chams_outline_opacity) => save({ chams_outline_opacity }, true)} step={0.01} value={settings.chams_outline_opacity} /></__SettingRow>
+          <__SettingRow label="Fill"><div className="flex items-center gap-2">
+            <__Slider label="Chams fill opacity" min={5} on_change={(opacity) => save({ chams_fill_opacity: opacity / 100 }, true)} value={Math.round(settings.chams_fill_opacity * 100)} />
+            <__Toggle checked={settings.chams_fill} label="Chams fill" on_change={(chams_fill) => save({ chams_fill })} />
+          </div></__SettingRow>
+          <__SettingRow label="Outline"><div className="flex items-center gap-2">
+            <__Slider label="Chams outline opacity" min={5} on_change={(opacity) => save({ chams_outline_opacity: opacity / 100 }, true)} value={Math.round(settings.chams_outline_opacity * 100)} />
+            <__Toggle checked={settings.chams_outline} label="Chams outline" on_change={(chams_outline) => save({ chams_outline })} />
+          </div></__SettingRow>
+          <__SettingRow description="Turning this off disables Chams." label="Through Walls"><__Toggle checked={settings.chams_through_walls} label="Chams through walls" on_change={(chams_through_walls) => save({ chams_through_walls })} /></__SettingRow>
         </__Card>
       </__SettingsGroup>
 

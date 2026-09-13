@@ -30,7 +30,7 @@ use crate::shared::shared_math::{Mat3, Mat4, Vec2, Vec3, world_to_screen};
 use crate::shared::time::unix_ms;
 use crate::state::SharedState;
 
-const __source_limit: usize = 256 * 1_024;
+const __source_limit: usize = 1_024 * 1_024;
 const __name_limit: usize = 64;
 const __generation_limit: usize = 96;
 const __minimum_timeout_ms: u64 = 50;
@@ -43,6 +43,8 @@ const __history_capacity: usize = 24;
 const __descendant_limit: usize = 4_096;
 const __descendant_depth: u16 = 48;
 const __host_call_limit: u32 = 20_000;
+const __vm_slice_limit: Duration = Duration::from_millis(1);
+const __continuous_vm_slice_limit: u32 = 128;
 const __script_scan_timeout: Duration = Duration::from_secs(15);
 const __decompile_timeout: Duration = Duration::from_secs(20);
 const __cancelled: &str = "__a7omic_external_luavm_cancelled";
@@ -72,6 +74,8 @@ mod __environment;
 mod __fastflags;
 #[path = "external_luavm/__filesystem.rs"]
 mod __filesystem;
+#[path = "external_luavm/__gc.rs"]
+mod __gc;
 #[path = "external_luavm/__globals.rs"]
 mod __globals;
 #[path = "external_luavm/__http.rs"]
@@ -106,6 +110,8 @@ mod __signals;
 mod __target;
 #[path = "external_luavm/__types.rs"]
 mod __types;
+#[path = "external_luavm/__ui.rs"]
+mod __ui;
 #[path = "external_luavm/data_types/__vector3.rs"]
 mod __vector3;
 
@@ -125,6 +131,7 @@ use __fastflags::install_fastflags;
 use __filesystem::{
     __workspace_file_limit, __workspace_total_limit, install_filesystem, luavm_workspace_root,
 };
+use __gc::install_gc;
 use __globals::install_globals;
 use __http::{__http_response_limit, install_http};
 use __input::install_input;
@@ -148,10 +155,13 @@ pub(crate) use __scheduler::tick_scheduler_frame;
 use __scheduler::{SchedulerState, install_scheduler, run_scheduler};
 use __signals::{InputSignals, LuaSignal, SignalKind, dispatch_input_signals, has_input_signals};
 pub(crate) use __target::ExternalLuaVmTarget;
-#[cfg(test)]
-use __target::LuaVmProcess;
-use __target::{LuaVmHost, RunGuard};
+use __target::{LuaVmHost, LuaVmProcess, RunGuard};
 pub(crate) use __types::*;
+pub(crate) use __ui::{
+    ExternalLuaVmUiPoll, ExternalLuaVmUiRequest, ExternalLuaVmUiSnapshot, set_external_luavm_ui,
+    wait_external_luavm_ui,
+};
+use __ui::{UiState, begin_ui, dispatch_ui, has_ui, install_ui};
 use __vector3::LuaVector3;
 
 #[cfg(test)]

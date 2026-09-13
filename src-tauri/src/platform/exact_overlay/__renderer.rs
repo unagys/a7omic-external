@@ -1,3 +1,5 @@
+use std::collections::{HashMap, VecDeque};
+
 use wgpu::util::DeviceExt;
 
 use super::*;
@@ -66,12 +68,14 @@ impl ExactRenderer {
         let mut previous = std::mem::take(&mut self.depth_signatures)
             .into_iter()
             .zip(std::mem::take(&mut self.depth_uploads))
-            .collect::<Vec<_>>();
+            .peekable();
         for mesh in meshes {
             let signature = depth_signature(mesh);
-            let upload = if let Some(index) = previous.iter().position(|(key, _)| *key == signature)
-            {
-                previous.swap_remove(index).1
+            while previous.peek().is_some_and(|(key, _)| *key < signature) {
+                previous.next();
+            }
+            let upload = if previous.peek().is_some_and(|(key, _)| *key == signature) {
+                previous.next().unwrap().1
             } else {
                 if valid_mesh(mesh.vertices.len(), mesh.indices.as_ref()).is_none() {
                     continue;
@@ -115,31 +119,48 @@ impl ExactRenderer {
         };
         let mut slot = 0;
         let mut changed = false;
+        let key = |vertices: &Arc<[MeshVertex]>, indices: &Arc<[u32]>, bones: usize| {
+            (
+                Arc::as_ptr(vertices) as *const () as usize,
+                Arc::as_ptr(indices) as *const () as usize,
+                indices.len(),
+                bones,
+            )
+        };
+        let mut previous = None::<HashMap<_, VecDeque<TargetUpload>>>;
         for mesh in scene.avatars.iter().filter(|mesh| valid_pose(mesh)) {
             let bone_offset = slot * self.uploads.stride;
             let uniform_offset = bone_offset + self.uploads.bone_bytes;
             let mut force = false;
-            if self
-                .target_uploads
-                .get(slot)
-                .is_none_or(|upload| !upload.matches(mesh))
-            {
-                if let Some(found) = self
+            if previous.is_none()
+                && self
                     .target_uploads
-                    .iter()
-                    .enumerate()
-                    .skip(slot + 1)
-                    .find_map(|(index, upload)| upload.matches(mesh).then_some(index))
-                {
-                    self.target_uploads.swap(slot, found);
-                    changed = true;
-                }
-            }
-            if self
-                .target_uploads
-                .get(slot)
-                .is_none_or(|upload| !upload.matches(mesh))
+                    .get(slot)
+                    .is_some_and(|upload| !upload.matches(mesh))
             {
+                // keep unmatched uploads until later meshes can claim them.
+                let mut remaining = HashMap::<_, VecDeque<_>>::new();
+                for upload in self.target_uploads.drain(slot..) {
+                    remaining
+                        .entry(key(
+                            &upload.source_vertices,
+                            &upload.source_indices,
+                            upload.bone_count,
+                        ))
+                        .or_default()
+                        .push_back(upload);
+                }
+                previous = Some(remaining);
+                changed = true;
+            }
+            if let Some(upload) = previous.as_mut().and_then(|remaining| {
+                remaining
+                    .get_mut(&key(&mesh.vertices, &mesh.indices, mesh.bones.len()))
+                    .and_then(VecDeque::pop_front)
+            }) {
+                self.target_uploads.push(upload);
+            }
+            if self.target_uploads.get(slot).is_none() {
                 // immutable geometry was already validated when its upload was created.
                 if !valid_target(mesh) {
                     continue;
@@ -147,11 +168,7 @@ impl ExactRenderer {
                 changed = true;
                 let upload = self.upload_target(device, mesh, &buffer, bone_offset, uniform_offset);
                 force = true;
-                if slot < self.target_uploads.len() {
-                    self.target_uploads[slot] = upload;
-                } else {
-                    self.target_uploads.push(upload);
-                }
+                self.target_uploads.push(upload);
             }
             let upload = &self.target_uploads[slot];
             if upload.bones != buffer

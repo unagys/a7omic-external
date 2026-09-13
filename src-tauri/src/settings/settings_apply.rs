@@ -44,6 +44,7 @@ impl AppSettings {
                 player_mods: Some(UniversalPlayerModsPatch::default()),
                 world: Some(UniversalWorldPatch::default()),
                 utilities: Some(UniversalUtilitiesPatch::default()),
+                npcs: None,
                 fastflags: Some(UniversalFastFlagPatch::default()),
             }),
             violence_district: Some(ViolenceDistrictPatch::default()),

@@ -102,6 +102,125 @@ mod tests {
         };
 
         assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
+        let settings = PlayerModsSettings {
+            float_enabled: true,
+            ..Default::default()
+        };
+        assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
+    }
+
+    #[test]
+    fn float_retains_horizontal_motion_and_stops_on_a_changed_root() {
+        use crate::process::{ProcessError, ProcessIo, ProcessWrite, read_value, write_value};
+        use parking_lot::Mutex;
+
+        struct Memory(Mutex<Vec<u8>>);
+        impl ProcessIo for Memory {
+            fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
+                let bytes = self.0.lock();
+                let value = bytes
+                    .get(address..address + buffer.len())
+                    .ok_or(ProcessError::InvalidString)?;
+                buffer.copy_from_slice(value);
+                Ok(())
+            }
+        }
+        impl ProcessWrite for Memory {
+            fn write_bytes(&self, address: usize, buffer: &[u8]) -> Result<(), ProcessError> {
+                let mut bytes = self.0.lock();
+                let value = bytes
+                    .get_mut(address..address + buffer.len())
+                    .ok_or(ProcessError::WriteUnavailable)?;
+                value.copy_from_slice(buffer);
+                Ok(())
+            }
+        }
+        let memory = Memory(Mutex::new(vec![0; 0x8000]));
+        let player = 0x1000;
+        let addresses = PlayerAddresses {
+            character: 0x2000,
+            root_part: 0x3000,
+            root_primitive: 0x4000,
+            humanoid: 0x5000,
+            camera: 0x6000,
+        };
+        write_value(
+            &memory,
+            player + offsets::player::__model_instance,
+            &addresses.character,
+        )
+        .unwrap();
+        write_value(
+            &memory,
+            addresses.root_part + offsets::instance::__parent,
+            &addresses.character,
+        )
+        .unwrap();
+        write_value(
+            &memory,
+            addresses.root_part + offsets::base_part::__primitive,
+            &addresses.root_primitive,
+        )
+        .unwrap();
+        let position = addresses.root_primitive + offsets::primitive::__position;
+        let velocity = addresses.root_primitive + offsets::primitive::__assembly_linear_velocity;
+        write_value(
+            &memory,
+            position,
+            &Vec3 {
+                x: 4.0,
+                y: 20.0,
+                z: 7.0,
+            },
+        )
+        .unwrap();
+        write_value(
+            &memory,
+            velocity,
+            &Vec3 {
+                x: 8.0,
+                y: -9.0,
+                z: 10.0,
+            },
+        )
+        .unwrap();
+        let mut engine = PlayerModsEngine::default();
+        engine.update_float(&memory, player, &addresses, true, 5.0);
+        assert!(engine.state.float_applied);
+        assert_eq!(
+            read_value::<Vec3>(&memory, position).unwrap(),
+            Vec3 {
+                x: 4.0,
+                y: 25.0,
+                z: 7.0
+            }
+        );
+        assert_eq!(
+            read_value::<Vec3>(&memory, velocity).unwrap(),
+            Vec3 {
+                x: 8.0,
+                y: 0.0,
+                z: 10.0
+            }
+        );
+        engine.update_float(&memory, player, &addresses, true, 8.0);
+        assert_eq!(read_value::<Vec3>(&memory, position).unwrap().y, 28.0);
+        let writes = engine.state.writes;
+        write_value(
+            &memory,
+            addresses.root_part + offsets::base_part::__primitive,
+            &0x7000_usize,
+        )
+        .unwrap();
+        engine.update_float(&memory, player, &addresses, true, 8.0);
+        assert!(!engine.state.float_applied);
+        assert_eq!(engine.state.writes, writes);
+        assert!(engine.float_anchor.is_none());
+        engine.update_float(&memory, player, &addresses, false, 8.0);
+        assert_eq!(engine.state.writes, writes);
+        assert_eq!(read_value::<Vec3>(&memory, position).unwrap().y, 28.0);
+        assert!(float_position(Vec3::default(), f32::NAN, 0.0).is_err());
+        assert!(float_position(Vec3::default(), 0.0, 101.0).is_err());
     }
 
     #[test]

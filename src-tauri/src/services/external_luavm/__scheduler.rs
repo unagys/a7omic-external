@@ -97,23 +97,57 @@ pub(super) fn install_scheduler(
     output: OutputSink,
 ) -> mlua::Result<()> {
     let loadstring: mlua::Function = globals.get("loadstring")?;
-    globals.set(
-        "create_run_secure",
-        lua.create_function(move |_, source: LuaString| {
-            let values: MultiValue = loadstring.call((source, Some("create_run_secure")))?;
-            match values.front() {
-                Some(Value::Function(function)) => Ok(function.clone()),
-                _ => Err(lua_error(
-                    values
-                        .get(1)
-                        .and_then(Value::as_string)
-                        .map(|value| value.to_string_lossy())
-                        .unwrap_or_else(|| "create_run_secure compilation failed".to_string()),
-                )),
-            }
-        })?,
-    )?;
+    let secure = lua.create_function(move |_, source: LuaString| {
+        let values: MultiValue = loadstring.call((source, Some("create_run_secure")))?;
+        match values.front() {
+            Some(Value::Function(function)) => Ok(function.clone()),
+            _ => Err(lua_error(
+                values
+                    .get(1)
+                    .and_then(Value::as_string)
+                    .map(|value| value.to_string_lossy())
+                    .unwrap_or_else(|| "create_run_secure compilation failed".to_string()),
+            )),
+        }
+    })?;
+    globals.set("create_run_secure", secure.clone())?;
+    globals.set("run_secure", secure)?;
 
+    let resume_host = host.clone();
+    let resume_thread =
+        lua.create_function(move |lua, (thread, values): (Thread, Variadic<Value>)| {
+            let mut values = MultiValue::from_vec(values.to_vec());
+            loop {
+                resume_host.guard.start_slice();
+                let result = thread.resume::<MultiValue>(values);
+                let forced = match resume_host.guard.finish_slice() {
+                    Ok(forced) => forced,
+                    Err(error) => {
+                        return Ok(MultiValue::from_vec(vec![
+                            Value::Boolean(false),
+                            Value::String(lua.create_string(clean_task_error(&error.to_string()))?),
+                        ]));
+                    }
+                };
+                match result {
+                    Ok(_) if forced && thread.is_resumable() => {
+                        values = MultiValue::new();
+                    }
+                    Ok(result) => {
+                        let mut result = result.into_vec();
+                        result.insert(0, Value::Boolean(true));
+
+                        return Ok(MultiValue::from_vec(result));
+                    }
+                    Err(error) => {
+                        return Ok(MultiValue::from_vec(vec![
+                            Value::Boolean(false),
+                            Value::String(lua.create_string(clean_task_error(&error.to_string()))?),
+                        ]));
+                    }
+                }
+            }
+        })?;
     let yielded_host = host.clone();
     let schedule_yielded =
         lua.create_function(move |_, (thread, values): (Thread, Variadic<Value>)| {
@@ -165,9 +199,23 @@ pub(super) fn install_scheduler(
     })?;
     lua.load(
         r#"
-            local wait_token, schedule_yielded, schedule_new, report_error = ...
+            local wait_token, resume_thread, schedule_yielded, schedule_new, report_error = ...
             local pack = table.pack
             local unpack = table.unpack
+            local raw_coroutine = coroutine
+            local coroutine_api = {}
+            for key, value in pairs(raw_coroutine) do coroutine_api[key] = value end
+            coroutine_api.resume = resume_thread
+            coroutine_api.wrap = function(target)
+                if type(target) ~= "function" then error("coroutine target must be a function", 2) end
+                local thread = raw_coroutine.create(target)
+                return function(...)
+                    local result = pack(resume_thread(thread, ...))
+                    if not result[1] then error(result[2], 2) end
+                    return unpack(result, 2, result.n)
+                end
+            end
+            coroutine = coroutine_api
 
             local function as_thread(target, level)
                 local kind = type(target)
@@ -233,7 +281,13 @@ pub(super) fn install_scheduler(
         "#,
     )
     .set_name("a7omic_scheduler")
-    .call::<()>((wait_token(), schedule_yielded, schedule_new, report_error))?;
+    .call::<()>((
+        wait_token(),
+        resume_thread,
+        schedule_yielded,
+        schedule_new,
+        report_error,
+    ))?;
 
     Ok(())
 }
@@ -253,6 +307,7 @@ pub(super) fn run_scheduler(
     let main = lua.create_thread(function)?;
     let mut main_finished = false;
     let mut observed_frame = observed_frame(&host.target.generation);
+    let mut last_frame = Instant::now();
     resume_task(
         ScheduledTask {
             thread: main,
@@ -282,27 +337,33 @@ pub(super) fn run_scheduler(
             resume_task(task, host, output, &mut main_finished)?;
             continue;
         }
+        __ui::publish(&host.ui);
         if main_finished
             && host.scheduler.lock().tasks.is_empty()
             && !has_frame_signals(host)
             && !has_input_signals(host)
             && !has_player_signals(host)
             && !has_drawings(host)
+            && !has_ui(host)
         {
             return Ok(());
         }
 
         let frame_interval = crate::runtime::display_frame_interval();
+        let until_frame = frame_interval.saturating_sub(last_frame.elapsed());
         let wait_for = host.guard.remaining()?.map_or_else(
-            || next_wait(host, frame_interval),
-            |remaining| next_wait(host, frame_interval).min(remaining),
+            || next_wait(host, until_frame),
+            |remaining| next_wait(host, until_frame).min(remaining),
         );
         let ticked = wait_for_frame(&host.target.generation, observed_frame, wait_for);
         if let Some(tick) = ticked {
             observed_frame = tick.sequence;
+            last_frame = Instant::now();
             advance_frame(lua, host, tick.delta)?;
-        } else if wait_for == frame_interval {
-            advance_frame(lua, host, frame_interval)?;
+        } else if last_frame.elapsed() >= frame_interval {
+            let delta = last_frame.elapsed();
+            last_frame = Instant::now();
+            advance_frame(lua, host, delta)?;
         }
     }
 }
@@ -327,9 +388,22 @@ fn resume_task(
             MultiValue::from_vec(vec![Value::Number(started.elapsed().as_secs_f64())])
         }
     };
-    match thread.resume::<MultiValue>(values) {
+    let result = thread.resume::<MultiValue>(values);
+    let forced = host.guard.finish_slice()?;
+    match result {
         Ok(yielded) if thread.is_resumable() => {
             let frame_sequence = host.scheduler.lock().frame_sequence;
+            if forced {
+                return push_task_front(
+                    &host.scheduler,
+                    ScheduledTask {
+                        thread,
+                        ready: TaskReady::Frame(frame_sequence),
+                        resume: ResumeValues::Empty,
+                        main,
+                    },
+                );
+            }
             let task = task_from_yield(thread, main, yielded, frame_sequence)?;
             push_task(&host.scheduler, task)
         }
@@ -403,6 +477,18 @@ fn push_task(scheduler: &Mutex<SchedulerState>, task: ScheduledTask) -> mlua::Re
     Ok(())
 }
 
+fn push_task_front(scheduler: &Mutex<SchedulerState>, task: ScheduledTask) -> mlua::Result<()> {
+    let mut scheduler = scheduler.lock();
+    if scheduler.tasks.len() >= __task_limit {
+        return Err(lua_error(format!(
+            "external LuaVM task limit of {__task_limit} was reached"
+        )));
+    }
+    scheduler.tasks.push_front(task);
+
+    Ok(())
+}
+
 pub(super) fn schedule_callback(
     host: &LuaVmHost,
     thread: Thread,
@@ -427,7 +513,7 @@ fn task_ready(ready: TaskReady, now: Instant, frame_sequence: u64) -> bool {
     }
 }
 
-fn next_wait(host: &LuaVmHost, frame_interval: Duration) -> Duration {
+fn next_wait(host: &LuaVmHost, max_wait: Duration) -> Duration {
     let now = Instant::now();
     host.scheduler
         .lock()
@@ -438,8 +524,8 @@ fn next_wait(host: &LuaVmHost, frame_interval: Duration) -> Duration {
             TaskReady::Frame(_) => None,
         })
         .min()
-        .unwrap_or(frame_interval)
-        .min(frame_interval)
+        .unwrap_or(max_wait)
+        .min(max_wait)
 }
 
 fn advance_frame(lua: &Lua, host: &LuaVmHost, delta: Duration) -> mlua::Result<()> {
@@ -449,6 +535,7 @@ fn advance_frame(lua: &Lua, host: &LuaVmHost, delta: Duration) -> mlua::Result<(
     }
     dispatch_input_signals(lua, host)?;
     dispatch_player_signals(lua, host)?;
+    dispatch_ui(lua, host)?;
     dispatch_frame_signals(lua, host, delta)
 }
 

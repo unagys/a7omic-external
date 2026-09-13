@@ -35,9 +35,10 @@ pub(super) fn install_globals(
     let identify = lua.create_function(|_, ()| Ok(("A7OMIC", "External LuaVM 0.1")))?;
     globals.set("identifyexecutor", identify.clone())?;
     globals.set("getexecutorname", identify)?;
+    let capabilities = host.clone();
     globals.set(
         "getexecutorcapabilities",
-        lua.create_function(|lua, ()| capabilities_table(lua))?,
+        lua.create_function(move |lua, ()| capabilities_table(lua, &capabilities))?,
     )?;
 
     globals.set(
@@ -75,7 +76,7 @@ pub(super) fn install_globals(
     globals.set(
         "getbase",
         lua.create_function(move |_, ()| {
-            base.check()?;
+            base.require_unsafe("getbase")?;
             i64::try_from(base.target.process.module_base()).map_err(lua_error)
         })?,
     )?;
@@ -91,7 +92,7 @@ pub(super) fn install_globals(
     globals.set(
         "gethwid",
         lua.create_function(move |_, ()| {
-            hardware.check()?;
+            hardware.require_unsafe("gethwid")?;
             hardware
                 .target
                 .process
@@ -194,31 +195,41 @@ pub(super) fn install_globals(
     Ok(())
 }
 
-fn capabilities_table(lua: &Lua) -> mlua::Result<mlua::Table> {
+fn capabilities_table(lua: &Lua, host: &LuaVmHost) -> mlua::Result<mlua::Table> {
     let table = lua.create_table()?;
+    let workspace_write = host.workspace_write;
+    let workspace_delete = host.workspace_write && host.workspace_delete;
     table.set("mode", "external_emulation")?;
     table.set("sandboxed", true)?;
+    table.set("safeByDefault", true)?;
+    table.set("unsafeMode", host.unsafe_mode)?;
     table.set("targetBound", true)?;
-    table.set("readOnly", false)?;
+    table.set("readOnly", !workspace_write && !host.unsafe_mode)?;
+    table.set("targetReadOnly", !host.unsafe_mode)?;
     table.set("rawMemory", true)?;
-    table.set("rawMemoryRead", true)?;
-    table.set("rawMemoryWrite", true)?;
-    table.set("instanceWrites", true)?;
-    table.set("propertyWrites", true)?;
+    table.set("rawMemoryRead", host.unsafe_mode)?;
+    table.set("rawMemoryWrite", host.unsafe_mode)?;
+    table.set("instanceWrites", host.unsafe_mode)?;
+    table.set("propertyWrites", host.unsafe_mode)?;
     table.set(
         "attributeWrites",
         "version_gated_existing_bool_number_string_in_place",
     )?;
     table.set("stringWrites", "existing_capacity_only")?;
-    table.set("input", true)?;
-    table.set("clipboard", true)?;
+    table.set("input", host.unsafe_mode)?;
+    table.set("inputGate", "script_dispatch_only")?;
+    table.set("robloxInputCapture", false)?;
+    table.set("clipboard", host.unsafe_mode)?;
     table.set("notifications", true)?;
-    table.set("http", true)?;
+    table.set("http", host.unsafe_mode)?;
     table.set("drawing", true)?;
     table.set("drawingImages", true)?;
     table.set("drawingRoundedImages", true)?;
     table.set("drawingFontModel", "native_aliases")?;
     table.set("drawingObjectLimit", 256)?;
+    table.set("ui", true)?;
+    table.set("uiModel", "script_scoped_v2_controls")?;
+    table.set("uiHotkeys", true)?;
     table.set("signals", true)?;
     table.set("signalModel", "external_key_state_poll")?;
     table.set("scheduler", true)?;
@@ -227,15 +238,45 @@ fn capabilities_table(lua: &Lua) -> mlua::Result<mlua::Table> {
     table.set("runServiceModel", "external_display_frame")?;
     table.set("scriptBytecode", true)?;
     table.set("decompile", true)?;
-    table.set("decompiler", luau_core::ATTRIBUTION)?;
+    table.set("decompiler", a7omic_luau_decompiler::ATTRIBUTION)?;
     table.set("workspaceFiles", true)?;
     table.set("workspaceModules", true)?;
-    table.set("fastFlags", "verified_version_scalar_live")?;
+    table.set("workspaceRead", true)?;
+    table.set("workspaceWrite", workspace_write)?;
+    table.set("workspaceDelete", workspace_delete)?;
+    table.set("workspaceRoot", "Documents/A7OMIC/workspace")?;
+    table.set("workspacePathScope", "validated_relative_paths_only")?;
+    table.set("workspaceSystemPaths", false)?;
+    table.set("workspaceLinks", false)?;
+    table.set("workspaceHardLinks", false)?;
+    table.set("workspaceRootDelete", false)?;
+    table.set("workspaceRecursiveDelete", false)?;
+    table.set("workspaceExecutableFiles", false)?;
+    table.set(
+        "fastFlags",
+        if host.unsafe_mode {
+            "verified_version_scalar_live"
+        } else {
+            "unsafe_mode_required"
+        },
+    )?;
+    table.set("gameGc", true)?;
+    table.set(
+        "gameGcWrites",
+        if host.unsafe_mode {
+            "verified_version_scalar_transaction"
+        } else {
+            "unsafe_mode_required"
+        },
+    )?;
+    table.set("gameGcCacheRefresh", true)?;
     table.set("workspaceRaycast", true)?;
     table.set("raycastGeometry", "bounded_basepart_obb_no_terrain")?;
     table.set("modelExtents", true)?;
     table.set("modelExtentsAlignment", "primary_part_or_world_axes")?;
     table.set("json", true)?;
+    table.set("os", "clock_date_difftime_time")?;
+    table.set("debug", "info_traceback")?;
 
     Ok(table)
 }

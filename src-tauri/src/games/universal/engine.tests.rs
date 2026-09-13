@@ -299,6 +299,95 @@ fn crosshair_renders_without_esp_at_the_viewport_center() {
 }
 
 #[test]
+fn crosshair_segments_and_follow_target_use_the_live_predicted_point() {
+    let mut player = rig_player();
+    player.key = PlayerKey {
+        player_address: 77,
+        generation: 1,
+    };
+    let mut settings = UniversalSettings::default();
+    settings.aimbot.show_fov_circle = false;
+    settings.silent_aim.show_fov_circle = false;
+    settings.esp.enabled = false;
+    settings.utilities.crosshair.enabled = true;
+    settings.utilities.crosshair.dot = true;
+    settings.utilities.crosshair.follow_target = true;
+    settings.utilities.crosshair.lines = true;
+    settings.utilities.crosshair.outline = false;
+    settings.utilities.crosshair.segments = 6;
+    let target = Vec2 { x: 470.0, y: 255.0 };
+    let state = UniversalStateDto {
+        combat_v2_telemetry: Some(TargetingTelemetryDto {
+            target_player_address: Some(77),
+            target_generation: Some(1),
+            predicted_screen_point: Some(target),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let frame = build_frame(
+        &[player],
+        test_matrix(),
+        test_bounds(),
+        &settings,
+        &state,
+        None,
+    );
+
+    assert_eq!(
+        frame
+            .commands
+            .iter()
+            .filter(|command| matches!(command, DrawCommand::Line { .. }))
+            .count(),
+        6
+    );
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::FilledCircle { center, .. } if *center == target
+    )));
+}
+
+#[test]
+fn confirmed_health_loss_draws_a_fading_world_space_damage_reticle() {
+    let started = Instant::now();
+    let reticles = [DamageReticle {
+        created_at: started,
+        damage: 27.5,
+        position: Vec3::default(),
+        sequence: 2,
+    }];
+    let mut frame = RenderFrame {
+        width: 800,
+        height: 600,
+        ..Default::default()
+    };
+
+    draw_damage_reticles(
+        &mut frame,
+        test_matrix(),
+        test_bounds(),
+        reticles.iter(),
+        started + Duration::from_millis(100),
+    );
+
+    assert_eq!(
+        frame
+            .commands
+            .iter()
+            .filter(|command| matches!(command, DrawCommand::Line { .. }))
+            .count(),
+        4
+    );
+    assert!(frame.commands.iter().any(|command| matches!(
+        command,
+        DrawCommand::TextLine { segments, .. }
+            if segments.len() == 1 && segments[0].text == "-27.5"
+    )));
+}
+
+#[test]
 fn crosshair_dot_outline_opacity_and_target_color_use_live_target_receipt() {
     let mut player = rig_player();
     player.key = PlayerKey {
@@ -317,6 +406,8 @@ fn crosshair_dot_outline_opacity_and_target_color_use_live_target_receipt() {
     settings.utilities.crosshair.target_color = "#AABBCC".to_string();
     settings.utilities.crosshair.target_color_enabled = true;
     settings.utilities.crosshair.thickness = 2.0;
+    settings.utilities.crosshair.dot_scale = 1.5;
+    settings.utilities.crosshair.outline_thickness = 2.0;
     let state = UniversalStateDto {
         combat_v2_telemetry: Some(TargetingTelemetryDto {
             target_player_address: Some(77),
@@ -340,7 +431,7 @@ fn crosshair_dot_outline_opacity_and_target_color_use_live_target_receipt() {
         frame.commands[0],
         DrawCommand::FilledCircle {
             center: Vec2 { x: 400.0, y: 300.0 },
-            radius: 3.5,
+            radius: 5.5,
             color: [1, 2, 3, 128],
         }
     ));
@@ -348,7 +439,7 @@ fn crosshair_dot_outline_opacity_and_target_color_use_live_target_receipt() {
         frame.commands[1],
         DrawCommand::FilledCircle {
             center: Vec2 { x: 400.0, y: 300.0 },
-            radius: 2.0,
+            radius: 3.0,
             color: [170, 187, 204, 128],
         }
     ));

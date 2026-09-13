@@ -98,6 +98,7 @@ pub(super) fn color_from_hex(value: &str) -> mlua::Result<LuaColor3> {
 }
 
 pub(super) fn install_data_types(lua: &Lua, globals: &mlua::Table) -> mlua::Result<()> {
+    super::__input::install_input_enums(lua, globals)?;
     let vector2 = lua.create_table()?;
     vector2.set(
         "new",

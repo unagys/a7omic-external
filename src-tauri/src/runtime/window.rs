@@ -256,24 +256,13 @@ pub(crate) fn record_runtime_result(
 ) {
     match result {
         Ok(()) => {
-            let changed = state.update(|current| {
-                let changed =
-                    current.connection != ConnectionStatus::Attached || current.error.is_some();
-                current.connection = ConnectionStatus::Attached;
-                current.error = None;
-                changed
-            });
+            let changed = state.set_connection(ConnectionStatus::Attached, None);
             if changed {
                 emit(app, state);
             }
         }
         Err(error) => {
-            let changed = state.update(|current| {
-                let changed = current.error.as_deref() != Some(&error);
-                current.connection = ConnectionStatus::Error;
-                current.error = Some(error);
-                changed
-            });
+            let changed = state.set_connection(ConnectionStatus::Error, Some(error));
             if changed {
                 emit(app, state);
             }
@@ -287,16 +276,7 @@ pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
 
 pub(crate) fn emit_player_mods(app: &AppHandle, receipt: &PlayerModsStateDto) {
     let state = app.state::<SharedState>();
-    let changed = state.update(|current| {
-        let mut comparable = receipt.clone();
-        comparable.updated_at_ms = current.player_mods_state.updated_at_ms;
-        let changed = current.player_mods_state != comparable;
-        if !changed {
-            return false;
-        }
-        current.player_mods_state.clone_from(receipt);
-        true
-    });
+    let changed = state.set_player_mods(receipt);
     if changed {
         emit(app, &state);
     }

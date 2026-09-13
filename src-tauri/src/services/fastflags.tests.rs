@@ -144,7 +144,7 @@ mod tests {
             }),
         );
 
-        assert_eq!(engine.parsed.len(), 10);
+        assert_eq!(engine.parsed.len(), 9);
         assert!(engine.parsed.iter().all(Result::is_ok));
     }
 
@@ -162,6 +162,17 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
+        required.extend(
+            serde_json::from_str::<Value>(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/assets/fastflags/__universal_network_controls.json"
+            )))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|name| flag_name(name).to_string()),
+        );
         required.sort();
         required.dedup();
         let missing = required
@@ -295,8 +306,8 @@ mod tests {
         let mut engine = fake_engine(calls);
         engine.values = [7, 61];
 
-        let shadows = engine.preset_values(4).unwrap();
-        let quality = engine.preset_values(7).unwrap();
+        let shadows = engine.preset_values(3).unwrap();
+        let quality = engine.preset_values(6).unwrap();
 
         assert_eq!(shadows["FIntDebugFRMQualityLevelOverride"], 7);
         assert_eq!(quality["FIntDebugTextureManagerSkipMips"], 61);

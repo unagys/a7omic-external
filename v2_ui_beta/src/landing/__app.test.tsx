@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 
 import type { hotkey_batch_request } from "../lib/__hotkeys";
 import { __application_defaults, __violence_district_defaults, type app_state, type settings_patch } from "../lib/__settings_state";
@@ -256,13 +257,14 @@ vi.mock("./__explorer", () => ({
 
 vi.mock("./__features", () => ({
 
-  __Features: ({ on_hotkey_batch_change, on_hotkey_change, preview_active }: { on_hotkey_batch_change?: (request: hotkey_batch_request) => void; on_hotkey_change?: (id: string, keybind: number) => void; preview_active: boolean }) => (
+  __Features: ({ on_hotkey_batch_change, on_hotkey_change, on_prompt_exit_complete, preview_active, prompt_active = true }: { on_hotkey_batch_change?: (request: hotkey_batch_request) => void; on_hotkey_change?: (id: string, keybind: number) => void; on_prompt_exit_complete?: () => void; preview_active: boolean; prompt_active?: boolean }) => (
 
     <>
       <input aria-label="Feature profile" defaultValue="universal" />
       <button onClick={() => { if (__feature.batch) on_hotkey_batch_change?.(__feature.batch); }} type="button">Apply hotkey batch</button>
       <button onClick={() => on_hotkey_change?.("menu", 0)} type="button">Clear menu shortcut</button>
       <button onClick={() => on_hotkey_change?.("panic", 0)} type="button">Clear panic shortcut</button>
+      {!prompt_active && <button onClick={on_prompt_exit_complete} type="button">Finish game prompt exit</button>}
       {preview_active && <div aria-label="Active preview resources" />}
     </>
 
@@ -277,6 +279,46 @@ vi.mock("./__settings", () => ({
 }));
 
 describe("v2 application shell", () => {
+
+  it("ignores 100 unrelated runtime snapshots without a shell commit", async () => {
+
+    let receive: ((event: { payload: app_state }) => void) | undefined;
+
+    __tauri.listen.mockImplementation(async (name: string, listener: typeof receive) => {
+
+      if (name === "app://state") receive = listener;
+      return () => undefined;
+
+    });
+    const { __App } = await import("./__app");
+    const commits = vi.fn();
+    const { container } = render(<Profiler id="shell" onRender={commits}><__App /></Profiler>);
+
+    await waitFor(() => expect(container.querySelector("main > div")?.getAttribute("aria-hidden")).toBe("false"));
+    expect(receive).toBeTypeOf("function");
+    commits.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      const state = backend_state();
+
+      state.state_revision = index + 2;
+      state.player_mods_state.updated_at_ms = index + 1;
+      act(() => receive?.({ payload: state }));
+    }
+    console.info("settings runtime commits", { component: "shell", commits: commits.mock.calls.length });
+    expect(commits.mock.calls.length).toBe(0);
+    const changed = backend_state();
+
+    changed.state_revision = 102;
+    changed.settings_revision = 2;
+    changed.settings.application.preferences.interface.menu_opacity = 73;
+    changed.settings.application.preferences.interface.theme = "light";
+    changed.settings.universal.player_mods.fly.binding.keybind = 88;
+    act(() => receive?.({ payload: changed }));
+    expect(commits.mock.calls.length).toBeGreaterThan(0);
+    expect(container.querySelector("main")?.style.opacity).toBe("0.73");
+    expect(document.documentElement.dataset.v2Theme).toBe("light");
+
+  });
 
   afterEach(cleanup);
 
@@ -393,6 +435,7 @@ describe("v2 application shell", () => {
     const __home = screen.getByLabelText<HTMLInputElement>("Home interface");
 
     expect(__home.closest(".z-0")).not.toBeNull();
+    expect(__home.closest("[data-shell-page='home']")).toHaveAttribute("data-page-motion", "up");
     fireEvent.change(__home, { target: { value: "persistent snapshot" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
@@ -417,9 +460,13 @@ describe("v2 application shell", () => {
 
     const __profile = await screen.findByLabelText<HTMLInputElement>("Feature profile");
 
+    expect(__profile.closest("[data-shell-page='features']")).toHaveAttribute("data-page-motion", "up");
     fireEvent.change(__profile, { target: { value: "universal active" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
+    expect(screen.queryByLabelText("Settings interface")).toBeNull();
+    expect(__profile.closest("[data-shell-page='features']")).toHaveAttribute("aria-hidden", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Finish game prompt exit" }));
     await screen.findByLabelText("Settings interface");
     expect(__profile.isConnected).toBe(true);
 
@@ -444,6 +491,7 @@ describe("v2 application shell", () => {
     await screen.findByLabelText("Active preview resources");
     fireEvent.change(__profile, { target: { value: "unchanged settings" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish game prompt exit" }));
 
     await waitFor(() => expect(screen.queryByLabelText("Active preview resources")).toBeNull());
     expect(__profile.isConnected).toBe(true);

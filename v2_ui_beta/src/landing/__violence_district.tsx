@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 
@@ -18,7 +19,7 @@ import {
 import { __Icon } from "../components/__icon";
 import { get_runtime_mode } from "../lib/__bridge";
 import { get_icon } from "../lib/__icon_services";
-import { __violence_district_defaults, type settings_store, type violence_district_settings as persisted_violence_district_settings } from "../lib/__settings_state";
+import { __violence_district_defaults, type settings_snapshot, type settings_store, type violence_district_settings as persisted_violence_district_settings } from "../lib/__settings_state";
 import { __vd_binding_defaults, type vd_action, type vd_binding } from "../lib/__vd_bindings";
 import { __VdBindings } from "./__vd_bindings";
 import { __VdExternalFeatures } from "./__vd_external_features";
@@ -192,8 +193,34 @@ type violence_district_player_key = keyof persisted_violence_district_settings["
 type violence_district_visual_key = keyof persisted_violence_district_settings["visuals"];
 type violence_district_world_key = keyof persisted_violence_district_settings["world"];
 
-const __empty_subscribe = () => () => undefined;
-const __empty_snapshot  = () => null;
+function select_snapshot(snapshot: settings_snapshot) {
+
+  return snapshot;
+
+}
+
+function same_panel(left: settings_snapshot, right: settings_snapshot) {
+
+  const previous = left.state;
+  const next     = right.state;
+
+  return left.loading === right.loading
+    && left.error === right.error
+    && Boolean(previous) === Boolean(next)
+    && previous?.settings.violence_district === next?.settings.violence_district
+    && previous?.connection === next?.connection
+    && previous?.selected_game === next?.selected_game
+    && previous?.profile_status === next?.profile_status
+    && previous?.profile_error === next?.profile_error
+    && previous?.target_generation === next?.target_generation
+    && previous?.target_identity_verified === next?.target_identity_verified
+    && Boolean(previous?.player_mods_state) === Boolean(next?.player_mods_state)
+    && previous?.player_mods_state?.last_error === next?.player_mods_state?.last_error
+    && previous?.player_mods_state?.requested_jump === next?.player_mods_state?.requested_jump
+    && previous?.player_mods_state?.jump_applied === next?.player_mods_state?.jump_applied
+    && shallow_equal(previous?.notification_receipt, next?.notification_receipt);
+
+}
 const __vd_preview_choices = ["Avatar", "Killer", "Generator", "Pallet", "Dropped Pallet", "Window", "Exit Gate", "Hook"] as const;
 const __vd_preview_unavailable = ["Generator", "Window", "Hook"];
 const __vd_preview_descriptions = {
@@ -374,13 +401,12 @@ function __SliderRow({ disabled = false, label, max, min, note, on_change, on_re
 
           <motion.button
             aria-label={`Revert ${label} to default`}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-settings-border bg-settings-primary text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]"
+            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-settings-border bg-settings-primary text-settings-text-secondary outline-none hover:border-settings-border-hover hover:bg-settings-primary-hover hover:text-settings-text-primary focus-visible:ring-2 focus-visible:ring-[#478af7]"
             disabled={disabled}
             onClick={on_revert}
             title="Revert"
             transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
             type="button"
-            whileHover={{ backgroundColor: "lab(27.036% 0 0)", borderColor: "lab(48.496% 0 0)", color: "lab(98.26% 0 0)" }}
             whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}
           >
             <__Icon class_name="size-4" src={__revert_icon} />
@@ -446,11 +472,7 @@ export function __ViolenceDistrict({ on_preview_change, on_unselect_game, page, 
 
   }, [page, preview_active, preview_host_id, preview_open]);
   const [binding_settings, set_binding_settings] = useState(() => structuredClone(__vd_binding_defaults));
-  const __snapshot               = useSyncExternalStore(
-    store?.subscribe ?? __empty_subscribe,
-    store?.get_snapshot ?? __empty_snapshot,
-    store?.get_snapshot ?? __empty_snapshot,
-  );
+  const __snapshot               = use_settings(store, select_snapshot, same_panel);
   const __runtime_ready          = get_runtime_mode() === "template" || Boolean(
     __snapshot?.state
       && __snapshot.state.connection === "attached"
@@ -830,7 +852,7 @@ export function __ViolenceDistrict({ on_preview_change, on_unselect_game, page, 
   return (
 
     <div className="flex w-full flex-col gap-6" data-layout="grouped-rows" data-vd-page="settings">
-      {unselect_error ? <p className="m-0 text-[13px] text-red-300" role="alert">{unselect_error}</p> : null}
+      {unselect_error ? <p className="m-0 text-[13px] text-v2-danger" role="alert">{unselect_error}</p> : null}
       <__SettingsGroup label="Game"><__Card>
         <__ButtonRow {...(on_unselect_game ? { on_click: on_unselect_game } : {})} disabled={!on_unselect_game || unselecting} label={unselecting ? "Unselecting..." : "Unselect Game"} />
       </__Card></__SettingsGroup>

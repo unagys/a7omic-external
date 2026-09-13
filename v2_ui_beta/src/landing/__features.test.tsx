@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 
 import { __Features } from "./__features";
 import {
@@ -132,6 +133,22 @@ function create_feature_store(initial: app_state) {
 
 describe("Universal v2 Combat", () => {
 
+  it("ignores 100 unrelated runtime snapshots without a feature commit", () => {
+
+    const state = feature_state(null, 1);
+    const { emit, store } = create_feature_store(state);
+    const commits = vi.fn();
+
+    render(<Profiler id="features" onRender={commits}><__Features on_close={() => undefined} store={store} /></Profiler>);
+    commits.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      act(() => emit({ ...state, state_revision: index + 2 }));
+    }
+    console.info("settings runtime commits", { component: "features", commits: commits.mock.calls.length });
+    expect(commits.mock.calls.length).toBe(0);
+
+  });
+
   afterEach(cleanup);
 
   beforeEach(() => {
@@ -149,6 +166,44 @@ describe("Universal v2 Combat", () => {
     expect(screen.getByRole("button", { name: "Run" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
+
+  });
+
+  it("stages game prompt content on enter and reverses the order on exit", () => {
+
+    const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+    window.history.replaceState({}, "", "/?game=universal");
+    try {
+
+      render(<__Features on_close={vi.fn()} />);
+      const __prompt = screen.getByRole("complementary", { name: "Universal supported game" });
+      const __items  = Array.from(__prompt.querySelectorAll("[data-motion-item]"));
+
+      expect(__prompt).toHaveAttribute("data-motion-stage", "staggered-enter-reverse-exit");
+      expect(__prompt).toHaveAttribute("data-motion-count", "4");
+      expect(__items.map((item) => item.getAttribute("data-motion-order"))).toEqual(["0", "1", "2", "3"]);
+      expect(__items.map((item) => item.getAttribute("data-motion-exit-order"))).toEqual(["3", "2", "1", "0"]);
+
+    } finally {
+
+      window.history.replaceState({}, "", __previous_url);
+
+    }
+
+  });
+
+  it("reports the game prompt exit before a dock tab switch continues", async () => {
+
+    const __finished = vi.fn();
+    const { rerender } = render(<__Features on_close={vi.fn()} on_prompt_exit_complete={__finished} prompt_active />);
+
+    expect(screen.getByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
+    rerender(<__Features on_close={vi.fn()} on_prompt_exit_complete={__finished} prompt_active={false} />);
+
+    expect(__finished).not.toHaveBeenCalled();
+    await waitFor(() => expect(__finished).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("complementary", { name: "Blade Ball supported game" })).toBeNull();
 
   });
 
@@ -279,6 +334,27 @@ describe("Universal v2 Combat", () => {
 
   });
 
+  it("uses the live Roblox thumbnail endpoint for the Universal preview", () => {
+
+    const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+    window.history.replaceState({}, "", "/?game=universal");
+    try {
+      render(<__Features on_close={vi.fn()} />);
+      const __prompt = screen.getByRole("complementary", { name: "Universal supported game" });
+
+      expect(Array.from(__prompt.querySelectorAll("img")).map((image) => new URL(image.src).pathname)).toEqual([
+
+        "/__current-game-thumbnail",
+        "/__current-game-thumbnail",
+
+      ]);
+    } finally {
+      window.history.replaceState({}, "", __previous_url);
+    }
+
+  });
+
   it("unselects Violence District and returns to its game prompt", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
@@ -313,12 +389,12 @@ describe("Universal v2 Combat", () => {
     const __tree = [
 
       ["Aiming", ["Aimbot", "Silent Aim", "Triggerbot"]],
-      ["Visuals", ["Player ESP", "Chams", "Indicators", "Radar", "Crosshair"]],
+      ["Visuals", ["Player ESP", "NPC", "Chams", "Indicators", "Radar", "Crosshair"]],
       ["World", ["Lighting", "Camera"]],
-      ["Player", ["Movement", "Character", "Player List"]],
-      ["Misc", ["Automation", "LuaVM", "Server", "Utility"]],
-      ["Configs", ["Configs", "Presets", "Keybinds", "FastFlags"]],
-      ["Settings", ["General", "Appearance", "Overlay", "Performance", "Compatibility", "Diagnostics"]],
+      ["Player", ["Movement", "Character"]],
+      ["Misc", ["Automation", "Server"]],
+      ["Configs", ["Configs", "Presets"]],
+      ["Settings", ["General", "Appearance", "Overlay"]],
 
     ] as const;
 
@@ -328,14 +404,33 @@ describe("Universal v2 Combat", () => {
       const { container } = render(<__Features on_close={vi.fn()} />);
       const __prompt = screen.getByRole("complementary", { name: "Universal supported game" });
 
-      expect(__prompt.querySelector("img")).toBeNull();
-      expect(__prompt).toHaveAttribute("data-motion-stage", "vertical-stagger");
+      expect(Array.from(__prompt.querySelectorAll("img")).map((image) => new URL(image.src).pathname)).toEqual([
+
+        "/__current-game-thumbnail",
+        "/__current-game-thumbnail",
+
+      ]);
+      expect(__prompt).toHaveAttribute("data-motion-stage", "staggered-enter-reverse-exit");
+      expect(__prompt).toHaveAttribute("data-motion-count", "4");
+      expect(__prompt.querySelector('[data-motion-item="title"]')).toHaveAttribute("data-motion-order", "0");
       expect(__prompt.querySelector('[data-motion-item="title"]')).toHaveTextContent("Universal");
+      expect(__prompt.querySelector('[data-motion-item="description"]')).toHaveAttribute("data-motion-order", "1");
       expect(__prompt.querySelector('[data-motion-item="description"]')).toHaveTextContent("Run the Universal profile to continue.");
-      expect(__prompt.querySelector('[data-motion-item="close"]')).toBeTruthy();
+      expect(__prompt.querySelector('[data-motion-item="close"]')).toHaveAttribute("data-motion-order", "2");
+      expect(__prompt.querySelector('[data-motion-item="run"]')).toHaveAttribute("data-motion-order", "3");
       expect(__prompt.querySelector('[data-motion-item="run"]')).toHaveTextContent("Run");
       fireEvent.click(screen.getByRole("button", { name: "Run" }));
       const __nav     = screen.getByRole("navigation", { name: "Universal feature sections" });
+
+      const __sidebar_toggle = screen.getByRole("button", { name: "Hide Universal feature sections" });
+
+      expect(__sidebar_toggle.querySelector('svg[data-sidebar-hidden-left-wide][fill="none"]')).not.toBeNull();
+      fireEvent.click(__sidebar_toggle);
+      expect(__nav).toHaveAttribute("aria-hidden", "true");
+      expect(screen.getByRole("heading", { name: "Aimbot" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Show Universal feature sections" }));
+      expect(__nav).toHaveAttribute("aria-hidden", "false");
+
       const __parents = Array.from(__nav.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"));
 
       expect(__parents.map((button) => button.textContent?.trim())).toEqual(__tree.map(([parent]) => parent));
@@ -375,21 +470,14 @@ describe("Universal v2 Combat", () => {
       await open("Lighting", () => container.querySelector("[data-world-page='lighting']"));
       await open("Camera", () => container.querySelector("[data-world-page='camera']"));
       await open("Movement", () => screen.queryByRole("switch", { name: "Speed enabled" }));
-      await open("Character", () => screen.queryByText("Live Character"));
-      await open("Player List", () => screen.queryByText("Browse"));
+      await open("Character", () => screen.queryByRole("switch", { name: "Fly enabled" }));
       await open("Automation", () => container.querySelector("[data-misc-page='automation']"));
       await open("Server", () => container.querySelector("[data-misc-page='server']"));
-      await open("Utility", () => container.querySelector("[data-misc-page='utility']"));
-      await open("Configs", () => screen.queryByText("Current config"));
+      await open("Configs", () => screen.queryByRole("textbox", { name: "Universal Config Name" }));
       await open("Presets", () => screen.queryByText("Aiming Presets"));
-      await open("Keybinds", () => screen.queryByText("Feature bindings"));
-      await open("FastFlags", () => screen.queryByRole("group", { name: "Universal FastFlag controls" }));
       await open("General", () => screen.queryByText("Shortcuts"));
       await open("Appearance", () => screen.queryByRole("slider", { name: "UI Scale" }));
-      await open("Overlay", () => screen.queryByText("Overlay items"));
-      await open("Performance", () => screen.queryByText("Presentation"));
-      await open("Compatibility", () => screen.queryByText("Feature support"));
-      await open("Diagnostics", () => screen.queryByRole("button", { name: "Copy Debug Info" }));
+      await open("Overlay", () => screen.queryByRole("switch", { name: "Target HUD enabled" }));
 
     } finally {
 
@@ -399,7 +487,7 @@ describe("Universal v2 Combat", () => {
 
   }, 15_000);
 
-  it("shows the player preview beside every player-bound visual leaf", async () => {
+  it("shows the matching preview beside every previewed visual leaf", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
     const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -411,21 +499,13 @@ describe("Universal v2 Combat", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Run" }));
       fireEvent.click(screen.getByRole("button", { name: "Visuals" }));
-      for (const label of ["Player ESP", "Chams", "Indicators"]) {
+      for (const label of ["Player ESP", "Chams", "Indicators", "Radar", "Crosshair"]) {
 
         fireEvent.click(await screen.findByRole("button", { name: label }));
         await screen.findByRole("heading", { name: label });
         expect(container.querySelector("[data-v2-frame='universal-visuals-preview']")).not.toBeNull();
 
       }
-      for (const label of ["Radar", "Crosshair"]) {
-
-        fireEvent.click(screen.getByRole("button", { name: label }));
-        await screen.findByRole("heading", { name: label });
-        expect(container.querySelector("[data-v2-frame='universal-visuals-preview']")).toBeNull();
-
-      }
-
     } finally {
 
       window.history.replaceState({}, "", __previous_url);
@@ -434,7 +514,7 @@ describe("Universal v2 Combat", () => {
 
   });
 
-  it("forwards atomic Config keybind batches and the Camera hotkey through the real tree", async () => {
+  it("keeps duplicate utility pages out of the tree and forwards the Camera hotkey", async () => {
 
     Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
     const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -458,36 +538,28 @@ describe("Universal v2 Combat", () => {
       update,
 
     } as unknown as settings_store;
-    const on_hotkey_batch_change = vi.fn();
-    const on_hotkey_change       = vi.fn();
+    const on_hotkey_change = vi.fn();
 
     window.history.replaceState({}, "", "/?game=universal");
     try {
 
       const { container } = render(<__Features
         on_close={vi.fn()}
-        on_hotkey_batch_change={on_hotkey_batch_change}
         on_hotkey_change={on_hotkey_change}
         store={store}
       />);
 
       fireEvent.click(screen.getByRole("button", { name: "Run" }));
-      fireEvent.click(screen.getByRole("button", { name: "Configs" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Keybinds" }));
-      await screen.findByText("All bindings");
-      fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
+      const __nav = screen.getByRole("navigation", { name: "Universal feature sections" });
 
-      expect(on_hotkey_batch_change).toHaveBeenCalledTimes(1);
-      const request = on_hotkey_batch_change.mock.calls[0]![0];
-
-      expect(request.changes.map(({ id }: { id: string }) => id)).toEqual(["aimbot", "silent", "trigger", "walkspeed", "fly", "noclip", "freecam", "auto_clicker"]);
-      expect(request.changes.every(({ keybind }: { keybind: number }) => keybind === 0)).toBe(true);
-      expect(request.patch.universal.combat_v2.runtime_mode).toBe("v2");
-      expect(update).not.toHaveBeenCalled();
+      expect(within(__nav).queryByRole("button", { name: "Player List" })).toBeNull();
+      expect(within(__nav).queryByRole("button", { name: "Keybinds" })).toBeNull();
+      expect(within(__nav).queryByRole("button", { name: "FastFlags" })).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "World" }));
       fireEvent.click(await screen.findByRole("button", { name: "Camera" }));
       await waitFor(() => expect(container.querySelector("[data-world-page='camera']")).not.toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: "Freecam keybind settings" }));
       fireEvent.click(screen.getByRole("button", { name: "Freecam keybind: Unbound" }));
       fireEvent.keyDown(window, { code: "KeyK", key: "k" });
       expect(on_hotkey_change).toHaveBeenCalledWith("freecam", 75);

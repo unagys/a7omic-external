@@ -10,6 +10,66 @@ fn roster_polling_stays_at_twenty_hertz() {
 }
 use crate::shared::shared_math::Vec3;
 
+#[test]
+#[ignore = "manual cpu timing"]
+fn native_stationary_motion_cpu_timing() {
+    use crate::shared::shared_math::Mat3;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let mut service = PlayerService::default();
+    let players = (1..=16)
+        .map(|address| {
+            let mut player = player(address, address + 100);
+            for part in 0..15 {
+                player.parts.insert(format!("part-{part}"), Vec3::default());
+                player
+                    .part_rotations
+                    .insert(format!("part-{part}"), Mat3::default());
+            }
+            player
+        })
+        .collect::<Vec<_>>();
+    let samples = players
+        .iter()
+        .map(|player| PlayerMotionSample {
+            player_address: player.key.player_address,
+            character_address: player.character_address,
+            position: player.position,
+            full_pose: true,
+            parts: player.parts.clone(),
+            part_rotations: player.part_rotations.clone(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    service.commit_roster(players, 1).unwrap();
+    let mut times = Vec::with_capacity(128);
+    let mut timestamp = 2;
+    for batch in 0..144 {
+        let start = Instant::now();
+        for _ in 0..64 {
+            service.commit_motion(black_box(&samples), timestamp);
+            timestamp += 1;
+        }
+        if batch >= 16 {
+            times.push(start.elapsed().as_nanos() / 64);
+        }
+    }
+    times.sort_unstable();
+    let snapshot = service.snapshot();
+    assert_eq!(snapshot.players.len(), 16);
+    assert!(
+        snapshot
+            .players
+            .iter()
+            .all(|player| player.updated_at_ms == timestamp - 1)
+    );
+    eprintln!(
+        "native_stationary_motion players=16 parts_per_player=15 iterations=8192 p50_ns={} p95_ns={}",
+        times[63], times[121]
+    );
+}
+
 fn player(player_address: usize, character_address: usize) -> PlayerSnapshot {
     PlayerSnapshot {
         key: PlayerKey {
@@ -25,6 +85,36 @@ fn player(player_address: usize, character_address: usize) -> PlayerSnapshot {
         position: Some(Vec3::default()),
         ..Default::default()
     }
+}
+
+#[test]
+fn characterless_players_remain_visible_until_their_character_spawns() {
+    let mut service = PlayerService::default();
+    let mut waiting = player(10, 0);
+    waiting.position = None;
+
+    service.commit_roster(vec![waiting.clone()], 1_000).unwrap();
+    let initial = service.snapshot().players[0].clone();
+    assert_eq!(initial.character_address, 0);
+    assert_eq!(service.snapshot().status, PlayerRosterStatus::Ready);
+
+    service.commit_roster(vec![waiting], 1_010).unwrap();
+    assert_eq!(service.snapshot().players[0].key, initial.key);
+
+    service.commit_roster(vec![player(10, 100)], 1_020).unwrap();
+    let spawned = service.snapshot().players[0].clone();
+    assert_ne!(spawned.key, initial.key);
+    assert_eq!(spawned.character_address, 100);
+}
+
+#[test]
+fn characterless_players_cannot_retain_world_addresses() {
+    let mut service = PlayerService::default();
+    let mut invalid = player(10, 0);
+    invalid.position = None;
+    invalid.address = 100;
+
+    assert!(service.commit_roster(vec![invalid], 1_000).is_err());
 }
 
 #[test]
