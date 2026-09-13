@@ -877,8 +877,8 @@ mod visual_shapes {
         settings: &UniversalEspSettings,
     ) {
         let extent = match settings.offscreen_style.as_str() {
-            "avatar_chip" => settings.arrow_size * 4.4,
-            "segmented_arc" => settings.arrow_size * 5.4,
+            "avatar_chip" => settings.arrow_size * 3.0,
+            "segmented_arc" => settings.arrow_size * 3.0,
             _ => settings.arrow_size * 3.0,
         };
         let Some(basis) = offscreen_basis(
@@ -954,25 +954,24 @@ mod visual_shapes {
         color: [u8; 4],
         settings: &UniversalEspSettings,
     ) {
-        let tip = add(basis.anchor, mul(basis.direction, basis.size * 0.82));
-        let base = add(basis.anchor, mul(basis.direction, -basis.size * 0.56));
-        let left = add(base, mul(basis.perpendicular, basis.size * 1.08));
-        let right = add(base, mul(basis.perpendicular, -basis.size * 1.08));
-        let glow = fade_color(color, 0.58);
+        let tip = add(basis.anchor, mul(basis.direction, basis.size * 0.25));
+        let base = add(basis.anchor, mul(basis.direction, -basis.size * 0.25));
+        let left = add(base, mul(basis.perpendicular, basis.size * 0.5));
+        let right = add(base, mul(basis.perpendicular, -basis.size * 0.5));
         for end in [left, right] {
             commands.push(DrawCommand::Line {
                 start: tip,
                 end,
-                color: glow,
-                thickness: 7.0,
+                color: [16, 18, 22, color[3]],
+                thickness: 4.0,
             });
         }
         for end in [left, right] {
             commands.push(DrawCommand::Line {
                 start: tip,
                 end,
-                color: [255, 255, 255, color[3]],
-                thickness: 3.0,
+                color,
+                thickness: 2.0,
             });
         }
         draw_distance_pill(
@@ -980,7 +979,7 @@ mod visual_shapes {
             player,
             add(
                 basis.anchor,
-                mul(basis.direction, -(basis.size * 3.0 + 22.0)),
+                mul(basis.direction, -(basis.size * 0.5 + 36.0)),
             ),
             color,
             settings,
@@ -994,13 +993,13 @@ mod visual_shapes {
         color: [u8; 4],
         settings: &UniversalEspSettings,
     ) {
-        let radius = basis.size * 2.92;
-        let ring_width = (basis.size * 0.42).max(3.0);
+        let radius = basis.size * 1.58;
+        let ring_width = (basis.size / 6.0).max(1.0);
         let health = health_ratio(player);
         commands.push(DrawCommand::FilledCircle {
             center: basis.anchor,
             radius: radius + ring_width,
-            color: [8, 10, 13, color[3].saturating_mul(3) / 4],
+            color: fade_color([8, 10, 13, color[3]], 0.82),
         });
         commands.push(DrawCommand::AvatarCircle {
             center: basis.anchor,
@@ -1012,11 +1011,15 @@ mod visual_shapes {
         commands.push(DrawCommand::Circle {
             center: basis.anchor,
             radius,
-            color: [74, 78, 88, color[3].saturating_mul(3) / 4],
+            color: [52, 57, 64, color[3]],
             thickness: ring_width,
         });
-        let segments = 32;
-        let visible = (segments as f32 * health).round() as usize;
+        let segments = 64;
+        let visible = if settings.health_bar {
+            (segments as f32 * health).round() as usize
+        } else {
+            0
+        };
         let health_color = fade_color(
             parse_color(&settings.health_bar_color),
             color[3] as f32 / 255.0,
@@ -1025,7 +1028,7 @@ mod visual_shapes {
             let start_angle = -std::f32::consts::FRAC_PI_2
                 + std::f32::consts::TAU * index as f32 / segments as f32;
             let end_angle = -std::f32::consts::FRAC_PI_2
-                + std::f32::consts::TAU * (index as f32 + 0.82) / segments as f32;
+                + std::f32::consts::TAU * (index as f32 + 1.0) / segments as f32;
             commands.push(DrawCommand::Line {
                 start: circle_point(basis.anchor, radius, start_angle),
                 end: circle_point(basis.anchor, radius, end_angle),
@@ -1033,46 +1036,26 @@ mod visual_shapes {
                 thickness: ring_width,
             });
         }
-        let arrow_base = add(basis.anchor, mul(basis.direction, radius * 0.82));
+        let arrow_base = add(
+            basis.anchor,
+            mul(basis.direction, radius + basis.size * 0.67),
+        );
         let arrow_tip = add(
             basis.anchor,
-            mul(basis.direction, radius + basis.size * 1.62),
+            mul(basis.direction, radius + basis.size * 1.17),
         );
         commands.push(DrawCommand::Polygon {
             points: vec![
                 arrow_tip,
-                add(arrow_base, mul(basis.perpendicular, basis.size * 0.92)),
-                add(arrow_base, mul(basis.perpendicular, -basis.size * 0.92)),
+                add(arrow_base, mul(basis.perpendicular, basis.size * 0.42)),
+                add(arrow_base, mul(basis.perpendicular, -basis.size * 0.42)),
             ],
             color,
             filled: true,
             thickness: 1.0,
         });
-        commands.push(DrawCommand::Polygon {
-            points: vec![
-                arrow_tip,
-                add(arrow_base, mul(basis.perpendicular, basis.size * 0.92)),
-                add(arrow_base, mul(basis.perpendicular, -basis.size * 0.92)),
-            ],
-            color: [255, 255, 255, color[3].saturating_mul(3) / 4],
-            filled: false,
-            thickness: 1.2,
-        });
-        let inward = add(
-            basis.anchor,
-            mul(basis.direction, -(radius + basis.size * 2.35)),
-        );
+        let inward = add(basis.anchor, mul(basis.direction, -(radius + 36.0)));
         draw_distance_pill(commands, player, inward, color, settings);
-        if settings.health_bar {
-            draw_offscreen_health(
-                commands,
-                inward,
-                basis.perpendicular,
-                health,
-                health_color,
-                color[3],
-            );
-        }
     }
 
     fn draw_segmented_arc(
@@ -1083,8 +1066,8 @@ mod visual_shapes {
         settings: &UniversalEspSettings,
     ) {
         let center = add(basis.anchor, mul(basis.direction, -basis.size * 0.45));
-        let inner = basis.size * 3.55;
-        let outer = basis.size * 4.65;
+        let inner = basis.size * 2.42;
+        let outer = basis.size * 2.67;
         let half_width = 5.5_f32.to_radians();
         for index in 0..9 {
             let angle = (-64.0 + index as f32 * 16.0).to_radians();
@@ -1094,13 +1077,7 @@ mod visual_shapes {
                 arc_point(center, basis, outer, angle + half_width),
                 arc_point(center, basis, inner, angle + half_width),
             ];
-            let strength = 0.34 + (1.0 - (index as f32 - 4.0).abs() / 4.0) * 0.66;
-            commands.push(DrawCommand::Polygon {
-                points: points.clone(),
-                color: fade_color(color, strength * 0.48),
-                filled: false,
-                thickness: 5.0,
-            });
+            let strength = 0.25 + (1.0 - (index as f32 - 4.0).abs() / 4.0) * 0.75;
             commands.push(DrawCommand::Polygon {
                 points,
                 color: fade_color(color, strength),
@@ -1108,22 +1085,20 @@ mod visual_shapes {
                 thickness: 1.0,
             });
         }
-        let arrow_base = add(center, mul(basis.direction, basis.size * 0.65));
-        let arrow_tip = add(center, mul(basis.direction, basis.size * 2.75));
-        commands.push(DrawCommand::Polygon {
-            points: vec![
-                arrow_tip,
-                add(arrow_base, mul(basis.perpendicular, basis.size * 1.22)),
-                add(arrow_base, mul(basis.perpendicular, -basis.size * 1.22)),
-            ],
-            color,
-            filled: true,
-            thickness: 1.0,
-        });
+        let arrow_base = add(center, mul(basis.direction, basis.size * 0.58));
+        let arrow_tip = add(center, mul(basis.direction, basis.size * 1.25));
+        for side in [-0.5, 0.5] {
+            commands.push(DrawCommand::Line {
+                start: arrow_tip,
+                end: add(arrow_base, mul(basis.perpendicular, basis.size * side)),
+                color,
+                thickness: 2.0,
+            });
+        }
         draw_distance_pill(
             commands,
             player,
-            add(center, mul(basis.direction, -(outer + 30.0))),
+            add(center, mul(basis.direction, -36.0)),
             color,
             settings,
         );
@@ -1141,8 +1116,8 @@ mod visual_shapes {
         }
         let text = format!("{:.0} studs", player.distance.max(0.0));
         let font_size = settings.font_size.clamp(9.0, 12.0);
-        let width = text.chars().count() as f32 * font_size * 0.56 + 16.0;
-        let height = font_size + 9.0;
+        let width = text.chars().count() as f32 * font_size * 0.56 + 12.0;
+        let height = font_size + 8.0;
         commands.push(DrawCommand::FilledRoundedRect {
             min: Vec2 {
                 x: center.x - width * 0.5,
@@ -1152,8 +1127,8 @@ mod visual_shapes {
                 x: center.x + width * 0.5,
                 y: center.y + height * 0.5,
             },
-            radius: height * 0.5,
-            color: [8, 9, 10, color[3].saturating_mul(9) / 10],
+            radius: 4.0,
+            color: fade_color([12, 14, 17, color[3]], 0.82),
         });
         commands.push(DrawCommand::TextLine {
             position: Vec2 {
@@ -1168,47 +1143,6 @@ mod visual_shapes {
             font: offscreen_font(settings),
             centered: true,
             outline: settings.text_outline,
-        });
-    }
-
-    fn draw_offscreen_health(
-        commands: &mut Vec<DrawCommand>,
-        center: Vec2,
-        axis: Vec2,
-        health: f32,
-        color: [u8; 4],
-        alpha: u8,
-    ) {
-        let width = 68.0;
-        let height = 7.0;
-        let bar_center = Vec2 {
-            x: center.x + axis.x * 17.0,
-            y: center.y + axis.y * 17.0,
-        };
-        let min = Vec2 {
-            x: bar_center.x - width * 0.5,
-            y: bar_center.y - height * 0.5,
-        };
-        commands.push(DrawCommand::FilledRoundedRect {
-            min,
-            max: Vec2 {
-                x: min.x + width,
-                y: min.y + height,
-            },
-            radius: height * 0.5,
-            color: [48, 52, 60, alpha.saturating_mul(4) / 5],
-        });
-        commands.push(DrawCommand::FilledRoundedRect {
-            min: Vec2 {
-                x: min.x + 1.0,
-                y: min.y + 1.0,
-            },
-            max: Vec2 {
-                x: min.x + 1.0 + (width - 2.0) * health,
-                y: min.y + height - 1.0,
-            },
-            radius: (height - 2.0) * 0.5,
-            color,
         });
     }
 

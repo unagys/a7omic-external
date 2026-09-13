@@ -1971,13 +1971,13 @@ fn offscreen_indicator_suppresses_regular_player_primitives() {
         &UniversalStateDto::default(),
         None,
     );
-    assert!(
+    assert_eq!(
         segmented
             .commands
             .iter()
             .filter(|command| matches!(command, DrawCommand::Polygon { .. }))
-            .count()
-            >= 10
+            .count(),
+        9
     );
     assert!(
         !segmented

@@ -14,7 +14,7 @@ import {
   type avatar_preview_texture,
 } from "../lib/__avatar_preview_scene";
 import { get_icon } from "../lib/__icon_services";
-import { invoke_preview_backend } from "../lib/__bridge";
+import { get_runtime_mode, invoke_preview_backend } from "../lib/__bridge";
 
 export type esp_preview_settings = {
 
@@ -974,60 +974,60 @@ function __OffscreenIndicator({ avatar, box, color, pill_style, settings }: { av
   const __distance       = `${Math.round(avatar.distance)} studs`;
   const __health         = clamp(avatar.max_health > 0 ? avatar.health / avatar.max_health : 0, 0, 1);
   const __right          = Math.max(8, settings.arrow_distance ?? 18);
-  const __glow           = `drop-shadow(0 0 ${5 * __scale}px ${color}) drop-shadow(0 0 ${12 * __scale}px ${color})`;
+  const __label          = { ...pill_style, background: "rgba(12, 14, 17, 0.82)", borderRadius: 4, boxShadow: "none", fontSize: 10, fontWeight: 500, height: 18, lineHeight: "18px", paddingInline: 6 } satisfies CSSProperties;
+  const __health_color   = settings.health_bar_color ?? "#38D477";
   const __style          = settings.offscreen_style ?? "minimal_chevron";
   const __segment_angles = [-64, -48, -32, -16, 0, 16, 32, 48, 64];
 
   if (__style === "avatar_chip") return (
 
-    <div className="absolute flex flex-col items-center" data-esp-offscreen-avatar style={{ opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.35, transform: `scale(${__scale})`, transformOrigin: "right center" }}>
-      <div className="relative size-[70px]" style={{ filter: __glow }}>
-        <div className="absolute inset-[5px] overflow-hidden rounded-full border-[3px] border-[#30333a] bg-[#0d0e11] shadow-[inset_0_0_18px_rgba(0,0,0,0.8)]">
+    <div className="absolute flex items-center gap-2" data-esp-offscreen-avatar style={{ opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.5, transform: `translateY(-50%) scale(${__scale})`, transformOrigin: "right center" }}>
+      {settings.distance ? <__Pill style={__label}>{__distance}</__Pill> : null}
+      <div className="relative size-10">
+        <div className="absolute inset-[3px] overflow-hidden rounded-full bg-[#16191f]">
           <img alt="" aria-hidden="true" className="size-full object-cover" draggable={false} src={__mock_avatar} />
         </div>
-        <svg aria-hidden="true" className="absolute inset-0 size-full -rotate-90" viewBox="0 0 70 70">
-          <circle cx="35" cy="35" fill="none" r="31" stroke="rgba(80,84,94,0.82)" strokeWidth="5" />
-          <circle cx="35" cy="35" fill="none" r="31" stroke={color} strokeDasharray={`${194.8 * __health} 194.8`} strokeLinecap="round" strokeWidth="5" />
-        </svg>
-        <svg aria-hidden="true" className="absolute left-[61px] top-[21px] size-8 overflow-visible" data-esp-offscreen-arrow viewBox="0 0 32 32">
-          <path d="M 6 4 L 27 16 L 6 28 Z" fill={color} stroke="rgba(255,255,255,0.7)" strokeLinejoin="round" strokeWidth="1.2" />
+        <svg aria-hidden="true" className="absolute inset-0 size-full -rotate-90" viewBox="0 0 40 40">
+          <circle cx="20" cy="20" fill="none" r="19" stroke="#343940" strokeWidth="2" />
+          {settings.health_bar ? <circle cx="20" cy="20" data-esp-offscreen-health fill="none" r="19" stroke={__health_color} strokeDasharray={`${119.38 * __health} 119.38`} strokeLinecap="round" strokeWidth="2" /> : null}
         </svg>
       </div>
-      {settings.distance ? <__Pill style={{ ...pill_style, marginTop: 3 }}>{__distance}</__Pill> : null}
-      {settings.health_bar ? <div className="mt-1 h-[7px] w-[68px] overflow-hidden rounded-full border border-white/20 bg-[#30343c] p-[1px] shadow-[0_0_8px_rgba(0,0,0,0.65)]" data-esp-offscreen-health><div className="h-full rounded-full" style={{ backgroundColor: color, width: `${__health * 100}%` }} /></div> : null}
+      <svg aria-hidden="true" className="h-3 w-2" data-esp-offscreen-arrow viewBox="0 0 8 12">
+        <path d="M 1 1 L 7 6 L 1 11 Z" fill={color} />
+      </svg>
     </div>
 
   );
 
   if (__style === "segmented_arc") return (
 
-    <div className="absolute flex items-center" style={{ filter: __glow, opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.3, transform: `scale(${__scale})`, transformOrigin: "right center" }}>
-      <svg aria-hidden="true" className="h-[126px] w-[86px] overflow-visible" viewBox="0 0 86 126">
+    <div className="absolute flex items-center gap-2" style={{ opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.5, transform: `translateY(-50%) scale(${__scale})`, transformOrigin: "right center" }}>
+      {settings.distance ? <__Pill style={__label}>{__distance}</__Pill> : null}
+      <svg aria-hidden="true" className="h-[64px] w-9" viewBox="0 0 36 64">
         <g data-esp-offscreen-segments>
           {__segment_angles.map((angle, index) => {
 
-            const __radians = angle * Math.PI / 180;
-            const __x       = 7 + Math.cos(__radians) * 43;
-            const __y       = 63 + Math.sin(__radians) * 57;
-            const __alpha   = 0.34 + (1 - Math.abs(index - 4) / 4) * 0.66;
+            const point = (radius: number, degrees: number) => `${2 + Math.cos(degrees * Math.PI / 180) * radius} ${32 + Math.sin(degrees * Math.PI / 180) * radius}`;
+            const __path = `M ${point(29, angle - 5.5)} L ${point(32, angle - 5.5)} L ${point(32, angle + 5.5)} L ${point(29, angle + 5.5)} Z`;
+            const __alpha = 0.25 + (1 - Math.abs(index - 4) / 4) * 0.75;
 
-            return <rect fill={color} height="19" key={angle} opacity={__alpha} rx="2" transform={`translate(${__x} ${__y}) rotate(${angle})`} width="10" x="-5" y="-9.5" />;
+            return <path d={__path} fill={color} key={angle} opacity={__alpha} />;
 
           })}
         </g>
-        <path d="M 50 48 L 76 63 L 50 78 Z" data-esp-offscreen-arrow fill={color} stroke="rgba(255,255,255,0.55)" strokeLinejoin="round" strokeWidth="1" />
+        <path d="M 9 26 L 17 32 L 9 38" data-esp-offscreen-arrow fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
       </svg>
-      {settings.distance ? <__Pill style={pill_style}>{__distance}</__Pill> : null}
     </div>
 
   );
 
   return (
 
-    <div className="absolute flex items-center gap-1.5" data-esp-offscreen-minimal style={{ filter: __glow, opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.44 }}>
-      {settings.distance ? <__Pill style={pill_style}>{__distance}</__Pill> : null}
-      <svg aria-hidden="true" data-esp-offscreen-arrow height={__size * 2.2} viewBox="0 0 24 32" width={__size * 1.65}>
-        <path d="M 4 3 L 19 16 L 4 29" fill="none" stroke="rgba(255,255,255,0.92)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+    <div className="absolute flex items-center gap-2" data-esp-offscreen-minimal style={{ opacity: clamp(settings.arrow_opacity ?? 1, 0, 1), right: __right, top: box.viewport_height * 0.5, transform: "translateY(-50%)" }}>
+      {settings.distance ? <__Pill style={__label}>{__distance}</__Pill> : null}
+      <svg aria-hidden="true" data-esp-offscreen-arrow height={__size * 1.5} viewBox="0 0 12 18" width={__size}>
+        <path d="M 3 3 L 9 9 L 3 15" fill="none" stroke="#101216" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" />
+        <path d="M 3 3 L 9 9 L 3 15" fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
       </svg>
     </div>
 
@@ -1104,6 +1104,7 @@ export function __EspPreview({ controls, preview_state = "enemy", settings, view
       return;
     }
     set_frame(null);
+    if (preview_state === "offscreen" && get_runtime_mode() === "template") return;
     void invoke_preview_backend<esp_draw_frame>("get_esp_preview_frame", {
 
       request: {

@@ -73,6 +73,7 @@ vi.doMock("../lib/__bridge", () => ({
   has_backend: () => false,
   invoke_backend: __invoke_backend,
   invoke_preview_backend: __invoke_preview_backend,
+  get_runtime_mode: () => "template",
 
 }));
 

@@ -154,15 +154,101 @@ function create_store() {
 
 describe("Universal LuaVM", () => {
 
+  it("submits the active workspace buffer through the existing target-bound runtime", async () => {
+
+    render(<__UniversalLuaVm store={create_store()} workspace />);
+    fireEvent.change(screen.getByLabelText("LuaVM source"), { target: { value: 'print("workspace run")' } });
+    const execute = screen.getByRole("button", { name: "Execute" });
+
+    await waitFor(() => expect(execute).toBeEnabled());
+    fireEvent.click(execute);
+    await waitFor(() => expect(__bridge.invoke).toHaveBeenCalledWith("submit_external_luavm_script", {
+
+      request: {
+
+        name: "tab1.lua",
+        source: 'print("workspace run")',
+        targetGeneration: "generation-1",
+        timeoutMs: null,
+
+      },
+
+    }));
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    await waitFor(() => expect(__events.listeners.has("app://external-luavm-output")).toBe(true));
+
+    for (const [index, level] of ["info", "warning", "error"].entries()) {
+
+      const timestamp = Date.UTC(2026, 8, 12, 6, 30, index);
+
+      act(() => __events.listeners.get("app://external-luavm-output")?.({ payload: { level, message: `${level} from backend`, runId: "run-1", sequence: index + 1, timestampMs: timestamp } }));
+
+      const row = screen.getByText(`${level} from backend`).closest("p")!;
+
+      expect(row).toHaveAttribute("data-level", level);
+      expect(row.querySelector("time")).toHaveAttribute("datetime", new Date(timestamp).toISOString());
+
+    }
+
+  });
+
+  it("keeps LAN preview scripts editable without randomUUID or a backend", async () => {
+
+    __bridge.mode = "template";
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    render(<__UniversalLuaVm workspace />);
+    fireEvent.click(screen.getByRole("button", { name: "New script" }));
+    fireEvent.change(screen.getByLabelText("LuaVM source"), { target: { value: 'print("draft")' } });
+
+    expect(screen.getByRole("button", { name: "Execute" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    fireEvent.change(screen.getByLabelText("File name"), { target: { value: "my_script.lua" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save script" }));
+    expect(await screen.findByRole("button", { name: "Open my_script.lua" })).toBeInTheDocument();
+    expect(__bridge.invoke).not.toHaveBeenCalled();
+
+  });
+
+  it("resizes both panes with the keyboard and separates minimize from close", () => {
+
+    __bridge.mode = "template";
+    const on_close = vi.fn();
+    const on_minimize = vi.fn();
+
+    render(<__UniversalLuaVm on_close={on_close} on_minimize={on_minimize} workspace />);
+    const sidebar = screen.getByRole("separator", { name: "Resize workspace sidebar" });
+    const console = screen.getByRole("separator", { name: "Resize LuaVM console" });
+
+    fireEvent.keyDown(sidebar, { key: "ArrowRight", shiftKey: true });
+    expect(sidebar).toHaveAttribute("aria-valuenow", "314");
+    fireEvent.keyDown(console, { key: "ArrowUp" });
+    expect(console).toHaveAttribute("aria-valuenow", "136");
+
+    fireEvent.click(screen.getByRole("button", { name: "Maximize LuaVM" }));
+    expect(screen.getByRole("button", { name: "Restore LuaVM" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resize LuaVM window" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restore LuaVM" }));
+    expect(screen.getByRole("button", { name: "Resize LuaVM window" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize LuaVM" }));
+    expect(on_minimize).toHaveBeenCalledTimes(1);
+    expect(on_close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close LuaVM" }));
+    expect(on_close).toHaveBeenCalledTimes(1);
+
+  });
+
   afterEach(() => {
 
     cleanup();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
 
   });
 
   beforeEach(() => {
 
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     __bridge.mode = "native";
     __bridge.invoke.mockReset();
     __events.listeners.clear();

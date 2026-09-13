@@ -22,6 +22,7 @@ import {
 } from "../components/__settings_frame";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import type { settings_snapshot, settings_store } from "../lib/__settings_state";
+import { __LuaWorkspace, __workspace_source } from "./__lua_workspace";
 
 type luavm_tab = "capabilities" | "editor" | "scripts";
 type luavm_status = "cancelled" | "failed" | "queued" | "running" | "succeeded" | "timed_out";
@@ -160,6 +161,9 @@ type draft = {
 type props = {
 
   store?: settings_store | undefined;
+  workspace?: boolean;
+  on_close?: () => void;
+  on_minimize?: () => void;
 
 };
 
@@ -231,7 +235,9 @@ function empty_snapshot() {
 
 }
 
-function load_draft(): draft {
+function load_draft(workspace: boolean): draft {
+
+  const fallback = { name: workspace ? "tab1" : "main", source: workspace ? __workspace_source : __starter_source, timeout: "Persistent" };
 
   try {
 
@@ -239,15 +245,15 @@ function load_draft(): draft {
 
     return {
 
-      name: typeof value?.name === "string" ? value.name : "main",
-      source: typeof value?.source === "string" ? value.source : __starter_source,
+      name: typeof value?.name === "string" ? value.name : fallback.name,
+      source: typeof value?.source === "string" ? value.source : fallback.source,
       timeout: __timeout_options.includes(value?.timeout as typeof __timeout_options[number]) ? value!.timeout! : "Persistent",
 
     };
 
   } catch {
 
-    return { name: "main", source: __starter_source, timeout: "Persistent" };
+    return fallback;
 
   }
 
@@ -393,7 +399,7 @@ function __Empty({ children }: { children: string }) {
 }
 
 /**begin universal luavm */
-export function __UniversalLuaVm({ store }: props) {
+export function __UniversalLuaVm({ store, workspace = false, on_close = () => undefined, on_minimize = on_close }: props) {
 
   const __mode                              = get_runtime_mode();
   const __snapshot                          = useSyncExternalStore(
@@ -402,7 +408,7 @@ export function __UniversalLuaVm({ store }: props) {
     store?.get_snapshot ?? empty_snapshot,
   );
   const __app                               = __snapshot.state;
-  const __draft                             = useRef(load_draft()).current;
+  const __draft                             = useRef(load_draft(workspace)).current;
   const __latest_state_ms                   = useRef(0);
   const __generation                        = useRef(__app?.target_generation ?? null);
   const __selected_script                   = useRef<live_script | null>(null);
@@ -771,6 +777,27 @@ export function __UniversalLuaVm({ store }: props) {
           ? `Attached · PID ${__app.target_pid ?? "—"}`
           : "Select Universal or Hypershot";
   const __connection_notice = connection_error ?? action_error;
+
+  if (workspace) return <__LuaWorkspace
+    can_execute = {__target_ready && !pending && Boolean(source.trim()) && __source_bytes <= __source_limit && !__run_full}
+    error       = {__connection_notice}
+    globals     = {capabilities?.globals ?? []}
+    name        = {name}
+    on_change   = {(next_name, next_source) => { set_name(next_name); set_source(next_source); }}
+    on_close    = {on_close}
+    on_minimize = {on_minimize}
+    on_execute  = {() => void submit_run()}
+    on_stop     = {__run_active && __selected_run ? () => void cancel_run(__selected_run.id) : undefined}
+    on_timeout  = {set_timeout}
+    output      = {__selected_run?.output ?? []}
+    pending     = {Boolean(pending)}
+    preview     = {__mode === "template"}
+    run_error   = {__selected_run?.error ?? null}
+    run_status  = {__selected_run ? `${__selected_run.name}: ${__status_labels[__selected_run.status]}` : null}
+    source      = {source}
+    status      = {__target_label}
+    timeout     = {timeout}
+  />;
 
   return (
 

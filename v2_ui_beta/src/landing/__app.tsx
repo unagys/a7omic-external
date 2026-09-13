@@ -23,10 +23,12 @@ import { create_settings_port, create_settings_store } from "../lib/__settings_s
 let __explorer_module: Promise<typeof import("./__explorer")> | undefined;
 let __features_module: Promise<typeof import("./__features")> | undefined;
 let __settings_module: Promise<typeof import("./__settings")> | undefined;
+let __workspace_module: Promise<typeof import("./__universal_luavm")> | undefined;
 
 const __Explorer = lazy(() => load_explorer().then((module) => ({ default: module.__Explorer })));
 const __Features = lazy(() => load_features().then((module) => ({ default: module.__Features })));
 const __Settings = lazy(() => load_settings().then((module) => ({ default: module.__Settings })));
+const __Workspace = lazy(() => load_workspace().then((module) => ({ default: module.__UniversalLuaVm })));
 
 type shell_stage = "hidden" | "visible";
 
@@ -161,6 +163,7 @@ function prepare_page(id: dock_item["id"]) {
   if (id === "features") void load_features().catch(() => undefined);
   if (id === "settings") void load_settings().catch(() => undefined);
   if (id === "explorer") void load_explorer().catch(() => undefined);
+  if (id === "workspace") void load_workspace().catch(() => undefined);
 
 }
 
@@ -182,6 +185,12 @@ function load_settings() {
 
 }
 
+function load_workspace() {
+
+  return __workspace_module ??= import("./__universal_luavm");
+
+}
+
 function __Shell() {
 
   const __params                                           = new URLSearchParams(window.location.search);
@@ -191,6 +200,7 @@ function __Shell() {
   const [active_id, set_active_id]                         = useState<dock_item["id"]>("home");
   const [dock_ready, set_dock_ready]                       = useState(false);
   const [features_mounted, set_features_mounted]           = useState(false);
+  const [workspace_mounted, set_workspace_mounted]         = useState(false);
   const [features_present, set_features_present]           = useState(false);
   const [shell_present, set_shell_present]                 = useState(false);
   const [waiting_for_roblox, set_waiting_for_roblox]       = useState(false);
@@ -326,6 +336,7 @@ function __Shell() {
 
     prepare_page(id);
     if (id === "features") set_features_mounted(true);
+    if (id === "workspace") set_workspace_mounted(true);
     set_active_id(id);
 
   }
@@ -554,6 +565,19 @@ function __Shell() {
           </motion.div>
 
         )}
+        {dock_ready && workspace_mounted && (
+
+          <div
+            aria-hidden = {active_id !== "workspace"}
+            className   = {`absolute inset-0 z-30 ${active_id === "workspace" ? "" : "hidden"}`}
+            inert       = {active_id !== "workspace"}
+          >
+            <Suspense fallback={null}>
+              <__Workspace on_close={() => { set_active_id("home"); set_workspace_mounted(false); }} on_minimize={() => set_active_id("home")} store={settings_store} workspace />
+            </Suspense>
+          </div>
+
+        )}
         <AnimatePresence mode="wait">
           {dock_ready && active_id === "settings" && (
 
@@ -636,7 +660,7 @@ function __Shell() {
         <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} />
       </motion.div>}
       <AnimatePresence initial={false}>
-        {!__loading_only && !waiting_for_roblox && dock_ready && (active_id !== "settings" || !shell_open) && hotkey_list_visible && (
+        {!__loading_only && !waiting_for_roblox && dock_ready && ((active_id !== "settings" && active_id !== "workspace") || !shell_open) && hotkey_list_visible && (
 
           <motion.aside
             animate="visible"
