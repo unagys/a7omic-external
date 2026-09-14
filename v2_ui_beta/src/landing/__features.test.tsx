@@ -394,7 +394,6 @@ describe("Universal v2 Combat", () => {
       ["Player", ["Movement", "Character"]],
       ["Misc", ["Automation", "Server"]],
       ["Configs", ["Configs", "Presets"]],
-      ["Settings", ["General"]],
 
     ] as const;
 
@@ -475,7 +474,6 @@ describe("Universal v2 Combat", () => {
       await open("Server", () => container.querySelector("[data-misc-page='server']"));
       await open("Configs", () => screen.queryByRole("textbox", { name: "Universal Config Name" }));
       await open("Presets", () => screen.queryByText("Aiming Presets"));
-      await open("General", () => screen.queryByText("Shortcuts"));
 
     } finally {
 

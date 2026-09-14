@@ -6,7 +6,6 @@ import {
   __SettingsButton as __Button,
   __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
-  __SettingsSelect as __Select,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
 import {
@@ -18,7 +17,6 @@ import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import { hotkey_patch } from "../lib/__hotkeys";
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { type universal_state } from "../lib/__universal";
-import { active_universal_preset, __universal_presets } from "../lib/__universal_presets";
 
 export type universal_settings_page =
   | "universal_settings_diagnostics"
@@ -347,26 +345,13 @@ function use_runtime_diagnostics(enabled: boolean, session_generation: string | 
 function __General({ on_hotkey_change, snapshot, store }: { on_hotkey_change?: props["on_hotkey_change"]; snapshot: settings_snapshot; store?: settings_store | undefined }) {
 
   const application = snapshot.state?.settings.application;
-  const universal   = snapshot.state?.settings.universal;
-  const ready       = Boolean(store && application && universal && !snapshot.loading);
+  const ready       = Boolean(store && application && !snapshot.loading);
   const keybinds    = application?.preferences.keybinds;
-  const behavior    = application?.preferences.behavior;
-  const launch      = application?.launch;
-  const performance = universal ? active_universal_preset("performance", universal) : "custom";
 
   function keybind(id: "menu" | "panic", value: number) {
 
     if (on_hotkey_change) on_hotkey_change(id, value);
     else void store?.update(hotkey_patch(id, value));
-
-  }
-
-  function apply_performance(value: string) {
-
-    const id     = value.toLowerCase() as "balanced" | "efficiency" | "maximum";
-    const preset = __universal_presets.performance[id];
-
-    if (ready && preset) void store?.update(preset.patch);
 
   }
 
@@ -385,18 +370,6 @@ function __General({ on_hotkey_change, snapshot, store }: { on_hotkey_change?: p
               <__Keybind disabled={!ready} label="Panic Key" on_change={(value) => keybind("panic", value)} value={keybinds?.panic_keybind ?? 123} />
             </__BindingControls>
           </__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Startup">
-        <__Card>
-          <__Row label="Auto Attach"><__Toggle checked={launch?.auto_attach ?? false} disabled={!ready} label="Auto Attach" on_change={(auto_attach) => void store?.update({ application: { launch: { auto_attach } } })} /></__Row>
-          <__Row label="Start Minimized"><__Toggle checked={behavior?.start_minimized ?? false} disabled={!ready} label="Start Minimized" on_change={(start_minimized) => void store?.update({ application: { preferences: { behavior: { start_minimized } } } })} /></__Row>
-          <__Row label="Auto Reconnect"><__Toggle checked={behavior?.auto_reconnect ?? false} disabled={!ready} label="Auto Reconnect" on_change={(auto_reconnect) => void store?.update({ application: { preferences: { behavior: { auto_reconnect } } } })} /></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Runtime">
-        <__Card>
-          <__Row tooltip="Adjust ESP detail and tracking distance. Refresh rate stays native." label="Performance Mode"><__Select disabled={!ready} disabled_options={["Custom"]} label="Performance Mode" on_change={apply_performance} option_reasons={{ Custom: "Current values do not match a named performance preset." }} options={["Efficiency", "Balanced", "Maximum", "Custom"]} value={performance === "custom" ? "Custom" : `${performance.charAt(0).toUpperCase()}${performance.slice(1)}`} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>

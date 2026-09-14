@@ -28,7 +28,6 @@ import type { universal_combat_page } from "./__universal_combat";
 import type { universal_configs_page } from "./__universal_configs";
 import type { universal_misc_page } from "./__universal_utilities";
 import type { universal_player_page } from "./__universal_player";
-import type { universal_settings_page } from "./__universal_settings";
 import type { universal_visual_page } from "./__universal_visuals";
 import type { universal_world_page } from "./__universal_world";
 import type { violence_district_page } from "./__violence_district";
@@ -40,7 +39,6 @@ const __UniversalCombat = lazy(() => import("./__universal_combat").then((module
 const __UniversalConfigs = lazy(() => import("./__universal_configs").then((module) => ({ default: module.__UniversalConfigs })));
 const __UniversalNpcs = lazy(() => import("./__universal_npcs").then((module) => ({ default: module.__UniversalNpcs })));
 const __UniversalPlayer = lazy(() => import("./__universal_player").then((module) => ({ default: module.__UniversalPlayer })));
-const __UniversalSettings = lazy(() => import("./__universal_settings").then((module) => ({ default: module.__UniversalSettings })));
 const __UniversalUtilities = lazy(() => import("./__universal_utilities").then((module) => ({ default: module.__UniversalUtilities })));
 const __UniversalVisuals = lazy(() => import("./__universal_visuals").then((module) => ({ default: module.__UniversalVisuals })));
 const __UniversalWorld = lazy(() => import("./__universal_world").then((module) => ({ default: module.__UniversalWorld })));
@@ -62,7 +60,6 @@ type game_id = preview_game_id;
 type supported_game_id = game_id;
 type universal_feature_configs_page = Exclude<universal_configs_page, "universal_keybinds">;
 type universal_feature_player_page = Exclude<universal_player_page, "universal_player_list">;
-type universal_feature_settings_page = Exclude<universal_settings_page, "universal_settings_diagnostics">;
 type feature_section =
   | "blade_application"
   | "blade_ability_detection"
@@ -85,7 +82,6 @@ type feature_section =
   | "universal_npcs"
   | universal_misc_page
   | universal_feature_player_page
-  | universal_feature_settings_page
   | universal_visual_page
   | universal_world_page
   | violence_district_page;
@@ -285,18 +281,6 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
           label: "Configs",
 
         },
-        {
-
-          children: [
-
-            { icon: RiSettings3Line, id: "universal_settings_general", label: "General" },
-
-          ],
-          icon: RiSettings3Line,
-          label: "Settings",
-
-        },
-
       ],
 
     },
@@ -521,7 +505,6 @@ const __section_labels: Record<feature_section, string> = {
   universal_presets: "Presets",
   universal_radar: "Radar",
   universal_server: "Server",
-  universal_settings_general: "General",
   universal_silent_aim: "Silent Aim",
   universal_trigger_bot: "Triggerbot",
   vd_combat: "Combat",
@@ -1014,10 +997,6 @@ function __FeaturePage({ on_hotkey_batch_change, on_hotkey_change, on_unselect_g
   if (["universal_configs", "universal_presets"].includes(section)) {
     return <__UniversalConfigs on_hotkey_batch_change={on_hotkey_batch_change} on_hotkey_change={on_hotkey_change} page={section as universal_configs_page} store={store} />;
   }
-  if (section.startsWith("universal_settings_")) {
-    return <__UniversalSettings on_hotkey_change={on_hotkey_change} page={section as universal_settings_page} store={store} />;
-  }
-
   return null;
 
 }

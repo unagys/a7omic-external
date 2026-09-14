@@ -210,13 +210,6 @@ describe("Universal Settings", () => {
     commits = 0;
     for (let index = 0; index < 100; index += 1) act(() => install({ error: `runtime ${index}` }));
     expect(commits).toBe(0);
-    if (suffix === "general") {
-      const settings = structuredClone(store.get_snapshot().state!.settings);
-
-      settings.application.launch.auto_attach = false;
-      act(() => install({ settings }));
-      expect(screen.getByRole("switch", { name: "Auto Attach" })).not.toBeChecked();
-    }
 
   });
 
@@ -257,13 +250,14 @@ describe("Universal Settings", () => {
 
   });
 
-  it("renders every General control and persists supported values", () => {
+  it("keeps the removed General sections out of the fallback page", () => {
 
     const { update } = render_page("universal_settings_general");
 
-    for (const label of ["Menu Key", "Panic Key", "Auto Attach", "Start Minimized", "Auto Reconnect", "Performance Mode"]) {
+    for (const label of ["Menu Key", "Panic Key"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    for (const label of ["Auto Attach", "Start Minimized", "Auto Reconnect", "Performance Mode"]) expect(screen.queryByText(label)).toBeNull();
     expect(screen.queryByRole("button", { name: /Menu Key:/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Panic Key:/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Menu Key keybind settings" }));
@@ -271,10 +265,7 @@ describe("Universal Settings", () => {
     expect(screen.getByRole("button", { name: /Menu Key:/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Panic Key:/ })).toBeInTheDocument();
     for (const label of ["Auto Update", "Remember Window Position", "Auto Save Settings"]) expect(screen.queryByText(label)).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Attach" }));
-    expect(update).toHaveBeenCalledWith({ application: { launch: { auto_attach: false } } });
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { auto_reconnect: true } } } });
+    expect(update).not.toHaveBeenCalled();
 
   });
 
