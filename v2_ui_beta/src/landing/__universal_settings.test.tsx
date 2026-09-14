@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, type app_state, type settings_snapshot, type settings_store } from "../lib/__settings_state";
 import { __universal_defaults, type universal_state } from "../lib/__universal";
-import { __UniversalSettings, type universal_settings_page } from "./__universal_settings";
+import { __UniversalOverlay, __UniversalSettings, type universal_settings_page } from "./__universal_settings";
 
 const __bridge = vi.hoisted(() => ({
 
@@ -106,6 +106,16 @@ function render_page(page: universal_settings_page) {
 
 }
 
+function render_overlay() {
+
+  const result = create_store();
+
+  render(<__UniversalOverlay snapshot={result.store.get_snapshot()} update={result.update} />);
+
+  return result;
+
+}
+
 function deferred<value_type>() {
 
   let resolve!: (value: value_type) => void;
@@ -191,7 +201,7 @@ function expect_value(label: string, value: string) {
 
 describe("Universal Settings", () => {
 
-  it.each(["general", "appearance", "overlay", "diagnostics"] as const)("skips irrelevant store commits on %s", (suffix) => {
+  it.each(["general", "diagnostics"] as const)("skips irrelevant store commits on %s", (suffix) => {
 
     const { install, store } = create_store();
     let commits = 0;
@@ -268,26 +278,9 @@ describe("Universal Settings", () => {
 
   });
 
-  it("renders the working Appearance and Overlay controls", () => {
+  it("renders the shared Overlay controls", () => {
 
-    const appearance = render_page("universal_settings_appearance");
-
-    for (const label of ["UI Scale", "UI Opacity", "Motion"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    for (const label of ["Theme", "Accent Color", "Compact Mode"]) expect(screen.queryByText(label)).toBeNull();
-    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Full");
-    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
-    fireEvent.click(screen.getByRole("option", { name: "Reduced" }));
-    expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: false } } } });
-    const settings = structuredClone(appearance.store.get_snapshot().state!.settings);
-
-    settings.application.preferences.interface.motion = false;
-    act(() => appearance.install({ settings }));
-    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Reduced");
-    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
-    fireEvent.click(screen.getByRole("option", { name: "Full" }));
-    expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: true } } } });
-    cleanup();
-    const overlay = render_page("universal_settings_overlay");
+    const overlay = render_overlay();
 
     for (const label of ["Keybind List", "FPS Counter", "Ping", "Notifications", "Target HUD", "Array List", "Damage Reticles", "Lag Notifier", "Music Player"]) expect(screen.getByText(label)).toBeInTheDocument();
     for (const label of ["Watermark", "Player Count", "Current Target", "Current Config", "Watermark Position", "Keybind List Position", "Notification Position"]) expect(screen.queryByText(label)).toBeNull();

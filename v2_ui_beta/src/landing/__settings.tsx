@@ -36,6 +36,7 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
 
       { icon: "user", id: "profile", label: "Profile" },
       { icon: "studio-display", id: "preferences_interface", label: "Interface" },
+      { icon: "eye-open", id: "overlay", label: "Overlay" },
       { icon: "drawer-2", id: "configuration", label: "Configuration" },
       { icon: "shield-keyhole", id: "security", label: "Security" },
       { icon: "bubble-alert", id: "performance_alerts", label: "Alerts" },
@@ -76,6 +77,7 @@ const __page_labels: Record<settings_page_id, string> = {
   fflags: "FFlags",
   launch: "Launch",
   notifications: "Notifications",
+  overlay: "Overlay",
   performance: "Performance Overview",
   performance_alerts: "Performance Alerts",
   performance_runtime: "Runtime Performance",

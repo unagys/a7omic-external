@@ -290,8 +290,6 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
           children: [
 
             { icon: RiSettings3Line, id: "universal_settings_general", label: "General" },
-            { icon: RiEyeLine, id: "universal_settings_appearance", label: "Appearance" },
-            { icon: RiEyeLine, id: "universal_settings_overlay", label: "Overlay" },
 
           ],
           icon: RiSettings3Line,
@@ -523,9 +521,7 @@ const __section_labels: Record<feature_section, string> = {
   universal_presets: "Presets",
   universal_radar: "Radar",
   universal_server: "Server",
-  universal_settings_appearance: "Appearance",
   universal_settings_general: "General",
-  universal_settings_overlay: "Overlay",
   universal_silent_aim: "Silent Aim",
   universal_trigger_bot: "Triggerbot",
   vd_combat: "Combat",

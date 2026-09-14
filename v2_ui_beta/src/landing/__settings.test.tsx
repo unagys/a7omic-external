@@ -183,6 +183,7 @@ describe("v2 settings", () => {
     expect(navigation.getByText("Application")).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Profile" }).querySelector('[style*="central-icons-fill/user.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Interface" }).querySelector('[style*="central-icons-fill/studio-display.svg"]')).toBeTruthy();
+    expect(navigation.getByRole("button", { name: "Overlay" }).querySelector('[style*="central-icons-fill/eye-open.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Configuration" }).querySelector('[style*="central-icons-fill/drawer-2.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Security" }).querySelector('[style*="central-icons-fill/shield-keyhole.svg"]')).toBeTruthy();
     expect(navigation.getByRole("button", { name: "Alerts" }).querySelector('[style*="central-icons-fill/bubble-alert.svg"]')).toBeTruthy();
@@ -251,7 +252,7 @@ describe("v2 settings", () => {
     expect(page.getByRole("slider", { name: "Interface scale" })).toBeTruthy();
     expect(page.getByRole("slider", { name: "Interface opacity" })).toBeTruthy();
     expect(page.getByRole("switch", { name: "Always on top" })).toHaveAttribute("aria-checked", "true");
-    expect(page.getByRole("switch", { name: "Hotkey overlay" })).toHaveAttribute("aria-checked", "true");
+    expect(page.queryByRole("switch", { name: "Hotkey overlay" })).toBeNull();
 
     fireEvent.click(page.getByRole("button", { name: "Theme" }));
     fireEvent.click(within(document.body).getByRole("option", { name: "Light" }));
@@ -284,6 +285,27 @@ describe("v2 settings", () => {
       },
 
     }));
+
+  });
+
+  it("stages overlay preferences from the global settings page", async () => {
+
+    const { port, view } = render_settings();
+    const page = within(view.container);
+
+    await page.findByRole("region", { name: "Discord profile" });
+    fireEvent.click(page.getByRole("button", { name: "Overlay" }));
+
+    expect(await page.findByText("UI Elements")).toBeTruthy();
+    const target_hud = page.getByRole("switch", { name: "Target HUD enabled" });
+
+    expect(target_hud).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(target_hud);
+    expect(target_hud).toHaveAttribute("aria-checked", "true");
+    expect(port.update_settings).not.toHaveBeenCalled();
+
+    fireEvent.click(within(page.getByRole("contentinfo", { name: "Unsaved settings actions" })).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(port.update_settings).toHaveBeenCalledWith({ universal: { utilities: { target_hud_enabled: true } } }));
 
   });
 
@@ -542,8 +564,11 @@ describe("v2 settings", () => {
 
     fireEvent.click(page.getByRole("button", { name: "Security" }));
     expect(await page.findByText("Streamproof")).toBeTruthy();
+    const security_content = view.container.querySelector('[data-settings-scroll="content"]') as HTMLElement | null;
+
+    expect(security_content).not.toBeNull();
     expect(page.queryByText("V2 menu")).toBeNull();
-    expect(page.queryByText("Overlay")).toBeNull();
+    expect(within(security_content!).queryByText("Overlay")).toBeNull();
     expect(page.queryByText("Active session")).toBeNull();
     expect(page.queryByText("Remember device")).toBeNull();
     expect(page.queryByText("Clear saved login")).toBeNull();

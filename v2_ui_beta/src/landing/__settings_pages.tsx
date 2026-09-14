@@ -39,6 +39,7 @@ import type {
   settings_snapshot,
   settings_store,
 } from "../lib/__settings_state";
+import { __UniversalOverlay } from "./__universal_settings";
 
 export type settings_page_id =
   | "about"
@@ -48,6 +49,7 @@ export type settings_page_id =
   | "fflags"
   | "launch"
   | "notifications"
+  | "overlay"
   | "performance"
   | "performance_alerts"
   | "performance_runtime"
@@ -975,6 +977,7 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
   if (page === "profile") content = <__ProfilePage />;
   else if (page === "preferences") content = <__PreferencesOverview application={snapshot.state.settings.application} />;
   else if (page === "preferences_interface") content = <__InterfacePage {...props} />;
+  else if (page === "overlay") content = <__UniversalOverlay snapshot={snapshot} update={update} />;
   else if (page === "preferences_behavior") content = <__BehaviorPage {...props} />;
   else if (page === "preferences_keybinds") content = <__KeybindsPage {...props} />;
   else if (page === "configuration") content = <__ConfigurationPage on_notify={on_notify} />;
@@ -1177,10 +1180,8 @@ type application_page_props = {
 function __InterfacePage({ on_hotkey_change, queue_slider, state, update }: application_page_props) {
 
   const value    = state.settings.application.preferences.interface;
-  const behavior = state.settings.application.preferences.behavior;
   const keybinds = state.settings.application.preferences.keybinds;
   const set_interface = (patch: Partial<typeof value>) => void update({ application: { preferences: { interface: patch } } });
-  const set_behavior  = (patch: Partial<typeof behavior>) => void update({ application: { preferences: { behavior: patch } } });
   const set_keybinds  = (patch: Partial<typeof keybinds>) => void update({ application: { preferences: { keybinds: patch } } });
 
   return (
@@ -1199,7 +1200,6 @@ function __InterfacePage({ on_hotkey_change, queue_slider, state, update }: appl
           <__Row description="Keep A7OMIC above the Roblox window" label="Always on top"><__Toggle checked={value.always_on_top} label="Always on top" on_change={(always_on_top) => set_interface({ always_on_top })} /></__Row>
           <__Row description="Dim the game while the menu is open" label="Background dimming"><__Toggle checked={value.background_dimming} label="Background dimming" on_change={(background_dimming) => set_interface({ background_dimming })} /></__Row>
           <__Row label="Dimming strength"><__Slider disabled={!value.background_dimming} label="Dimming strength" on_change={(dimming_strength) => queue_slider({ application: { preferences: { interface: { dimming_strength } } } })} suffix="%" value={value.dimming_strength} /></__Row>
-          <__Row description="Show the active shortcut list beside the menu" label="Hotkey overlay"><__Toggle checked={behavior.hotkey_overlay_visible} label="Hotkey overlay" on_change={(hotkey_overlay_visible) => set_behavior({ hotkey_overlay_visible })} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup description="Click a key field, then press the replacement key." label="Shortcuts">

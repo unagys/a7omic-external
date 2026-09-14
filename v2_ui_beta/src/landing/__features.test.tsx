@@ -394,7 +394,7 @@ describe("Universal v2 Combat", () => {
       ["Player", ["Movement", "Character"]],
       ["Misc", ["Automation", "Server"]],
       ["Configs", ["Configs", "Presets"]],
-      ["Settings", ["General", "Appearance", "Overlay"]],
+      ["Settings", ["General"]],
 
     ] as const;
 
@@ -476,8 +476,6 @@ describe("Universal v2 Combat", () => {
       await open("Configs", () => screen.queryByRole("textbox", { name: "Universal Config Name" }));
       await open("Presets", () => screen.queryByText("Aiming Presets"));
       await open("General", () => screen.queryByText("Shortcuts"));
-      await open("Appearance", () => screen.queryByRole("slider", { name: "UI Scale" }));
-      await open("Overlay", () => screen.queryByRole("switch", { name: "Target HUD enabled" }));
 
     } finally {
 
