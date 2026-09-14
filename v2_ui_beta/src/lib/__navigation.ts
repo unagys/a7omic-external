@@ -1,8 +1,10 @@
-import __apps_icon from "../assets/icons/apps.svg";
-import __explorer_icon from "../assets/icons/central-icons-fill/code-tree.svg";
-import __home_icon from "../assets/icons/home.svg";
-import __settings_icon from "../assets/icons/settings_gear_2.svg";
-import __window_icon from "../assets/icons/window_2.svg";
+import { get_app_icon, get_icon } from "./__icon_services";
+
+const __apps_icon     = get_app_icon("apps");
+const __explorer_icon = get_icon("code-tree");
+const __home_icon     = get_app_icon("home");
+const __settings_icon = get_app_icon("settings");
+const __window_icon   = get_app_icon("window");
 
 export type dock_item = {
 

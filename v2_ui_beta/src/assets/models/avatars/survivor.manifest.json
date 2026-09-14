@@ -1,0 +1,12 @@
+{
+  "captured_at_ms": 1788617955771,
+  "model": {
+    "id": "survivor",
+    "parts": 19,
+    "source_name": "survivor",
+    "triangles": 45668,
+    "unresolved_parts": 0,
+    "vertices": 29777
+  },
+  "surface": "untextured native and cached mesh geometry"
+}

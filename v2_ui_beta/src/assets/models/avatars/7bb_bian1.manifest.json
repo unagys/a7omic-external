@@ -1,0 +1,192 @@
+{
+  "format": 1,
+  "identity": {
+    "display_name": "7bb_bian1",
+    "user_id": 11520969658,
+    "username": "7bb_bian1"
+  },
+  "source": {
+    "captured_at_utc": "2026-09-11T08:13:40.408943+00:00",
+    "game_id": 6739698191,
+    "job_id": "e65d257d-f694-4129-ae3b-bbcd9d334b9b",
+    "place_id": 93978595733734,
+    "pose": "static captured rig pose",
+    "resident_geometry": "typed MeshContentProvider exact asset-id match"
+  },
+  "orientation": {
+    "body_front_degrees": 0,
+    "head_to_body_degrees": 0,
+    "mask_source_correction_degrees": 0
+  },
+  "asset": {
+    "bounds": {
+      "minimum": [
+        -2.751948833465576,
+        0.0,
+        -2.5845561027526855
+      ],
+      "maximum": [
+        2.751948833465576,
+        6.877078533172607,
+        2.5845563411712646
+      ]
+    },
+    "bytes": 9881287,
+    "dynamic_animation_tracks": 0,
+    "frozen_effects": 1,
+    "mesh_count": 8,
+    "resident_requested": 7,
+    "resident_unresolved": 0,
+    "sha256": "f0762523a06821dc7120c10b466f9d33055c941bf65088a508558ccf7b07dbd8",
+    "texture_count": 11,
+    "triangles": 31067,
+    "vertices": 19632
+  },
+  "surfaces": [
+    {
+      "asset_id": "6091329339",
+      "bytes": 50999,
+      "height": 315,
+      "key": "6091329339",
+      "sha256": "bd6c7163008b0113c2531763bb56a83b5ebe121e515ae73553718dc9dcd8700f",
+      "source": "roblox_asset_thumbnail",
+      "transparent": true,
+      "width": 420
+    },
+    {
+      "asset_id": "15296033122",
+      "bytes": 61674,
+      "height": 224,
+      "key": "15296033122",
+      "sha256": "153f68e4e6dc8584ab159445a2e27c496e8837e37cfab955cd6e66bdd0284b0d",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 240,
+      "cache_key": "cab7cd8a16cc8be163664be87af28746",
+      "content_hash": "442a1e27d1df78276f134080b09742fd",
+      "correlation": 0.9996729493141174,
+      "decoded_normal_map": false,
+      "mse": 1.5915604308247566e-05
+    },
+    {
+      "asset_id": "70844530318957",
+      "bytes": 692239,
+      "height": 512,
+      "key": "70844530318957",
+      "sha256": "f7b35af42d11369486e2729454689cb26a1814645d51c64487c157c2cae61c83",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "875022ebe1b59062582fa3de7288d4bc",
+      "content_hash": "04e22f030289d2d781f0ecf8edcd49c5",
+      "correlation": 0.9989123940467834,
+      "decoded_normal_map": true,
+      "mse": 4.573063506541075e-06
+    },
+    {
+      "asset_id": "72333037824282",
+      "bytes": 384103,
+      "height": 1024,
+      "key": "72333037824282",
+      "sha256": "92edbd0a20917231e659530a7da6a6d3afe9eafacbcd655077a7b666404ce210",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "b1cb63cb27d5b77665058ef8bf7f72c7",
+      "content_hash": "ff91fe58aa7a3bd385da336060fbf18c",
+      "correlation": 0.9993422627449036,
+      "decoded_normal_map": false,
+      "mse": 0.00021002758876420557
+    },
+    {
+      "asset_id": "95936336228453",
+      "bytes": 639490,
+      "height": 512,
+      "key": "95936336228453",
+      "sha256": "2ffee3196c874220ebac1102ed9e107555305503bc8102f92fcaaed95d5f2ece",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "f9147c141f097bb9b48f393a8374b743",
+      "content_hash": "a75387d3873a9fc9e79ce6948ff3e2a2",
+      "correlation": 0.9985418319702148,
+      "decoded_normal_map": false,
+      "mse": 0.00021004825248382986
+    },
+    {
+      "asset_id": "104910206231875",
+      "bytes": 356,
+      "height": 420,
+      "key": "104910206231875",
+      "sha256": "0e64bbe569937c0d30989e5a8a4beb616a95a89740969e87d2fcbda65dcfe661",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "109731399008596",
+      "bytes": 67174,
+      "height": 420,
+      "key": "109731399008596",
+      "sha256": "25c603cac15705b0ccf0a7af972978c442eab3f791ccfee384a2dc5b31436817",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "110795185590320",
+      "bytes": 1169019,
+      "height": 1024,
+      "key": "110795185590320",
+      "sha256": "253f92ce2f613ec354444391b7c93c6c916e0b806f166d6afc1f1406c60287a2",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "a1f5d83527e7cba77090fd7ac0319a69",
+      "content_hash": "ee7f1184253fa01ddfffe61be13782c1",
+      "correlation": 0.9990836381912231,
+      "decoded_normal_map": false,
+      "mse": 0.00026781787164509296
+    },
+    {
+      "asset_id": "115120439863445",
+      "bytes": 751347,
+      "height": 1024,
+      "key": "115120439863445",
+      "sha256": "0443914bce927ddae153b8283f32e5b103c56227c8ed543530b4042664097aec",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "11f23c97df31c99fd8f635039b768de5",
+      "content_hash": "314edfce2e3b38bc0c13dc06fdc70c1c",
+      "correlation": 0.9989842176437378,
+      "decoded_normal_map": true,
+      "mse": 6.514173492178088e-06
+    },
+    {
+      "asset_id": "122074919710697",
+      "bytes": 356,
+      "height": 420,
+      "key": "122074919710697",
+      "sha256": "0e64bbe569937c0d30989e5a8a4beb616a95a89740969e87d2fcbda65dcfe661",
+      "source": "roblox_asset_thumbnail",
+      "transparent": false,
+      "width": 420
+    },
+    {
+      "asset_id": "128464572562198",
+      "bytes": 2590367,
+      "height": 1024,
+      "key": "128464572562198",
+      "sha256": "3b5f965829248cdbeea43c900a27d547ac9d3d7e39c834ce1152805e81fd6ba3",
+      "source": "roblox_rbx_storage_exact",
+      "transparent": false,
+      "width": 1024,
+      "cache_key": "98db6dab9b182370eb5916c14ae5b23a",
+      "content_hash": "3fa373a833356b9e3e8684b83427b0b4",
+      "correlation": 0.9888249039649963,
+      "decoded_normal_map": true,
+      "mse": 5.210961535340175e-05
+    }
+  ]
+}

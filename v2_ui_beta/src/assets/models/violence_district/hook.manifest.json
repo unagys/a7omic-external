@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-09-11T10:14:25.185063+00:00",
+  "model": {
+    "id": "hook",
+    "preview_parts": 15,
+    "source_name": "Hook",
+    "source_parts": 37,
+    "triangles": 644,
+    "unresolved_mesh_parts": 37,
+    "vertices": 352
+  },
+  "source": {
+    "game_id": 6739698191,
+    "job_id": "3bd2bab8-e9fa-4f80-8108-70216bebee97",
+    "place_id": 93978595733734,
+    "user_id": 8131952550,
+    "username": "x28bian"
+  },
+  "surface": "untextured representative geometry using captured live proportions; remote MeshParts remain unresolved",
+  "asset": {
+    "bytes": 20160,
+    "sha256": "b78ecbfa59978f4fbfb867f5a5fec637285e762ff83de696d3fc188595f9079c"
+  }
+}

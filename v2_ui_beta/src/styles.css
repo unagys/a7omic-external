@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Inter Variable", "Inter", sans-serif;
   --color-settings-full: #121212;
   --color-settings-secondary: lab(7.78201% -0.0000149012 0);
   --color-settings-secondary-hover: lab(15.204% 0 -0.00000596046);
@@ -8,18 +9,76 @@
   --color-settings-primary-hover: color-mix(in srgb, lab(27.036% 0 0) 60%, transparent);
   --color-settings-tertiary: lab(15.204% 0 -0.00000596046);
   --color-settings-tertiary-hover: lab(27.036% 0 0);
-  --color-settings-separator: lab(15.204% 0 -0.00000596046);
-  --color-settings-border: lab(27.036% 0 0);
-  --color-settings-border-hover: lab(48.496% 0 0);
+  --color-settings-separator: #242424;
+  --color-settings-border: #2c2c2c;
+  --color-settings-border-hover: #424242;
   --color-settings-text-primary: lab(98.26% 0 0);
   --color-settings-text-secondary: lab(48.496% 0 0);
   --color-settings-text-tertiary: lab(34.924% 0 0);
   --color-settings-accent-500: lab(54.1736% 13.3369 -74.6839);
   --color-settings-accent-600: lab(44.0605% 29.0279 -86.0352);
+  --color-v2-panel: #191919;
+  --color-v2-panel-strong: #121315;
+  --color-v2-panel-muted: #242424;
+  --color-v2-panel-hover: #303030;
+  --color-v2-panel-inset: rgb(255 255 255 / 0.045);
+  --color-v2-panel-inset-hover: rgb(255 255 255 / 0.075);
+  --color-v2-code: #171717;
+  --color-v2-code-line: #1b1b1b;
+  --color-v2-tooltip: #191b1f;
+  --color-v2-overlay: rgb(0 0 0 / 0.72);
+  --color-v2-loader-shell: #111315;
+  --color-v2-loader-panel: #1a1c1f;
+  --color-v2-loader-border: rgb(255 255 255 / 0.055);
+  --color-v2-loader-track: rgb(255 255 255 / 0.075);
+  --color-v2-toggle-track: #252525;
+  --color-v2-toggle-thumb: #ffffff;
+  --color-v2-danger: #f08a8a;
+  --color-v2-warning: #e2b86f;
+  --color-v2-success: #70d879;
+  --color-v2-info: #78a4fb;
 }
 
 :root {
   color-scheme: dark;
+  font-family: "Inter Variable", "Inter", sans-serif;
+}
+
+html[data-v2-theme="light"] {
+  color-scheme: light;
+  --color-settings-full: #f4f4f5;
+  --color-settings-secondary: #e9e9eb;
+  --color-settings-secondary-hover: #dedee1;
+  --color-settings-primary: #ffffff;
+  --color-settings-primary-hover: rgb(0 0 0 / 0.055);
+  --color-settings-tertiary: #dedee1;
+  --color-settings-tertiary-hover: #d0d0d4;
+  --color-settings-separator: rgb(23 23 26 / 0.08);
+  --color-settings-border: rgb(23 23 26 / 0.14);
+  --color-settings-border-hover: rgb(23 23 26 / 0.28);
+  --color-settings-text-primary: #17171a;
+  --color-settings-text-secondary: #606067;
+  --color-settings-text-tertiary: #85858d;
+  --color-v2-panel: #ffffff;
+  --color-v2-panel-strong: #f4f4f5;
+  --color-v2-panel-muted: #e9e9eb;
+  --color-v2-panel-hover: #dedee1;
+  --color-v2-panel-inset: rgb(0 0 0 / 0.045);
+  --color-v2-panel-inset-hover: rgb(0 0 0 / 0.075);
+  --color-v2-code: #f7f7f8;
+  --color-v2-code-line: #ededf0;
+  --color-v2-tooltip: #ffffff;
+  --color-v2-overlay: rgb(23 23 26 / 0.38);
+  --color-v2-loader-shell: #f0f0f2;
+  --color-v2-loader-panel: #ffffff;
+  --color-v2-loader-border: rgb(23 23 26 / 0.12);
+  --color-v2-loader-track: rgb(23 23 26 / 0.1);
+  --color-v2-toggle-track: #d0d0d4;
+  --color-v2-toggle-thumb: #ffffff;
+  --color-v2-danger: #b4232d;
+  --color-v2-warning: #805400;
+  --color-v2-success: #237a3b;
+  --color-v2-info: #285fae;
 }
 
 html,
@@ -45,7 +104,18 @@ html[data-host="web"] #root {
   box-sizing: border-box;
 }
 
-button {
+:where([class~="rounded"], [class*="rounded-"]):not([class*="rounded-full"]) {
+  corner-shape: superellipse(1.35);
+}
+
+.v2-round-corners {
+  corner-shape: round !important;
+}
+
+button,
+input,
+select,
+textarea {
   font: inherit;
   -webkit-tap-highlight-color: transparent;
 }
@@ -56,6 +126,24 @@ button {
 
 .v2-dock-shell {
   transform-origin: center bottom;
+}
+
+html[data-v2-theme="light"] .v2-themed-logo {
+  filter: invert(1);
+}
+
+.v2-inverse-icon {
+  filter: brightness(0);
+}
+
+html[data-v2-theme="light"] .v2-inverse-icon {
+  filter: brightness(0) invert(1);
+}
+
+.a7omic-lua-editor .monaco-editor .suggest-widget {
+  border-radius: 10px;
+  corner-shape: superellipse(1.35);
+  overflow: hidden;
 }
 
 .v2-notification-glass {
@@ -69,6 +157,26 @@ button {
     inset 0 -1px 0 rgb(0 0 0 / 0.18);
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
   backdrop-filter: blur(18px) saturate(1.35);
+}
+
+html[data-v2-theme="light"] .v2-notification-glass {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.92), rgb(244 244 245 / 0.86) 54%, rgb(226 232 240 / 0.82));
+  border-color: var(--color-settings-border);
+  box-shadow:
+    0 20px 45px rgb(15 23 42 / 0.16),
+    inset 0 1px 0 rgb(255 255 255 / 0.82),
+    inset 0 -1px 0 rgb(15 23 42 / 0.08);
+}
+
+.v2-game-notice-edge-blur {
+  filter: blur(10px);
+  -webkit-mask-image:
+    linear-gradient(90deg, #000 0%, transparent 24%, transparent 76%, #000 100%),
+    linear-gradient(180deg, #000 0%, transparent 28%, transparent 72%, #000 100%);
+  mask-image:
+    linear-gradient(90deg, #000 0%, transparent 24%, transparent 76%, #000 100%),
+    linear-gradient(180deg, #000 0%, transparent 28%, transparent 72%, #000 100%);
 }
 
 @supports not (backdrop-filter: blur(1px)) {

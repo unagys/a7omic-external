@@ -1,34 +1,43 @@
 import {
-  RiDeleteBinLine,
-  RiDownloadCloud2Line,
+  RiCheckboxCircleFill,
+  RiCheckLine,
+  RiCloseLine,
+  RiDeleteBin6Line,
   RiFileCopyLine,
-  RiLogoutCircleRLine,
   RiRefreshLine,
-  RiSaveLine,
+  RiSubtractLine,
   RiUploadCloud2Line,
 } from "@remixicon/react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
+import __player_fallback from "../assets/__player_fallback.jpg";
 import {
   __SettingsButton as __Button,
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
+  __SettingsNotify as __Notify,
   __SettingsSelect as __Select,
   __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
+import type { a7omic_notification } from "../components/__notifications";
 import {
   __SettingsCard as __Card,
   __SettingsGroup,
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
+import { __CentralIcon } from "../components/__central_icon";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
+import { sign_out as sign_out_auth } from "../lib/__auth";
 import type {
   app_state,
   application_settings,
   settings_patch,
   settings_snapshot,
+  settings_store,
 } from "../lib/__settings_state";
 
 export type settings_page_id =
@@ -36,7 +45,6 @@ export type settings_page_id =
   | "client"
   | "configuration"
   | "designsystem"
-  | "diagnostics"
   | "fflags"
   | "launch"
   | "notifications"
@@ -48,18 +56,18 @@ export type settings_page_id =
   | "preferences_interface"
   | "preferences_keybinds"
   | "profile"
-  | "security"
-  | "updates";
+  | "security";
 
 type settings_pages_props = {
 
   flush_slider: () => Promise<void>;
-  on_notify: () => void;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
+  on_notify: (notification?: a7omic_notification) => void;
   page: settings_page_id;
   queue_slider: (patch: settings_patch) => void;
   retry: () => Promise<void>;
   snapshot: settings_snapshot;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
@@ -74,6 +82,18 @@ type auth_state = {
   retryable: boolean;
   session_id: string | null;
   status: "active" | "authenticating" | "denied" | "expired" | "signed_out" | "unavailable";
+
+};
+
+type profile_state = {
+
+  active_since_s: string | null;
+  discord_avatar_url?: string | null;
+  discord_display_name?: string | null;
+  discord_id?: string | null;
+  discord_username: string | null;
+  license_key: string | null;
+  streak_days?: number | null;
 
 };
 
@@ -125,16 +145,18 @@ type runtime_perf = {
 
 };
 
-type fastflag_state = {
+type fflags_export_modal_props = {
 
-  actions: { action: string; error: string | null; success: boolean }[];
-  assets_ready: boolean;
-  last_error: string | null;
-  live_supported: boolean;
-  presets: { applied: boolean; enabled: boolean; error: string | null; name: string }[];
-  rollback_status: string;
-  status: string;
-  target_version: string;
+  content: string;
+  count: number;
+  on_close: () => void;
+
+};
+
+type fflags_import_modal_props = {
+
+  on_close: () => void;
+  on_import: (values: Record<string, unknown>) => Promise<boolean>;
 
 };
 
@@ -149,7 +171,7 @@ type performance_alert = {
 
 };
 
-type config_scope = "blade_ball" | "bundle" | "settings" | "universal" | "violence_district";
+type config_scope = "bundle" | "settings" | "universal" | "violence_district";
 
 type config_entry = {
 
@@ -157,7 +179,7 @@ type config_entry = {
   id?: string;
   modified_at_ms: number;
   name: string;
-  profile: "blade_ball" | "universal" | "violence_district" | null;
+  profile: "universal" | "violence_district" | null;
   scope: config_scope;
   size: number;
   version?: number;
@@ -165,6 +187,20 @@ type config_entry = {
 };
 
 const __empty_lane: runtime_lane = { deadline_misses: 0, p50_us: 0, p95_us: 0, p99_us: 0, samples: 0 };
+const __template_fastflags: Record<string, unknown> = {
+
+  DFFlagDebugPauseVoxelizer: true,
+  DFIntClientPacketMaxFrameMicroseconds: 200,
+  FFlagDebugGraphicsPreferD3D11: true,
+  FFlagDisablePostFx: true,
+  FFlagMovePrerender: true,
+  FIntDebugForceMSAASamples: 1,
+  FIntDebugFRMQualityLevelOverride: 1,
+  FIntDebugTextureManagerSkipMips: 44,
+
+};
+
+type fflags_export_tab = "json" | "single";
 
 function error_text(error: unknown) {
 
@@ -172,21 +208,113 @@ function error_text(error: unknown) {
 
 }
 
-function redact(value: string | null) {
-
-  if (!value) return "Unavailable";
-  if (value.length <= 8) return "••••";
-  return `${value.slice(0, 4)}••••${value.slice(-4)}`;
-
-}
-
-function format_expiry(value: string | null) {
+function format_profile_date(value: string | null) {
 
   if (!value) return "Unavailable";
   const seconds = Number(value);
 
   if (!Number.isFinite(seconds)) return "Unavailable";
-  return new Date(seconds * 1_000).toLocaleString();
+  return new Intl.DateTimeFormat("en", {
+
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    year: "numeric",
+
+  }).format(new Date(seconds * 1_000));
+
+}
+
+function format_profile_status(value: auth_state["status"] | null | undefined) {
+
+  if (!value) return get_runtime_mode() === "template" ? "Active" : "Unavailable";
+  return value
+    .split("_")
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+
+}
+
+function format_streak(value: number | null | undefined) {
+
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) return "Unavailable";
+  const days = Math.round(value);
+
+  return `${days.toLocaleString()} ${days === 1 ? "day" : "days"}`;
+
+}
+
+function get_profile_stack_shape(index: number, length: number) {
+
+  if (length === 1) return "rounded-[18px]";
+  if (index === 0) return "rounded-t-[18px] rounded-b-[8px]";
+  if (index === length - 1) return "rounded-t-[8px] rounded-b-[18px]";
+  return "rounded-[8px]";
+
+}
+
+function __SignOutModal({ on_close, on_confirm }: { on_close: () => void; on_confirm: () => Promise<void> }) {
+
+  const [busy, set_busy]     = useState(false);
+  const __close_ref          = useRef<HTMLButtonElement>(null);
+  const __reduced_motion     = Boolean(useReducedMotion());
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape" || busy) return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [busy, on_close]);
+
+  async function confirm_sign_out() {
+
+    set_busy(true);
+
+    try {
+
+      await on_confirm();
+      on_close();
+
+    } finally {
+
+      set_busy(false);
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[70] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close sign out confirmation" className="absolute inset-0 cursor-default border-0 bg-transparent" disabled={busy} onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="sign-out-description" aria-labelledby="sign-out-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-settings-primary text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.36)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex shrink-0 items-start justify-between px-[14px] py-[13px]">
+          <span className="min-w-0 pr-3">
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="sign-out-title">Sign out?</h2>
+            <p className="mt-1 mb-0 text-[13px] leading-5 text-settings-text-secondary" id="sign-out-description">This ends the local session and detaches the active runtime.</p>
+          </span>
+          <motion.button aria-label="Close sign out confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-default disabled:opacity-40" disabled={busy} onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 px-[14px] py-3">
+          <__Button disabled={busy} label="Cancel" on_click={on_close} pill />
+          <__Button aria_label="Confirm sign out" disabled={busy} label={busy ? "Signing out" : "Sign out"} on_click={() => void confirm_sign_out()} pill tone="danger" />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
 
 }
 
@@ -210,7 +338,6 @@ function scope_label(entry: Pick<config_entry, "profile" | "scope">): string {
 
   return ({
 
-    blade_ball: "Blade Ball",
     bundle: "Full Bundle",
     settings: "Settings",
     universal: "Universal External",
@@ -220,42 +347,416 @@ function scope_label(entry: Pick<config_entry, "profile" | "scope">): string {
 
 }
 
-function scope_value(label: string): config_scope | null {
-
-  return ({
-
-    "Blade Ball": "blade_ball",
-    "Full Bundle": "bundle",
-    "Settings": "settings",
-    "Universal External": "universal",
-    "Violence District": "violence_district",
-
-  } as const)[label as "Blade Ball" | "Full Bundle" | "Settings" | "Universal External" | "Violence District"] ?? null;
-
-}
-
 function config_args(entry: config_entry) {
 
   return entry.version === 3 ? { name: entry.name, scope: entry.scope } : { name: entry.name };
 
 }
 
-function download_config(name: string, content: string) {
+function flag_value(value: unknown) {
 
-  const blob = new Blob([content], { type: "application/json" });
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement("a");
+  if (typeof value === "string") return value;
+  if (value === undefined) return "undefined";
 
-  link.download = `${name}.json`;
-  link.href = href;
-  link.click();
-  URL.revokeObjectURL(href);
+  return JSON.stringify(value) ?? String(value);
 
 }
 
-function __Value({ children, mono = false }: { children: string; mono?: boolean }) {
+function flag_type(value: unknown) {
 
-  return <span className={`max-w-[300px] truncate text-right text-[13px] leading-[18px] text-settings-text-secondary ${mono ? "font-mono" : ""}`}>{children}</span>;
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+
+  return typeof value;
+
+}
+
+function parse_flag_value(value: string) {
+
+  const trimmed = value.trim();
+
+  if (!trimmed) return "";
+
+  try {
+
+    return JSON.parse(trimmed) as unknown;
+
+  } catch {
+
+    return value;
+
+  }
+
+}
+
+function valid_flag_value(value: unknown) {
+
+  return typeof value === "boolean" || (typeof value === "number" && Number.isInteger(value) && value >= -2_147_483_648 && value <= 4_294_967_295);
+
+}
+
+function valid_flag_name(value: string) {
+
+  return /^(?:D?F(?:Flag|Int|String|Log))[A-Za-z0-9_]+$/.test(value);
+
+}
+
+function sort_flags(values: Record<string, unknown>) {
+
+  return Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right)));
+
+}
+
+function __FflagsCheck({ checked, label, mixed = false, on_click }: { checked: boolean; label: string; mixed?: boolean; on_click: () => void }) {
+
+  const __reduced_motion = useReducedMotion();
+  const __active         = checked || mixed;
+
+  return (
+
+    <motion.button
+      aria-checked={mixed ? "mixed" : checked}
+      aria-label={label}
+      className={`grid size-[17px] cursor-pointer place-items-center rounded-[5px] border opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] ${__active ? "border-settings-accent-500 bg-settings-accent-500 text-white" : "border-settings-border bg-settings-primary text-transparent"}`}
+      onClick={on_click}
+      role="checkbox"
+      transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+      type="button"
+      whileTap={{ scale: __reduced_motion ? 1 : 0.9 }}
+    >
+      {mixed ? <RiSubtractLine aria-hidden="true" className="size-[13px]" /> : <RiCheckLine aria-hidden="true" className="size-[13px]" />}
+    </motion.button>
+
+  );
+
+}
+
+function __FflagsDetailModal({ name, on_close, value }: { name: string; on_close: () => void; value: unknown }) {
+
+  const __close_ref      = useRef<HTMLButtonElement>(null);
+  const __reduced_motion = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlag details" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-detail-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-detail-title">FFlag details</h2>
+          <motion.button aria-label="Close FFlag details" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <dl className="m-0 grid grid-cols-[58px_minmax(0,1fr)] gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
+          <dt className="text-settings-text-secondary">Name</dt><dd className="m-0 break-words text-settings-text-primary">{name}</dd>
+          <dt className="text-settings-text-secondary">Value</dt><dd className="m-0 break-words text-settings-text-primary">{flag_value(value)}</dd>
+          <dt className="text-settings-text-secondary">Type</dt><dd className="m-0 text-settings-text-primary">{flag_type(value)}</dd>
+        </dl>
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end border-t border-settings-separator px-[14px] py-3">
+          <__Button label="Close" on_click={on_close} pill />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FflagsEditModal({ name, on_close, on_save, value }: { name: string; on_close: () => void; on_save: (value: unknown) => Promise<boolean>; value: unknown }) {
+
+  const [error, set_error]       = useState<string | null>(null);
+  const [input, set_input]       = useState(flag_value(value));
+  const __close_ref              = useRef<HTMLButtonElement>(null);
+  const __reduced_motion         = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  async function save_value() {
+
+    const next = parse_flag_value(input);
+
+    if (!valid_flag_value(next)) {
+
+      set_error("FastFlag values must be booleans or 32-bit integers.");
+      return;
+
+    }
+
+    set_error(null);
+    await on_save(next);
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlag editor" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-labelledby="fflags-edit-title" aria-modal="true" className="relative flex w-full max-w-[430px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[52px] shrink-0 items-center justify-between px-[14px]">
+          <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-edit-title">Edit FFlag</h2>
+          <motion.button aria-label="Close FFlag editor" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <div className="grid grid-cols-[58px_minmax(0,1fr)] items-center gap-x-3 gap-y-3 px-[14px] pb-4 text-[13px] leading-5">
+          <span className="text-settings-text-secondary">Name</span><span className="min-w-0 break-words text-settings-text-primary">{name}</span>
+          <label className="text-settings-text-secondary" htmlFor="fflags-edit-value">Value</label>
+          <input autoFocus autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-edit-value" onChange={(event) => set_input(event.target.value)} value={input} />
+          {error && <span aria-live="polite" className="col-span-2 text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
+        </div>
+        <footer className="flex min-h-[54px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button label="Save" on_click={() => void save_value()} pill />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FflagsCopyModal({ content, count, on_close, on_notify }: fflags_export_modal_props & { on_notify: (notification?: a7omic_notification) => void }) {
+
+  const [copied, set_copied] = useState(false);
+  const __close_ref      = useRef<HTMLButtonElement>(null);
+  const __reduced_motion = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => {
+
+      window.removeEventListener("keydown", close_on_escape);
+
+    };
+
+  }, [on_close]);
+
+  async function copy_json() {
+
+    try {
+
+      await navigator.clipboard.writeText(content);
+      set_copied(true);
+      on_notify({ description: `${count} configured FFlags copied to your clipboard.`, kind: "success", title: "FFlags copied" });
+
+    } catch {
+
+      on_notify({ description: "Clipboard access failed.", kind: "warning", title: "FFlags export failed" });
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlags export confirmation" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-copy-description" aria-labelledby="fflags-copy-title" aria-modal="true" className="relative flex w-full max-w-[410px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex shrink-0 items-start justify-between px-[14px] py-[13px]">
+          <span className="min-w-0 pr-3">
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-copy-title">Export FFlags</h2>
+            <p className="mt-1 mb-0 text-[13px] leading-5 text-settings-text-secondary" id="fflags-copy-description">Would you like to copy all {count} configured FFlags to your clipboard?</p>
+          </span>
+          <motion.button aria-label="Close FFlags export confirmation" className="-mt-1 -mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button animated_text_weight={copied ? "normal" : "inherit"} aria_label={copied ? "Copied to clipboard" : "Copy to clipboard"} icon={copied ? RiCheckboxCircleFill : RiFileCopyLine} label={copied ? "Copied" : "Copy"} on_click={() => { if (!copied) void copy_json(); }} pill press_scale={1.035} text_prefix="Cop" tone={copied ? "success" : "primary"} />
+          {copied ? <__FeedbackClock on_complete={() => set_copied(false)} /> : null}
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __FeedbackClock({ on_complete }: { on_complete: () => void }) {
+
+  return <motion.span animate={{ scaleX: 1 }} aria-hidden="true" className="pointer-events-none absolute size-px opacity-0" initial={{ scaleX: 0 }} onAnimationComplete={on_complete} transition={{ duration: 2, ease: "linear" }} />;
+
+}
+
+function __FflagsImportModal({ on_close, on_import }: fflags_import_modal_props) {
+
+  const [error, set_error]           = useState<string | null>(null);
+  const [flag_name, set_flag_name]   = useState("");
+  const [flag_value_input, set_flag_value_input] = useState("");
+  const [json_input, set_json_input] = useState("");
+  const [tab, set_tab]               = useState<fflags_export_tab>("single");
+  const __close_ref                  = useRef<HTMLButtonElement>(null);
+  const __reduced_motion             = useReducedMotion();
+
+  useEffect(() => {
+
+    function close_on_escape(event: KeyboardEvent) {
+
+      if (event.key !== "Escape") return;
+
+      event.preventDefault();
+      on_close();
+
+    }
+
+    __close_ref.current?.focus();
+    window.addEventListener("keydown", close_on_escape);
+
+    return () => window.removeEventListener("keydown", close_on_escape);
+
+  }, [on_close]);
+
+  function get_import_values() {
+
+    if (tab === "single") {
+
+      const __name = flag_name.trim();
+      const __value = parse_flag_value(flag_value_input);
+
+      if (!__name) throw new Error("Enter a FastFlag name.");
+      if (!valid_flag_name(__name)) throw new Error("Use a valid FastFlag name such as DFIntS2PhysicsSenderRate.");
+      if (!valid_flag_value(__value)) throw new Error("FastFlag values must be booleans or 32-bit integers.");
+
+      return { [__name]: __value };
+
+    }
+
+    if (!json_input.trim()) throw new Error("Paste a FastFlag JSON object.");
+
+    const imported = JSON.parse(json_input) as unknown;
+
+    if (!imported || Array.isArray(imported) || typeof imported !== "object") throw new Error("Import JSON must be an object of FastFlag names and values.");
+    for (const [name, value] of Object.entries(imported)) {
+
+      if (!valid_flag_name(name)) throw new Error(`Invalid FastFlag name: ${name}`);
+      if (!valid_flag_value(value)) throw new Error(`${name} must use a boolean or 32-bit integer value.`);
+
+    }
+
+    return imported as Record<string, unknown>;
+
+  }
+
+  async function import_values() {
+
+    try {
+
+      set_error(null);
+      await on_import(get_import_values());
+
+    } catch (error) {
+
+      set_error(error instanceof Error ? error.message : "Import failed");
+
+    }
+
+  }
+
+  return (
+
+    <motion.div animate={{ opacity: 1 }} className="absolute inset-0 z-[60] grid place-items-center bg-v2-overlay px-5 py-6 font-['Inter_Variable',Inter,ui-sans-serif,system-ui,sans-serif] backdrop-blur-[6px]" exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.button aria-label="Close FFlags import" className="absolute inset-0 cursor-default border-0 bg-transparent" onClick={on_close} type="button" />
+      <motion.section animate={{ opacity: 1, scale: 1 }} aria-describedby="fflags-export-description" aria-labelledby="fflags-export-title" aria-modal="true" className="relative flex w-full max-w-[482px] flex-col overflow-hidden rounded-[14px] border border-settings-border bg-v2-panel text-settings-text-primary shadow-[0_28px_90px_rgba(0,0,0,0.34)] outline-none" data-v2-frame="fflags-export-modal" exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.98 }} initial={{ opacity: 0, scale: __reduced_motion ? 1 : 1.04 }} role="dialog" transition={{ duration: __reduced_motion ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+        <header className="flex min-h-[58px] shrink-0 items-center justify-between px-[14px]">
+          <span>
+            <h2 className="m-0 text-[14px] leading-[18px] font-normal tracking-[-0.025em] text-settings-text-primary" id="fflags-export-title">Import FFlags</h2>
+            <p className="mt-1 mb-0 text-[12px] leading-4 tracking-[-0.015em] text-settings-text-secondary" id="fflags-export-description">Add one flag or merge a JSON object.</p>
+          </span>
+          <motion.button aria-label="Close FFlags import" className="grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500" onClick={on_close} ref={__close_ref} type="button" whileHover={{ backgroundColor: "var(--color-settings-primary-hover)", color: "var(--color-settings-text-primary)" }} whileTap={{ scale: __reduced_motion ? 1 : 0.94 }}><RiCloseLine aria-hidden="true" className="size-[18px]" /></motion.button>
+        </header>
+        <div className="mx-[14px] flex h-9 rounded-[10px] bg-settings-primary p-1" role="tablist" aria-label="FFlags import input">
+          {(["single", "json"] as const).map((item) => {
+
+            const __active = tab === item;
+            const __label  = item === "single" ? "Add Single" : "Import JSON";
+
+            return (
+
+                <motion.button aria-controls={`fflags-export-${item}`} aria-selected={__active} className={`relative flex-1 cursor-pointer rounded-[7px] border-0 bg-transparent text-[12px] leading-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-settings-accent-500 ${__active ? "text-white" : "text-settings-text-secondary"}`} id={`fflags-export-${item}-tab`} key={item} onClick={() => { set_tab(item); set_error(null); }} role="tab" type="button" whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}>
+                  {__active ? <motion.span className="absolute inset-0 rounded-[7px] bg-[#2a2a2a] shadow-[inset_0_1px_rgba(255,255,255,0.04)]" layoutId="fflags-export-active-tab" transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }} /> : null}
+                <span className="relative z-10">{__label}</span>
+              </motion.button>
+
+            );
+
+          })}
+        </div>
+        <div className="min-h-[148px] px-[14px] py-4">
+          <AnimatePresence initial={false} mode="wait">
+            {tab === "single" ? (
+
+              <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-single-tab" className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-x-3 gap-y-3" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-single" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="single" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+                <label className="text-[13px] leading-5 text-settings-text-primary" htmlFor="fflags-export-name">Name</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-name" onChange={(event) => set_flag_name(event.target.value)} placeholder="DFIntS2PhysicsSenderRate" value={flag_name} />
+                <label className="text-[13px] leading-5 text-settings-text-primary" htmlFor="fflags-export-value">Value</label>
+                <input autoComplete="off" className="h-9 min-w-0 rounded-[9px] border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-value" onChange={(event) => set_flag_value_input(event.target.value)} placeholder="15" value={flag_value_input} />
+              </motion.div>
+
+            ) : (
+
+              <motion.div animate={{ opacity: 1, y: 0 }} aria-labelledby="fflags-export-json-tab" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} id="fflags-export-json" initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} key="json" role="tabpanel" transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+                <label className="sr-only" htmlFor="fflags-export-json-input">FastFlag JSON</label>
+                <textarea className="min-h-[116px] w-full resize-none rounded-[9px] border border-settings-border bg-settings-primary px-3 py-2.5 font-sans text-[13px] leading-5 text-settings-text-primary outline-none placeholder:text-settings-text-tertiary focus:border-settings-border-hover focus:ring-2 focus:ring-settings-accent-500/20" id="fflags-export-json-input" onChange={(event) => set_json_input(event.target.value)} placeholder={'{\n  "FFlagDebugDisplayFPS": true\n}'} spellCheck={false} value={json_input} />
+              </motion.div>
+
+            )}
+          </AnimatePresence>
+        </div>
+        <footer className="flex min-h-[58px] shrink-0 items-center justify-end gap-2 border-t border-settings-separator px-[14px] py-3">
+          {error && <span aria-live="polite" className="mr-auto text-[12px] leading-4 text-[#ff8d8d]">{error}</span>}
+          <__Button label="Cancel" on_click={on_close} pill />
+          <__Button label="Import" on_click={() => void import_values()} pill tone="primary" />
+        </footer>
+      </motion.section>
+    </motion.div>
+
+  );
+
+}
+
+function __Value({ children }: { children: string }) {
+
+  return <span className="max-w-[300px] truncate text-right text-[13px] leading-[18px] text-settings-text-secondary">{children}</span>;
 
 }
 
@@ -265,32 +766,21 @@ function __Unavailable({ label = "Unavailable" }: { label?: string }) {
 
 }
 
-function __SaveState({ retry, snapshot }: { retry: () => Promise<void>; snapshot: settings_snapshot }) {
-
-  if (snapshot.save_state === "idle") return null;
-  if (snapshot.save_state === "failed") return (
-
-    <__Notice
-      description={snapshot.error ?? "The backend rejected the change."}
-      on_close={() => void retry()}
-      title="Settings were not saved. Select this notice to retry."
-      tone="warning"
-    />
-
-  );
-  return (
-
-    <div aria-live="polite" className="flex h-7 items-center justify-end text-[12px] leading-4 text-settings-text-tertiary">
-      {snapshot.save_state === "saving" ? "Saving..." : "Saved"}
-    </div>
-
-  );
-
-}
-
 function use_auth_state() {
 
-  const [state, set_state] = useState<auth_state | null>(null);
+  const [state, set_state] = useState<auth_state | null>(() => get_runtime_mode() === "template" ? {
+
+    build_id: "preview",
+    device_id: null,
+    expires_at_s: String(Math.floor(Date.now() / 1_000) + 30 * 86_400),
+    failure_code: null,
+    generation: null,
+    release_id: null,
+    retryable: false,
+    session_id: null,
+    status: "active",
+
+  } : null);
   const [error, set_error] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -298,6 +788,47 @@ function use_auth_state() {
     try {
 
       set_state(await invoke_backend<auth_state>("get_auth_state"));
+      set_error(null);
+
+    } catch (error) {
+
+      set_error(error_text(error));
+
+    }
+
+  }, []);
+
+  useEffect(() => {
+
+    if (get_runtime_mode() === "template") return;
+    void load();
+
+  }, [load]);
+
+  return { error, load, state };
+
+}
+
+function use_profile_state() {
+
+  const [state, set_state] = useState<profile_state | null>(() => get_runtime_mode() === "template" ? {
+
+    active_since_s: String(Math.floor(Date.now() / 1_000) - 86_400),
+    discord_avatar_url: null,
+    discord_display_name: "Discord User",
+    discord_id: "123456789012345678",
+    discord_username: "xxxx",
+    license_key: "0123456789ABCDEF0123456789ABCDEF",
+    streak_days: 7,
+
+  } : null);
+  const [error, set_error] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+
+    try {
+
+      set_state(await invoke_backend<profile_state>("get_profile_state"));
       set_error(null);
 
     } catch (error) {
@@ -382,50 +913,63 @@ function use_runtime_performance() {
 
 }
 
-function use_fastflag_state() {
+function use_fastflag_values(revision: number, custom_values: Record<string, unknown>, excluded_flags: readonly string[]) {
 
-  const [state, set_state] = useState<fastflag_state | null>(null);
+  const [values, set_values] = useState<Record<string, unknown>>(() => get_runtime_mode() === "template" ? __template_fastflags : {});
+  const [error, set_error]    = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
 
-    let active = true;
-    let unlisten: UnlistenFn | undefined;
+    if (get_runtime_mode() === "template") {
 
-    if (get_runtime_mode() !== "template") {
+      const next = { ...__template_fastflags, ...custom_values };
 
-      void listen<fastflag_state>("app://fastflags-state", (event) => {
+      for (const name of excluded_flags) delete next[name];
 
-        if (active) set_state(event.payload);
+      set_values(next);
+      set_error(null);
+      return;
 
-      }).then((stop) => {
+    }
+    try {
 
-        if (active) unlisten = stop;
-        else stop();
+      const next = {
 
-      });
+        ...await invoke_backend<Record<string, unknown>>("get_fastflag_values"),
+        ...custom_values,
+
+      };
+
+      for (const name of excluded_flags) delete next[name];
+
+      set_values(next);
+      set_error(null);
+
+    } catch (error) {
+
+      set_error(error_text(error));
 
     }
 
-    return () => {
+  }, [custom_values, excluded_flags]);
 
-      active = false;
-      unlisten?.();
+  useEffect(() => {
 
-    };
+    void load();
 
-  }, []);
+  }, [load, revision]);
 
-  return state;
+  return { error, load, values };
 
 }
 
 /**begin settings pages */
-export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
+export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
 
   if (snapshot.loading) return <__Notice description="Reading the authoritative application state." on_close={() => undefined} title="Loading settings" />;
   if (!snapshot.state) return <__Notice description={snapshot.error ?? "The application state is unavailable."} on_close={() => void retry()} title="Settings unavailable" tone="warning" />;
 
-  const props = { flush_slider, queue_slider, state: snapshot.state, update };
+  const props = { flush_slider, on_hotkey_change, queue_slider, state: snapshot.state, update };
   let content;
 
   if (page === "profile") content = <__ProfilePage />;
@@ -433,24 +977,21 @@ export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, r
   else if (page === "preferences_interface") content = <__InterfacePage {...props} />;
   else if (page === "preferences_behavior") content = <__BehaviorPage {...props} />;
   else if (page === "preferences_keybinds") content = <__KeybindsPage {...props} />;
-  else if (page === "configuration") content = <__ConfigurationPage state={snapshot.state} />;
+  else if (page === "configuration") content = <__ConfigurationPage on_notify={on_notify} />;
   else if (page === "security") content = <__SecurityPage {...props} />;
   else if (page === "performance") content = <__PerformanceOverview />;
   else if (page === "performance_alerts") content = <__PerformanceAlertsPage {...props} />;
   else if (page === "performance_runtime") content = <__PerformanceRuntimePage />;
   else if (page === "client") content = <__ClientPage {...props} />;
   else if (page === "launch") content = <__LaunchPage {...props} />;
-  else if (page === "fflags") content = <__FflagsPage state={snapshot.state} />;
+  else if (page === "fflags") content = <__FflagsPage on_notify={on_notify} state={snapshot.state} update={update} />;
   else if (page === "notifications") content = <__NotificationsPage on_notify={on_notify} {...props} />;
-  else if (page === "diagnostics") content = <__DiagnosticsPage state={snapshot.state} />;
-  else if (page === "updates") content = <__UpdatesPage />;
   else if (page === "designsystem") content = <__DesignSystemPage />;
   else content = <__AboutPage />;
 
   return (
 
-    <div className="flex w-full flex-col gap-4">
-      <__SaveState retry={retry} snapshot={snapshot} />
+    <div className={`flex w-full flex-col gap-4 ${page === "profile" ? "h-full" : ""}`}>
       {content}
     </div>
 
@@ -460,44 +1001,144 @@ export function __SettingsPages({ flush_slider, on_notify, page, queue_slider, r
 
 function __ProfilePage() {
 
-  const auth = use_auth_state();
-  const value = auth.state;
+  const __reduced_motion               = Boolean(useReducedMotion());
+  const auth                           = use_auth_state();
+  const profile                        = use_profile_state();
+  const [avatar_failed, set_avatar_failed] = useState(false);
+  const [confirm_open, set_confirm_open] = useState(false);
+  const [key_visible, set_key_visible] = useState(false);
+  const display_name                   = profile.state?.discord_display_name?.trim() || profile.state?.discord_username?.trim() || "Discord User";
+  const username                       = profile.state?.discord_username?.trim() || "Unavailable";
+  const avatar_url                     = profile.state?.discord_avatar_url?.trim() || null;
+  const key                            = profile.state?.license_key ?? null;
+  const key_label                      = key ? (key_visible ? key : "•".repeat(Math.min(key.length, 18))) : "Unavailable";
+  const __details                      = [
+
+    { icon: "people-id-card", label: "Discord ID", value: profile.state?.discord_id?.trim() || "Unavailable" },
+    { icon: "calendar-clock", label: "Active Since", value: format_profile_date(profile.state?.active_since_s ?? null) },
+    { icon: "hourglass", label: "Expires", value: format_profile_date(auth.state?.expires_at_s ?? null) },
+    { icon: "fire-1", label: "Streak", value: format_streak(profile.state?.streak_days) },
+    { icon: "shield-check", label: "Status", value: format_profile_status(auth.state?.status) },
+
+  ] as const;
+  const __modal_root                    = document.querySelector<HTMLElement>('[data-v2-frame="settings-sections"]') ?? document.body;
 
   async function sign_out() {
 
-    await invoke_backend("sign_out");
+    await sign_out_auth();
     await auth.load();
-
-  }
-
-  async function clear_saved_login() {
-
-    if (!window.confirm("Remove the encrypted saved login from this Windows account? The active session will remain signed in.")) return;
-    await invoke_backend("clear_saved_login");
 
   }
 
   return (
 
-    <div className="flex flex-col gap-6">
+    <div className="flex h-full flex-col gap-4">
       {auth.error ? <__Notice description={auth.error} on_close={() => void auth.load()} title="Authentication state unavailable" tone="warning" /> : null}
-      <__SettingsGroup description="Only verified lease metadata is shown. Credentials and secrets never enter this page." label="Authentication">
-        <__Card>
-          <__Row label="Status"><__Value>{value?.status ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Access expires"><__Value>{format_expiry(value?.expires_at_s ?? null)}</__Value></__Row>
-          <__Row label="Device ID"><__Value mono>{redact(value?.device_id ?? null)}</__Value></__Row>
-          <__Row label="Session ID"><__Value mono>{redact(value?.session_id ?? null)}</__Value></__Row>
-          <__Row label="Release"><__Value mono>{value?.release_id ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Build"><__Value mono>{value?.build_id ?? "Unavailable"}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Session controls">
-        <__Card>
-          <__Row description="End this local session and detach the active runtime" label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void sign_out()} /></__Row>
-          <__Row description="Delete only the DPAPI-protected saved login for this Windows account" label="Clear saved login"><__Button icon={RiDeleteBinLine} label="Clear" on_click={() => void clear_saved_login()} tone="danger" /></__Row>
-          <__Row description="The current backend does not expose remote session revocation" label="Sign out all devices"><__Unavailable /></__Row>
-        </__Card>
-      </__SettingsGroup>
+      {profile.error ? <__Notice description={profile.error} on_close={() => void profile.load()} title="Profile state unavailable" tone="warning" /> : null}
+      <motion.section
+        animate={{ opacity: 1, y: 0 }}
+        aria-label="Discord profile"
+        className="flex h-full w-full flex-col"
+        initial={{ opacity: 0, y: __reduced_motion ? 0 : 8 }}
+        transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="flex flex-col items-center pt-1">
+          <div className="size-[92px] overflow-hidden rounded-full border border-settings-border bg-settings-secondary p-[3px] shadow-[0_14px_32px_rgba(0,0,0,0.18)]">
+            <div className="grid size-full place-items-center overflow-hidden rounded-full bg-[#202225] text-white/82">
+              {avatar_url && !avatar_failed ? (
+
+                <img alt={`${display_name} avatar`} className="size-full object-cover" onError={() => set_avatar_failed(true)} src={avatar_url} />
+
+              ) : (
+
+                <img alt={`${display_name} default avatar`} className="size-full object-cover object-[center_34%]" src={__player_fallback} />
+
+              )}
+            </div>
+          </div>
+          <p className="mt-[10px] mb-0 max-w-full truncate text-[24px] leading-[30px] font-medium tracking-[-0.035em] text-settings-text-primary">{display_name}</p>
+          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-settings-text-secondary">{username === "Unavailable" ? username : `@${username}`}</p>
+        </div>
+
+        <div className="mt-[12px] grid gap-[2px]" data-profile-fields>
+          {__details.map((detail, index) => (
+
+            <div className={`flex h-[48px] items-center gap-2.5 bg-settings-secondary px-3.5 text-[12px] leading-none ${get_profile_stack_shape(index, __details.length)}`} data-profile-field={detail.label} key={detail.label}>
+              <span className="grid shrink-0 place-items-center text-settings-text-tertiary">
+                <__CentralIcon class_name="size-[18px]" icon_name={detail.icon} tint />
+              </span>
+              <span className="shrink-0 font-normal text-settings-text-secondary">{detail.label}</span>
+              <span className="ml-auto min-w-0 truncate text-right font-medium text-settings-text-primary" title={detail.value}>{detail.value}</span>
+            </div>
+
+          ))}
+        </div>
+
+        <div className="mt-[12px]">
+          <p className="mb-[7px] text-[11px] leading-none font-normal text-settings-text-secondary">Actions</p>
+          <div className="grid gap-[2px]" data-profile-actions>
+            <div className="flex h-[50px] items-center gap-2.5 rounded-t-[18px] rounded-b-[8px] bg-settings-secondary px-3.5">
+              <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="key-3" tint /></span>
+              <span className="text-[12px] font-normal text-settings-text-primary">License Key</span>
+              <span className="ml-auto max-w-[160px] truncate text-right text-[12px] font-medium text-settings-text-secondary" title={key_visible && key ? key : undefined}>{key_label}</span>
+              <motion.button
+                aria-label={key_visible ? "Hide key" : "Show key"}
+                className="grid size-7 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-settings-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[#4e8cff] disabled:cursor-default disabled:opacity-[0.35]"
+                disabled={!key}
+                onClick={() => set_key_visible((current) => !current)}
+                transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+                type="button"
+                whileHover={{ color: "var(--color-settings-text-primary)" }}
+                whileTap={{ scale: __reduced_motion ? 1 : 0.92 }}
+              >
+                <__CentralIcon class_name="size-4" icon_name={key_visible ? "eye-closed" : "eye-open"} tint />
+              </motion.button>
+            </div>
+            <motion.button
+              aria-label="Sign out"
+              className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[8px] rounded-b-[18px] border-0 bg-settings-secondary px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+              onClick={() => set_confirm_open(true)}
+              transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+              type="button"
+              whileHover={{ backgroundColor: "var(--color-settings-secondary-hover)" }}
+              whileTap={{ scale: __reduced_motion ? 1 : 0.99 }}
+            >
+              <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="door" tint /></span>
+              <span className="text-[12px] font-normal text-settings-text-primary">Sign out</span>
+              <span className="ml-auto text-[12px] font-medium text-[#e77777]">End session</span>
+              <span className="text-[#e77777]/65"><__CentralIcon class_name="size-[15px]" icon_name="arrow-right" tint /></span>
+            </motion.button>
+          </div>
+        </div>
+        <div className="mt-[12px]">
+          <p className="mb-[7px] text-[11px] leading-none font-normal text-settings-text-secondary">A7OMIC</p>
+          <motion.a
+            aria-label="Join A7OMIC Discord"
+            className="flex h-[50px] w-full items-center gap-2.5 rounded-[18px] bg-settings-secondary px-3.5 text-left no-underline outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
+            href="https://discord.gg/getsades"
+            rel="noopener noreferrer"
+            target="_blank"
+            transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+            whileHover={{ backgroundColor: "var(--color-settings-secondary-hover)" }}
+            whileTap={{ scale: __reduced_motion ? 1 : 0.99 }}
+          >
+            <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[17px]" icon_name="discord" tint /></span>
+            <span className="text-[12px] font-normal text-settings-text-primary">Join Discord</span>
+            <span className="ml-auto text-[12px] font-medium text-settings-text-secondary">Join</span>
+            <span className="text-settings-text-tertiary"><__CentralIcon class_name="size-[15px]" icon_name="arrow-out-of-box" tint /></span>
+          </motion.a>
+        </div>
+        <footer className="mt-auto pt-8 pb-5 text-[11px] leading-[16px] font-normal text-settings-text-tertiary" aria-label="Profile credits">
+          <p className="m-0">© 2026 A7OMIC — Backed by 7Conductor</p>
+          <p className="mt-0.5 mb-0">UI Made by Tibo</p>
+        </footer>
+      </motion.section>
+      {createPortal(
+
+        <AnimatePresence>{confirm_open && <__SignOutModal on_close={() => set_confirm_open(false)} on_confirm={sign_out} />}</AnimatePresence>,
+        __modal_root,
+
+      )}
     </div>
 
   );
@@ -526,29 +1167,60 @@ function __PreferencesOverview({ application }: { application: application_setti
 type application_page_props = {
 
   flush_slider: () => Promise<void>;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   queue_slider: (patch: settings_patch) => void;
   state: app_state;
-  update: (patch: settings_patch) => Promise<void>;
+  update: settings_store["update"];
 
 };
 
-function __InterfacePage({ flush_slider, queue_slider, state, update }: application_page_props) {
+function __InterfacePage({ on_hotkey_change, queue_slider, state, update }: application_page_props) {
 
-  const value = state.settings.application.preferences.interface;
+  const value    = state.settings.application.preferences.interface;
+  const behavior = state.settings.application.preferences.behavior;
+  const keybinds = state.settings.application.preferences.keybinds;
+  const set_interface = (patch: Partial<typeof value>) => void update({ application: { preferences: { interface: patch } } });
+  const set_behavior  = (patch: Partial<typeof behavior>) => void update({ application: { preferences: { behavior: patch } } });
+  const set_keybinds  = (patch: Partial<typeof keybinds>) => void update({ application: { preferences: { keybinds: patch } } });
 
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Only the existing dark token system is exposed." label="Interface">
+      <__SettingsGroup description="Appearance changes apply across every V2 surface after saving." label="Appearance">
         <__Card>
-          <__Row description="Light theme stays hidden until every V2 surface supports it" label="Theme"><__Select disabled label="Dark" options={["Dark"]} value="Dark" /></__Row>
-          <__Row label="Interface scale"><div onBlur={() => void flush_slider()} onPointerUp={() => void flush_slider()}><__Slider label="Interface scale" max={150} min={75} on_change={(next) => queue_slider({ application: { preferences: { interface: { scale: next / 100 } } } })} suffix="%" value={Math.round(value.scale * 100)} /></div></__Row>
-          <__Row label="Interface motion"><__Toggle checked={value.motion} label="Interface motion" on_change={(motion) => void update({ application: { preferences: { interface: { motion } } } })} /></__Row>
-          <__Row label="Background dimming"><__Toggle checked={value.background_dimming} label="Background dimming" on_change={(background_dimming) => void update({ application: { preferences: { interface: { background_dimming } } } })} /></__Row>
-          <__Row label="Dimming strength"><div onBlur={() => void flush_slider()} onPointerUp={() => void flush_slider()}><__Slider disabled={!value.background_dimming} label="Dimming strength" on_change={(dimming_strength) => queue_slider({ application: { preferences: { interface: { dimming_strength } } } })} value={value.dimming_strength} /></div></__Row>
-          <__Row description="The current dock geometry has no compact native hit-region contract yet" label="Compact dock"><__Unavailable /></__Row>
-          <__Row description="Wallpaper consumers are not implemented in the current V2 shell" label="Wallpaper source"><__Unavailable /></__Row>
-          <__Row description="Accent remains controlled by the existing token system" label="Accent color"><__Unavailable /></__Row>
+          <__Row description="Switch every V2 surface between light and dark colors" label="Theme"><__Select label="Theme" on_change={(theme) => set_interface({ theme: theme === "Light" ? "light" : "dark" })} options={["Light", "Dark"]} value={value.theme === "light" ? "Light" : "Dark"} /></__Row>
+          <__Row label="Interface scale"><__Slider label="Interface scale" max={1.25} min={0.75} on_change={(scale) => queue_slider({ application: { preferences: { interface: { scale } } } })} step={0.05} suffix="x" value={value.scale} /></__Row>
+          <__Row label="Interface opacity"><__Slider label="Interface opacity" max={100} min={35} on_change={(menu_opacity) => queue_slider({ application: { preferences: { interface: { menu_opacity } } } })} suffix="%" value={value.menu_opacity} /></__Row>
+          <__Row description="Reduce movement while keeping state changes immediate" label="Motion"><__Select label="Motion" on_change={(motion) => set_interface({ motion: motion === "Full" })} options={["Full", "Reduced"]} value={value.motion ? "Full" : "Reduced"} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Window">
+        <__Card>
+          <__Row description="Keep A7OMIC above the Roblox window" label="Always on top"><__Toggle checked={value.always_on_top} label="Always on top" on_change={(always_on_top) => set_interface({ always_on_top })} /></__Row>
+          <__Row description="Dim the game while the menu is open" label="Background dimming"><__Toggle checked={value.background_dimming} label="Background dimming" on_change={(background_dimming) => set_interface({ background_dimming })} /></__Row>
+          <__Row label="Dimming strength"><__Slider disabled={!value.background_dimming} label="Dimming strength" on_change={(dimming_strength) => queue_slider({ application: { preferences: { interface: { dimming_strength } } } })} suffix="%" value={value.dimming_strength} /></__Row>
+          <__Row description="Show the active shortcut list beside the menu" label="Hotkey overlay"><__Toggle checked={behavior.hotkey_overlay_visible} label="Hotkey overlay" on_change={(hotkey_overlay_visible) => set_behavior({ hotkey_overlay_visible })} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup description="Click a key field, then press the replacement key." label="Shortcuts">
+        <__Card>
+          <__Row label="Menu key">
+            <div aria-label="Menu key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={keybinds.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set_keybinds({ menu_key_notify })} />
+              <__Select label="Menu key activation" on_change={(next) => set_keybinds({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={keybinds.menu_key_mode === "hold" ? "Hold" : "Toggle"} />
+              <__Keybind disabled={!keybinds.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => on_hotkey_change ? on_hotkey_change("menu", menu_keybind) : set_keybinds({ menu_keybind })} value={keybinds.menu_keybind} />
+              <__Toggle checked={keybinds.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set_keybinds({ menu_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row label="Panic key">
+            <div aria-label="Panic key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={keybinds.panic_key_notify} label="Panic key notification" on_change={(panic_key_notify) => set_keybinds({ panic_key_notify })} />
+              <__Keybind disabled={!keybinds.panic_key_enabled} label="Panic key" on_change={(panic_keybind) => on_hotkey_change ? on_hotkey_change("panic", panic_keybind) : set_keybinds({ panic_keybind })} value={keybinds.panic_keybind} />
+              <__Toggle checked={keybinds.panic_key_enabled} label="Panic key enabled" on_change={(panic_key_enabled) => set_keybinds({ panic_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row description="Enable the active menu and panic shortcuts" label="Global shortcuts"><__Toggle checked={keybinds.global_shortcuts} label="Global shortcuts" on_change={(global_shortcuts) => set_keybinds({ global_shortcuts })} /></__Row>
+          <__Row description="Allow menu shortcuts while an input is focused" label="Allow while typing"><__Toggle checked={keybinds.allow_while_typing} label="Allow while typing" on_change={(allow_while_typing) => set_keybinds({ allow_while_typing })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -580,7 +1252,7 @@ function __BehaviorPage({ state, update }: application_page_props) {
 
 }
 
-function __KeybindsPage({ state, update }: application_page_props) {
+function __KeybindsPage({ on_hotkey_change, state, update }: application_page_props) {
 
   const value = state.settings.application.preferences.keybinds;
   const set = (patch: Partial<typeof value>) => void update({ application: { preferences: { keybinds: patch } } });
@@ -596,16 +1268,27 @@ function __KeybindsPage({ state, update }: application_page_props) {
           <__Row description="Use the real Rescan button until a shortcut consumer is added" label="Rescan Roblox"><__Unavailable /></__Row>
           <__Row description="No transactional shortcut consumer is active yet" label="Apply active config"><__Unavailable /></__Row>
           <__Row description="No Roblox launcher command is active yet" label="Quick launch"><__Unavailable /></__Row>
-          <__Row label="Menu key"><__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => set({ menu_keybind })} value={value.menu_keybind} /></__Row>
+          <__Row label="Menu key">
+            <div aria-label="Menu key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={value.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set({ menu_key_notify })} />
+              <__Select label="Menu key activation" on_change={(next) => set({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} />
+              <__Keybind disabled={!value.menu_key_enabled} label="Menu key" on_change={(menu_keybind) => on_hotkey_change ? on_hotkey_change("menu", menu_keybind) : set({ menu_keybind })} value={value.menu_keybind} />
+              <__Toggle checked={value.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set({ menu_key_enabled })} />
+            </div>
+          </__Row>
+          <__Row label="Panic key">
+            <div aria-label="Panic key controls" className="flex items-center justify-end gap-2">
+              <__Notify checked={value.panic_key_notify} label="Panic key notification" on_change={(panic_key_notify) => set({ panic_key_notify })} />
+              <__Keybind disabled={!value.panic_key_enabled} label="Panic key" on_change={(panic_keybind) => on_hotkey_change ? on_hotkey_change("panic", panic_keybind) : set({ panic_keybind })} value={value.panic_keybind} />
+              <__Toggle checked={value.panic_key_enabled} label="Panic key enabled" on_change={(panic_key_enabled) => set({ panic_key_enabled })} />
+            </div>
+          </__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Shortcut policy">
         <__Card>
-          <__Row label="Menu key enabled"><__Toggle checked={value.menu_key_enabled} label="Menu key enabled" on_change={(menu_key_enabled) => set({ menu_key_enabled })} /></__Row>
-          <__Row label="Menu key mode"><__Select label={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} on_change={(next) => set({ menu_key_mode: next.toLowerCase() as "hold" | "toggle" })} options={["Toggle", "Hold"]} value={value.menu_key_mode === "hold" ? "Hold" : "Toggle"} /></__Row>
-          <__Row label="Menu key notification"><__Toggle checked={value.menu_key_notify} label="Menu key notification" on_change={(menu_key_notify) => set({ menu_key_notify })} /></__Row>
-          <__Row description="Menu key remains blocked while editing inputs" label="Allow while typing"><__Unavailable /></__Row>
-          <__Row description="Only the existing menu key consumer is active" label="Global shortcuts"><__Unavailable /></__Row>
+          <__Row description="Allow the menu key to open the shell while editing inputs" label="Allow while typing"><__Toggle checked={value.allow_while_typing} label="Allow while typing" on_change={(allow_while_typing) => set({ allow_while_typing })} /></__Row>
+          <__Row description="Enable the active menu and panic shortcuts" label="Global shortcuts"><__Toggle checked={value.global_shortcuts} label="Global shortcuts" on_change={(global_shortcuts) => set({ global_shortcuts })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -614,17 +1297,8 @@ function __KeybindsPage({ state, update }: application_page_props) {
 
 }
 
-function affinity_label(value: app_state["streamproof"]["menu"]) {
-
-  if (!value.requested) return "Disabled";
-  if (value.error) return value.applied ? "Partially protected" : "Failed";
-  return value.applied ? "Protected" : "Applying";
-
-}
-
 function __SecurityPage({ state, update }: application_page_props) {
 
-  const auth = use_auth_state();
   const value = state.settings.application.security;
   const [private_error, set_private_error] = useState<string | null>(null);
   const set = (patch: Partial<typeof value>) => void update({ application: { security: patch } });
@@ -652,13 +1326,6 @@ function __SecurityPage({ state, update }: application_page_props) {
       <__SettingsGroup description="Requested state and native affinity are shown separately per surface." label="Capture protection">
         <__Card>
           <__Row description="Requests native capture affinity for supported surfaces" label="Streamproof"><__Toggle checked={value.stream_proof} label="Streamproof" on_change={(stream_proof) => set({ stream_proof })} /></__Row>
-          {(["menu", "overlay", "notifications"] as const).map((surface) => {
-
-            const status = state.streamproof[surface];
-
-            return <__Row description={`Requested: ${status.requested ? "yes" : "no"} · Affinity: ${status.affinity} · ${status.error ?? "No native error"}`} key={surface} label={surface === "menu" ? "V2 menu" : surface === "overlay" ? "Overlay" : "Notifications"}><__Value>{affinity_label(status)}</__Value></__Row>;
-
-          })}
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup description="Stealth mode only hides the diagnostic console. It does not hide process identity or traffic." label="Stealth">
@@ -680,14 +1347,6 @@ function __SecurityPage({ state, update }: application_page_props) {
       <__SettingsGroup label="Private local data">
         <__Card>
           <__Row description="Removes the DPAPI saved login and local diagnostics files. Settings and configs are kept." label="Clear private data"><__Button label="Clear" on_click={() => void clear_private_data()} tone="danger" /></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Session">
-        <__Card>
-          <__Row label="Active session"><__Value>{auth.state?.status ?? "Unavailable"}</__Value></__Row>
-          <__Row description="Successful license login is stored through the DPAPI credential store" label="Remember device"><__Value>{auth.state?.status === "active" ? "Saved login available" : "Unavailable"}</__Value></__Row>
-          <__Row label="Sign out"><__Button icon={RiLogoutCircleRLine} label="Sign out" on_click={() => void invoke_backend("sign_out")} tone="danger" /></__Row>
-          <__Row label="Clear saved login"><__Button label="Clear" on_click={() => void invoke_backend("clear_saved_login")} tone="danger" /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -721,7 +1380,7 @@ function __PerformanceOverview() {
       <__SettingsGroup label="System telemetry">
         <__Card>
           <__Row label="System CPU"><__Value>{value?.system_cpu?.available ? format_metric(value.system_cpu.value, "%") : "Unavailable"}</__Value></__Row>
-          <__Row label="A7omic CPU"><__Value>{value?.process_cpu?.available ? format_metric(value.process_cpu.value, "%") : "Unavailable"}</__Value></__Row>
+          <__Row label="A7OMIC CPU"><__Value>{value?.process_cpu?.available ? format_metric(value.process_cpu.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="Roblox CPU"><__Value>{value?.roblox_cpu?.available ? format_metric(value.roblox_cpu.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="RAM"><__Value>{value?.ram?.available ? format_metric(value.ram.value, "%") : "Unavailable"}</__Value></__Row>
           <__Row label="Process memory"><__Value>{value?.process_memory_mb?.available ? format_metric(value.process_memory_mb.value, " MB") : "Unavailable"}</__Value></__Row>
@@ -739,17 +1398,10 @@ function __PerformanceOverview() {
 function __PerformanceAlertsPage({ flush_slider, queue_slider, state, update }: application_page_props) {
 
   const value = state.settings.application.performance;
-  const perf = use_runtime_performance();
-  const alerts = perf.state?.alerts ?? [];
 
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Only sustained alert states are shown. Unavailable metrics never enter this list." label="Active alerts">
-        <__Card>
-          {alerts.length ? alerts.map((alert) => <__Row description={`Threshold ${alert.threshold.toFixed(1)} · ${new Date(alert.timestamp_ms).toLocaleTimeString()}`} key={alert.metric} label={alert.metric.replaceAll("_", " ")}><__Value>{`${alert.level} · ${alert.value.toFixed(1)}`}</__Value></__Row>) : <__Row label="Runtime status"><__Value>{perf.state ? "No active alerts" : "Unavailable"}</__Value></__Row>}
-        </__Card>
-      </__SettingsGroup>
       <__SettingsGroup description="A condition must persist across the configured sample count before it can notify." label="Alert engine">
         <__Card>
           <__Row label="Sampling interval"><__Select label={`${value.sample_interval_ms} ms`} on_change={(next) => void update({ application: { performance: { sample_interval_ms: Number(next.split(" ")[0]) } } })} options={["500 ms", "1000 ms", "2000 ms"]} value={`${value.sample_interval_ms} ms`} /></__Row>
@@ -833,21 +1485,10 @@ function __ClientPage({ state, update }: application_page_props) {
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Target identity is accepted only after backend discovery and validation." label="Detected client">
-        <__Card>
-          <__Row label="Connection"><__Value>{state.connection}</__Value></__Row>
-          <__Row label="Process ID"><__Value>{state.target_pid ? String(state.target_pid) : "Unavailable"}</__Value></__Row>
-          <__Row label="Version"><__Value>{state.target_version ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Path"><__Value mono>{state.target_path ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Release channel"><__Unavailable /></__Row>
-          <__Row label="Exact identity"><__Value>{state.target_identity_verified ? "Verified by backend" : "Unavailable"}</__Value></__Row>
-        </__Card>
-      </__SettingsGroup>
       <__SettingsGroup label="Discovery">
         <__Card>
           <__Row label="Auto-detect Roblox"><__Toggle checked={value.auto_detect} label="Auto-detect Roblox" on_change={(auto_detect) => set({ auto_detect })} /></__Row>
           <__Row label="Watch Roblox process"><__Toggle checked={value.watch_process} label="Watch Roblox process" on_change={(watch_process) => set({ watch_process })} /></__Row>
-          <__Row description="No Roblox client-log reader is active" label="Client log policy"><__Unavailable /></__Row>
           <__Row description="Ask the backend watcher to rescan without restarting Roblox" label="Rescan"><__Button icon={RiRefreshLine} label="Rescan" on_click={() => void invoke_backend("rescan_game")} /></__Row>
         </__Card>
       </__SettingsGroup>
@@ -865,10 +1506,10 @@ function __LaunchPage({ state, update }: application_page_props) {
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="The watcher exists only while A7omic is running and never registers Windows startup." label="Launch behavior">
+      <__SettingsGroup description="The watcher exists only while A7OMIC is running and never registers Windows startup." label="Launch behavior">
         <__Card>
-          <__Row description="A7omic currently watches an existing Roblox process; it does not launch Roblox" label="Launch mode"><__Unavailable /></__Row>
-          <__Row description="Per-scope auto-load is applied at A7omic startup; no Roblox launch command exists" label="Apply active config before launch"><__Unavailable /></__Row>
+          <__Row description="A7OMIC currently watches an existing Roblox process; it does not launch Roblox" label="Launch mode"><__Unavailable /></__Row>
+          <__Row description="Per-scope auto-load is applied at A7OMIC startup; no Roblox launch command exists" label="Apply active config before launch"><__Unavailable /></__Row>
           <__Row description="No Roblox launch lifecycle command is active" label="Minimize after launch"><__Unavailable /></__Row>
           <__Row description="No server restore consumer is active" label="Restore last server"><__Unavailable /></__Row>
           <__Row description="No OS join-link registration is installed" label="Default join-link handler"><__Unavailable /></__Row>
@@ -888,36 +1529,230 @@ function __LaunchPage({ state, update }: application_page_props) {
 
 }
 
-function __FflagsPage({ state }: { state: app_state }) {
+function __FflagsPage({ on_notify, state, update }: { on_notify: (notification?: a7omic_notification) => void; state: app_state; update: settings_store["update"] }) {
 
-  const runtime = use_fastflag_state();
-  const universal = (state.settings.universal ?? {}) as { fastflags?: Record<string, unknown> };
-  const legacy = (state.settings.fastflags ?? {}) as Record<string, unknown>;
-  const flags = universal.fastflags ?? legacy;
-  const enabled = Object.values(flags).filter((value) => value === true).length;
+  const [detail_flag, set_detail_flag]     = useState<readonly [string, unknown] | null>(null);
+  const [edit_flag, set_edit_flag]         = useState<readonly [string, unknown] | null>(null);
+  const [bulk_copied, set_bulk_copied]     = useState(false);
+  const [export_open, set_export_open]     = useState(false);
+  const [import_open, set_import_open]     = useState(false);
+  const [selected_flags, set_selected_flags] = useState<ReadonlySet<string>>(() => new Set());
+  const fastflag_settings                   = state.settings.universal.fastflags;
+  const resolved                            = use_fastflag_values(state.settings_revision, fastflag_settings.custom_values, fastflag_settings.excluded_flags);
+  const flags                               = resolved.values;
+  const entries                             = useMemo(() => Object.entries(flags).sort(([left], [right]) => left.localeCompare(right)), [flags]);
+  const selected_entries                    = useMemo(() => entries.filter(([name]) => selected_flags.has(name)), [entries, selected_flags]);
+  const content                             = JSON.stringify(Object.fromEntries(entries), null, 2);
+  const __modal_root                        = document.querySelector<HTMLElement>('[data-v2-frame="settings-sections"]') ?? document.body;
+  const __all_selected                      = entries.length > 0 && entries.every(([name]) => selected_flags.has(name));
+  const __some_selected                     = !__all_selected && entries.some(([name]) => selected_flags.has(name));
+  const __reduced_motion                    = useReducedMotion();
+
+  useEffect(() => {
+
+    set_bulk_copied(false);
+
+  }, [selected_flags]);
+
+  function toggle_all() {
+
+    set_selected_flags(__all_selected ? new Set() : new Set(entries.map(([name]) => name)));
+
+  }
+
+  function toggle_flag(name: string) {
+
+    set_selected_flags((current) => {
+
+      const next = new Set(current);
+
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+
+      return next;
+
+    });
+
+  }
+
+  async function copy_flags(values: readonly [string, unknown][], description: string) {
+
+    try {
+
+      await navigator.clipboard.writeText(JSON.stringify(Object.fromEntries(values), null, 2));
+      on_notify({ description, kind: "success", title: "FFlags copied" });
+      return true;
+
+    } catch {
+
+      on_notify({ description: "Clipboard access failed.", kind: "warning", title: "FFlags copy failed" });
+      return false;
+
+    }
+
+  }
+
+  async function copy_selected() {
+
+    const copied = await copy_flags(selected_entries, `${selected_entries.length} selected FFlag${selected_entries.length === 1 ? "" : "s"} copied as JSON.`);
+
+    if (!copied) return;
+
+    set_bulk_copied(true);
+
+  }
+
+  async function import_flags(values: Record<string, unknown>, mode: "edit" | "import" = "import") {
+
+    const names = new Set(Object.keys(values));
+    const receipt = await update({ universal: { fastflags: {
+
+      custom_values: { ...fastflag_settings.custom_values, ...values },
+      excluded_flags: fastflag_settings.excluded_flags.filter((name) => !names.has(name)),
+
+    } } });
+
+    if (receipt.status !== "saved") {
+
+      on_notify({ description: receipt.error ?? "The FastFlag values could not be staged.", kind: "warning", title: mode === "edit" ? "FFlag edit failed" : "FFlags import failed" });
+      return false;
+
+    }
+
+    set_import_open(false);
+    set_edit_flag(null);
+    on_notify(mode === "edit"
+      ? { description: `${Array.from(names)[0]} staged. Select Save to apply it.`, kind: "success", title: "FFlag staged" }
+      : { description: `${names.size} FastFlag${names.size === 1 ? "" : "s"} staged. Select Save to apply them.`, kind: "success", title: "FFlags staged" });
+    return true;
+
+  }
+
+  async function delete_flags(names: readonly string[]) {
+
+    const removed       = new Set(names);
+    const custom_values = { ...fastflag_settings.custom_values };
+
+    for (const name of removed) delete custom_values[name];
+
+    const receipt = await update({ universal: { fastflags: {
+
+      custom_values,
+      excluded_flags: Array.from(new Set([...fastflag_settings.excluded_flags, ...removed])).sort(),
+
+    } } });
+
+    if (receipt.status !== "saved") {
+
+      on_notify({ description: receipt.error ?? "The selected FastFlags could not be staged for deletion.", kind: "warning", title: "FFlags delete failed" });
+      return;
+
+    }
+
+    set_selected_flags((current) => new Set(Array.from(current).filter((name) => !removed.has(name))));
+    on_notify({ description: `${removed.size} FastFlag${removed.size === 1 ? "" : "s"} staged for deletion. Select Save to apply.`, kind: "success", title: "FFlags staged" });
+
+  }
 
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Counts are derived from settings that have a real runtime consumer." label="Active state">
-        <__Card>
-          <__Row label="Active profile"><__Value>{state.selected_game ? scope_label({ profile: state.selected_game === "blade_ball" ? "blade_ball" : state.selected_game === "violence_district" ? "violence_district" : "universal" } as config_entry) : "No profile selected"}</__Value></__Row>
-          <__Row label="Verified preset"><__Value>{runtime?.presets.find((preset) => preset.applied)?.name ?? "Unavailable"}</__Value></__Row>
-          <__Row label="Supported client"><__Value>{runtime?.target_version || state.target_version || "Unavailable"}</__Value></__Row>
-          <__Row label="Flags enabled"><__Value>{String(enabled)}</__Value></__Row>
-          <__Row label="Apply status"><__Value>{runtime?.status || "Unavailable"}</__Value></__Row>
-          <__Row label="Backup status"><__Value>{runtime ? (runtime.assets_ready ? "Ready" : "Unavailable") : "Unavailable"}</__Value></__Row>
-          <__Row label="Restore status"><__Value>{runtime?.rollback_status || "Unavailable"}</__Value></__Row>
-          <__Row label="Last error"><__Value>{runtime?.last_error ?? "None"}</__Value></__Row>
-        </__Card>
+      {resolved.error ? <__Notice description={resolved.error} on_close={() => void resolved.load()} title="FFlags could not be resolved" tone="warning" /> : null}
+      <__SettingsGroup
+        action={(
+
+          <div className="flex items-center gap-2">
+            <__Button icon={RiUploadCloud2Line} label="Import" on_click={() => set_import_open(true)} pill />
+            <__Button icon={RiFileCopyLine} label="Export" on_click={() => set_export_open(true)} pill />
+          </div>
+
+        )}
+        label="Configured FFlags"
+      >
+        <div className="overflow-hidden">
+          <table aria-label="FFlags" className="w-full table-fixed border-collapse text-left">
+            <thead className="text-[12px] leading-4 font-normal text-settings-text-primary">
+              <tr className="h-9">
+                <th className="w-10 rounded-l-full bg-settings-primary px-2 pl-4 font-normal" scope="col"><__FflagsCheck checked={__all_selected} label="Select all FFlags" mixed={__some_selected} on_click={toggle_all} /></th>
+                <th className="w-[58%] bg-settings-primary px-2 font-normal" scope="col">Name</th>
+                <th className="bg-settings-primary px-3 font-normal" scope="col">Value</th>
+                <th className="w-10 rounded-r-full bg-settings-primary pr-2 font-normal" scope="col"><span className="sr-only">Details</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.length ? entries.map(([name, value]) => (
+
+                <tr className={`h-[46px] border-b border-settings-separator ${selected_flags.has(name) ? "bg-settings-primary-hover" : ""}`} key={name}>
+                  <td className="w-10 pl-4"><__FflagsCheck checked={selected_flags.has(name)} label={`${selected_flags.has(name) ? "Deselect" : "Select"} ${name}`} on_click={() => toggle_flag(name)} /></td>
+                  <th className="min-w-0 px-2 py-2.5 font-normal" scope="row">
+                    <span className="block truncate text-[14px] leading-5 text-settings-text-primary" title={name}>{name}</span>
+                  </th>
+                  <td className="truncate px-3 py-2.5 text-[14px] leading-5 text-settings-text-secondary" title={flag_value(value)}><span data-fflag-type={flag_type(value)}>{flag_value(value)}</span></td>
+                  <td className="w-10 pr-2">
+                    <__Select
+                      appearance="icon"
+                      icon_name="dot-grid-1x3-vertical-tight"
+                      icon_style="reversed"
+                      label={`Open actions for ${name}`}
+                      on_change={(action) => {
+
+                        if (action === "View") set_detail_flag([name, value]);
+                        else if (action === "Delete") void delete_flags([name]);
+                        else if (action === "Copy as JSON") void copy_flags([[name, value]], `${name} copied as JSON.`);
+                        else if (action === "Edit") set_edit_flag([name, value]);
+
+                      }}
+                      option_icons={{
+
+                        "Copy as JSON": "clipboard-2",
+                        Delete: "trash-can-simple",
+                        Edit: "pencil",
+                        View: "eye-open",
+
+                      }}
+                      options={["View", "Delete", "Copy as JSON", "Edit"]}
+                      value="Actions"
+                    />
+                  </td>
+                </tr>
+
+              )) : <tr><td className="py-7 text-center text-[13px] text-settings-text-secondary" colSpan={4}>No FFlags configured.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <AnimatePresence initial={false}>
+          {selected_entries.length ? (
+
+            <motion.div animate={{ opacity: 1, y: 0 }} aria-label="FFlag bulk actions" className="mt-3 flex min-h-8 items-center justify-end" exit={{ opacity: 0, y: __reduced_motion ? 0 : -4 }} initial={{ opacity: 0, y: __reduced_motion ? 0 : 4 }} transition={{ duration: __reduced_motion ? 0 : 0.16, ease: "easeOut" }}>
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                <__Button label="Clear selection" on_click={() => set_selected_flags(new Set())} pill />
+                <__Button animated_text_weight={bulk_copied ? "normal" : "inherit"} aria_label={bulk_copied ? "Copied to clipboard" : "Copy selected"} icon={bulk_copied ? RiCheckboxCircleFill : RiFileCopyLine} label={bulk_copied ? "Copied" : "Copy"} on_click={() => { if (!bulk_copied) void copy_selected(); }} pill press_scale={1.035} text_prefix="Cop" tone={bulk_copied ? "success" : "default"} />
+                {bulk_copied ? <__FeedbackClock on_complete={() => set_bulk_copied(false)} /> : null}
+                <__Button icon={RiDeleteBin6Line} label="Delete selected" on_click={() => void delete_flags(selected_entries.map(([name]) => name))} pill tone="danger" />
+              </div>
+            </motion.div>
+
+          ) : null}
+        </AnimatePresence>
       </__SettingsGroup>
+      {createPortal(
+
+        <>
+          <AnimatePresence>{import_open && <__FflagsImportModal on_close={() => set_import_open(false)} on_import={import_flags} />}</AnimatePresence>
+          <AnimatePresence>{export_open && <__FflagsCopyModal content={content} count={entries.length} on_close={() => set_export_open(false)} on_notify={on_notify} />}</AnimatePresence>
+          <AnimatePresence>{detail_flag && <__FflagsDetailModal name={detail_flag[0]} on_close={() => set_detail_flag(null)} value={detail_flag[1]} />}</AnimatePresence>
+          <AnimatePresence>{edit_flag && <__FflagsEditModal name={edit_flag[0]} on_close={() => set_edit_flag(null)} on_save={(value) => import_flags({ [edit_flag[0]]: value }, "edit")} value={edit_flag[1]} />}</AnimatePresence>
+        </>,
+        __modal_root,
+
+      )}
     </div>
 
   );
 
 }
 
-function __NotificationsPage({ on_notify, state, update }: application_page_props & { on_notify: () => void }) {
+function __NotificationsPage({ on_notify, state, update }: application_page_props & { on_notify: (notification?: a7omic_notification) => void }) {
 
   const value = state.settings.application.notifications;
   const set = (patch: Partial<typeof value>) => void update({ application: { notifications: patch } });
@@ -955,14 +1790,10 @@ function __NotificationsPage({ on_notify, state, update }: application_page_prop
 
 }
 
-function __ConfigurationPage({ state }: { state: app_state }) {
+function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_notification) => void }) {
 
   const [entries, set_entries] = useState<config_entry[]>([]);
-  const [query, set_query] = useState("");
-  const [scope, set_scope] = useState("All scopes");
-  const [sort, set_sort] = useState("Modified");
-  const [selected, set_selected] = useState<string[]>([]);
-  const [error, set_error] = useState<string | null>(null);
+  const [error, set_error]     = useState<string | null>(null);
 
   const load = useCallback(async () => {
 
@@ -973,6 +1804,7 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
     } catch (error) {
 
+      set_entries([]);
       set_error(error_text(error));
 
     }
@@ -985,50 +1817,17 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
   }, [load]);
 
-  const visible = useMemo(() => entries.filter((entry) => {
+  useEffect(() => {
 
-    const matches_query = entry.name.toLowerCase().includes(query.trim().toLowerCase());
-    const matches_scope = scope === "All scopes" || scope_label(entry) === scope;
+    if (!error) return;
+    on_notify({ description: error, kind: "warning", title: "Configs could not be loaded" });
 
-    return matches_query && matches_scope;
+  }, [error, on_notify]);
 
-  }).sort((left, right) => {
-
-    if (sort === "Name") return left.name.localeCompare(right.name);
-    if (sort === "Size") return right.size - left.size;
-    return right.modified_at_ms - left.modified_at_ms;
-
-  }), [entries, query, scope, sort]);
-
-  function select(entry: config_entry) {
-
-    set_selected((current) => current.includes(entry.id ?? entry.name)
-      ? current.filter((id) => id !== (entry.id ?? entry.name))
-      : [...current, entry.id ?? entry.name]);
-
-  }
-
-  async function save_config() {
-
-    const name = window.prompt("Config name");
-
-    if (!name) return;
-    const fallback = scope_value(scope) ?? "settings";
-    const requested = window.prompt("Scope: settings, universal, blade_ball, violence_district, or bundle", fallback);
-
-    if (!requested || !(["settings", "universal", "blade_ball", "violence_district", "bundle"] as string[]).includes(requested)) return;
-    try {
-
-      await invoke_backend("save_config", { name, scope: requested });
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
+  const visible = useMemo(
+    () => [...entries].sort((left, right) => right.modified_at_ms - left.modified_at_ms),
+    [entries],
+  );
 
   async function load_config(entry: config_entry) {
 
@@ -1054,282 +1853,33 @@ function __ConfigurationPage({ state }: { state: app_state }) {
 
   }
 
-  async function delete_config(entry: config_entry) {
-
-    if (!window.confirm(`Delete ${entry.name}? This cannot be undone.`)) return;
-    try {
-
-      await invoke_backend("delete_config", config_args(entry));
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function set_auto_load(entry: config_entry) {
-
-    try {
-
-      await invoke_backend("set_config_auto_load", { ...config_args(entry), name: entry.auto_load ? null : entry.name });
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function export_entry(entry: config_entry) {
-
-    if (entry.version !== 3) throw new Error("Export this legacy config by loading and saving it as a version 3 scope first.");
-    const content = await invoke_backend<string>("export_config", config_args(entry));
-
-    download_config(entry.name, content);
-
-  }
-
-  async function export_selected() {
-
-    try {
-
-      const chosen = entries.filter((entry) => selected.includes(entry.id ?? entry.name));
-
-      if (!chosen.length) throw new Error("Select at least one version 3 config first.");
-      for (const entry of chosen) await export_entry(entry);
-      set_error(null);
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function delete_selected() {
-
-    const chosen = entries.filter((entry) => selected.includes(entry.id ?? entry.name));
-
-    if (!chosen.length || !window.confirm(`Delete ${chosen.length} selected config${chosen.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
-    try {
-
-      for (const entry of chosen) await invoke_backend("delete_config", config_args(entry));
-      set_selected([]);
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  async function import_content(content: string) {
-
-    try {
-
-      await invoke_backend("import_config", { content, replace: false });
-
-    } catch (error) {
-
-      if (!error_text(error).includes("already exists")) throw error;
-      if (window.confirm("A config with this name already exists. Replace it?")) {
-
-        await invoke_backend("import_config", { content, replace: true });
-
-      } else {
-
-        const name = window.prompt("Enter a new config name");
-
-        if (!name) return;
-        const value = JSON.parse(content) as { name?: string };
-
-        value.name = name;
-        await invoke_backend("import_config", { content: JSON.stringify(value), replace: false });
-
-      }
-
-    }
-    await load();
-
-  }
-
-  function import_config() {
-
-    const input = document.createElement("input");
-
-    input.accept = "application/json,.json";
-    input.type = "file";
-    input.onchange = () => {
-
-      const file = input.files?.[0];
-
-      if (!file) return;
-      if (file.size > 8 * 1024 * 1024) {
-
-        set_error("Config import exceeds the 8 MB limit.");
-        return;
-
-      }
-      void file.text().then(import_content).catch((error) => set_error(error_text(error)));
-
-    };
-    input.click();
-
-  }
-
-  async function duplicate(entry: config_entry, remove_original = false) {
-
-    try {
-
-      if (entry.version !== 3) throw new Error("Load and save legacy configs as version 3 before renaming or duplicating them.");
-      const name = window.prompt(remove_original ? "New config name" : "Duplicate name", `${entry.name} copy`);
-
-      if (!name || name === entry.name) return;
-      const content = await invoke_backend<string>("export_config", config_args(entry));
-      const value = JSON.parse(content) as { name: string };
-
-      value.name = name;
-      await invoke_backend("import_config", { content: JSON.stringify(value), replace: false });
-      if (remove_original) await invoke_backend("delete_config", config_args(entry));
-      await load();
-
-    } catch (error) {
-
-      set_error(error_text(error));
-
-    }
-
-  }
-
-  return (
-
-    <div className="flex flex-col gap-4">
-      {error ? <__Notice description={error} on_close={() => void load()} title="Configs could not be loaded" tone="warning" /> : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <__Button icon={RiSaveLine} label="New config" on_click={() => void save_config()} />
-        <__Button icon={RiUploadCloud2Line} label="Import" on_click={import_config} />
-        <__Button disabled={selected.length !== 1} label="Load selected" on_click={() => {
-
-          const entry = entries.find((item) => selected.includes(item.id ?? item.name));
-
-          if (entry) void load_config(entry);
-
-        }} />
-        <__Button disabled={!selected.length} icon={RiDownloadCloud2Line} label="Export selected" on_click={() => void export_selected()} />
-        <__Button disabled={!selected.length} icon={RiDeleteBinLine} label="Delete selected" on_click={() => void delete_selected()} tone="danger" />
-        <__Button icon={RiRefreshLine} label="Refresh" on_click={() => void load()} />
-        <label className="ml-auto flex h-8 min-w-[170px] items-center rounded-lg border border-settings-border bg-settings-primary px-2">
-          <input aria-label="Search configs" className="w-full border-0 bg-transparent text-[13px] outline-none placeholder:text-settings-text-tertiary" onChange={(event) => set_query(event.target.value)} placeholder="Search configs" value={query} />
-        </label>
-        <__Select label={scope} on_change={set_scope} options={["All scopes", "Settings", "Universal External", "Blade Ball", "Violence District", "Full Bundle"]} value={scope} />
-        <__Select label={sort} on_change={set_sort} options={["Modified", "Name", "Size"]} value={sort} />
-      </div>
-      <div className="overflow-x-auto rounded-2xl border border-settings-separator bg-settings-secondary">
-        <div className="grid min-w-[1160px] grid-cols-[24px_minmax(130px,1fr)_130px_110px_110px_90px_430px] gap-2 border-b border-settings-separator px-3 py-2 text-[12px] text-settings-text-tertiary">
-          <span /><span>Name</span><span>Scope</span><span>Profile</span><span>Modified</span><span>Size</span><span>Actions</span>
-        </div>
-        {visible.length === 0 ? <div className="p-5 text-center text-[13px] text-settings-text-secondary">{entries.length ? "No configs match these filters." : "No saved configs yet."}</div> : visible.map((entry) => (
-
-          <div className="grid min-w-[1160px] grid-cols-[24px_minmax(130px,1fr)_130px_110px_110px_90px_430px] items-center gap-2 border-b border-settings-separator px-3 py-2 last:border-b-0" key={entry.id ?? `${entry.profile}/${entry.name}`}>
-            <input aria-label={`Select ${entry.name}`} checked={selected.includes(entry.id ?? entry.name)} onChange={() => select(entry)} type="checkbox" />
-            <div className="min-w-0"><p className="m-0 truncate text-[13px] text-settings-text-primary">{entry.name}</p><p className="m-0 text-[11px] text-settings-text-tertiary">{entry.auto_load ? "Auto-load" : state.selected_game === entry.profile ? "Active scope" : "Saved locally"}</p></div>
-            <span className="truncate text-[12px] text-settings-text-secondary">{scope_label(entry)}</span>
-            <span className="truncate text-[12px] text-settings-text-secondary">{entry.profile ? scope_label({ profile: entry.profile, scope: entry.profile }) : "Application"}</span>
-            <span className="text-[12px] text-settings-text-secondary">{new Date(entry.modified_at_ms).toLocaleDateString()}</span>
-            <span className="text-[12px] text-settings-text-secondary">{format_bytes(entry.size)}</span>
-            <div className="flex gap-1"><__Button label="Load" on_click={() => void load_config(entry)} /><__Button icon={RiDownloadCloud2Line} label="Export" on_click={() => void export_entry(entry).catch((error) => set_error(error_text(error)))} /><__Button icon={RiFileCopyLine} label="Copy" on_click={() => void duplicate(entry)} /><__Button label="Rename" on_click={() => void duplicate(entry, true)} /><__Button label={entry.auto_load ? "Unset" : "Auto"} on_click={() => void set_auto_load(entry)} /><__Button icon={RiDeleteBinLine} label="Delete" on_click={() => void delete_config(entry)} tone="danger" /></div>
-          </div>
-
-        ))}
-      </div>
-      <__Notice description="Version 3 configs validate the entire payload before writing. Credentials, sessions, device secrets, and live process state are not part of the envelope." on_close={() => undefined} title="Transactional scoped configuration" />
-    </div>
-
-  );
-
-}
-
-function redacted_report(state: app_state, performance: runtime_perf | null) {
-
-  return JSON.stringify({
-
-    connection: state.connection,
-    error: state.error,
-    profile_error: state.profile_error,
-    profile_status: state.profile_status,
-    selected_game: state.selected_game,
-    settings_revision: state.settings_revision,
-    streamproof: state.streamproof,
-    runtime: performance ? {
-
-      alerts: performance.alerts,
-      control: performance.control,
-      dropped_frames: performance.dropped_frames,
-      maintenance: performance.maintenance,
-      present_fps: performance.present_fps,
-      present_interval: performance.present_interval,
-      refresh_hz: performance.refresh_hz,
-      render: performance.render,
-      trace_enabled: performance.trace_enabled,
-      trace_events_buffered: performance.trace_events_buffered,
-
-    } : null,
-    target: {
-
-      attached: state.target_pid !== null,
-      version: state.target_version,
-
-    },
-
-  }, null, 2);
-
-}
-
-function __DiagnosticsPage({ state }: { state: app_state }) {
-
-  const performance = use_runtime_performance();
-
-  async function copy() {
-
-    await navigator.clipboard.writeText(redacted_report(state, performance.state));
-
-  }
-
-  function download() {
-
-    const blob = new Blob([redacted_report(state, performance.state)], { type: "application/json" });
-    const href = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.download = "a7omic-diagnostics-redacted.json";
-    link.href = href;
-    link.click();
-    URL.revokeObjectURL(href);
-
-  }
-
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup description="Reports exclude credentials, session IDs, raw device IDs, bridge tokens, and raw process memory." label="Redacted diagnostics">
-        <__Card>
-          <__Row label="Connection"><__Value>{state.connection}</__Value></__Row>
-          <__Row label="Profile"><__Value>{state.selected_game ?? "None"}</__Value></__Row>
-          <__Row label="Latest native error"><__Value>{state.error ?? state.profile_error ?? "None"}</__Value></__Row>
-          <__Row label="Runtime performance"><__Value>{performance.state ? `${performance.state.present_fps.toFixed(1)} present FPS` : "Unavailable"}</__Value></__Row>
-          <__Row label="Runtime trace"><__Value>{performance.state?.trace_enabled ? `${performance.state.trace_events_buffered} buffered events` : "Unavailable"}</__Value></__Row>
-          <__Row label="Capture surfaces"><__Value>{`${Object.values(state.streamproof).filter((surface) => surface.applied).length}/3 applied`}</__Value></__Row>
-          <__Row label="Copy report"><__Button icon={RiFileCopyLine} label="Copy" on_click={() => void copy()} /></__Row>
-          <__Row label="Export report"><__Button icon={RiDownloadCloud2Line} label="Export" on_click={download} /></__Row>
-        </__Card>
+      <__SettingsGroup label="Saved configurations">
+        <div className="overflow-hidden rounded-2xl bg-settings-secondary pl-3">
+          <table aria-label="Saved configurations" className="w-full table-fixed border-collapse text-left">
+            <thead className="sr-only">
+              <tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Modified</th><th scope="col">Size</th><th scope="col">Action</th></tr>
+            </thead>
+            <tbody>
+              {visible.length ? visible.map((entry) => (
+
+                <tr className="h-[62px] border-b border-settings-separator last:border-b-0" key={entry.id ?? `${entry.profile}/${entry.name}`}>
+                  <th className="w-[48%] min-w-0 py-2.5 pr-3 font-normal" scope="row">
+                    <span className="block truncate text-[14px] leading-5 text-settings-text-primary">{entry.name}</span>
+                    <span className="block truncate text-[13px] leading-[18px] text-settings-text-secondary">{entry.auto_load ? "Auto-load · " : ""}{scope_label(entry)}</span>
+                  </th>
+                  <td className="sr-only">{scope_label(entry)}</td>
+                  <td className="w-[22%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{new Date(entry.modified_at_ms).toLocaleDateString()}</td>
+                  <td className="w-[14%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{format_bytes(entry.size)}</td>
+                  <td className="w-[16%] py-2.5 pr-2.5 text-right"><__Button label="Load" on_click={() => void load_config(entry)} /></td>
+                </tr>
+
+              )) : <tr><td className="py-7 pr-3 text-center text-[13px] text-settings-text-secondary" colSpan={5}>No saved configs yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </__SettingsGroup>
     </div>
 
@@ -1337,17 +1887,11 @@ function __DiagnosticsPage({ state }: { state: app_state }) {
 
 }
 
-function __UpdatesPage() {
-
-  return <__SettingsGroup label="Updates"><__Card><__Row description="No authoritative update service is exposed by the current backend" label="Update status"><__Unavailable /></__Row></__Card></__SettingsGroup>;
-
-}
-
 function __AboutPage() {
 
   const auth = use_auth_state();
 
-  return <__SettingsGroup label="A7omic External"><__Card><__Row label="Release"><__Value>{auth.state?.release_id ?? "Unavailable"}</__Value></__Row><__Row label="Build"><__Value>{auth.state?.build_id ?? "Unavailable"}</__Value></__Row><__Row label="Settings storage"><__Value>Local, atomic</__Value></__Row></__Card></__SettingsGroup>;
+  return <__SettingsGroup label="A7OMIC External"><__Card><__Row label="Release"><__Value>{auth.state?.release_id ?? "Unavailable"}</__Value></__Row><__Row label="Build"><__Value>{auth.state?.build_id ?? "Unavailable"}</__Value></__Row><__Row label="Settings storage"><__Value>Local, atomic</__Value></__Row></__Card></__SettingsGroup>;
 
 }
 

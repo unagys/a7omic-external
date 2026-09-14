@@ -1,12 +1,21 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 
-import { __application_defaults, type app_state } from "../lib/__settings_state";
+import type { hotkey_batch_request } from "../lib/__hotkeys";
+import { __application_defaults, __violence_district_defaults, type app_state, type settings_patch } from "../lib/__settings_state";
+import { __universal_defaults } from "../lib/__universal";
 
 const __tauri = vi.hoisted(() => ({
 
   invoke: vi.fn(),
   listen: vi.fn(),
+
+}));
+
+const __feature = vi.hoisted(() => ({
+
+  batch: null as hotkey_batch_request | null,
 
 }));
 
@@ -19,13 +28,52 @@ function backend_state(menu_open = true): app_state {
 
   return {
 
+    state_epoch: "test",
+    state_revision: 1,
     connection: "attached",
     error: null,
     menu_open,
+    notification_receipt: {
+
+      focused: false,
+      notification_id: null,
+      observed_at_ms: null,
+      reason: null,
+      source_key: null,
+      source_sequence: null,
+      status: "idle",
+      visible: false,
+
+    },
+    player_mods_state: {
+
+      camera_fov_applied: false,
+      fall_guard_ready: false,
+      fly_applied: false,
+      foreground: false,
+      jump_applied: false,
+      jump_power_applied: false,
+      last_error: null,
+      noclip_applied: false,
+      requested_jump: "disabled",
+      spinbot_applied: false,
+      status: "",
+      stun_applied: false,
+      updated_at_ms: 0,
+      walkspeed_applied: false,
+      writes: 0,
+
+    },
     profile_error: null,
     profile_status: "active",
-    selected_game: "blade_ball",
-    settings: { application: structuredClone(__application_defaults) },
+    selected_game: "universal",
+    settings: {
+
+      application: structuredClone(__application_defaults),
+      universal: structuredClone(__universal_defaults),
+      violence_district: structuredClone(__violence_district_defaults),
+
+    },
     settings_revision: 1,
     streamproof: {
 
@@ -42,6 +90,103 @@ function backend_state(menu_open = true): app_state {
     target_version: null,
 
   };
+
+}
+
+function merge_patch(target: Record<string, unknown>, patch: Record<string, unknown>) {
+
+  for (const [key, value] of Object.entries(patch)) {
+
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+
+      const current = target[key];
+
+      if (typeof current === "object" && current !== null && !Array.isArray(current)) {
+
+        merge_patch(current as Record<string, unknown>, value as Record<string, unknown>);
+        continue;
+
+      }
+
+    }
+    target[key] = structuredClone(value);
+
+  }
+
+}
+
+function reset_batch(): hotkey_batch_request {
+
+  const universal = __universal_defaults;
+
+  return {
+
+    changes: [
+
+      { id: "aimbot", keybind: universal.combat_v2.aimbot.binding.keybind },
+      { id: "silent", keybind: universal.combat_v2.silent.binding.keybind },
+      { id: "trigger", keybind: universal.combat_v2.trigger.binding.keybind },
+      { id: "walkspeed", keybind: universal.player_mods.walkspeed.binding.keybind },
+      { id: "fly", keybind: universal.player_mods.fly.binding.keybind },
+      { id: "noclip", keybind: universal.player_mods.noclip.keybind },
+      { id: "freecam", keybind: universal.utilities.freecam.binding.keybind },
+      { id: "auto_clicker", keybind: universal.utilities.auto_clicker.binding.keybind },
+
+    ],
+    patch: {
+
+      universal: {
+
+        combat_v2: {
+
+          aimbot: { binding: structuredClone(universal.combat_v2.aimbot.binding) },
+          runtime_mode: "v2",
+          silent: { binding: structuredClone(universal.combat_v2.silent.binding) },
+          trigger: { binding: structuredClone(universal.combat_v2.trigger.binding) },
+
+        },
+        player_mods: {
+
+          fly: { binding: structuredClone(universal.player_mods.fly.binding) },
+          noclip: structuredClone(universal.player_mods.noclip),
+          walkspeed: { binding: structuredClone(universal.player_mods.walkspeed.binding) },
+
+        },
+        utilities: {
+
+          auto_clicker: { binding: structuredClone(universal.utilities.auto_clicker.binding) },
+          freecam: { binding: structuredClone(universal.utilities.freecam.binding) },
+
+        },
+
+      },
+
+    },
+
+  };
+
+}
+
+function deferred<value>() {
+
+  let resolve!: (value: value) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<value>((next, fail) => {
+
+    resolve = next;
+    reject  = fail;
+
+  });
+
+  return { promise, reject, resolve };
+
+}
+
+async function open_features() {
+
+  fireEvent.click(await screen.findByTestId("v2-dock"));
+  fireEvent.click(await screen.findByRole("button", { name: "Open features" }));
+  await screen.findByRole("button", { name: "Apply hotkey batch" });
 
 }
 
@@ -81,7 +226,14 @@ vi.mock("../components/__live_metrics", () => ({
 vi.mock("../components/__notifications", () => ({
 
   __NotificationHost: () => <div aria-label="Desktop notification host" />,
-  __NotificationStack: () => null,
+  __NotificationStack: ({ notification }: { notification?: { description: string; title: string } | null }) => notification ? (
+
+    <div aria-label="Notification preview">
+      <span>{notification.title}</span>
+      <span>{notification.description}</span>
+    </div>
+
+  ) : null,
 
 }));
 
@@ -105,7 +257,18 @@ vi.mock("./__explorer", () => ({
 
 vi.mock("./__features", () => ({
 
-  __Features: () => <input aria-label="Feature profile" defaultValue="universal" />,
+  __Features: ({ on_hotkey_batch_change, on_hotkey_change, on_prompt_exit_complete, preview_active, prompt_active = true }: { on_hotkey_batch_change?: (request: hotkey_batch_request) => void; on_hotkey_change?: (id: string, keybind: number) => void; on_prompt_exit_complete?: () => void; preview_active: boolean; prompt_active?: boolean }) => (
+
+    <>
+      <input aria-label="Feature profile" defaultValue="universal" />
+      <button onClick={() => { if (__feature.batch) on_hotkey_batch_change?.(__feature.batch); }} type="button">Apply hotkey batch</button>
+      <button onClick={() => on_hotkey_change?.("menu", 0)} type="button">Clear menu shortcut</button>
+      <button onClick={() => on_hotkey_change?.("panic", 0)} type="button">Clear panic shortcut</button>
+      {!prompt_active && <button onClick={on_prompt_exit_complete} type="button">Finish game prompt exit</button>}
+      {preview_active && <div aria-label="Active preview resources" />}
+    </>
+
+  ),
 
 }));
 
@@ -117,6 +280,46 @@ vi.mock("./__settings", () => ({
 
 describe("v2 application shell", () => {
 
+  it("ignores 100 unrelated runtime snapshots without a shell commit", async () => {
+
+    let receive: ((event: { payload: app_state }) => void) | undefined;
+
+    __tauri.listen.mockImplementation(async (name: string, listener: typeof receive) => {
+
+      if (name === "app://state") receive = listener;
+      return () => undefined;
+
+    });
+    const { __App } = await import("./__app");
+    const commits = vi.fn();
+    const { container } = render(<Profiler id="shell" onRender={commits}><__App /></Profiler>);
+
+    await waitFor(() => expect(container.querySelector("main > div")?.getAttribute("aria-hidden")).toBe("false"));
+    expect(receive).toBeTypeOf("function");
+    commits.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      const state = backend_state();
+
+      state.state_revision = index + 2;
+      state.player_mods_state.updated_at_ms = index + 1;
+      act(() => receive?.({ payload: state }));
+    }
+    console.info("settings runtime commits", { component: "shell", commits: commits.mock.calls.length });
+    expect(commits.mock.calls.length).toBe(0);
+    const changed = backend_state();
+
+    changed.state_revision = 102;
+    changed.settings_revision = 2;
+    changed.settings.application.preferences.interface.menu_opacity = 73;
+    changed.settings.application.preferences.interface.theme = "light";
+    changed.settings.universal.player_mods.fly.binding.keybind = 88;
+    act(() => receive?.({ payload: changed }));
+    expect(commits.mock.calls.length).toBeGreaterThan(0);
+    expect(container.querySelector("main")?.style.opacity).toBe("0.73");
+    expect(document.documentElement.dataset.v2Theme).toBe("light");
+
+  });
+
   afterEach(cleanup);
 
   beforeEach(() => {
@@ -126,6 +329,7 @@ describe("v2 application shell", () => {
     __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? backend_state() : undefined);
     __tauri.listen.mockReset();
     __tauri.listen.mockResolvedValue(() => undefined);
+    __feature.batch = null;
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
 
       configurable: true,
@@ -146,6 +350,8 @@ describe("v2 application shell", () => {
 
     expect(screen.getByLabelText("Desktop notification host")).not.toBeNull();
     expect(screen.queryByTestId("v2-dock")).toBeNull();
+    expect(__tauri.invoke).not.toHaveBeenCalled();
+    expect(__tauri.listen).not.toHaveBeenCalled();
 
   });
 
@@ -201,7 +407,7 @@ describe("v2 application shell", () => {
 
   });
 
-  it("toggles the preview shell with Insert", async () => {
+  it("toggles the preview shell with semicolon", async () => {
 
     delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     vi.resetModules();
@@ -210,7 +416,7 @@ describe("v2 application shell", () => {
     render(<__App />);
     await waitFor(() => expect(screen.getByTestId("v2-dock").closest("[aria-hidden='true']")).toBeNull());
     fireEvent.click(screen.getByTestId("v2-dock"));
-    fireEvent.keyDown(window, { code: "Insert", key: "Insert" });
+    fireEvent.keyDown(window, { code: "Semicolon", key: ";" });
 
     expect(screen.getByLabelText("Home interface").closest("[aria-hidden='true']")).not.toBeNull();
     expect(screen.getByLabelText("Persistent stats").closest("[aria-hidden='true']")).toBeNull();
@@ -228,6 +434,8 @@ describe("v2 application shell", () => {
 
     const __home = screen.getByLabelText<HTMLInputElement>("Home interface");
 
+    expect(__home.closest(".z-0")).not.toBeNull();
+    expect(__home.closest("[data-shell-page='home']")).toHaveAttribute("data-page-motion", "up");
     fireEvent.change(__home, { target: { value: "persistent snapshot" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
@@ -241,7 +449,7 @@ describe("v2 application shell", () => {
 
   });
 
-  it("keeps the Blade Ball feature profile mounted across dock pages", async () => {
+  it("keeps the Universal feature profile mounted across dock pages", async () => {
 
     const { __App } = await import("./__app");
 
@@ -250,18 +458,259 @@ describe("v2 application shell", () => {
     fireEvent.click(screen.getByTestId("v2-dock"));
     fireEvent.click(screen.getByRole("button", { name: "Open features" }));
 
-    const __profile = screen.getByLabelText<HTMLInputElement>("Feature profile");
+    const __profile = await screen.findByLabelText<HTMLInputElement>("Feature profile");
 
-    fireEvent.change(__profile, { target: { value: "blade_ball" } });
+    expect(__profile.closest("[data-shell-page='features']")).toHaveAttribute("data-page-motion", "up");
+    fireEvent.change(__profile, { target: { value: "universal active" } });
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
 
+    expect(screen.queryByLabelText("Settings interface")).toBeNull();
+    expect(__profile.closest("[data-shell-page='features']")).toHaveAttribute("aria-hidden", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Finish game prompt exit" }));
     await screen.findByLabelText("Settings interface");
     expect(__profile.isConnected).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Open features" }));
 
     expect(screen.getByLabelText("Feature profile")).toBe(__profile);
-    expect(__profile.value).toBe("blade_ball");
+    expect(__profile.value).toBe("universal active");
+
+  });
+
+  it("releases hidden preview resources without clearing the feature profile", async () => {
+
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await screen.findByRole("button", { name: "Open features" });
+    fireEvent.click(screen.getByTestId("v2-dock"));
+    fireEvent.click(screen.getByRole("button", { name: "Open features" }));
+
+    const __profile = await screen.findByLabelText<HTMLInputElement>("Feature profile");
+
+    await screen.findByLabelText("Active preview resources");
+    fireEvent.change(__profile, { target: { value: "unchanged settings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish game prompt exit" }));
+
+    await waitFor(() => expect(screen.queryByLabelText("Active preview resources")).toBeNull());
+    expect(__profile.isConnected).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Open features" }));
+    await screen.findByLabelText("Active preview resources");
+
+    act(() => window.dispatchEvent(new Event("a7mc:v2-shell-close")));
+
+    await waitFor(() => expect(screen.queryByLabelText("Active preview resources")).toBeNull());
+    expect(screen.getByLabelText("Persistent stats")).toBeInTheDocument();
+    expect(screen.getByLabelText("Persistent hotkeys")).toBeInTheDocument();
+
+    act(() => window.dispatchEvent(new Event("a7mc:v2-shell-open")));
+
+    await screen.findByLabelText("Active preview resources");
+    expect(screen.getByLabelText("Feature profile")).toBe(__profile);
+    expect(__profile.value).toBe("unchanged settings");
+
+  });
+
+  it("applies one exact reset batch when Fly owns the Aimbot default", async () => {
+
+    const current = backend_state();
+    const patches: settings_patch[] = [];
+
+    current.settings.universal.player_mods.fly.binding.keybind = __universal_defaults.combat_v2.aimbot.binding.keybind;
+    current.settings.universal.player_mods.fly.binding.enabled = true;
+    __feature.batch = reset_batch();
+    __tauri.invoke.mockImplementation(async (command: string, args?: unknown) => {
+
+      if (command === "get_app_state") return structuredClone(current);
+      if (command === "update_settings") {
+
+        const patch = (args as { patch: settings_patch }).patch;
+
+        patches.push(structuredClone(patch));
+        merge_patch(current.settings as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>);
+        current.settings_revision += 1;
+        current.state_revision += 1;
+        return structuredClone(current);
+
+      }
+      return undefined;
+
+    });
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await open_features();
+    fireEvent.click(screen.getByRole("button", { name: "Apply hotkey batch" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(current.settings.universal.combat_v2.aimbot.binding).toEqual(__universal_defaults.combat_v2.aimbot.binding);
+    expect(current.settings.universal.player_mods.fly.binding).toEqual(__universal_defaults.player_mods.fly.binding);
+    expect(current.settings.universal.utilities.freecam.binding).toEqual(__universal_defaults.utilities.freecam.binding);
+    expect(patches[0]).toMatchObject({
+
+      universal: {
+
+        combat_v2: { aimbot: { binding: __universal_defaults.combat_v2.aimbot.binding }, runtime_mode: "v2" },
+        player_mods: { fly: { binding: __universal_defaults.player_mods.fly.binding } },
+
+      },
+
+    });
+
+  });
+
+  it("surfaces one aggregate conflict before clearing a reserved shortcut", async () => {
+
+    const current = backend_state();
+    const patches: settings_patch[] = [];
+
+    current.settings.application.preferences.keybinds.open_external = __universal_defaults.combat_v2.aimbot.binding.keybind;
+    __feature.batch = reset_batch();
+    __tauri.invoke.mockImplementation(async (command: string, args?: unknown) => {
+
+      if (command === "get_app_state") return structuredClone(current);
+      if (command === "update_settings") {
+
+        const patch = (args as { patch: settings_patch }).patch;
+
+        patches.push(structuredClone(patch));
+        merge_patch(current.settings as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>);
+        current.settings_revision += 1;
+        current.state_revision += 1;
+        return structuredClone(current);
+
+      }
+      return undefined;
+
+    });
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await open_features();
+    fireEvent.click(screen.getByRole("button", { name: "Apply hotkey batch" }));
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByText(/Open External/)).toBeInTheDocument();
+    expect(patches).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reassign shortcut" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(current.settings.application.preferences.keybinds.open_external).toBe(0);
+    expect(current.settings.universal.combat_v2.aimbot.binding.keybind).toBe(__universal_defaults.combat_v2.aimbot.binding.keybind);
+
+  });
+
+  it("routes an exact shortcut failure through the notification stack", async () => {
+
+    const current = backend_state();
+
+    __feature.batch = reset_batch();
+    __tauri.invoke.mockImplementation(async (command: string) => {
+
+      if (command === "get_app_state") return structuredClone(current);
+      if (command === "update_settings") throw new Error("registry write denied");
+      return undefined;
+
+    });
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await open_features();
+    fireEvent.click(screen.getByRole("button", { name: "Apply hotkey batch" }));
+    const notification = await screen.findByLabelText("Notification preview");
+
+    expect(notification).toHaveTextContent("Shortcut could not be saved");
+    expect(notification).toHaveTextContent("registry write denied");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Shortcut change was replaced by a newer request.")).toBeNull();
+
+  });
+
+  it("ignores an older hotkey failure after the latest queued save succeeds", async () => {
+
+    const current        = backend_state();
+    const first_response = deferred<app_state>();
+    const patches: settings_patch[] = [];
+
+    __feature.batch = reset_batch();
+    __tauri.invoke.mockImplementation(async (command: string, args?: unknown) => {
+
+      if (command === "get_app_state") return structuredClone(current);
+      if (command === "update_settings") {
+
+        const patch = structuredClone((args as { patch: settings_patch }).patch);
+
+        patches.push(patch);
+        if (patches.length === 1) return first_response.promise;
+        merge_patch(current.settings as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>);
+        current.settings_revision += 1;
+        current.state_revision += 1;
+        return structuredClone(current);
+
+      }
+      return undefined;
+
+    });
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await open_features();
+    fireEvent.click(screen.getByRole("button", { name: "Apply hotkey batch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear menu shortcut" }));
+    expect(patches).toHaveLength(1);
+
+    await act(async () => first_response.reject(new Error("old batch failed")));
+    await waitFor(() => expect(patches).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText("Saving shortcut…")).toBeNull());
+    expect(current.settings.application.preferences.keybinds.menu_keybind).toBe(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+  });
+
+  it("waits through a superseded queue until the merged batch converges", async () => {
+
+    const current        = backend_state();
+    const first_response = deferred<app_state>();
+    const patches: settings_patch[] = [];
+
+    __feature.batch = reset_batch();
+    __tauri.invoke.mockImplementation(async (command: string, args?: unknown) => {
+
+      if (command === "get_app_state") return structuredClone(current);
+      if (command === "update_settings") {
+
+        const patch = structuredClone((args as { patch: settings_patch }).patch);
+
+        patches.push(patch);
+        if (patches.length === 1) return first_response.promise;
+        merge_patch(current.settings as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>);
+        current.settings_revision += 1;
+        current.state_revision += 1;
+        return structuredClone(current);
+
+      }
+      return undefined;
+
+    });
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await open_features();
+    fireEvent.click(screen.getByRole("button", { name: "Clear menu shortcut" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply hotkey batch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear panic shortcut" }));
+    expect(patches).toHaveLength(1);
+    merge_patch(current.settings as unknown as Record<string, unknown>, patches[0] as unknown as Record<string, unknown>);
+    current.settings_revision += 1;
+    current.state_revision += 1;
+    first_response.resolve(structuredClone(current));
+    await waitFor(() => expect(patches).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText("Saving shortcut…")).toBeNull());
+    expect(current.settings.application.preferences.keybinds.menu_keybind).toBe(0);
+    expect(current.settings.application.preferences.keybinds.panic_keybind).toBe(0);
+    expect(current.settings.universal.combat_v2.aimbot.binding).toEqual(__universal_defaults.combat_v2.aimbot.binding);
+    expect(current.settings.universal.player_mods.fly.binding).toEqual(__universal_defaults.player_mods.fly.binding);
+    expect(screen.queryByRole("alert")).toBeNull();
 
   });
 

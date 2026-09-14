@@ -105,6 +105,55 @@ describe("live metrics", () => {
 
   });
 
+  it("uses one native snapshot and events without duplicate polling", async () => {
+
+    vi.useFakeTimers();
+    render(<__LiveMetrics />);
+    await act(async () => Promise.resolve());
+    expect(__invoke_backend).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(__invoke_backend).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("144")).toBeTruthy();
+
+  });
+
+  it("shows the native sustained ping alert as a lag notifier", async () => {
+
+    __invoke_backend.mockResolvedValue({
+
+      alerts: [{ level: "critical", metric: "ping", threshold: 250, value: 312.4 }],
+      ping_ms: 312.4,
+      roblox_fps: 120,
+
+    });
+    render(<__LiveMetrics lag_notifier />);
+
+    expect(await screen.findByRole("complementary", { name: "Lag notifier" })).toHaveTextContent("Network lag312 ms");
+
+  });
+
+  it("releases a native listener that finishes registering after unmount", async () => {
+
+    const __stop = vi.fn();
+    let __resolve: (stop: () => void) => void = () => undefined;
+    __listen.mockReturnValue(new Promise((resolve) => { __resolve = resolve; }));
+    const __view = render(<__LiveMetrics />);
+    __view.unmount();
+    await act(async () => { __resolve(__stop); });
+    expect(__stop).toHaveBeenCalledTimes(1);
+
+  });
+
+  it("does not request hidden metrics when both displays are disabled", async () => {
+
+    render(<__LiveMetrics display_fps={false} display_ping={false} />);
+    await act(async () => Promise.resolve());
+    expect(__invoke_backend).not.toHaveBeenCalled();
+    expect(__listen).not.toHaveBeenCalled();
+    expect(screen.getByText("Time")).toBeTruthy();
+
+  });
+
   it("updates the displayed local time every minute", () => {
 
     vi.useFakeTimers();

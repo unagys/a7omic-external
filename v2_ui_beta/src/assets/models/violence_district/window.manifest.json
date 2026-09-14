@@ -1,0 +1,12 @@
+{
+  "captured_at_ms": 1788617955771,
+  "model": {
+    "id": "window",
+    "parts": 1,
+    "source_name": "Window",
+    "triangles": 12,
+    "unresolved_parts": 0,
+    "vertices": 24
+  },
+  "surface": "untextured native and cached mesh geometry"
+}

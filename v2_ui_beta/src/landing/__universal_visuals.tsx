@@ -1,268 +1,203 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { AnimatePresence } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import type { esp_preview_state, preview_view } from "./__esp_preview";
 
 import {
-  __SettingsButton as __ActionButton,
-  __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
-  __SettingsSlider as __Slider,
-  __SettingsToggle as __Toggle,
+  __SettingsSelect as __Select,
 } from "../components/__settings_controls";
-import {
-  __SettingsCard as __Card,
-  __SettingsGroup,
-  __SettingsRow as __SettingRow,
-} from "../components/__settings_frame";
-import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
+import type { settings_snapshot, settings_store } from "../lib/__settings_state";
+import { shallow_equal, use_settings } from "../lib/__use_settings";
 import {
   __universal_defaults,
-  create_patch_sender,
-  merge_patch,
-  type universal_app_state,
+  type universal_crosshair_settings,
   type universal_esp_settings,
-  type universal_patch,
 } from "../lib/__universal";
+import type { vd_radar_settings } from "../lib/__vd_radar";
+import { __UniversalChams } from "./__universal_chams";
+import { __UniversalCrosshair } from "./__universal_crosshair";
+import { __UniversalIndicators } from "./__universal_indicators";
+import { __UniversalPlayerEsp } from "./__universal_player_esp";
+import { __UniversalRadar } from "./__universal_radar";
 
-type notice_state = {
+const __EspPreview = lazy(() => import("./__esp_preview").then((module) => ({ default: module.__EspPreview })));
+const __RadarPreview = lazy(() => import("./__universal_radar_preview").then((module) => ({ default: module.__UniversalRadarPreview })));
+const __CrosshairPreview = lazy(() => import("./__universal_crosshair_preview").then((module) => ({ default: module.__UniversalCrosshairPreview })));
 
-  description: string;
-  title: string;
+export type universal_visual_page =
+  | "universal_chams"
+  | "universal_crosshair"
+  | "universal_indicators"
+  | "universal_player_esp"
+  | "universal_radar";
+
+function select_visuals(snapshot: settings_snapshot) {
+
+  return {
+
+    crosshair: snapshot.state?.settings.universal.utilities.crosshair ?? __universal_defaults.utilities.crosshair,
+    error: snapshot.error,
+    esp: snapshot.state?.settings.universal.esp ?? __universal_defaults.esp,
+    has_state: Boolean(snapshot.state),
+    loading: snapshot.loading,
+    radar: snapshot.state?.settings.universal.radar ?? __universal_defaults.radar,
+    save_state: snapshot.save_state,
+
+  };
+
+}
+
+const __preview_states: Record<esp_preview_state, string> = {
+
+  enemy: "Enemy",
+  friend: "Friend",
+  hidden: "Hidden",
+  offscreen: "Offscreen",
+  target: "Target",
+  team: "Team",
 
 };
 
-function error_text(error: unknown) {
+function get_preview_state(value: string) {
 
-  return error instanceof Error ? error.message : String(error);
+  const __entry = Object.entries(__preview_states).find(([, label]) => label === value);
+
+  return (__entry?.[0] ?? "enemy") as esp_preview_state;
+
+}
+
+function get_preview_settings(settings: universal_esp_settings, preview_state: esp_preview_state) {
+
+  const __settings = { ...settings, enabled: true };
+
+  if (preview_state === "friend") return { ...__settings, enemy_esp: true, ignore_friends: false };
+  if (preview_state === "hidden") return { ...__settings, enemy_esp: true, wallcheck: true };
+  if (preview_state === "offscreen") return { ...__settings, enemy_esp: true, indicator: true };
+  if (preview_state === "target") return {
+
+    ...__settings,
+    enemy_esp: true,
+    target_highlight: true,
+    target_line: true,
+    target_part_dot: true,
+
+  };
+  if (preview_state === "team") return { ...__settings, team_check: false, team_esp: true };
+  return __settings;
 
 }
 
 /**begin universal visuals */
-export function __UniversalVisuals() {
+export function __UniversalVisuals({ page = "universal_player_esp", preview_active = true, preview_host_id, store }: {
 
-  const __mode                                  = get_runtime_mode();
-  const [settings, set_settings]                = useState<universal_esp_settings>(__universal_defaults.esp);
-  const [notice, set_notice]                    = useState<notice_state | null>(null);
-  const __settings_ref                          = useRef(settings);
-  const __revision_ref                          = useRef(0);
-  const __dirty_ref                             = useRef(false);
-  const __slider_patch_ref                      = useRef<universal_patch>({});
-  const __slider_timer_ref                      = useRef<number | null>(null);
-  const __reload_ref                            = useRef<() => Promise<void>>(async () => undefined);
-  const __sender_ref                            = useRef<ReturnType<typeof create_patch_sender<universal_app_state>> | null>(null);
+  page?: universal_visual_page;
+  preview_active?: boolean;
+  preview_host_id: string;
+  store?: settings_store | undefined;
 
-  useEffect(() => {
+}) {
 
-    __settings_ref.current = settings;
+  const __snapshot                                           = use_settings(store, select_visuals, shallow_equal);
+  const settings                                             = __snapshot.esp;
+  const radar                                                = __snapshot.radar;
+  const crosshair                                            = __snapshot.crosshair;
+  const [notice_hidden, set_notice_hidden]                   = useState(false);
+  const [preview_host, set_preview_host]                     = useState<HTMLElement | null>(null);
+  const [preview_state, set_preview_state]                   = useState<esp_preview_state>("enemy");
+  const [crosshair_targeted, set_crosshair_targeted]         = useState(false);
+  const __preview_view                                       = useRef<preview_view | null>(null);
+  const __preview_settings                                   = useMemo(() => get_preview_settings(settings, preview_state), [preview_state, settings]);
+  const __controls_ready                                     = Boolean(store && __snapshot.has_state && !__snapshot.loading);
+  const __esp_preview_visible                                = page === "universal_player_esp" || page === "universal_chams" || page === "universal_indicators";
+  const __preview_visible                                    = __esp_preview_visible || page === "universal_radar" || page === "universal_crosshair";
+  const notice                                               = !notice_hidden && __snapshot.error ? {
 
-  }, [settings]);
+    description: __snapshot.error,
+    title: __snapshot.has_state ? "Visual settings were not saved" : "Visual settings could not be loaded",
 
-  const load_settings = useCallback(async () => {
-
-    if (__mode === "template") return;
-
-    try {
-
-      const __state = await invoke_backend<universal_app_state>("get_app_state");
-
-      if (!__dirty_ref.current) {
-
-        __settings_ref.current = __state.settings.universal.esp;
-        set_settings(__state.settings.universal.esp);
-
-      }
-      set_notice(null);
-
-    } catch (error) {
-
-      set_notice({
-
-        description: error_text(error),
-        title: "Visual settings could not be loaded",
-
-      });
-
-    }
-
-  }, [__mode]);
-
-  __reload_ref.current = load_settings;
-
-  if (__sender_ref.current === null) {
-
-    __sender_ref.current = create_patch_sender<universal_app_state>(
-      (patch) => invoke_backend("update_settings", { patch }),
-      {
-
-        on_error: (error, revision) => {
-
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
-
-          __dirty_ref.current = false;
-          const __save_notice = {
-
-            description: error_text(error),
-            title: "Visual settings were not saved",
-
-          };
-
-          void __reload_ref.current().finally(() => set_notice(__save_notice));
-
-        },
-        on_success: (state, revision) => {
-
-          if (revision !== __revision_ref.current || __slider_timer_ref.current !== null) return;
-
-          __dirty_ref.current    = false;
-          __settings_ref.current = state.settings.universal.esp;
-          set_settings(state.settings.universal.esp);
-          set_notice(null);
-
-        },
-
-      },
-    );
-
-  }
+  } : null;
 
   useEffect(() => {
 
-    void load_settings();
-    if (__mode === "template") return;
+    set_notice_hidden(false);
 
-    let __active = true;
-    let __poll: number | null = null;
-    const __unlisten: UnlistenFn[] = [];
+  }, [__snapshot.error, __snapshot.save_state]);
 
-    if (__mode === "native") {
+  useEffect(() => {
 
-      void listen<universal_app_state>("app://state", (event) => {
+    set_preview_host(document.getElementById(preview_host_id));
 
-        if (!__active || __dirty_ref.current) return;
-
-        __settings_ref.current = event.payload.settings.universal.esp;
-        set_settings(event.payload.settings.universal.esp);
-
-      }).then((unlisten) => __unlisten.push(unlisten));
-
-    } else {
-
-      __poll = window.setInterval(() => void load_settings(), 750);
-
-    }
-
-    return () => {
-
-      __active = false;
-      if (__poll !== null) window.clearInterval(__poll);
-      for (const unlisten of __unlisten) unlisten();
-
-    };
-
-  }, [__mode, load_settings]);
+  }, [preview_host_id]);
 
   useEffect(() => () => {
 
-    if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
+    void store?.flush_slider();
 
-  }, []);
+  }, [store]);
 
-  function save(values: Partial<universal_esp_settings>, delayed = false) {
+  function save_esp(values: Partial<universal_esp_settings>, delayed = false) {
 
-    const __revision = ++__revision_ref.current;
-    const __next     = { ...__settings_ref.current, ...values };
-
-    __settings_ref.current = __next;
-    set_settings(__next);
-
-    if (__mode === "template") return;
-
-    __dirty_ref.current = true;
-
+    if (!__controls_ready || !store) return;
     const __patch = { universal: { esp: values } };
 
-    if (!delayed) {
-
-      if (__slider_timer_ref.current !== null) {
-
-        window.clearTimeout(__slider_timer_ref.current);
-        __slider_timer_ref.current = null;
-        const __combined           = merge_patch(__slider_patch_ref.current, __patch);
-
-        __slider_patch_ref.current = {};
-        __sender_ref.current?.enqueue(__combined, __revision);
-        return;
-
-      }
-
-      __sender_ref.current?.enqueue(__patch, __revision);
-      return;
-
-    }
-
-    __slider_patch_ref.current = merge_patch(__slider_patch_ref.current, __patch);
-    if (__slider_timer_ref.current !== null) window.clearTimeout(__slider_timer_ref.current);
-    __slider_timer_ref.current = window.setTimeout(() => {
-
-      __sender_ref.current?.enqueue(__slider_patch_ref.current, __revision_ref.current);
-      __slider_patch_ref.current = {};
-      __slider_timer_ref.current = null;
-
-    }, 120);
+    if (delayed) store.queue_slider(__patch);
+    else void store.update(__patch);
 
   }
 
-  function open_preview() {
+  function save_radar(values: Partial<vd_radar_settings>, delayed = false) {
 
-    const __url = new URL(__mode === "native" ? "http://localhost:1111/app" : "/app", __mode === "native" ? undefined : window.location.origin);
+    if (!__controls_ready || !store) return;
+    const __patch = { universal: { radar: values } };
 
-    __url.searchParams.set("view", "esp-preview");
-    window.open(__url, "fatomic-esp-preview", "noopener,noreferrer");
+    if (delayed) store.queue_slider(__patch);
+    else void store.update(__patch);
+
+  }
+
+  function save_crosshair(values: Partial<universal_crosshair_settings>, delayed = false) {
+
+    if (!__controls_ready || !store) return;
+    const __patch = { universal: { utilities: { crosshair: values } } };
+
+    if (delayed) store.queue_slider(__patch);
+    else void store.update(__patch);
 
   }
 
   return (
 
-    <div className="flex w-full flex-col gap-6" data-layout="grouped-rows">
-      <AnimatePresence>
-        {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice(null)} title={notice.title} tone="warning" />}
-      </AnimatePresence>
+    <>
+      <div className="flex min-w-0 flex-col gap-6" data-layout="grouped-rows">
+        <AnimatePresence>
+          {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice_hidden(true)} title={notice.title} tone="warning" />}
+        </AnimatePresence>
+        {page === "universal_player_esp" && <__UniversalPlayerEsp save={save_esp} settings={settings} />}
+        {page === "universal_chams" && <__UniversalChams save={save_esp} settings={settings} />}
+        {page === "universal_indicators" && <__UniversalIndicators save={save_esp} settings={settings} />}
+        {page === "universal_radar" && <__UniversalRadar save={save_radar} settings={radar} />}
+        {page === "universal_crosshair" && <__UniversalCrosshair save={save_crosshair} settings={crosshair} />}
+      </div>
+      {preview_host && preview_active && __preview_visible ? createPortal(
 
-      <__SettingsGroup label="Player ESP">
-        <__Card>
-          <__SettingRow description="Open the complete Three.js wall and overlay test scene" label="Preview Lab"><__ActionButton label="Open preview" on_click={open_preview} /></__SettingRow>
-          <__SettingRow description="Draw the shared player overlay" label="Enabled"><__Toggle checked={settings.enabled} label="ESP enabled" on_change={(enabled) => save({ enabled })} /></__SettingRow>
-          <__SettingRow description="Reject players on the local team" label="Team Check"><__Toggle checked={settings.team_check} label="ESP team check" on_change={(team_check) => save({ team_check })} /></__SettingRow>
-          <__SettingRow description="Glow only when a player is behind a wall" label="Wall Check"><__Toggle checked={settings.wallcheck} label="ESP wall check" on_change={(wallcheck) => save({ wallcheck })} /></__SettingRow>
-          <__SettingRow description="Include externally observed bot characters" label="Bots"><__Toggle checked={settings.render_bots} label="ESP render bots" on_change={(render_bots) => save({ render_bots })} /></__SettingRow>
-          <__SettingRow description="Hide player visuals past this range" label="Max Distance"><__Slider label="ESP maximum distance" max={10000} min={1} on_change={(max_distance) => save({ max_distance }, true)} step={25} suffix=" studs" value={settings.max_distance} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
+        <Suspense fallback={<div className="size-full bg-settings-full" />}>
+          {__esp_preview_visible ? <__EspPreview
+            controls={<__Select label="ESP preview target state" on_change={(value) => set_preview_state(get_preview_state(value))} options={Object.values(__preview_states)} pill size="sm" value={__preview_states[preview_state]} />}
+            preview_state={preview_state}
+            settings={__preview_settings}
+            view={__preview_view}
+          /> : page === "universal_radar" ? <__RadarPreview settings={radar} /> : <__CrosshairPreview
+            controls={<__Select label="Crosshair preview state" on_change={(value) => set_crosshair_targeted(value === "Target")} options={["Normal", "Target"]} pill size="sm" value={crosshair_targeted ? "Target" : "Normal"} />}
+            settings={crosshair}
+            targeted={crosshair_targeted}
+          />}
+        </Suspense>,
+        preview_host,
 
-      <__SettingsGroup label="Elements">
-        <__Card>
-          <__SettingRow description="Draw a screen-space player box" label="Box"><__Toggle checked={settings.box_enabled} label="Player box" on_change={(box_enabled) => save({ box_enabled })} /></__SettingRow>
-          <__SettingRow description="Draw the account username" label="Username"><__Toggle checked={settings.name} label="Player username" on_change={(name) => save({ name })} /></__SettingRow>
-          <__SettingRow description="Draw the in-game display name" label="Display Name"><__Toggle checked={settings.display_name} label="Player display name" on_change={(display_name) => save({ display_name })} /></__SettingRow>
-          <__SettingRow description="Draw the health bar" label="Health"><__Toggle checked={settings.health_bar} label="Player health" on_change={(health_bar) => save({ health_bar })} /></__SettingRow>
-          <__SettingRow description="Draw the numeric health value" label="Health Value"><__Toggle checked={settings.health_text} label="Player health value" on_change={(health_text) => save({ health_text })} /></__SettingRow>
-          <__SettingRow description="Draw the player distance" label="Distance"><__Toggle checked={settings.distance} label="Player distance" on_change={(distance) => save({ distance })} /></__SettingRow>
-          <__SettingRow description="Draw the equipped tool name" label="Weapon"><__Toggle checked={settings.weapons} label="Player weapon" on_change={(weapons) => save({ weapons })} /></__SettingRow>
-          <__SettingRow description="Draw the projected R6 or R15 rig" label="Skeleton"><__Toggle checked={settings.skeleton} label="Player skeleton" on_change={(skeleton) => save({ skeleton })} /></__SettingRow>
-          <__SettingRow description="Draw a line from the bottom of the screen" label="Line"><__Toggle checked={settings.tracers} label="Player line" on_change={(tracers) => save({ tracers })} /></__SettingRow>
-          <__SettingRow description="Point toward players outside the viewport" label="Offscreen"><__Toggle checked={settings.indicator} label="Player offscreen indicator" on_change={(indicator) => save({ indicator })} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Colors">
-        <__Card>
-          <__SettingRow description="Box, skeleton, and line color" label="ESP Color"><__ColorPicker label="ESP color" on_change={(visible_color) => save({ visible_color })} value={settings.visible_color} /></__SettingRow>
-          <__SettingRow description="Username, health, distance, and weapon text color" label="Text Color"><__ColorPicker label="ESP text color" on_change={(text_color) => save({ text_color })} value={settings.text_color} /></__SettingRow>
-          <__SettingRow description="Silhouette glow shown only behind walls" label="Wall Glow"><__ColorPicker disabled={!settings.wallcheck} label="ESP wall glow color" on_change={(not_visible_color) => save({ not_visible_color })} value={settings.not_visible_color} /></__SettingRow>
-          <__SettingRow description="Health bar color" label="Health Color"><__ColorPicker disabled={!settings.health_bar} label="Player health color" on_change={(health_bar_color) => save({ health_bar_color })} value={settings.health_bar_color} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-    </div>
+      ) : null}
+    </>
 
   );
 

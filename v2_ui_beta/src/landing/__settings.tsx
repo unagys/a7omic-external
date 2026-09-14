@@ -1,36 +1,27 @@
-import {
-  RiArchiveDrawerLine,
-  RiDashboardLine,
-  RiFlag2Line,
-  RiGamepadLine,
-  RiInformationLine,
-  RiKeyboardBoxLine,
-  RiNotification3Line,
-  RiPaletteLine,
-  RiPulseLine,
-  RiRefreshLine,
-  RiRocketLine,
-  RiSettings3Line,
-  RiShieldKeyholeLine,
-  RiTerminalBoxLine,
-  RiUser3Line,
-} from "@remixicon/react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { __CentralIcon } from "../components/__central_icon";
 import { __SettingsFrame, type settings_frame_group } from "../components/__settings_frame";
+import type { a7omic_notification } from "../components/__notifications";
 import {
   create_settings_port,
   create_settings_store,
+  type app_state,
+  type settings_patch,
+  type settings_snapshot,
   type settings_store,
 } from "../lib/__settings_state";
+import { use_settings } from "../lib/__use_settings";
 import { __SettingsPages, type settings_page_id } from "./__settings_pages";
 
 type settings_props = {
 
   hotkey_list_visible: boolean;
   on_close: () => void;
+  on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_hotkey_list_change: (visible: boolean) => void;
-  on_notify: () => void;
+  on_notify: (notification?: a7omic_notification) => void;
   manage_store?: boolean;
   store?: settings_store;
 
@@ -43,38 +34,11 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     label: "Settings",
     items: [
 
-      { icon: RiUser3Line, id: "profile", label: "Profile" },
-      {
-
-        children: [
-
-          { icon: RiDashboardLine, id: "preferences", label: "Overview" },
-          { icon: RiPaletteLine, id: "preferences_interface", label: "Interface" },
-          { icon: RiSettings3Line, id: "preferences_behavior", label: "Behavior" },
-          { icon: RiKeyboardBoxLine, id: "preferences_keybinds", label: "Keybinds" },
-
-        ],
-        icon: RiSettings3Line,
-        id: "preferences",
-        label: "Preferences",
-
-      },
-      { icon: RiArchiveDrawerLine, id: "configuration", label: "Configuration" },
-      { icon: RiShieldKeyholeLine, id: "security", label: "Security" },
-      {
-
-        children: [
-
-          { icon: RiDashboardLine, id: "performance", label: "Overview" },
-          { icon: RiPulseLine, id: "performance_alerts", label: "Alerts" },
-          { icon: RiTerminalBoxLine, id: "performance_runtime", label: "Runtime" },
-
-        ],
-        icon: RiPulseLine,
-        id: "performance",
-        label: "Performance",
-
-      },
+      { icon: "user", id: "profile", label: "Profile" },
+      { icon: "studio-display", id: "preferences_interface", label: "Interface" },
+      { icon: "drawer-2", id: "configuration", label: "Configuration" },
+      { icon: "shield-keyhole", id: "security", label: "Security" },
+      { icon: "bubble-alert", id: "performance_alerts", label: "Alerts" },
 
     ],
 
@@ -84,9 +48,8 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     label: "Roblox",
     items: [
 
-      { icon: RiGamepadLine, id: "client", label: "Client" },
-      { icon: RiRocketLine, id: "launch", label: "Launch" },
-      { icon: RiFlag2Line, id: "fflags", label: "FFlags" },
+      { icon: "gamepad", id: "client", label: "Client" },
+      { icon: "flag-2", id: "fflags", label: "FFlags" },
 
     ],
 
@@ -96,10 +59,7 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
     label: "Application",
     items: [
 
-      { icon: RiNotification3Line, id: "notifications", label: "Notifications" },
-      { icon: RiTerminalBoxLine, id: "diagnostics", label: "Diagnostics" },
-      { icon: RiRefreshLine, id: "updates", label: "Updates" },
-      { icon: RiInformationLine, id: "about", label: "About" },
+      { icon: "info-simple", id: "about", label: "About" },
 
     ],
 
@@ -113,7 +73,6 @@ const __page_labels: Record<settings_page_id, string> = {
   client: "Roblox Client",
   configuration: "Configuration",
   designsystem: "Design System",
-  diagnostics: "Diagnostics",
   fflags: "FFlags",
   launch: "Launch",
   notifications: "Notifications",
@@ -126,30 +85,108 @@ const __page_labels: Record<settings_page_id, string> = {
   preferences_keybinds: "Keybinds",
   profile: "Profile",
   security: "Security",
-  updates: "Updates",
 
 };
 
-function with_developer_route(groups: readonly settings_frame_group<settings_page_id>[]) {
+type save_phase = "idle" | "saving" | "saved";
 
-  if (!import.meta.env.DEV) return groups;
+function is_record(value: unknown): value is Record<string, unknown> {
 
-  return groups.map((group) => group.label !== "Application" ? group : {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 
-    ...group,
-    items: [...group.items, { icon: RiPaletteLine, id: "designsystem" as const, label: "Design System" }],
+}
 
-  });
+function merge_patch<value>(left: value, right: unknown): value {
+
+  if (!is_record(left) || !is_record(right)) return right as value;
+  const next = { ...left } as Record<string, unknown>;
+
+  for (const [key, value] of Object.entries(right)) {
+
+    next[key] = is_record(next[key]) && is_record(value) ? merge_patch(next[key], value) : value;
+
+  }
+
+  return next as value;
+
+}
+
+function error_text(error: unknown) {
+
+  return error instanceof Error ? error.message : String(error);
+
+}
+
+function select_settings(snapshot: settings_snapshot) {
+
+  return snapshot;
+
+}
+
+function same_settings(left: settings_snapshot, right: settings_snapshot) {
+
+  return left.error === right.error
+    && left.loading === right.loading
+    && left.revision === right.revision
+    && left.save_state === right.save_state
+    && left.pending_fields === right.pending_fields
+    && Boolean(left.state) === Boolean(right.state)
+    && left.state?.settings === right.state?.settings
+    && left.state?.state_epoch === right.state?.state_epoch
+    && left.state?.settings_revision === right.state?.settings_revision
+    && left.state?.connection === right.state?.connection
+    && left.state?.target_pid === right.state?.target_pid
+    && left.state?.profile_error === right.state?.profile_error;
 
 }
 
 /**begin settings */
-export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
+export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_change, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
 
   const [store] = useState(() => supplied_store ?? create_settings_store(create_settings_port()));
   const [page, set_page] = useState<settings_page_id>("profile");
-  const snapshot = useSyncExternalStore(store.subscribe, store.get_snapshot, store.get_snapshot);
-  const groups = useMemo(() => with_developer_route(__base_nav_groups), []);
+  const [draft_patch, set_draft_patch]   = useState<settings_patch | null>(null);
+  const [saving_patch, set_saving_patch] = useState<settings_patch | null>(null);
+  const [save_error, set_save_error]     = useState<string | null>(null);
+  const [save_phase, set_save_phase]     = useState<save_phase>("idle");
+  const draft_ref                        = useRef<settings_patch | null>(null);
+  const saving_ref                       = useRef(false);
+  const snapshot                         = use_settings(store, select_settings, same_settings);
+  const groups                           = useMemo(() => __base_nav_groups, []);
+  const __reduced_motion                 = snapshot.state?.settings.application.preferences.interface.motion === false;
+  const visible_patch                    = useMemo(() => {
+
+    if (!saving_patch) return draft_patch;
+    return draft_patch ? merge_patch(saving_patch, draft_patch) : saving_patch;
+
+  }, [draft_patch, saving_patch]);
+  const visible_snapshot = useMemo(() => {
+
+    if (!snapshot.state || !visible_patch) return snapshot;
+    const state: app_state = {
+
+      ...snapshot.state,
+      settings: merge_patch(snapshot.state.settings, visible_patch),
+
+    };
+
+    return { ...snapshot, state };
+
+  }, [snapshot, visible_patch]);
+  const visible_theme = visible_snapshot.state?.settings.application.preferences.interface.theme ?? "dark";
+  const saved_theme   = snapshot.state?.settings.application.preferences.interface.theme ?? "dark";
+
+  useEffect(() => {
+
+    document.documentElement.dataset.v2Theme = visible_theme;
+
+    return () => {
+
+      document.documentElement.dataset.v2Theme = saved_theme;
+
+    };
+
+  }, [saved_theme, visible_theme]);
 
   useEffect(() => {
 
@@ -167,9 +204,119 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
 
   }, [hotkey_list_visible, on_hotkey_list_change, snapshot.state]);
 
-  async function close() {
+  useEffect(() => {
 
-    await store.flush_slider();
+    if (save_phase !== "saved") return;
+    const timeout = window.setTimeout(() => {
+
+      set_saving_patch(null);
+      set_save_phase("idle");
+
+    }, 850);
+
+    return () => window.clearTimeout(timeout);
+
+  }, [save_phase]);
+
+  function stage_patch(patch: settings_patch) {
+
+    const next = merge_patch(draft_ref.current ?? {}, patch) as settings_patch;
+
+    draft_ref.current = next;
+    set_draft_patch(next);
+    set_save_error(null);
+    return next;
+
+  }
+
+  async function stage_update(patch: settings_patch) {
+
+    if (!snapshot.state) return { error: "Settings are not loaded.", state: null, status: "failed" as const };
+    const next = stage_patch(patch);
+    const state: app_state = {
+
+      ...snapshot.state,
+      settings: merge_patch(snapshot.state.settings, next),
+
+    };
+
+    return { error: null, state, status: "saved" as const };
+
+  }
+
+  function queue_slider(patch: settings_patch) {
+
+    stage_patch(patch);
+
+  }
+
+  function undo() {
+
+    if (saving_ref.current) return;
+    draft_ref.current = null;
+    set_draft_patch(null);
+    set_save_error(null);
+
+  }
+
+  async function save() {
+
+    const patch = draft_ref.current;
+
+    if (!patch || saving_ref.current) return;
+    saving_ref.current = true;
+    draft_ref.current = null;
+    set_draft_patch(null);
+    set_saving_patch(patch);
+    set_save_error(null);
+    set_save_phase("saving");
+    let saved = false;
+    try {
+
+      let receipt = await store.update(patch);
+
+      if (receipt.status === "superseded" && store.barrier) receipt = await store.barrier();
+      if (receipt.status !== "saved") {
+
+        const restored = merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
+
+        draft_ref.current = restored;
+        set_draft_patch(restored);
+        set_save_error(receipt.error ?? "Settings could not be saved.");
+
+      } else {
+
+        saved = true;
+        set_save_phase("saved");
+
+      }
+
+    } catch (error) {
+
+      const restored = merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
+
+      draft_ref.current = restored;
+      set_draft_patch(restored);
+      set_save_error(error_text(error));
+
+    } finally {
+
+      saving_ref.current = false;
+      if (!saved) {
+
+        set_saving_patch(null);
+        set_save_phase("idle");
+
+      }
+
+    }
+
+  }
+
+  function close() {
+
+    draft_ref.current = null;
+    set_draft_patch(null);
     on_close();
 
   }
@@ -180,23 +327,83 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
       active_id={page}
       close_label="Close settings"
       dialog_label="Settings"
+      footer={visible_patch ? (
+
+        <footer aria-label="Unsaved settings actions" className="pointer-events-auto flex items-center gap-2">
+          {save_error ? <span aria-live="polite" className="max-w-[240px] truncate text-[12px] leading-4 text-[#ff8d8d]" title={save_error}>{save_error}</span> : null}
+          <motion.button
+            aria-label="Undo unsaved settings"
+            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-settings-border bg-settings-primary px-3 text-[13px] leading-5 font-medium text-settings-text-primary outline-none hover:border-settings-border-hover hover:bg-settings-primary-hover focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={save_phase !== "idle" || !draft_patch}
+            onClick={undo}
+            transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+            type="button"
+            whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+          >
+            <__CentralIcon class_name="size-4" icon_name="arrow-rotate-counter-clockwise" />
+            <span>Undo</span>
+          </motion.button>
+          <motion.button
+            aria-busy={save_phase === "saving"}
+            aria-label={`${save_phase === "idle" ? "Save" : save_phase === "saving" ? "Saving" : "Saved"} settings`}
+            className="flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-settings-text-primary bg-settings-text-primary px-3 text-[13px] leading-5 font-medium text-settings-full outline-none focus-visible:ring-2 focus-visible:ring-[#478af7] disabled:cursor-not-allowed"
+            disabled={save_phase !== "idle" || !draft_patch}
+            layout="size"
+            onClick={() => void save()}
+            transition={{ duration: __reduced_motion ? 0 : 0.12, ease: "easeOut" }}
+            type="button"
+            whileHover={{ opacity: 0.82 }}
+            whileTap={{ scale: __reduced_motion ? 1 : 0.98 }}
+          >
+            <AnimatePresence initial={false} mode="wait">
+              <motion.span
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                className="flex items-center gap-1.5"
+                exit={{ opacity: 0, scale: __reduced_motion ? 1 : 0.96, y: __reduced_motion ? 0 : -2 }}
+                initial={{ opacity: 0, scale: __reduced_motion ? 1 : 0.96, y: __reduced_motion ? 0 : 2 }}
+                key={save_phase}
+                transition={{ duration: __reduced_motion ? 0 : 0.14, ease: "easeOut" }}
+              >
+                {save_phase === "saving" ? (
+
+                  <motion.span
+                    animate={__reduced_motion ? false : { rotate: 360 }}
+                    className="block size-4"
+                    transition={{ duration: 0.8, ease: "linear", repeat: Number.POSITIVE_INFINITY }}
+                  >
+                    <__CentralIcon class_name="v2-inverse-icon size-4" icon_name="loader" />
+                  </motion.span>
+
+                ) : (
+
+                  <__CentralIcon class_name="v2-inverse-icon size-4" icon_name={save_phase === "saved" ? "checkmark-2" : "floppy-disk-2"} />
+
+                )}
+                <span aria-live="polite">{save_phase === "idle" ? "Save" : save_phase === "saving" ? "Saving" : "Saved"}</span>
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
+        </footer>
+
+      ) : undefined}
       groups={groups}
       layout_id="settings-sections"
       nav_label="Settings sections"
-      on_close={() => void close()}
+      on_close={close}
       on_navigate={set_page}
       overlay_label="Settings overlay"
-      reduced_motion={snapshot.state?.settings.application.preferences.interface.motion === false}
+      reduced_motion={__reduced_motion}
       title={__page_labels[page]}
     >
       <__SettingsPages
-        flush_slider={store.flush_slider}
+        flush_slider={async () => undefined}
+        on_hotkey_change={on_hotkey_change}
         on_notify={on_notify}
         page={page}
-        queue_slider={store.queue_slider}
+        queue_slider={queue_slider}
         retry={store.retry}
-        snapshot={snapshot}
-        update={store.update}
+        snapshot={visible_snapshot}
+        update={stage_update}
       />
     </__SettingsFrame>
 

@@ -28,8 +28,8 @@ export function __LoaderPanel({ brand, discord_icon, embedded = false, fit_scale
 
     <motion.section
       animate={{ filter: "blur(0px)", opacity: 1, scale: 1, y: 0 }}
-      aria-label="A7omic bootstrap status"
-      className={`flex size-full flex-col rounded-[36px] bg-[#111315] p-3 text-[#f5f7fb] ring-1 ring-white/[0.055] ${embedded ? "shadow-[inset_0_1px_rgba(255,255,255,0.04)]" : "shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.04)]"}`}
+      aria-label="A7OMIC bootstrap status"
+      className={`flex size-full flex-col rounded-[36px] bg-v2-loader-shell p-3 text-settings-text-primary ring-1 ring-v2-loader-border ${embedded ? "shadow-[inset_0_1px_rgba(255,255,255,0.04)]" : "shadow-[0_18px_44px_rgba(0,0,0,0.42),inset_0_1px_rgba(255,255,255,0.04)]"}`}
       exit={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.98, y: __reduced_motion ? 0 : -8 }}
       initial={{ filter: __reduced_motion ? "blur(0px)" : "blur(3px)", opacity: 0, scale: __reduced_motion ? 1 : 0.975, y: __reduced_motion ? 0 : 8 }}
       style={{ height: __loader_height, width: __loader_width, zoom: fit_scale }}
@@ -37,16 +37,16 @@ export function __LoaderPanel({ brand, discord_icon, embedded = false, fit_scale
     >
       <header className="flex h-16 shrink-0 cursor-grab touch-none items-center justify-between px-3 active:cursor-grabbing" data-tauri-drag-region>
         <div className="flex min-w-0 items-center gap-3.5">
-          <img alt="" aria-hidden="true" className="h-[28px] w-[31px] shrink-0 object-contain" draggable={false} src={logo} />
-          <h1 className="m-0 truncate text-[23px] leading-none font-semibold tracking-[-0.035em] text-white">{brand}</h1>
+          <img alt="" aria-hidden="true" className="v2-themed-logo h-[28px] w-[31px] shrink-0 object-contain" draggable={false} src={logo} />
+          <h1 className="m-0 truncate text-[23px] leading-none font-semibold tracking-[-0.035em] text-settings-text-primary">{brand}</h1>
         </div>
-        <span aria-label="Discord" className="grid size-9 shrink-0 place-items-center text-white">
+        <span aria-label="Discord" className="grid size-9 shrink-0 place-items-center text-settings-text-primary">
           <__Icon class_name="size-[22px]" src={discord_icon} />
         </span>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col rounded-[27px] bg-[#1a1c1f] px-7 py-6 shadow-[inset_0_1px_rgba(255,255,255,0.035)] ring-1 ring-white/[0.05]">
-        <div className="flex items-center justify-between text-[13px] leading-none font-medium tracking-[-0.01em] text-white/34">
+      <div className="flex min-h-0 flex-1 flex-col rounded-[27px] bg-v2-loader-panel px-7 py-6 shadow-[inset_0_1px_rgba(255,255,255,0.035)] ring-1 ring-v2-loader-border">
+        <div className="flex items-center justify-between text-[13px] leading-none font-medium tracking-[-0.01em] text-settings-text-tertiary">
           <span>{version ?? "version-pending"}</span>
           <span>ROBLOX</span>
         </div>
@@ -62,7 +62,7 @@ export function __LoaderPanel({ brand, discord_icon, embedded = false, fit_scale
                 key={status}
                 transition={{ duration: __reduced_motion ? 0 : 0.15, ease: "easeInOut" }}
               >
-                <p className="m-0 text-[30px] leading-none font-medium tracking-[-0.04em] text-white">{status}</p>
+                <p className="m-0 text-[30px] leading-none font-medium tracking-[-0.04em] text-settings-text-primary">{status}</p>
               </motion.div>
             </AnimatePresence>
           </div>
@@ -72,7 +72,7 @@ export function __LoaderPanel({ brand, discord_icon, embedded = false, fit_scale
             aria-valuemax={100}
             aria-valuemin={0}
             aria-valuenow={Math.round(progress * 100)}
-            className="mt-5 h-[7px] w-full overflow-hidden rounded-full bg-white/[0.075]"
+            className="mt-5 h-[7px] w-full overflow-hidden rounded-full bg-v2-loader-track"
             role="progressbar"
           >
             <motion.span
