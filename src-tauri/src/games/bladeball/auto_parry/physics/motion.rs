@@ -4,6 +4,7 @@ pub(crate) struct MotionSample {
     pub(crate) ball_position: Vec3,
     pub(crate) player_position: Vec3,
     pub(crate) reported_ball_velocity: Vec3,
+    pub(crate) ball_update: bool,
 }
 
 impl MotionSample {
@@ -104,25 +105,38 @@ impl MotionTracker {
             self.ball_address = Some(ball_address);
         }
 
+        let ball_moved = self
+            .samples
+            .back()
+            .is_none_or(|last| length(sub(ball_position, last.ball_position)) >= __MIN_MOVEMENT);
+        let relative = sub(ball_position, player_position);
+        let relative_moved = self.samples.back().is_none_or(|last| {
+            length(relative).is_finite() && length(sub(relative, last.relative())) >= __MIN_MOVEMENT
+        });
+        if !ball_moved && !relative_moved {
+            self.trim(now);
+            return false;
+        }
         let sample = MotionSample {
             at: now,
             ball_position,
             player_position,
             reported_ball_velocity,
+            ball_update: ball_moved,
         };
-        if self.samples.back().is_some_and(|last| {
-            length(sub(sample.ball_position, last.ball_position)) < __MIN_MOVEMENT
-        }) {
-            self.trim(now);
-            return false;
-        }
 
         self.samples.push_back(sample);
         while self.samples.len() > __HISTORY_CAPACITY {
-            self.samples.pop_front();
+            if let Some(index) = self.samples.iter().position(|sample| !sample.ball_update) {
+                self.samples.remove(index);
+            } else {
+                self.samples.pop_front();
+            }
         }
         self.trim(now);
-        self.update_raw_trust();
+        if ball_moved {
+            self.update_raw_trust();
+        }
         true
     }
 
@@ -144,9 +158,17 @@ impl MotionTracker {
         }
         let segments = &segments[..count];
         let robust_relative = robust_velocity(segments, now, |segment| segment.relative_velocity);
-        let robust_ball = robust_velocity(segments, now, |segment| segment.ball_velocity);
+        let robust_ball = latest_ball_velocity(&self.samples)
+            .unwrap_or_else(|| robust_velocity(segments, now, |segment| segment.ball_velocity));
         let robust_player = robust_velocity(segments, now, |segment| segment.player_velocity);
-        let paced_relative = paced_velocity(&self.samples).unwrap_or(robust_relative);
+        let modeled_relative = sub(robust_ball, robust_player);
+        let paced_relative = paced_velocity(&self.samples).unwrap_or_else(|| {
+            if valid_vec(modeled_relative) && length(modeled_relative) >= __MIN_SPEED {
+                modeled_relative
+            } else {
+                robust_relative
+            }
+        });
         let latest = segments[count - 1];
         let recent_start = count.saturating_sub(3);
         let fast = segments[recent_start..]
@@ -229,7 +251,14 @@ impl MotionTracker {
             return;
         }
         let newer = self.samples[self.samples.len() - 1];
-        let older = self.samples[self.samples.len() - 2];
+        let Some(older) =
+            self.samples.iter().rev().skip(1).find(|older| {
+                length(sub(newer.ball_position, older.ball_position)) >= __MIN_MOVEMENT
+            })
+        else {
+            return;
+        };
+        let older = *older;
         let Some(elapsed) = newer.at.checked_duration_since(older.at) else {
             self.raw_trust_run = 0;
             self.reported_trusted = false;
@@ -309,46 +338,5 @@ impl MotionTracker {
         }
         count
     }
-}
-
-pub(crate) fn replication_interval(samples: &VecDeque<MotionSample>) -> f32 {
-    let start = samples.len().saturating_sub(7);
-    let mut intervals = [0.0; 6];
-    let mut count = 0;
-    for index in (start + 1)..samples.len() {
-        let Some(elapsed) = samples[index]
-            .at
-            .checked_duration_since(samples[index - 1].at)
-        else {
-            continue;
-        };
-        if elapsed < __MIN_SEGMENT || elapsed > Duration::from_millis(200) {
-            continue;
-        }
-        intervals[count] = elapsed.as_secs_f32() * 1_000.0;
-        count += 1;
-    }
-    intervals[..count].iter().copied().fold(0.0, f32::max)
-}
-
-pub(crate) fn paced_velocity(samples: &VecDeque<MotionSample>) -> Option<Vec3> {
-    let latest = *samples.back()?;
-    for older in samples.iter().rev().skip(1) {
-        let elapsed = latest.at.checked_duration_since(older.at)?;
-        if elapsed < __PACED_MIN_WINDOW {
-            continue;
-        }
-        if elapsed > __PACED_MAX_WINDOW {
-            break;
-        }
-        let velocity = scale(
-            sub(latest.relative(), older.relative()),
-            1.0 / elapsed.as_secs_f32(),
-        );
-        if valid_vec(velocity) && length(velocity) >= __MIN_SPEED {
-            return Some(velocity);
-        }
-    }
-    None
 }
 use super::*;

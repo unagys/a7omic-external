@@ -61,7 +61,7 @@ fn close_ball_overrides_curve_hold() {
 }
 
 #[test]
-fn external2_curve_gate_matches_the_recovered_close_override() {
+fn external2_straight_inbound_is_not_a_curve_rejection() {
     let now = Instant::now();
     let mut protected = CurveTracker::default();
     let observation = CurveObservation {
@@ -71,9 +71,9 @@ fn external2_curve_gate_matches_the_recovered_close_override() {
             y: 0.0,
             z: 0.0,
         },
-        distance: 28.0,
+        distance: 100.0,
         ball_position: Vec3 {
-            x: 28.0,
+            x: 100.0,
             y: 0.0,
             z: 0.0,
         },
@@ -87,15 +87,44 @@ fn external2_curve_gate_matches_the_recovered_close_override() {
 
     assert!(!protected_result.curved);
     assert!(!protected_result.rejected);
-    assert!(unprotected_result.curved);
-    assert!(unprotected_result.rejected);
+    assert!(!unprotected_result.curved);
+    assert!(!unprotected_result.rejected);
 }
 
 #[test]
-fn external2_curve_rejection_releases_inside_the_recovered_distance_gate() {
+fn external2_dot_protection_rejects_sideways_motion() {
+    let now = Instant::now();
+    let observation = CurveObservation {
+        ball: 1,
+        velocity: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 200.0,
+        },
+        distance: 100.0,
+        ball_position: Vec3 {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        player_position: Vec3::default(),
+        ping_ms: 50.0,
+        now,
+    };
+    let mut protected = CurveTracker::default();
+    let protected = protected.observe_external2(observation, "local", true);
+    let mut unprotected = CurveTracker::default();
+    let unprotected = unprotected.observe_external2(observation, "local", false);
+
+    assert!(protected.rejected);
+    assert!(!unprotected.rejected);
+}
+
+#[test]
+fn external2_curve_uses_direction_change_over_time() {
     let now = Instant::now();
     let mut tracker = CurveTracker::default();
-    let far = tracker.observe_external2(
+    let first = tracker.observe_external2(
         CurveObservation {
             ball: 1,
             velocity: Vec3 {
@@ -114,30 +143,30 @@ fn external2_curve_rejection_releases_inside_the_recovered_distance_gate() {
             now,
         },
         "local",
-        false,
+        true,
     );
-    let close = tracker.observe_external2(
+    let second = tracker.observe_external2(
         CurveObservation {
             ball: 1,
             velocity: Vec3 {
-                x: -200.0,
+                x: -160.0,
                 y: 0.0,
-                z: 0.0,
+                z: 120.0,
             },
-            distance: 20.0,
+            distance: 80.0,
             ball_position: Vec3 {
-                x: 20.0,
+                x: 80.0,
                 y: 0.0,
                 z: 0.0,
             },
             player_position: Vec3::default(),
             ping_ms: 50.0,
-            now: now + Duration::from_millis(10),
+            now: now + Duration::from_millis(16),
         },
         "local",
-        false,
+        true,
     );
 
-    assert!(far.rejected);
-    assert!(!close.rejected);
+    assert!(!first.curved);
+    assert!(second.curved);
 }

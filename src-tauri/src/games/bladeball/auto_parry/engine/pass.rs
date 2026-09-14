@@ -1,15 +1,30 @@
 use super::*;
 
 impl AutoParryEngine {
+    pub(crate) fn sync_player(&mut self, model: usize) {
+        if self
+            .tracked_player_model
+            .is_some_and(|current| current != model)
+        {
+            self.reset_tracking();
+        }
+        self.tracked_player_model = Some(model);
+    }
+
     pub(crate) fn sync_ball(&mut self, ball: usize, now: Instant) {
         let missing_gap = self
             .ball_missing_since
             .take()
             .and_then(|missing| now.checked_duration_since(missing));
-        if self.tracked_ball != Some(ball)
-            || missing_gap.is_some_and(|elapsed| elapsed > __BALL_GAP_REARM)
-        {
+        if self.tracked_ball != Some(ball) {
             self.start_ball(ball, now);
+        } else if missing_gap.is_some_and(|elapsed| elapsed > __BALL_GAP_RESET) {
+            self.motion.reset();
+            self.command.reset();
+            self.source_curve.reset(ball, now);
+            self.last_command_velocity = None;
+            self.contact_armed = false;
+            self.geometry_latch = GeometryLatch::default();
         }
     }
 
@@ -21,7 +36,6 @@ impl AutoParryEngine {
         self.ball_missing_since = None;
         self.contact_armed = false;
         self.clash_until = None;
-        self.external2_target = None;
         self.pass_generation = self.pass_generation.wrapping_add(1).max(1);
         self.pass_phase = PassPhase::Tracking;
         self.last_local_target = false;
@@ -40,16 +54,6 @@ impl AutoParryEngine {
         {
             self.target_departed = true;
         }
-        let source_target_handoff = returned
-            && self.target_departed
-            && matches!(
-                self.pass_phase,
-                PassPhase::Committed | PassPhase::OutboundProof | PassPhase::Failed
-            );
-        if source_target_handoff {
-            self.arm_next_pass(distance);
-            return;
-        }
         if self.pass_phase != PassPhase::OutboundProof {
             return;
         }
@@ -61,34 +65,6 @@ impl AutoParryEngine {
         {
             self.arm_next_pass(distance);
         }
-    }
-
-    pub(crate) fn sync_external2_latch(&mut self, target: &str, distance: f32, now: Instant) {
-        let target_changed = match self.external2_target.as_deref() {
-            Some(previous) => previous != target,
-            None => false,
-        };
-        if self.external2_target.is_none() || target_changed {
-            self.external2_target = Some(target.to_string());
-        }
-        if !self.external2_latched() {
-            return;
-        }
-        let timed_out = self
-            .last_action_at
-            .and_then(|action_at| now.checked_duration_since(action_at))
-            .is_some_and(|elapsed| elapsed >= __EXTERNAL2_REARM_DELAY);
-        if target_changed || timed_out {
-            self.arm_next_pass(distance);
-        }
-    }
-
-    pub(crate) fn external2_latched(&self) -> bool {
-        self.fired_generation == Some(self.pass_generation)
-    }
-
-    pub(crate) fn physical_rearm_allowed(&self, external2_mode: bool) -> bool {
-        !external2_mode || !self.external2_latched()
     }
 
     pub(crate) fn sync_pass(&mut self, estimate: MotionEstimate, local_target: bool) {

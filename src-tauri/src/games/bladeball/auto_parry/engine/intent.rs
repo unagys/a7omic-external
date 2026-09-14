@@ -3,12 +3,12 @@ impl AutoParryEngine {
         self.motion.reset();
         self.command.reset();
         self.source_curve = CurveTracker::default();
+        self.tracked_player_model = None;
         self.tracked_ball = None;
         self.ball_missing_since = None;
         self.pass_phase = PassPhase::Searching;
         self.last_local_target = false;
         self.last_command_velocity = None;
-        self.external2_target = None;
         self.geometry_latch = GeometryLatch::default();
         self.contact_armed = false;
         self.clash_until = None;
@@ -91,9 +91,10 @@ impl AutoParryEngine {
         if self.block_cooldown_active {
             return Some("spam_blocked_by_cooldown");
         }
-        self.input_ack_state
-            .blocks_spam()
-            .then_some("spam_waiting_for_parry_ack")
+        if self.input_ack_state.blocks_spam() {
+            return Some("spam_waiting_for_parry_ack");
+        }
+        (!self.block_cooldown_known).then_some("spam_waiting_for_cooldown_state")
     }
 
     pub fn suppress_intent(&mut self) {

@@ -41,11 +41,33 @@ pub(crate) fn effective_target_state(local_target: bool, pass_phase: PassPhase) 
     "local".to_string()
 }
 
+pub(crate) fn dispatch_context_matches(
+    expected_ball_id: Option<&str>,
+    expected_player_model: Option<usize>,
+    player: &PlayerState,
+    ball: &BallState,
+) -> bool {
+    expected_ball_id.is_some_and(|expected| expected == format!("{:016x}", ball.address))
+        && expected_player_model == Some(player.model)
+        && player.alive
+        && player.position.is_some()
+        && ball.snapshot_consistent
+        && !ball.target.is_empty()
+        && ball.target == player.name
+}
+
 pub(crate) fn targeted_time_to_impact(
     estimate: MotionEstimate,
     command_velocity: Option<Vec3>,
     geometry: CollisionGeometry,
 ) -> Option<f32> {
+    let observed_inbound = estimate.distinct_segments >= 1 && estimate.closing_high > 5.0;
+    let command_inbound = command_velocity
+        .filter(|velocity| valid_vec(*velocity))
+        .is_some_and(|velocity| closing(estimate.relative, velocity) > 5.0);
+    if !observed_inbound && !command_inbound {
+        return None;
+    }
     let target_speed = target_speed_evidence(estimate, command_velocity)?;
     Some(geometry.distance_outside(estimate.relative) / target_speed)
         .filter(|time| time.is_finite() && *time >= 0.0)

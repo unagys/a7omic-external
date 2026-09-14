@@ -631,10 +631,13 @@ export interface ball_telemetry_dto {
   local_alive: boolean;
   snapshot_consistent: boolean;
   clash_ready: boolean;
+  block_cooldown_known: boolean;
   block_cooldown_active: boolean;
+  cooldown_rescue_available: boolean;
   cooldown_rescue_sent: boolean;
   position: vec3 | null;
   velocity: vec3 | null;
+  reported_velocity_valid: boolean;
   speed: number | null;
   command_velocity: vec3 | null;
   command_speed: number | null;

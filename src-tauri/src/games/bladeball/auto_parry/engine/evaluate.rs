@@ -1,4 +1,37 @@
 impl AutoParryEngine {
+    pub(crate) fn revalidate_dispatch(
+        &mut self,
+        process: &dyn ProcessIo,
+        workspace: usize,
+        local_player: usize,
+        expected_ball_id: Option<&str>,
+        now: Instant,
+    ) -> Result<bool, String> {
+        let expected_player_model = self.tracked_player_model;
+        self.cache.last_player_scan = None;
+        if let Some(ball) = self.cache.ball.as_mut() {
+            ball.target_attribute = None;
+        }
+        let Some(player) = self
+            .cache
+            .read_player(process, workspace, local_player, now)?
+        else {
+            return Ok(false);
+        };
+        let Some(ball) = self
+            .cache
+            .read_ball(process, workspace, Some(&player.name), now)?
+        else {
+            return Ok(false);
+        };
+        Ok(dispatch_context_matches(
+            expected_ball_id,
+            expected_player_model,
+            &player,
+            &ball,
+        ))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate(
         &mut self,

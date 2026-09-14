@@ -61,6 +61,10 @@ pub enum ProcessError {
 
 pub trait ProcessIo: Send + Sync {
     fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError>;
+
+    fn target_foreground(&self) -> Option<bool> {
+        None
+    }
 }
 
 pub trait ProcessWrite: Send + Sync {
@@ -146,6 +150,10 @@ impl ProcessIo for TargetProcess {
         }
 
         Ok(())
+    }
+
+    fn target_foreground(&self) -> Option<bool> {
+        Some(self.should_show_overlay())
     }
 }
 

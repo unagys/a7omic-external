@@ -5,6 +5,8 @@ use crate::shared::math::Vec3;
 
 const __HISTORY_SIZE: usize = 4;
 const __MIN_SPEED: f32 = 0.001;
+const __EXTERNAL2_TURN_ANGLE: f32 = 0.035;
+const __EXTERNAL2_TURN_RATE: f32 = 0.75;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CurveResult {
@@ -34,9 +36,9 @@ pub struct CurveTracker {
     velocity_history: VecDeque<Vec3>,
     external2_ball: Option<usize>,
     external2_target: Option<String>,
-    external2_last_low_angle: Option<Instant>,
-    external2_other_warp_event: Option<Instant>,
-    external2_smoothed_angle: f32,
+    external2_direction: Option<Vec3>,
+    external2_observed_at: Option<Instant>,
+    external2_turn_rate: f32,
 }
 
 impl CurveTracker {
@@ -46,6 +48,11 @@ impl CurveTracker {
         self.last_warping = None;
         self.lerp_radians = 0.0;
         self.velocity_history.clear();
+        self.external2_ball = None;
+        self.external2_target = None;
+        self.external2_direction = None;
+        self.external2_observed_at = None;
+        self.external2_turn_rate = 0.0;
     }
 
     pub fn observe(&mut self, observation: CurveObservation) -> CurveResult {
@@ -225,9 +232,9 @@ impl CurveTracker {
         if self.external2_ball != Some(ball) || self.external2_target.as_deref() != Some(target) {
             self.external2_ball = Some(ball);
             self.external2_target = Some(target.to_string());
-            self.external2_last_low_angle = Some(now);
-            self.external2_other_warp_event = Some(now);
-            self.external2_smoothed_angle = 0.0;
+            self.external2_direction = None;
+            self.external2_observed_at = None;
+            self.external2_turn_rate = 0.0;
         }
         if !valid_vec(velocity)
             || !valid_vec(ball_position)
@@ -239,57 +246,54 @@ impl CurveTracker {
         }
 
         let speed = length(velocity);
+        if speed < __MIN_SPEED {
+            self.external2_direction = None;
+            self.external2_observed_at = Some(now);
+            self.external2_turn_rate = 0.0;
+            return CurveResult::default();
+        }
         let velocity_direction = normalized(velocity);
         let direction_to_player = normalized(sub(player_position, ball_position));
-        let ball_dot = dot(velocity_direction, direction_to_player);
-        if dot_protection && speed > 100.0 && ball_dot > 0.82 && distance < 30.0 {
-            return external2_curve_result(false, ball_dot, 0.0);
-        }
-
-        let ping_seconds = ping_ms / 1_000.0;
-        let time_to_reach = if speed == 0.0 {
-            f32::INFINITY
+        let ball_dot = dot(velocity_direction, direction_to_player).clamp(-1.0, 1.0);
+        let turn_angle = self
+            .external2_direction
+            .zip(self.external2_observed_at)
+            .and_then(|(previous, observed_at)| {
+                let elapsed = now.checked_duration_since(observed_at)?.as_secs_f32();
+                (0.001..=0.25)
+                    .contains(&elapsed)
+                    .then(|| dot(previous, velocity_direction).clamp(-1.0, 1.0).acos())
+            })
+            .unwrap_or_default();
+        let instantaneous_turn_rate = self
+            .external2_observed_at
+            .and_then(|observed_at| now.checked_duration_since(observed_at))
+            .map(|elapsed| elapsed.as_secs_f32())
+            .filter(|elapsed| (0.001..=0.25).contains(elapsed))
+            .map(|elapsed| turn_angle / elapsed)
+            .unwrap_or_default();
+        self.external2_turn_rate = if self.external2_direction.is_some() {
+            self.external2_turn_rate * 0.55 + instantaneous_turn_rate * 0.45
         } else {
-            distance / speed - ping_seconds
+            0.0
         };
-        let mut distance_gate = 15.0 - (distance / 1_000.0).min(15.0)
-            + ball_dot.max(0.0) * 7.0
-            + (speed / 100.0).min(40.0);
-        let velocity_delta_direction = normalized(sub(velocity_direction, velocity));
-        let dot_delta = ball_dot - dot(velocity_delta_direction, direction_to_player);
-        let dot_threshold = 0.5 - ping_seconds;
-        if speed > 0.0 && ping_ms / 10.0 < time_to_reach {
-            distance_gate = (distance_gate - 15.0).max(15.0);
-        }
-        if distance < distance_gate {
-            return external2_curve_result(false, ball_dot, dot_delta);
-        }
+        self.external2_direction = Some(velocity_direction);
+        self.external2_observed_at = Some(now);
 
-        if dot_delta >= dot_threshold {
-            let angle = ball_dot.clamp(-1.0, 1.0).asin();
-            self.external2_smoothed_angle += (angle - self.external2_smoothed_angle) * 0.8;
-            if self.external2_smoothed_angle < 0.018 {
-                self.external2_last_low_angle = Some(now);
-            }
-            let warp_window = time_to_reach / 1.5;
-            let since_low_angle = elapsed(self.external2_last_low_angle, now);
-            let since_other = elapsed(self.external2_other_warp_event, now);
-            if warp_window <= since_low_angle && warp_window <= since_other {
-                return external2_curve_result(ball_dot < dot_threshold, ball_dot, dot_delta);
-            }
+        let ping_seconds = ping_ms.max(0.0) / 1_000.0;
+        let inbound_threshold = (0.35 - ping_seconds * 0.4).clamp(0.2, 0.35);
+        let close_override = speed > 100.0 && ball_dot > 0.82 && distance < 30.0;
+        let curved = turn_angle >= __EXTERNAL2_TURN_ANGLE
+            && self.external2_turn_rate >= __EXTERNAL2_TURN_RATE;
+        let rejected = dot_protection && ball_dot < inbound_threshold && !close_override;
+        let inbound_score = ((inbound_threshold - ball_dot) / 1.35).clamp(0.0, 1.0);
+        let turn_score = (self.external2_turn_rate / 8.0).clamp(0.0, 1.0);
+        CurveResult {
+            curved,
+            rejected,
+            dot: ball_dot,
+            score: inbound_score.max(turn_score),
         }
-
-        external2_curve_result(true, ball_dot, dot_delta)
-    }
-}
-
-fn external2_curve_result(curved: bool, ball_dot: f32, dot_delta: f32) -> CurveResult {
-    let rejected = curved && ball_dot < dot_delta;
-    CurveResult {
-        curved,
-        rejected,
-        dot: ball_dot,
-        score: if rejected { dot_delta - ball_dot } else { 0.0 },
     }
 }
 

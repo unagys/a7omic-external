@@ -97,7 +97,7 @@ fn busy_key_does_not_consume_the_physical_generation() {
 }
 
 #[test]
-fn transient_ball_loss_cannot_rearm_a_committed_generation() {
+fn ball_loss_never_rearms_the_same_address_without_physical_proof() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         tracked_ball: Some(0x1234),
@@ -113,8 +113,81 @@ fn transient_ball_loss_cannot_rearm_a_committed_generation() {
 
     engine.ball_missing_since = Some(now);
     engine.sync_ball(0x1234, now + Duration::from_millis(81));
-    assert_eq!(engine.pass_generation, 10);
+    assert_eq!(engine.pass_generation, 9);
+    assert_eq!(engine.fired_generation, Some(9));
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+}
+
+#[test]
+fn character_replacement_resets_the_committed_generation() {
+    let mut engine = AutoParryEngine {
+        tracked_player_model: Some(0x1000),
+        tracked_ball: Some(0x2000),
+        pass_generation: 9,
+        pass_phase: PassPhase::Committed,
+        fired_generation: Some(9),
+        ..Default::default()
+    };
+
+    engine.sync_player(0x3000);
+
+    assert_eq!(engine.tracked_player_model, Some(0x3000));
+    assert_eq!(engine.tracked_ball, None);
+    assert_eq!(engine.pass_phase, PassPhase::Searching);
     assert_eq!(engine.fired_generation, None);
+}
+
+#[test]
+fn dispatch_context_requires_the_same_character_ball_and_target() {
+    let player = PlayerState {
+        name: "local".to_string(),
+        model: 0x1000,
+        alive: true,
+        position: Some(Vec3::default()),
+        collider_size: None,
+        collider_rotation: None,
+        fallback_radius: 6.0,
+    };
+    let ball = BallState {
+        address: 0x2000,
+        name: "realBall".to_string(),
+        target: "local".to_string(),
+        position: Vec3::default(),
+        reported_velocity: Vec3::default(),
+        reported_velocity_valid: false,
+        command_velocity: None,
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let ball_id = format!("{:016x}", ball.address);
+
+    assert!(dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(0x3000),
+        &player,
+        &ball,
+    ));
+    assert!(!dispatch_context_matches(
+        Some("0000000000003000"),
+        Some(player.model),
+        &player,
+        &ball,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &BallState {
+            target: "other".to_string(),
+            ..ball
+        },
+    ));
 }
 
 #[test]

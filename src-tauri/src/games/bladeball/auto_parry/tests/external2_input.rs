@@ -72,11 +72,12 @@ fn external2_recovery_keeps_the_legacy_input() {
 }
 
 #[test]
-fn external2_cooldown_repeats_q_until_clear_then_parries() {
+fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         cooldown_rescue_allowed: true,
         ..Default::default()
@@ -124,8 +125,8 @@ fn external2_cooldown_repeats_q_until_clear_then_parries() {
         now + Duration::from_millis(1),
     );
 
-    assert_eq!(repeated.decision, "cooldown_q_sent");
-    assert_eq!(input.external2_parries, 2);
+    assert_eq!(repeated.decision, "cooldown_q_wait");
+    assert_eq!(input.external2_parries, 1);
     assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
 
     engine.block_cooldown_active = false;
@@ -140,7 +141,7 @@ fn external2_cooldown_repeats_q_until_clear_then_parries() {
 
     assert_eq!(parry.decision, "input_unconfirmed");
     assert!(parry.cooldown_rescue_sent);
-    assert_eq!(input.external2_parries, 3);
+    assert_eq!(input.external2_parries, 2);
     assert_eq!(input.last_type, Some(settings.parry_type));
     assert_eq!(input.last_key, Some(settings.game_parry_key));
     assert_eq!(engine.fired_generation, Some(7));
@@ -156,10 +157,66 @@ fn modern_source_distance_still_wins_over_legacy_curve_hold() {
 }
 
 #[test]
-fn external2_curve_rejection_holds_inside_source_distance() {
-    assert!(hold_external2_curve(true, true));
-    assert!(!hold_external2_curve(true, false));
-    assert!(!hold_external2_curve(false, true));
+fn external2_hard_deadline_requires_target_and_overrides_curve_rejection() {
+    assert!(external2_parry_ready(
+        true,
+        false,
+        true,
+        true,
+        false,
+        Some(0.3),
+        0.18
+    ));
+    assert!(!external2_parry_ready(
+        false,
+        false,
+        true,
+        true,
+        false,
+        Some(0.01),
+        0.18
+    ));
+    assert!(!external2_parry_ready(
+        true,
+        false,
+        true,
+        false,
+        false,
+        Some(0.01),
+        0.18
+    ));
+    assert!(!hold_external2_curve(true, true, true));
+    assert!(hold_external2_curve(true, true, false));
+    assert!(!hold_external2_curve(true, false, false));
+    assert!(!hold_external2_curve(false, true, false));
+}
+
+#[test]
+fn external2_source_distance_waits_for_the_preferred_timing_window() {
+    assert!(!external2_parry_ready(
+        true,
+        true,
+        false,
+        true,
+        false,
+        Some(0.3),
+        0.18
+    ));
+    assert!(external2_parry_ready(
+        true,
+        true,
+        false,
+        true,
+        false,
+        Some(0.15),
+        0.18
+    ));
+    assert!(external2_parry_ready(
+        true, true, false, true, false, None, 0.18
+    ));
+    assert!(!external2_parry_ready(
+        true, true, false, false, false, None, 0.18
+    ));
 }
 
 #[test]
@@ -168,6 +225,7 @@ fn external2_cooldown_sends_q_as_soon_as_source_distance_is_ready() {
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         cooldown_rescue_allowed: true,
         intent_ready: true,
@@ -201,6 +259,7 @@ fn external2_bounty_never_uses_q_as_a_cooldown_rescue() {
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         cooldown_rescue_allowed: false,
         intent_ready: true,
@@ -224,11 +283,11 @@ fn external2_bounty_never_uses_q_as_a_cooldown_rescue() {
     assert!(!engine.has_intent());
     assert!(!external2_q_rescue_allowed(Some(__EXTERNAL2_BOUNTY_IMAGE)));
     assert!(!external2_q_rescue_allowed(None));
-    assert!(external2_q_rescue_allowed(Some("rbxassetid://deflect")));
+    assert!(!external2_q_rescue_allowed(Some("rbxassetid://deflect")));
 }
 
 #[test]
-fn external2_source_distance_dispatches_without_an_extra_tti_gate() {
+fn external2_dispatch_does_not_recheck_an_authorized_timing_intent() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -299,7 +358,7 @@ fn external2_source_motion_uses_the_physical_sample() {
 }
 
 #[test]
-fn curve_multiplier_sampling_matches_each_source_mode() {
+fn curve_multiplier_stays_stable_for_one_pass() {
     let mut engine = AutoParryEngine {
         rng_state: 1,
         ..Default::default()
@@ -313,14 +372,17 @@ fn curve_multiplier_sampling_matches_each_source_mode() {
     let first = engine.ensure_curve_multiplier(&settings, true);
     let repeated = engine.ensure_curve_multiplier(&settings, true);
     engine.reset_generation();
-    let external2_first = engine.sample_external2_curve_multiplier(&settings, true);
-    let external2_second = engine.sample_external2_curve_multiplier(&settings, true);
+    let external2_first = engine.ensure_external2_curve_multiplier(&settings, true);
+    let external2_second = engine.ensure_external2_curve_multiplier(&settings, true);
 
     assert_eq!(first, repeated);
-    assert_ne!(external2_first, external2_second);
+    assert_eq!(external2_first, external2_second);
     assert!((0.61..=1.46).contains(&first));
     assert!((0.61..=1.46).contains(&external2_first));
     assert!((0.61..=1.46).contains(&external2_second));
+    engine.reset_generation();
+    let next_pass = engine.ensure_external2_curve_multiplier(&settings, true);
+    assert_ne!(external2_first, next_pass);
     engine.reset_generation();
     assert_eq!(
         engine.ensure_curve_multiplier(&settings, false),

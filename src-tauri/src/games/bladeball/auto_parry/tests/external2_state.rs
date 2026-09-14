@@ -90,6 +90,7 @@ fn external2_retries_once_after_the_block_window_expires() {
         committed_distance: Some(55.0),
         recovery_retry_limit: 1,
         input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: true,
         tuning: AutoParryTuningSettings {
             recovery_enabled: true,
             recovery_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
@@ -175,39 +176,33 @@ fn external2_outbound_proof_cancels_unconfirmed_recovery() {
 }
 
 #[test]
-fn external2_latch_rearms_after_the_source_timeout_without_motion() {
+fn external2_never_rearms_from_elapsed_time_alone() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Committed,
         fired_generation: Some(7),
         last_action_at: Some(now),
-        external2_target: Some("x28bian".to_string()),
+        last_local_target: true,
         ..Default::default()
     };
 
-    engine.sync_external2_latch("x28bian", 20.0, now + Duration::from_millis(999));
+    engine.sync_target_pass(true, 20.0, now + Duration::from_secs(5));
+    engine.sync_stationary_target(true, false, 20.0, now + Duration::from_secs(5));
+
     assert_eq!(engine.pass_generation, 7);
     assert_eq!(engine.pass_phase, PassPhase::Committed);
-    assert!(!engine.physical_rearm_allowed(true));
-    assert!(engine.physical_rearm_allowed(false));
-
-    engine.sync_external2_latch("x28bian", 18.0, now + Duration::from_secs(1));
-    assert_eq!(engine.pass_generation, 8);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
-    assert!(engine.physical_rearm_allowed(true));
+    assert_eq!(engine.fired_generation, Some(7));
 }
 
 #[test]
-fn external2_ignores_a_proven_round_trip_before_the_timer() {
+fn external2_rearms_immediately_after_a_proven_round_trip() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Committed,
         fired_generation: Some(7),
         last_action_at: Some(now),
-        external2_target: Some("x28bian".to_string()),
         pass_min_distance: Some(5.0),
         ..Default::default()
     };
@@ -244,33 +239,32 @@ fn external2_ignores_a_proven_round_trip_before_the_timer() {
         z: 0.0,
     });
 
-    if engine.physical_rearm_allowed(true) {
-        engine.sync_pass(outbound, true);
-        engine.sync_pass(inbound, true);
-    }
+    engine.sync_pass(outbound, true);
+    engine.sync_pass(inbound, true);
 
-    assert_eq!(engine.pass_generation, 7);
-    assert_eq!(engine.pass_phase, PassPhase::Committed);
-    assert_eq!(engine.fired_generation, Some(7));
+    assert_eq!(engine.pass_generation, 8);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert_eq!(engine.fired_generation, None);
 }
 
 #[test]
-fn external2_latch_rearms_on_the_source_target_change() {
+fn external2_target_change_without_motion_cannot_rearm() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 12,
         pass_phase: PassPhase::Committed,
         fired_generation: Some(12),
         last_action_at: Some(now),
-        external2_target: Some("x28bian".to_string()),
+        last_local_target: true,
         ..Default::default()
     };
 
-    engine.sync_external2_latch("BOT 24f05d34", 30.0, now + Duration::from_millis(50));
-    assert_eq!(engine.pass_generation, 13);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
-    assert_eq!(engine.external2_target.as_deref(), Some("BOT 24f05d34"));
+    engine.sync_target_pass(false, 30.0, now + Duration::from_millis(25));
+    engine.sync_target_pass(true, 28.0, now + Duration::from_millis(50));
+
+    assert_eq!(engine.pass_generation, 12);
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(engine.fired_generation, Some(12));
 }
 
 #[test]
@@ -283,6 +277,7 @@ fn recognized_block_cooldown_stops_unaccepted_recovery() {
         last_action_at: Some(now),
         committed_distance: Some(55.0),
         recovery_retry_limit: 4,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         input_ack_state: InputAckState::PendingPrimary,
         ack_cooldown_seen_inactive: true,
@@ -322,6 +317,7 @@ fn external2_preexisting_cooldown_is_not_a_false_ack() {
         last_action_at: Some(now),
         committed_distance: Some(55.0),
         input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         ..Default::default()
     };
@@ -333,6 +329,46 @@ fn external2_preexisting_cooldown_is_not_a_false_ack() {
 }
 
 #[test]
+fn external2_unknown_cooldown_cannot_ack_or_unlock_a_retry() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 7,
+        pass_phase: PassPhase::Committed,
+        fired_generation: Some(7),
+        last_action_at: Some(now),
+        committed_distance: Some(55.0),
+        input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: false,
+        block_cooldown_active: false,
+        tuning: AutoParryTuningSettings {
+            recovery_enabled: true,
+            recovery_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
+            recovery_normal_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
+            recovery_deadline_ms: __EXTERNAL2_RECOVERY_DEADLINE_MS,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    engine.update_input_ack(now + Duration::from_millis(35));
+    let recovered = engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        30.0,
+        300.0,
+        false,
+        Some(0.075),
+        now + Duration::from_millis(35),
+    );
+
+    assert!(!recovered);
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
+    assert!(!engine.ack_cooldown_seen_inactive);
+    assert_eq!(engine.fired_generation, Some(7));
+}
+
+#[test]
 fn external2_late_primary_ack_cancels_a_ready_retry() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
@@ -341,6 +377,7 @@ fn external2_late_primary_ack_cancels_a_ready_retry() {
         fired_generation: None,
         input_ack_state: InputAckState::RetryReady,
         ack_cooldown_seen_inactive: true,
+        block_cooldown_known: true,
         block_cooldown_active: true,
         intent_ready: true,
         ..Default::default()
@@ -360,6 +397,7 @@ fn external2_primary_and_retry_keep_coherent_telemetry() {
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
         tuning: AutoParryTuningSettings {
             recovery_enabled: true,
             recovery_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
@@ -480,6 +518,7 @@ fn external2_invalid_context_cancels_unconfirmed_recovery() {
 fn external2_auto_spam_stops_for_cooldown_and_unresolved_ack() {
     let mut engine = AutoParryEngine {
         input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: true,
         ..Default::default()
     };
 

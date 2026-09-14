@@ -336,6 +336,30 @@ impl CombatEngine {
             ball.decision = "suppressed".to_string();
         }
 
+        if owner == CombatOwner::AutoParry && auto_parry_ready {
+            let focus_current = process.target_foreground().unwrap_or(input_allowed);
+            let expected_ball_id = ball.ball_id.clone();
+            let context_current = focus_current
+                && input_allowed
+                && self.auto_parry.revalidate_dispatch(
+                    process,
+                    workspace,
+                    local_player,
+                    expected_ball_id.as_deref(),
+                    now,
+                )?;
+            if !context_current {
+                self.auto_parry.cancel_pending();
+                ball.decision = if focus_current {
+                    "dispatch_context_changed"
+                } else {
+                    "focus_changed"
+                }
+                .to_string();
+                owner = CombatOwner::None;
+            }
+        }
+
         ball = self.dispatch_owner(
             ball,
             owner,

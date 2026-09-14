@@ -5,6 +5,7 @@ pub struct AutoParryEngine {
     pub(crate) latency: LatencyTracker,
     pub(crate) geometry_latch: GeometryLatch,
     pub(crate) command: CommandTracker,
+    pub(crate) tracked_player_model: Option<usize>,
     pub(crate) tracked_ball: Option<usize>,
     pub(crate) ball_missing_since: Option<Instant>,
     pub(crate) pass_generation: u64,
@@ -30,10 +31,10 @@ pub struct AutoParryEngine {
     pub(crate) recovery_retry_limit: u8,
     pub(crate) input_ack_state: InputAckState,
     pub(crate) ack_cooldown_seen_inactive: bool,
+    pub(crate) block_cooldown_known: bool,
     pub(crate) block_cooldown_active: bool,
     pub(crate) cooldown_rescue_allowed: bool,
     pub(crate) cooldown_rescue_generation: Option<u64>,
-    pub(crate) external2_target: Option<String>,
     pub(crate) last_action_sequence: Option<u64>,
     pub(crate) last_input_result: Option<String>,
     pub(crate) pending_restore: Option<PendingRestore>,
@@ -56,6 +57,7 @@ impl Default for AutoParryEngine {
             latency: LatencyTracker::default(),
             geometry_latch: GeometryLatch::default(),
             command: CommandTracker::default(),
+            tracked_player_model: None,
             tracked_ball: None,
             ball_missing_since: None,
             pass_generation: 0,
@@ -81,10 +83,10 @@ impl Default for AutoParryEngine {
             recovery_retry_limit: 1,
             input_ack_state: InputAckState::Idle,
             ack_cooldown_seen_inactive: false,
+            block_cooldown_known: false,
             block_cooldown_active: false,
             cooldown_rescue_allowed: false,
             cooldown_rescue_generation: None,
-            external2_target: None,
             last_action_sequence: None,
             last_input_result: None,
             pending_restore: None,
@@ -113,5 +115,7 @@ mod random;
 mod recovery;
 mod tick;
 mod tick_estimate;
+mod tick_sparse;
 use super::*;
 use tick_estimate::EstimateTickContext;
+use tick_sparse::SparseTickContext;

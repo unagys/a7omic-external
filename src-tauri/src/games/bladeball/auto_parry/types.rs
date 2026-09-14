@@ -5,7 +5,7 @@ pub(crate) const __CACHE_VALIDATION: Duration = Duration::from_millis(250);
 pub(crate) const __TARGET_ATTRIBUTE_REFRESH: Duration = __FAST_HEARTBEAT_INTERVAL;
 pub(crate) const __OTHER_TARGET_SCAN: Duration = Duration::from_millis(16);
 pub(crate) const __PLAYER_RECOVERY_SCAN: Duration = Duration::from_millis(8);
-pub(crate) const __BALL_GAP_REARM: Duration = Duration::from_millis(80);
+pub(crate) const __BALL_GAP_RESET: Duration = Duration::from_millis(80);
 pub(crate) const __INPUT_HOLD: Duration = Duration::from_millis(16);
 pub(crate) const __DUPLICATE_GUARD: Duration = Duration::from_millis(6);
 pub(crate) const __COOLDOWN_GUARD: Duration = Duration::from_millis(12);
@@ -13,7 +13,6 @@ pub(crate) const __COOLDOWN_CACHE_VALIDATION: Duration = Duration::from_millis(2
 pub(crate) const __EXTERNAL2_COOLDOWN_THRESHOLD: f32 = 0.4;
 pub(crate) const __EXTERNAL2_ABILITY_KEY: u16 = 0x51;
 pub(crate) const __EXTERNAL2_BOUNTY_IMAGE: &str = "rbxassetid://17676181458";
-pub(crate) const __EXTERNAL2_REARM_DELAY: Duration = Duration::from_secs(1);
 pub(crate) const __EXTERNAL2_ACK_DELAY_MS: u16 = 35;
 pub(crate) const __EXTERNAL2_RECOVERY_DEADLINE_MS: f32 = 170.0;
 pub(crate) const __CLASH_WINDOW: Duration = Duration::from_millis(650);
@@ -43,11 +42,13 @@ pub struct BallTelemetryDto {
     pub local_alive: bool,
     pub snapshot_consistent: bool,
     pub clash_ready: bool,
+    pub block_cooldown_known: bool,
     pub block_cooldown_active: bool,
     pub cooldown_rescue_available: bool,
     pub cooldown_rescue_sent: bool,
     pub position: Option<Vec3>,
     pub velocity: Option<Vec3>,
+    pub reported_velocity_valid: bool,
     pub speed: Option<f32>,
     pub command_velocity: Option<Vec3>,
     pub command_speed: Option<f32>,
@@ -116,11 +117,13 @@ impl Default for BallTelemetryDto {
             local_alive: false,
             snapshot_consistent: false,
             clash_ready: false,
+            block_cooldown_known: false,
             block_cooldown_active: false,
             cooldown_rescue_available: false,
             cooldown_rescue_sent: false,
             position: None,
             velocity: None,
+            reported_velocity_valid: false,
             speed: None,
             command_velocity: None,
             command_speed: None,
@@ -226,6 +229,24 @@ pub(crate) enum InputAckState {
     Cancelled,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CooldownState {
+    #[default]
+    Unknown,
+    Inactive,
+    Active,
+}
+
+impl CooldownState {
+    pub(crate) fn known(self) -> bool {
+        self != Self::Unknown
+    }
+
+    pub(crate) fn active(self) -> bool {
+        self == Self::Active
+    }
+}
+
 impl InputAckState {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -258,6 +279,7 @@ pub(crate) struct BallState {
     pub(crate) target: String,
     pub(crate) position: Vec3,
     pub(crate) reported_velocity: Vec3,
+    pub(crate) reported_velocity_valid: bool,
     pub(crate) command_velocity: Option<Vec3>,
     pub(crate) radius: f32,
     pub(crate) snapshot_consistent: bool,
@@ -340,42 +362,6 @@ pub(crate) struct CooldownCache {
     pub(crate) gradient: Option<usize>,
     pub(crate) rescue_allowed: bool,
     pub(crate) resolved_at: Option<Instant>,
-}
-
-impl CooldownCache {
-    pub(crate) fn read(
-        &mut self,
-        process: &dyn ProcessIo,
-        local_player: usize,
-        now: Instant,
-    ) -> (bool, bool) {
-        let stale = self.resolved_at.is_none_or(|resolved| {
-            now.checked_duration_since(resolved)
-                .is_some_and(|elapsed| elapsed >= __COOLDOWN_CACHE_VALIDATION)
-        });
-        if self.local_player != local_player || self.gradient.is_none() || stale {
-            self.local_player = local_player;
-            self.gradient = find_block_gradient(process, local_player);
-            self.rescue_allowed = external2_q_rescue_allowed(
-                find_active_ability_image(process, local_player).as_deref(),
-            );
-            self.resolved_at = Some(now);
-        }
-        let Some(gradient) = self.gradient else {
-            return (false, self.rescue_allowed);
-        };
-        let component = read_value::<f32>(
-            process,
-            gradient + offsets::ui_gradient::OFFSET + size_of::<f32>(),
-        )
-        .ok()
-        .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value));
-        let Some(component) = component else {
-            self.gradient = None;
-            return (false, self.rescue_allowed);
-        };
-        (external2_cooldown_active(component), self.rescue_allowed)
-    }
 }
 
 #[path = "types_helpers.rs"]

@@ -25,6 +25,7 @@ const __RECENT_SPEED_MARGIN: f32 = 25.0;
 mod collision;
 mod estimate;
 mod motion;
+mod motion_helpers;
 #[cfg(test)]
 mod tests;
 mod trajectory;
@@ -35,4 +36,5 @@ use motion::Segment;
 #[cfg(test)]
 pub(crate) use motion::SegmentEvidence;
 pub use motion::{MotionEstimate, MotionTracker};
+use motion_helpers::{latest_ball_velocity, paced_velocity, replication_interval};
 use trajectory::*;

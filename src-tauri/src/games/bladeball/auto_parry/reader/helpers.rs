@@ -225,8 +225,7 @@ pub(crate) fn read_cached_ball(
         cached.primitive,
         offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
     )
-    .filter(|value| valid_vec(*value))
-    .unwrap_or_default();
+    .filter(|value| valid_vec(*value));
     let command_velocity = cached
         .linear_velocity
         .and_then(|address| read_command_velocity(process, address));
@@ -261,7 +260,8 @@ pub(crate) fn read_cached_ball(
         name: cached.name.clone(),
         target,
         position,
-        reported_velocity,
+        reported_velocity: reported_velocity.unwrap_or_default(),
+        reported_velocity_valid: reported_velocity.is_some(),
         command_velocity,
         radius: cached.radius,
         snapshot_consistent,

@@ -53,6 +53,7 @@ pub struct TimingEnvelope {
 }
 
 const __MAX_ACCEPTANCE_LEAD: f32 = 0.180;
+const __MAX_PRESSURE_CUSHION: f32 = 0.030;
 
 pub fn evaluate(context: TimingContext) -> TimingEnvelope {
     let closing_speed = finite(context.closing_speed).max(0.0);
@@ -112,7 +113,9 @@ pub fn evaluate(context: TimingContext) -> TimingEnvelope {
     let requested_extra_distance = (1.0 + humanizer_offset).max(0.0);
     let hard_lead = finite(context.hard_lead).clamp(0.0, __MAX_ACCEPTANCE_LEAD);
     let requested_cushion = requested_extra_distance / closing_speed.max(1.0);
-    let preferred_lead = (hard_lead + requested_cushion).min(__MAX_ACCEPTANCE_LEAD);
+    let pressure_cushion = pressure * __MAX_PRESSURE_CUSHION;
+    let preferred_lead =
+        (hard_lead + requested_cushion + pressure_cushion).min(__MAX_ACCEPTANCE_LEAD);
     let context_cushion = (preferred_lead - hard_lead).max(0.0);
     let preferred_extra_distance = context_cushion * closing_speed;
 
@@ -211,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn extreme_motion_and_clash_raise_pressure_without_moving_the_distance_offset() {
+    fn extreme_motion_and_clash_move_the_preferred_window_earlier() {
         let fast = evaluate(TimingContext {
             closing_speed: 650.0,
             physical_speed: 650.0,
@@ -223,8 +226,10 @@ mod tests {
         });
         assert_eq!(fast.pressure, 1.0);
         assert_eq!(clash.pressure, 1.0);
-        assert!((fast.preferred_extra_distance - 1.0).abs() < 0.000_1);
-        assert!((clash.preferred_extra_distance - 1.0).abs() < 0.000_1);
+        assert!(fast.preferred_extra_distance > 15.0);
+        assert!(clash.preferred_extra_distance > 5.0);
+        assert!(fast.preferred_lead > fast.hard_lead);
+        assert!(clash.preferred_lead > clash.hard_lead);
         assert_eq!(fast.reason, TimingReason::Fast);
         assert_eq!(clash.reason, TimingReason::Clash);
     }
@@ -242,7 +247,8 @@ mod tests {
 
         assert_eq!(stable.hard_lead, 0.050);
         assert_eq!(fast.hard_lead, stable.hard_lead);
-        assert!((fast.preferred_extra_distance - stable.preferred_extra_distance).abs() < 0.000_1);
+        assert!(fast.preferred_lead > stable.preferred_lead);
+        assert!(fast.preferred_extra_distance > stable.preferred_extra_distance);
     }
 
     #[test]
@@ -266,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_uncertain_motion_is_reported_without_corrupting_distance_humanization() {
+    fn stale_uncertain_motion_moves_the_preferred_window_earlier() {
         let stable = evaluate(context());
         let uncertain = evaluate(TimingContext {
             observation_age_ms: 70.0,
@@ -275,8 +281,8 @@ mod tests {
             ..context()
         });
         assert!(uncertain.pressure > stable.pressure);
-        assert_eq!(uncertain.preferred_lead, stable.preferred_lead);
-        assert!((uncertain.preferred_extra_distance - 1.0).abs() < 0.000_1);
+        assert!(uncertain.preferred_lead > stable.preferred_lead);
+        assert!(uncertain.preferred_extra_distance > stable.preferred_extra_distance);
         assert_eq!(uncertain.reason, TimingReason::Replication);
     }
 

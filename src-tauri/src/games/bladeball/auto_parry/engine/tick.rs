@@ -14,9 +14,10 @@ impl AutoParryEngine {
         let cooldown = if activity.external2_mode {
             self.cooldown.read(process, local_player, now)
         } else {
-            (false, false)
+            (CooldownState::Inactive, false)
         };
-        self.block_cooldown_active = cooldown.0;
+        self.block_cooldown_known = cooldown.0.known();
+        self.block_cooldown_active = cooldown.0.active();
         self.cooldown_rescue_allowed = cooldown.1;
         self.update_input_ack(now);
         let player = self
@@ -28,6 +29,7 @@ impl AutoParryEngine {
             ping_ms,
             local_player: player.as_ref().map(|value| value.name.clone()),
             local_alive: player.as_ref().is_some_and(|value| value.alive),
+            block_cooldown_known: self.block_cooldown_known,
             block_cooldown_active: self.block_cooldown_active,
             cooldown_rescue_available: self.cooldown_rescue_allowed,
             cooldown_rescue_sent: self.cooldown_rescue_generation == Some(self.pass_generation),
@@ -53,6 +55,7 @@ impl AutoParryEngine {
             telemetry.decision = "local_root_unavailable".to_string();
             return Ok(telemetry);
         };
+        self.sync_player(player.model);
         let Some(ball) = ball else {
             self.ball_missing_since.get_or_insert(now);
             telemetry.pass_generation = self.pass_generation;
@@ -65,6 +68,7 @@ impl AutoParryEngine {
         telemetry.real_ball = true;
         telemetry.position = Some(ball.position);
         telemetry.velocity = Some(ball.reported_velocity);
+        telemetry.reported_velocity_valid = ball.reported_velocity_valid;
         telemetry.command_velocity = ball.command_velocity;
         telemetry.command_speed = ball.command_velocity.map(length);
         telemetry.command_velocity_valid = ball.command_velocity.is_some();
@@ -127,13 +131,7 @@ impl AutoParryEngine {
         );
         let contact_ready =
             target_contact_ready(telemetry.local_target, current_distance, contact_radius);
-        if activity.external2_mode {
-            self.sync_external2_latch(&ball.target, current_distance, now);
-        }
-        let physical_rearm_allowed = self.physical_rearm_allowed(activity.external2_mode);
-        if physical_rearm_allowed {
-            self.sync_target_pass(telemetry.local_target, current_distance, now);
-        }
+        self.sync_target_pass(telemetry.local_target, current_distance, now);
         if self.pass_generation != generation_before {
             self.mark_clash(now);
         }
@@ -146,6 +144,14 @@ impl AutoParryEngine {
             activity.external2_mode,
         );
         let source_speed = length(source_velocity);
+        let source_velocity_valid = if activity.external2_mode {
+            ball.reported_velocity_valid
+        } else {
+            ball.reported_velocity_valid || ball.command_velocity.is_some()
+        };
+        let source_inbound = source_velocity_valid
+            && source_speed >= 5.0
+            && closing(current_relative, source_velocity) > 5.0;
         let curve_observation = CurveObservation {
             ball: ball.address,
             velocity: source_velocity,
@@ -170,7 +176,7 @@ impl AutoParryEngine {
             0.0
         };
         let source_distance_multiplier = if activity.external2_mode && telemetry.local_target {
-            self.sample_external2_curve_multiplier(settings, activity.randomized_curve_multiplier)
+            self.ensure_external2_curve_multiplier(settings, activity.randomized_curve_multiplier)
         } else {
             1.0
         };
@@ -184,8 +190,9 @@ impl AutoParryEngine {
             source_logic::parry_distance(source_speed, ping_ms, settings.accuracy)
         };
         let source_trigger_distance = (source_distance + humanizer_offset).max(0.0);
-        let source_distance_ready =
-            telemetry.local_target && current_distance <= source_trigger_distance;
+        let source_distance_ready = telemetry.local_target
+            && current_distance <= source_trigger_distance
+            && (!activity.external2_mode || source_inbound);
         let source_ready =
             source_distance_ready && (!activity.external2_mode || !source_curve.rejected);
         telemetry.curve_multiplier = activity
@@ -201,161 +208,33 @@ impl AutoParryEngine {
         let clash_distance =
             clash_radius_with_tuning(reported_speed.max(command_speed), ping_ms, &self.tuning);
         let Some(estimate) = estimate else {
-            let generation_before = self.pass_generation;
-            if !activity.external2_mode && physical_rearm_allowed && command_changed {
-                self.sync_command_pass(
-                    command_relative,
-                    ball.command_velocity,
-                    telemetry.local_target,
-                );
-            }
-            if physical_rearm_allowed {
-                self.sync_stationary_target(
-                    telemetry.local_target,
-                    contact_ready,
-                    current_distance,
-                    now,
-                );
-            }
-            if self.pass_generation != generation_before {
-                self.mark_clash(now);
-            }
-            telemetry.pass_generation = self.pass_generation;
-            telemetry.pass_phase = self.pass_phase.as_str().to_string();
-            telemetry.target_state =
-                effective_target_state(telemetry.local_target, self.pass_phase);
-            telemetry.distance = Some(current_distance);
-            telemetry.observation_age_ms = Some(observation_age_ms);
-            telemetry.trigger_distance = Some(source_trigger_distance);
-            telemetry.hard_trigger_distance = telemetry.trigger_distance;
-            telemetry.lag_ball_compensated = command_projected;
-            let command_geometry = fallback_geometry(player.fallback_radius, ball.radius, 0.5);
-            let command_tti =
-                command_time_to_impact(command_relative, ball.command_velocity, command_geometry);
-            let base_required_lead = self.latency.required_lead_with_tuning(
+            return self.tick_sparse(SparseTickContext {
+                telemetry,
+                ball: &ball,
+                player: &player,
+                command_relative,
+                command_projected,
+                current_relative,
+                current_distance,
+                source_velocity,
+                source_velocity_valid,
+                source_speed,
+                source_inbound,
+                settings,
+                activity,
                 now,
                 ping_ms,
                 render_fps,
-                0.0,
-                command_projected,
-                &self.tuning,
-            );
-            let close_clash_bonus = close_clash_lead_bonus_with_tuning(
-                activity.closest_player_distance,
-                command_speed,
-                &self.tuning,
-            );
-            let required_lead = speed_required_lead_with_tuning(
-                base_required_lead + close_clash_bonus,
-                command_speed,
-                command_projected,
-                &self.tuning,
-            );
-            let command_closing = ball
-                .command_velocity
-                .map(|velocity| closing(command_relative, velocity).max(0.0))
-                .unwrap_or_default();
-            telemetry.clash_ready = self.clash_ready(now, current_distance, clash_distance);
-            let timing = timing::evaluate(TimingContext {
-                hard_lead: required_lead,
-                closing_speed: command_closing,
-                physical_speed: command_speed,
-                acceleration: 0.0,
-                observation_age_ms,
-                replication_interval_ms: 0.0,
-                confidence: if command_tti.is_some() { 0.35 } else { 0.0 },
-                derived_speed: 0.0,
-                command_speed,
-                lag_ball: command_projected,
-                clash: telemetry.clash_ready,
-                geometry_radius: command_geometry.bounding_radius(),
-                ping_ms,
-                humanizer_offset_studs: if activity.humanizer {
-                    self.humanizer_distance
-                } else {
-                    0.0
-                },
-            });
-            let _stationary_contact_radius = timing.stationary_contact_radius;
-            apply_timing(&mut telemetry, timing);
-            let ready = source_ready;
-            telemetry.trigger_distance = Some(source_trigger_distance);
-            telemetry.hard_trigger_distance = telemetry.trigger_distance;
-            telemetry.conservative_tti_ms = command_tti.map(|time| time * 1_000.0);
-            telemetry.time_to_impact_ms = telemetry.conservative_tti_ms;
-            telemetry.closing_speed = Some(command_closing);
-            telemetry.humanizer_offset_studs =
-                activity.humanizer.then_some(self.humanizer_distance);
-            if command_tti.is_some() {
-                telemetry.geometry_mode = if command_projected {
-                    "command_projected"
-                } else {
-                    "command"
-                }
-                .to_string();
-                telemetry.hard_trigger_distance =
-                    Some(command_geometry.bounding_radius() + command_closing * timing.hard_lead);
-                telemetry.trigger_distance = Some(
-                    command_geometry.bounding_radius() + command_closing * timing.preferred_lead,
-                );
-            }
-            self.recover_unaccepted_pass(
-                activity.external2_mode,
-                !activity.external2_mode
-                    || (telemetry.snapshot_consistent && activity.input_allowed),
-                telemetry.local_target,
-                current_distance,
-                command_closing,
+                command_changed,
                 contact_ready,
-                command_tti,
-                now,
-            );
-            telemetry.pass_phase = self.pass_phase.as_str().to_string();
-            telemetry.target_state =
-                effective_target_state(telemetry.local_target, self.pass_phase);
-            let curve_hold = if activity.external2_mode {
-                hold_external2_curve(source_curve.rejected, source_distance_ready)
-            } else {
-                hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
-            };
-            if curve_hold {
-                telemetry.decision = "curve_hold".to_string();
-                return Ok(telemetry);
-            }
-            if ready {
-                if source_ready {
-                    telemetry.geometry_mode = "source_distance".to_string();
-                }
-                telemetry.stationary_fallback = source_speed < 0.001;
-                telemetry.timing_reason = if activity.external2_mode {
-                    if source_ready {
-                        "external2_source_distance"
-                    } else {
-                        "external2_hard_deadline"
-                    }
-                } else {
-                    "source_distance"
-                }
-                .to_string();
-                telemetry.would_fire = true;
-                if !activity.auto_parry {
-                    telemetry.decision = "disabled".to_string();
-                    return Ok(telemetry);
-                }
-                if !self.prepare_generation(&mut telemetry, settings, activity.humanizer) {
-                    return Ok(telemetry);
-                }
-                return Ok(self.queue_intent(telemetry));
-            }
-            telemetry.decision = if activity.external2_mode && source_ready {
-                "source_wait_timing"
-            } else if !activity.external2_mode && settings.dot_protection && source_curve.curved {
-                "curve_hold"
-            } else {
-                "source_tracking"
-            }
-            .to_string();
-            return Ok(telemetry);
+                source_curve,
+                source_distance_ready,
+                source_ready,
+                source_trigger_distance,
+                observation_age_ms,
+                clash_distance,
+                command_speed,
+            });
         };
         self.tick_estimate(EstimateTickContext {
             telemetry,
@@ -372,12 +251,12 @@ impl AutoParryEngine {
             ping_ms,
             render_fps,
             distinct_motion,
-            physical_rearm_allowed,
             command_changed,
             contact_ready,
             source_curve,
             source_distance_ready,
             source_ready,
+            source_inbound,
             source_trigger_distance,
             contact_radius,
             command_speed,

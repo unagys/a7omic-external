@@ -9,6 +9,11 @@ impl AutoParryEngine {
     ) -> BallTelemetryDto {
         self.intent_ready = false;
         if activity.external2_mode && activity.cooldown_protection && self.block_cooldown_active {
+            if self.cooldown_rescue_generation == Some(self.pass_generation) {
+                telemetry.decision = "cooldown_q_wait".to_string();
+                telemetry.cooldown_rescue_sent = true;
+                return telemetry;
+            }
             if !self.cooldown_rescue_allowed {
                 telemetry.decision = "cooldown_no_deflect_ability".to_string();
                 telemetry.last_input_result =
@@ -113,6 +118,7 @@ impl AutoParryEngine {
                 telemetry.last_input_result = self.last_input_result.clone();
                 telemetry.action_sequence = self.last_action_sequence;
                 telemetry.pass_phase = self.pass_phase.as_str().to_string();
+                telemetry.block_cooldown_known = self.block_cooldown_known;
                 telemetry.block_cooldown_active = self.block_cooldown_active;
                 telemetry.cooldown_rescue_sent =
                     self.cooldown_rescue_generation == Some(self.pass_generation);
@@ -122,7 +128,8 @@ impl AutoParryEngine {
                     } else {
                         InputAckState::PendingPrimary
                     };
-                    self.ack_cooldown_seen_inactive = !self.block_cooldown_active;
+                    self.ack_cooldown_seen_inactive =
+                        self.block_cooldown_known && !self.block_cooldown_active;
                     telemetry.input_ack_state = self.input_ack_state.as_str().to_string();
                     telemetry.input_retry_count = self.unaccepted_retries;
                     telemetry.decision = self.input_ack_state.as_str().to_string();
@@ -165,6 +172,7 @@ impl AutoParryEngine {
                 self.last_input_result = Some(result);
                 telemetry.last_input_result = self.last_input_result.clone();
                 telemetry.action_sequence = self.last_action_sequence;
+                telemetry.block_cooldown_known = self.block_cooldown_known;
                 telemetry.block_cooldown_active = self.block_cooldown_active;
                 telemetry.cooldown_rescue_sent = true;
                 telemetry.decision = "cooldown_q_sent".to_string();

@@ -149,7 +149,7 @@ fn same_target_physical_return_rearms_once_after_real_separation() {
 }
 
 #[test]
-fn confirmed_target_return_rearms_after_distance_reentry_when_direction_is_noisy() {
+fn target_return_waits_for_physical_reentry_when_direction_is_noisy() {
     let now = Instant::now();
     let inbound_velocity = Vec3 {
         x: -180.0,
@@ -169,7 +169,7 @@ fn confirmed_target_return_rearms_after_distance_reentry_when_direction_is_noisy
 
     engine.sync_target_pass(false, 50.0, now);
     engine.sync_target_pass(true, 50.0, now + Duration::from_millis(2));
-    assert_eq!(engine.pass_generation, 24);
+    assert_eq!(engine.pass_generation, 23);
 
     let mut inbound = estimate(inbound_velocity, 180.0, -1.8, 0.01);
     inbound.relative = Vec3 {
@@ -275,7 +275,7 @@ fn same_target_command_reversal_rearms_after_physical_separation() {
 }
 
 #[test]
-fn lag_ball_target_return_rearms_on_the_source_target_edge() {
+fn lag_ball_target_edge_alone_cannot_rearm() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 30,
@@ -290,9 +290,9 @@ fn lag_ball_target_return_rearms_on_the_source_target_edge() {
     engine.sync_target_pass(false, 115.0, now);
     engine.sync_target_pass(true, 116.0, now + Duration::from_millis(7));
 
-    assert_eq!(engine.pass_generation, 31);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 30);
+    assert_eq!(engine.pass_phase, PassPhase::OutboundProof);
+    assert_eq!(engine.fired_generation, Some(30));
 
     let lingering_outbound = estimate(
         Vec3 {
@@ -305,15 +305,15 @@ fn lag_ball_target_return_rearms_on_the_source_target_edge() {
         0.01,
     );
     engine.sync_pass(lingering_outbound, true);
-    assert_eq!(engine.pass_generation, 31);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert_eq!(engine.pass_generation, 30);
+    assert_eq!(engine.pass_phase, PassPhase::OutboundProof);
 
     engine.sync_target_pass(true, 112.0, now + Duration::from_millis(8));
-    assert_eq!(engine.pass_generation, 31);
+    assert_eq!(engine.pass_generation, 30);
 }
 
 #[test]
-fn confirmed_target_cycle_rearms_without_distance_motion() {
+fn confirmed_target_cycle_needs_enough_physical_separation() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 40,
@@ -328,13 +328,13 @@ fn confirmed_target_cycle_rearms_without_distance_motion() {
     engine.sync_target_pass(false, 8.3, now);
     engine.sync_target_pass(true, 7.0, now + Duration::from_millis(7));
 
-    assert_eq!(engine.pass_generation, 41);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 40);
+    assert_eq!(engine.pass_phase, PassPhase::OutboundProof);
+    assert_eq!(engine.fired_generation, Some(40));
 }
 
 #[test]
-fn one_observed_target_cycle_rearms_like_the_source_signal() {
+fn target_edge_with_tiny_distance_noise_cannot_rearm() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 6,
@@ -349,12 +349,12 @@ fn one_observed_target_cycle_rearms_like_the_source_signal() {
     engine.sync_target_pass(false, 8.4, now);
     engine.sync_target_pass(true, 8.3, now + Duration::from_millis(1));
 
-    assert_eq!(engine.pass_generation, 7);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 6);
+    assert_eq!(engine.fired_generation, Some(6));
 }
 
 #[test]
-fn sustained_close_target_cycle_rearms_without_velocity_proof() {
+fn sustained_close_target_cycle_needs_velocity_proof() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 3,
@@ -367,13 +367,13 @@ fn sustained_close_target_cycle_rearms_without_velocity_proof() {
     engine.sync_target_pass(false, 18.4, now);
     engine.sync_target_pass(true, 15.5, now + Duration::from_millis(32));
 
-    assert_eq!(engine.pass_generation, 4);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 3);
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(engine.fired_generation, Some(3));
 }
 
 #[test]
-fn stable_target_handoff_rearms_once_without_outbound_motion() {
+fn stable_target_handoff_never_rearms_without_outbound_motion() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 4,
@@ -385,12 +385,12 @@ fn stable_target_handoff_rearms_once_without_outbound_motion() {
 
     engine.sync_target_pass(false, 18.0, now);
     engine.sync_target_pass(true, 15.0, now + Duration::from_millis(63));
-    assert_eq!(engine.pass_generation, 5);
+    assert_eq!(engine.pass_generation, 4);
     engine.sync_target_pass(true, 14.0, now + Duration::from_secs(1));
 
-    assert_eq!(engine.pass_generation, 5);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_generation, 4);
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(engine.fired_generation, Some(4));
 }
 
 #[test]
@@ -400,14 +400,15 @@ fn proven_outbound_target_return_rearms_after_four_milliseconds() {
         pass_generation: 12,
         pass_phase: PassPhase::OutboundProof,
         fired_generation: Some(12),
+        pass_min_distance: Some(8.0),
+        outbound_peak_distance: Some(30.0),
         departure_proven: true,
         last_local_target: true,
         ..Default::default()
     };
 
-    engine.sync_target_pass(false, 24.0, now);
-    engine.sync_target_pass(true, 28.0, now + Duration::from_millis(18));
-    engine.sync_target_pass(true, 27.0, now + Duration::from_millis(18));
+    engine.sync_target_pass(false, 30.0, now);
+    engine.sync_target_pass(true, 20.0, now + Duration::from_millis(4));
 
     assert_eq!(engine.pass_generation, 13);
     assert_eq!(engine.pass_phase, PassPhase::Armed);
@@ -415,7 +416,7 @@ fn proven_outbound_target_return_rearms_after_four_milliseconds() {
 }
 
 #[test]
-fn short_or_far_target_cycles_both_rearm_on_target_edges() {
+fn short_or_far_target_cycles_cannot_rearm_on_target_edges() {
     let now = Instant::now();
     let mut short = AutoParryEngine {
         pass_generation: 5,
@@ -426,7 +427,7 @@ fn short_or_far_target_cycles_both_rearm_on_target_edges() {
     };
     short.sync_target_pass(false, 12.0, now);
     short.sync_target_pass(true, 11.0, now + Duration::from_millis(17));
-    assert_eq!(short.pass_generation, 6);
+    assert_eq!(short.pass_generation, 5);
 
     let mut far = AutoParryEngine {
         pass_generation: 6,
@@ -437,7 +438,7 @@ fn short_or_far_target_cycles_both_rearm_on_target_edges() {
     };
     far.sync_target_pass(false, 50.0, now);
     far.sync_target_pass(true, 45.0, now + Duration::from_millis(32));
-    assert_eq!(far.pass_generation, 7);
+    assert_eq!(far.pass_generation, 6);
 }
 
 #[test]

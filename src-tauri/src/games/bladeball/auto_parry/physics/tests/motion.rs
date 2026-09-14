@@ -27,7 +27,7 @@ fn player_only_polls_do_not_shorten_the_ball_interval() {
     let start = Instant::now();
     let mut tracker = MotionTracker::default();
     assert!(tracker.push(1, point(20.0), point(0.0), point(-100.0), start));
-    assert!(!tracker.push(
+    assert!(tracker.push(
         1,
         point(20.0),
         point(0.2),
@@ -44,7 +44,37 @@ fn player_only_polls_do_not_shorten_the_ball_interval() {
     let estimate = tracker.estimate(start + Duration::from_millis(10)).unwrap();
     assert!((estimate.derived_speed - 100.0).abs() < 0.01);
     assert!((estimate.closing_high - 140.0).abs() < 0.01);
-    assert_eq!(estimate.distinct_segments, 1);
+    assert_eq!(estimate.distinct_segments, 2);
+    assert!((estimate.replication_interval_ms - 10.0).abs() < 0.01);
+}
+
+#[test]
+fn dense_player_motion_cannot_evict_sparse_ball_updates() {
+    let start = Instant::now();
+    let mut tracker = MotionTracker::default();
+    assert!(tracker.push(1, point(20.0), point(0.0), point(-100.0), start));
+    for at_ms in 1..50 {
+        tracker.push(
+            1,
+            point(20.0),
+            point(at_ms as f32 * 0.02),
+            point(-100.0),
+            start + Duration::from_millis(at_ms),
+        );
+    }
+    assert!(tracker.push(
+        1,
+        point(15.0),
+        point(1.0),
+        point(-100.0),
+        start + Duration::from_millis(50),
+    ));
+
+    let estimate = tracker.estimate(start + Duration::from_millis(50)).unwrap();
+
+    assert!((estimate.derived_speed - 100.0).abs() < 0.01);
+    assert!((estimate.replication_interval_ms - 50.0).abs() < 0.01);
+    assert!(estimate.closing_high > 110.0);
 }
 
 #[test]

@@ -181,4 +181,40 @@ fn targeted_deadline_rejects_raw_speed_without_a_distinct_motion_segment() {
         .is_none()
     );
 }
+
+#[test]
+fn targeted_deadline_rejects_sideways_and_outbound_motion() {
+    let geometry = CollisionGeometry::sphere(8.0);
+    let mut sideways = estimate(
+        Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 300.0,
+        },
+        0.0,
+        0.0,
+        0.01,
+    );
+    sideways.relative = Vec3 {
+        x: 50.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    sideways.closing_high = 0.0;
+    let mut outbound = estimate(
+        Vec3 {
+            x: 300.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        -300.0,
+        3.0,
+        0.01,
+    );
+    outbound.relative = sideways.relative;
+    outbound.closing_high = 0.0;
+
+    assert!(targeted_time_to_impact(sideways, None, geometry).is_none());
+    assert!(targeted_time_to_impact(outbound, None, geometry).is_none());
+}
 use super::*;

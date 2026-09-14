@@ -41,7 +41,11 @@ impl AutoParryEngine {
                 PassPhase::Committed | PassPhase::OutboundProof
             )
             || self.fired_generation != Some(self.pass_generation)
-            || self.block_cooldown_active
+            || if external2_mode {
+                !self.block_cooldown_known || self.block_cooldown_active
+            } else {
+                self.block_cooldown_active
+            }
             || self.unaccepted_retries >= self.recovery_retry_limit
             || !distance.is_finite()
             || !closing_speed.is_finite()
@@ -166,14 +170,12 @@ impl AutoParryEngine {
         .clamp(0.1, 5.0)
     }
 
-    pub(crate) fn sample_external2_curve_multiplier(
+    pub(crate) fn ensure_external2_curve_multiplier(
         &mut self,
         settings: &AutoParrySettings,
         randomized: bool,
     ) -> f32 {
-        let multiplier = self.sample_curve_multiplier(settings, randomized);
-        self.generation_curve_multiplier = Some(multiplier);
-        multiplier
+        self.ensure_curve_multiplier(settings, randomized)
     }
 
     pub(crate) fn reset_generation(&mut self) {
@@ -201,10 +203,14 @@ impl AutoParryEngine {
             self.input_ack_state,
             InputAckState::PendingPrimary | InputAckState::RetryReady | InputAckState::PendingRetry
         );
-        if pending && !self.block_cooldown_active {
+        if pending && self.block_cooldown_known && !self.block_cooldown_active {
             self.ack_cooldown_seen_inactive = true;
         }
-        if pending && self.block_cooldown_active && self.ack_cooldown_seen_inactive {
+        if pending
+            && self.block_cooldown_known
+            && self.block_cooldown_active
+            && self.ack_cooldown_seen_inactive
+        {
             if self.input_ack_state == InputAckState::RetryReady {
                 self.fired_generation = Some(self.pass_generation);
                 self.pass_phase = PassPhase::Committed;
