@@ -16,7 +16,11 @@ pub(crate) const __EXTERNAL2_BOUNTY_IMAGE: &str = "rbxassetid://17676181458";
 pub(crate) const __EXTERNAL2_ACK_DELAY_MS: u16 = 35;
 pub(crate) const __EXTERNAL2_RECOVERY_DEADLINE_MS: f32 = 170.0;
 pub(crate) const __CLASH_WINDOW: Duration = Duration::from_millis(650);
-pub(crate) const __SIGNAL_SCAN: Duration = Duration::from_millis(16);
+pub(crate) const __SIGNAL_SCAN: Duration = Duration::from_millis(50);
+pub(crate) const __AERODYNAMIC_SCAN: Duration = Duration::from_millis(100);
+pub(crate) const __AERODYNAMIC_ACTIVE_LIMIT: Duration = Duration::from_nanos(1_000_999_999);
+pub(crate) const __AERODYNAMIC_RECOVERY: Duration = Duration::from_millis(2_500);
+pub(crate) const __AERODYNAMIC_EXTRA_SECONDS: f64 = 0.314_159;
 pub(crate) const __VELOCITY_SCAN: Duration = Duration::from_millis(16);
 pub(crate) const __RESTORE_DELAY: Duration = Duration::from_millis(35);
 pub(crate) const __MAX_STALE_OBSERVATION_MS: f32 = 120.0;
@@ -189,6 +193,8 @@ pub struct FeatureActivity {
     pub external2_mode: bool,
     pub randomized_curve_multiplier: bool,
     pub cooldown_protection: bool,
+    pub aerodynamic_slash_detection: bool,
+    pub anti_phantom: bool,
     pub scan_special_signals: bool,
     pub closest_player_distance: Option<f32>,
     pub input_allowed: bool,
@@ -311,10 +317,23 @@ pub(crate) struct SpecialSignals {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SignalCache {
+    pub(crate) workspace: usize,
     pub(crate) model: usize,
     pub(crate) ball: usize,
+    pub(crate) aerodynamic_enabled: bool,
     pub(crate) scanned_at: Instant,
     pub(crate) signals: SpecialSignals,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct AerodynamicState {
+    pub(crate) ball: usize,
+    pub(crate) checked_at: Option<Instant>,
+    pub(crate) detected: bool,
+    pub(crate) effect_seen_at: Option<Instant>,
+    pub(crate) protected_ball: usize,
+    pub(crate) protected_since: Option<Instant>,
+    pub(crate) recovery_started_at: Option<Instant>,
 }
 
 #[derive(Clone, Debug)]
@@ -354,6 +373,7 @@ pub(crate) struct ReadCache {
     pub(crate) last_ball_scan: Option<Instant>,
     pub(crate) last_player_scan: Option<Instant>,
     pub(crate) signals: Option<SignalCache>,
+    pub(crate) aerodynamic: AerodynamicState,
 }
 
 #[derive(Default)]

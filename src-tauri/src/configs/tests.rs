@@ -35,11 +35,9 @@ mod tests {
 
     #[test]
     fn current_time_is_after_the_unix_epoch() {
-        assert!(
-            std::time::SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .is_ok()
-        );
+        assert!(std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .is_ok());
     }
 
     #[test]
@@ -68,6 +66,8 @@ mod tests {
         let mut source = AppSettings::default();
         source.auto_parry.accuracy = 37;
         source.fastflags.low_quality_value = 61;
+        source.player_bindings.fly.keybind = 86;
+        source.player_bindings.fly.mode = crate::settings::FeatureMode::Hold;
         let blade_ball = BladeBallConfig::from_settings(&source);
         let mut current = AppSettings::default();
         current.universal.aimbot.enabled = true;
@@ -83,6 +83,11 @@ mod tests {
 
         assert_eq!(current.auto_parry.accuracy, 37);
         assert_eq!(current.fastflags.low_quality_value, 61);
+        assert_eq!(current.player_bindings.fly.keybind, 86);
+        assert_eq!(
+            current.player_bindings.fly.mode,
+            crate::settings::FeatureMode::Hold
+        );
         assert_eq!(current.universal, original_universal);
         assert_eq!(current.application, original_application);
     }

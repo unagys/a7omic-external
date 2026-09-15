@@ -52,8 +52,12 @@ impl V2WindowMode {
         }
     }
 
-    fn is_compact(self) -> bool {
+    pub(super) fn is_compact(self) -> bool {
         self != Self::Docked
+    }
+
+    fn locks_login_window(self) -> bool {
+        self.is_compact()
     }
 }
 
@@ -76,6 +80,13 @@ impl V2DockState {
         self.layout
             .lock()
             .map(|layout| layout.mode.is_compact())
+            .unwrap_or(true)
+    }
+
+    pub(super) fn locks_login_window(&self) -> bool {
+        self.layout
+            .lock()
+            .map(|layout| layout.mode.locks_login_window())
             .unwrap_or(true)
     }
 
@@ -184,15 +195,23 @@ pub(super) fn can_toggle_v2_shell(compact: bool, focus_allowed: bool, capture_re
 
 pub(super) fn should_show_v2_window(
     compact: bool,
-    shell_open: bool,
+    _shell_open: bool,
     focus_allowed: bool,
     capture_ready: bool,
 ) -> bool {
-    capture_ready && if compact { shell_open } else { focus_allowed }
+    compact || (capture_ready && focus_allowed)
 }
 
 pub(super) fn should_close_v2_shell(compact: bool, shell_open: bool, focus_allowed: bool) -> bool {
     !compact && shell_open && !focus_allowed
+}
+
+pub(super) fn current_visibility(cached: Option<bool>, observed: Option<bool>) -> Option<bool> {
+    observed.or(cached)
+}
+
+pub(super) fn should_topmost_v2_window(login_locked: bool, boot_complete: bool) -> bool {
+    login_locked || boot_complete
 }
 
 pub(super) fn next_cursor_ignore(

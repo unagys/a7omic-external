@@ -156,17 +156,14 @@ describe("desktop notifications", () => {
 
   });
 
-  it("dismisses the desktop notification instead of clicking the app behind it", async () => {
+  it("keeps the desktop notification visible when the screen is clicked", async () => {
 
     render(<__NotificationHost />);
     act(() => submit_notice(43, "Universal Aimbot", "Enabled", "success"));
-    fireEvent.click(await screen.findByRole("button", { name: "Dismiss desktop notification" }));
+    fireEvent.click(await screen.findByRole("status", { name: "Desktop notification" }));
 
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Desktop notification" })).toBeNull());
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith(
-      "hide_notification_window",
-      { notificationId: 43 },
-    ));
+    expect(screen.getByRole("status", { name: "Desktop notification" })).toBeTruthy();
+    expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("hide_notification_window", { notificationId: 43 });
 
   });
 

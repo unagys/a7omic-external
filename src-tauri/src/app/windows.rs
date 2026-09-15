@@ -23,9 +23,9 @@ use super::v2_window_native::{
 };
 pub(crate) use super::v2_window_state::{V2DockState, V2HitRegion};
 use super::v2_window_state::{
-    V2WindowMode, can_toggle_v2_shell, next_cursor_ignore, next_v2_shell_state,
+    V2WindowMode, can_toggle_v2_shell, current_visibility, next_cursor_ignore, next_v2_shell_state,
     should_close_v2_shell, should_show_v2_window, should_sync_bounds, should_sync_visibility,
-    target_surface_bounds, update_v2_focus_gate, work_area_bounds,
+    should_topmost_v2_window, target_surface_bounds, update_v2_focus_gate, work_area_bounds,
 };
 
 const __V2_DOCK_TITLE: &str = "Atomic External";
@@ -54,11 +54,18 @@ pub(crate) fn sync_v2_window(
     }
 
     let mode = V2WindowMode::parse(mode)?;
+    let login_locked = mode.is_compact();
     let info = v2_monitor(window.hwnd().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
     let (x, y, width, height) = work_area_bounds(&info);
 
     dock_state.set_compact(mode);
+    window
+        .set_closable(!login_locked)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_always_on_top(login_locked)
+        .map_err(|error| error.to_string())?;
 
     place_v2(window, x, y, width, height).map_err(|error| error.to_string())
 }
@@ -149,6 +156,9 @@ pub(crate) fn start_v2_dock_visibility(
                 let insert_down = insert_state & 0x8000 != 0;
                 let insert_pressed = insert_state & 0x0001 != 0;
                 let compact = dock_state.is_compact();
+                let login_locked = dock_state.locks_login_window();
+                let boot_complete = dock_state.boot_complete.load(Ordering::Acquire);
+                let topmost = should_topmost_v2_window(login_locked, boot_complete);
 
                 if shell_open
                     && (!menu_open || should_close_v2_shell(compact, shell_open, focus_allowed))
@@ -180,25 +190,24 @@ pub(crate) fn start_v2_dock_visibility(
                 } else {
                     None
                 };
-                let visibility_changed = should_sync_visibility(visible, should_show);
+                let current_visible = current_visibility(visible, window.is_visible().ok());
+                let visibility_changed = should_sync_visibility(current_visible, should_show);
 
-                if should_sync_bounds(visible, should_show, placed_bounds, next_bounds) {
+                if should_sync_bounds(current_visible, should_show, placed_bounds, next_bounds) {
                     let result = if should_show {
                         next_bounds
                             .map(|(x, y, width, height)| place_v2(&window, x, y, width, height))
                             .transpose()
                             .and_then(|_| {
                                 if visibility_changed {
-                                    window.set_always_on_top(
-                                        dock_state.boot_complete.load(Ordering::Acquire),
-                                    )
+                                    window.set_always_on_top(topmost)
                                 } else {
                                     Ok(())
                                 }
                             })
                             .and_then(|_| {
                                 if visibility_changed {
-                                    if dock_state.boot_complete.load(Ordering::Acquire) {
+                                    if boot_complete {
                                         window.eval(
                                             "window.__A7MC_V2_SHOW__ = true; window.__A7MC_V2_DOCKED__ = true; window.dispatchEvent(new Event('a7mc:v2-docked'));",
                                         )?;
@@ -252,7 +261,7 @@ pub(crate) fn start_v2_dock_visibility(
                             }
                         }
                     }
-                    if dock_state.boot_complete.load(Ordering::Acquire) {
+                    if topmost {
                         let _ = keep_v2_above_overlay(&window);
                     }
                 }
@@ -291,6 +300,7 @@ fn drop_v2_window(window: &WebviewWindow, state: &V2DockState) -> tauri::Result<
     let (x, y, width, height) = work_area_bounds(&info);
 
     place_v2(window, x, y, width, height)?;
+    window.set_closable(true)?;
     state.set_docked();
     window.set_always_on_top(true)?;
     window.eval(

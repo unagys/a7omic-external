@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
-    FeatureKeys, RuntimeCadence, cached_settings, capture_ready, combat_error_key,
-    combat_poll_interval, recording_activity, runtime_sleep_interval, sample_fps, ui_toggle_active,
-    update_focus_gate, worker_panic_reason,
+    cached_settings, capture_ready, combat_error_key, combat_poll_interval, recording_activity,
+    runtime_sleep_interval, sample_fps, update_focus_gate, worker_panic_reason, FeatureKeys,
+    RuntimeCadence,
 };
 use crate::games::bladeball::combat::CombatActivity;
 use crate::settings::AppSettings;
@@ -222,14 +222,4 @@ fn hot_settings_are_cloned_only_when_the_revision_changes() {
     let third = cached_settings(&state, &mut keys);
 
     assert!(!Arc::ptr_eq(&first, &third));
-}
-
-#[test]
-fn ability_esp_ignores_legacy_hidden_key_state() {
-    let mut previous_down = true;
-
-    assert!(ui_toggle_active(true, &mut previous_down));
-    assert!(!previous_down);
-    assert!(!ui_toggle_active(false, &mut previous_down));
-    assert!(!previous_down);
 }

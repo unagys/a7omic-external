@@ -50,6 +50,7 @@ impl AppSettings {
             manual_spam: Some(ManualSpamPatch::default()),
             esp: Some(EspPatch::default()),
             player_mods: Some(PlayerModsPatch::default()),
+            player_bindings: Some(PlayerBindingsPatch::default()),
             fastflags: Some(FastFlagPatch::default()),
             ranked_tracker: Some(RankedTrackerPatch::default()),
             misc: Some(MiscPatch::default()),
@@ -137,6 +138,10 @@ impl AppSettings {
 
         if let Some(value) = patch.player_mods {
             next.player_mods.apply(value)?;
+        }
+
+        if let Some(value) = patch.player_bindings {
+            next.player_bindings.apply(value)?;
         }
 
         if let Some(value) = patch.fastflags {

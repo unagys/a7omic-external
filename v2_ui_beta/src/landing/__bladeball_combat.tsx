@@ -1,6 +1,4 @@
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState } from "react";
-import { shallow_equal, use_settings } from "../lib/__use_settings";
 
 import {
   __SettingsKeybind as __Keybind,
@@ -13,10 +11,19 @@ import {
 import {
   __SettingsCard as __Card,
   __SettingsGroup,
-  __SettingsRow as __SettingRow,
+  __SettingsRow as __Row,
 } from "../components/__settings_frame";
-import type { settings_snapshot, settings_store } from "../lib/__settings_state";
-import type { bound_feature_settings, feature_mode } from "../lib/__universal";
+import {
+  __auto_parry_defaults,
+  use_bladeball,
+  type bladeball_anti_phantom_mode,
+  type bladeball_auto_parry_settings,
+  type bladeball_curve_mode,
+  type bladeball_patch,
+  type bladeball_parry_type,
+} from "../lib/__bladeball";
+import type { settings_store } from "../lib/__settings_state";
+import type { bound_feature_settings } from "../lib/__universal";
 import { __BladeBallBoundControl } from "./__bladeball_controls";
 import { __BladeBallTrigger } from "./__bladeball_trigger";
 
@@ -27,170 +34,28 @@ export type bladeball_combat_page =
   | "blade_auto_parry"
   | "blade_triggerbot";
 
-type feature_control_props = {
-
-  description: string;
-  disabled?: boolean;
-  enabled: boolean;
-  keybind: string;
-  label: string;
-  mode: string;
-  mode_options?: readonly string[];
-  on_enabled_change: (value: boolean) => void;
-  on_keybind_change: (value: string) => void;
-  on_mode_change: (value: string) => void;
-
-};
-
-
-type bladeball_parry_type = "keyboard" | "mouse";
-type bladeball_auto_curve_mode = "accelerated" | "backwards" | "randomized";
-type bladeball_anti_phantom_protection = "teleport" | "use_ability";
-
-type bladeball_anti_phantom_settings = {
-
-  binding: bound_feature_settings;
-  protection_type: bladeball_anti_phantom_protection;
-
-};
-
-type bladeball_auto_curve_settings = {
-
-  accelerated_y: number;
-  backwards_y: number;
-  binding: bound_feature_settings;
-  camera_sensitivity: number;
-  customize_angle: boolean;
-  mode: bladeball_auto_curve_mode;
-
-};
-
-type bladeball_auto_parry_settings = {
-
-  aerodynamic_slash_detection: boolean;
-  anti_phantom: bladeball_anti_phantom_settings;
-  auto_curve: bladeball_auto_curve_settings;
-  cooldown_protection: bound_feature_settings;
-  curve_multiplier: number;
-  dot_protection: boolean;
-  enabled: boolean;
-  keybind: number;
-  max_curve_multiplier: number;
-  min_curve_multiplier: number;
-  mode: feature_mode;
-  notify: boolean;
-  parry_key: number;
-  parry_type: bladeball_parry_type;
-  randomized_curve_multiplier: bound_feature_settings;
-  singularity_check: bound_feature_settings;
-  stationary_ball_protection: boolean;
-
-};
-
-type bladeball_auto_curve_patch = Partial<Omit<bladeball_auto_curve_settings, "binding">> & {
-
-  binding?: Partial<bound_feature_settings>;
-
-};
-
-type bladeball_auto_parry_patch = Partial<Omit<bladeball_auto_parry_settings, "anti_phantom" | "auto_curve" | "cooldown_protection" | "randomized_curve_multiplier" | "singularity_check">> & {
-
-  anti_phantom?: Partial<Omit<bladeball_anti_phantom_settings, "binding">> & { binding?: Partial<bound_feature_settings> };
-  auto_curve?: bladeball_auto_curve_patch;
-  cooldown_protection?: Partial<bound_feature_settings>;
-  randomized_curve_multiplier?: Partial<bound_feature_settings>;
-  singularity_check?: Partial<bound_feature_settings>;
-
-};
-
-type notice_state = {
-
-  description: string;
-  title: string;
-
-};
-
-
-const __parry_type_labels: Record<bladeball_parry_type, string> = {
+const __parry_labels: Record<bladeball_parry_type, string> = {
 
   keyboard: "Keyboard",
   mouse: "Mouse",
 
 };
 
-const __curve_mode_labels: Record<bladeball_auto_curve_mode, string> = {
+const __curve_labels: Record<bladeball_curve_mode, string> = {
 
   accelerated: "Accelerated",
   backwards: "Backwards",
-  randomized: "Randomized",
+  high: "High",
+  random: "Random",
 
 };
 
-const __anti_phantom_labels: Record<bladeball_anti_phantom_protection, string> = {
+const __anti_phantom_labels: Record<bladeball_anti_phantom_mode, string> = {
 
   teleport: "Teleport",
   use_ability: "Use Ability",
 
 };
-
-const __bound_defaults: bound_feature_settings = {
-
-  enabled: false,
-  keybind: 0,
-  mode: "hold",
-  notify: false,
-
-};
-
-const __auto_parry_defaults: bladeball_auto_parry_settings = {
-
-  aerodynamic_slash_detection: true,
-  anti_phantom: {
-
-    binding: { ...__bound_defaults },
-    protection_type: "teleport",
-
-  },
-  auto_curve: {
-
-    accelerated_y: 450,
-    backwards_y: 350,
-    binding: { ...__bound_defaults, mode: "hold" },
-    camera_sensitivity: 0.2,
-    customize_angle: false,
-    mode: "backwards",
-
-  },
-  cooldown_protection: { ...__bound_defaults },
-  curve_multiplier: 1,
-  dot_protection: false,
-  enabled: false,
-  keybind: 0,
-  max_curve_multiplier: 1,
-  min_curve_multiplier: 0.65,
-  mode: "hold",
-  notify: false,
-  parry_key: 0x46,
-  parry_type: "keyboard",
-  randomized_curve_multiplier: { ...__bound_defaults },
-  singularity_check: { ...__bound_defaults, enabled: true },
-  stationary_ball_protection: false,
-
-};
-
-function select_panel(snapshot: settings_snapshot) {
-
-  return { error: snapshot.error, loading: snapshot.loading, settings: read_auto_parry(snapshot) };
-
-}
-
-function read_auto_parry(snapshot: settings_snapshot) {
-
-  const __blade = snapshot.state?.settings.blade_ball as { auto_parry?: bladeball_auto_parry_settings } | undefined;
-
-  return __blade?.auto_parry ?? null;
-
-}
 
 function option_value<value_type extends string>(labels: Record<value_type, string>, label: string, fallback: value_type) {
 
@@ -198,36 +63,61 @@ function option_value<value_type extends string>(labels: Record<value_type, stri
 
 }
 
+function flat_binding(settings: bladeball_auto_parry_settings, prefix: "auto_curve" | "humanizer"): bound_feature_settings {
 
-function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detection" | "blade_auto_curve" | "blade_auto_parry"; store?: settings_store | undefined }) {
+  if (prefix === "auto_curve") {
 
-  const __state    = use_settings(store, select_panel, shallow_equal);
-  const __settings = __state.settings;
-  const __disabled = __settings === null || __state.loading;
-  const settings   = __settings ?? __auto_parry_defaults;
-  const [notice_hidden, set_notice_hidden] = useState(false);
+    return {
 
-  useEffect(() => {
+      enabled: settings.auto_curve_enabled,
+      keybind: settings.auto_curve_keybind,
+      mode: settings.auto_curve_mode,
+      notify: settings.auto_curve_notify,
 
-    set_notice_hidden(false);
-
-  }, [__state.error]);
-
-  const notice: notice_state | null = __state.error && !notice_hidden ? {
-
-    description: __state.error,
-    title: "Auto Parry settings unavailable",
-
-  } : null;
-
-  function save(values: bladeball_auto_parry_patch) {
-
-    if (!store || __disabled) return;
-    void store.update({ blade_ball: { auto_parry: values } });
+    };
 
   }
 
-  const __main_binding: bound_feature_settings = {
+  return {
+
+    enabled: settings.humanizer_enabled,
+    keybind: settings.humanizer_keybind,
+    mode: settings.humanizer_mode,
+    notify: settings.humanizer_notify,
+
+  };
+
+}
+
+function binding_patch(prefix: "auto_curve" | "humanizer", patch: Partial<bound_feature_settings>): bladeball_patch<bladeball_auto_parry_settings> {
+
+  if (prefix === "auto_curve") {
+
+    return {
+
+      ...(patch.enabled === undefined ? {} : { auto_curve_enabled: patch.enabled }),
+      ...(patch.keybind === undefined ? {} : { auto_curve_keybind: patch.keybind }),
+      ...(patch.mode === undefined ? {} : { auto_curve_mode: patch.mode }),
+      ...(patch.notify === undefined ? {} : { auto_curve_notify: patch.notify }),
+
+    };
+
+  }
+
+  return {
+
+    ...(patch.enabled === undefined ? {} : { humanizer_enabled: patch.enabled }),
+    ...(patch.keybind === undefined ? {} : { humanizer_keybind: patch.keybind }),
+    ...(patch.mode === undefined ? {} : { humanizer_mode: patch.mode }),
+    ...(patch.notify === undefined ? {} : { humanizer_notify: patch.notify }),
+
+  };
+
+}
+
+function main_binding(settings: bladeball_auto_parry_settings): bound_feature_settings {
+
+  return {
 
     enabled: settings.enabled,
     keybind: settings.keybind,
@@ -236,74 +126,47 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
 
   };
 
-  if (page === "blade_ability_detection") {
+}
 
-    return <__BladeBallAbilityDetection settings={settings} notice={notice} disabled={__disabled} on_close={() => set_notice_hidden(true)} save={save} />;
-
-  }
-
-  if (page === "blade_auto_curve") {
-
-    return (
-
-      <div className="flex w-full flex-col gap-6" data-blade-ball-page="auto-curve" data-layout="grouped-rows">
-        <AnimatePresence>
-          {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice_hidden(true)} title={notice.title} tone="warning" />}
-        </AnimatePresence>
-
-        <__SettingsGroup label="Auto Curve">
-          <__Card>
-            <__BladeBallBoundControl binding={settings.auto_curve.binding} description="Curve the camera only when Auto Parry commits a valid input" disabled={__disabled} label="Auto Curve" on_change={(binding) => save({ auto_curve: { binding } })} />
-          </__Card>
-        </__SettingsGroup>
-
-        <__SettingsGroup label="Curve Settings">
-          <__Card>
-            <__SettingRow description="Choose the movement pattern used around the parry" label="Curve Mode"><__Select disabled={__disabled} label="Curve mode" on_change={(value) => save({ auto_curve: { mode: option_value(__curve_mode_labels, value, "backwards") } })} options={Object.values(__curve_mode_labels)} value={__curve_mode_labels[settings.auto_curve.mode]} /></__SettingRow>
-            <__SettingRow description="Use the configured raw vertical counts" label="Customize Angle"><__Toggle checked={settings.auto_curve.customize_angle} disabled={__disabled} label="Customize angle enabled" on_change={(customize_angle) => save({ auto_curve: { customize_angle } })} /></__SettingRow>
-            <__SettingRow description="Raw vertical counts used by Backwards mode" label="Backwards Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Backwards Y" max={2000} min={-2000} on_change={(backwards_y) => save({ auto_curve: { backwards_y } })} step={1} suffix=" counts" value={settings.auto_curve.backwards_y} /></__SettingRow>
-            <__SettingRow description="Raw vertical counts used by Accelerated mode" label="Accelerated Y"><__Slider disabled={__disabled || !settings.auto_curve.customize_angle} label="Accelerated Y" max={2000} min={-2000} on_change={(accelerated_y) => save({ auto_curve: { accelerated_y } })} step={1} suffix=" counts" value={settings.auto_curve.accelerated_y} /></__SettingRow>
-            <__SettingRow description="Scale movement against the Roblox camera sensitivity" label="Camera Sensitivity"><__Slider disabled={__disabled} label="Camera sensitivity" max={2} min={0.01} on_change={(camera_sensitivity) => save({ auto_curve: { camera_sensitivity } })} step={0.01} suffix="x" value={settings.auto_curve.camera_sensitivity} /></__SettingRow>
-          </__Card>
-        </__SettingsGroup>
-      </div>
-
-    );
-
-  }
+function __UnavailableDetection({ label, description }: { label: string; description: string }) {
 
   return (
 
-    <div className="flex w-full flex-col gap-6" data-blade-ball-page="auto-parry" data-layout="grouped-rows">
-      <AnimatePresence>
-        {notice && <__Notice description={notice.description} key={notice.title} on_close={() => set_notice_hidden(true)} title={notice.title} tone="warning" />}
-      </AnimatePresence>
+    <__Row description={"Unavailable: " + description} label={label}>
+      <__Toggle checked={false} disabled label={label + " unavailable"} on_change={() => undefined} />
+    </__Row>
 
-      <__SettingsGroup label="Auto Parry">
+  );
+
+}
+
+function __BladeBallAbilityDetection({ disabled, settings, save }: {
+
+  disabled: boolean;
+  settings: bladeball_auto_parry_settings;
+  save: (patch: bladeball_patch<bladeball_auto_parry_settings>, delayed?: boolean) => void;
+
+}) {
+
+  return (
+
+    <div className="flex w-full flex-col gap-6" data-blade-ball-page="ability-detection" data-layout="grouped-rows">
+      <__SettingsGroup label="Supported Protection">
         <__Card>
-          <__BladeBallBoundControl binding={__main_binding} description="Anticipate a confirmed approach and rearm when the ball travels away and returns" disabled={__disabled} label="Auto Parry" on_change={save} />
+          <__BladeBallBoundControl binding={settings.singularity_check} description="Suppress normal parry decisions while the verified singularity gate is active" disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
+          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the protected Q input path while the normal block is cooling down" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
+          <__BladeBallBoundControl binding={settings.aerodynamic_slash_detection} description="Hold normal parry during the recovered Tornado and AeroDynamicSlashVFX protection window" disabled={disabled} label="Aerodynamic Slash Detection" on_change={(aerodynamic_slash_detection) => save({ aerodynamic_slash_detection })} />
+          <__BladeBallBoundControl binding={settings.anti_phantom} description="React once when an exact Runtime transmission marker owns a WeldConstraint" disabled={disabled} label="Anti Phantom" on_change={(anti_phantom) => save({ anti_phantom })} />
+          <__Row description="Choose the bounded response used for the recovered Phantom marker" label="Protection Type"><__Select disabled={disabled || !settings.anti_phantom.enabled} label="Anti Phantom protection" on_change={(value) => save({ anti_phantom_mode: option_value(__anti_phantom_labels, value, "teleport") })} options={Object.values(__anti_phantom_labels)} value={__anti_phantom_labels[settings.anti_phantom_mode]} /></__Row>
         </__Card>
       </__SettingsGroup>
-
-      <__SettingsGroup label="Parry Settings">
+      <__SettingsGroup label="Awaiting Game Evidence">
         <__Card>
-          <__SettingRow description="Choose the physical input sent when the parry window is confirmed" label="Parry Type"><__Select disabled={__disabled} label="Parry type" on_change={(value) => save({ parry_type: option_value(__parry_type_labels, value, "keyboard") })} options={Object.values(__parry_type_labels)} value={__parry_type_labels[settings.parry_type]} /></__SettingRow>
-          <__SettingRow description="Scale the recovered speed, distance, and ping trigger window" label="Curve Multiplier"><__Slider disabled={__disabled} label="Curve multiplier" max={3} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier })} step={0.01} suffix="x" value={settings.curve_multiplier} /></__SettingRow>
-          <__SettingRow description="Reject unsafe directional changes before dispatching the parry" label="Dot Protection"><__Toggle checked={settings.dot_protection} disabled={__disabled} label="Dot protection enabled" on_change={(dot_protection) => save({ dot_protection })} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Protection">
-        <__Card>
-          <__BladeBallBoundControl binding={settings.singularity_check} description="Hold parry while a singularity or tornado state owns the ball" disabled={__disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
-          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the protected input path while the normal block is cooling down" disabled={__disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
-        </__Card>
-      </__SettingsGroup>
-
-      <__SettingsGroup label="Curve Randomization">
-        <__Card>
-          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one timing multiplier per ball pass and keep it steady until the next return" disabled={__disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
-          <__SettingRow description="Lowest and highest multipliers available to the randomized window" label="Multiplier Range"><__RangeSlider disabled={__disabled || !settings.randomized_curve_multiplier.enabled} label="Curve multiplier range" max={3} min={0.1} on_change={([min_curve_multiplier, max_curve_multiplier]) => save({ min_curve_multiplier, max_curve_multiplier })} step={0.01} suffix="x" value={[settings.min_curve_multiplier, settings.max_curve_multiplier]} /></__SettingRow>
+          <__UnavailableDetection description="the exact reference build has no Dribble gameplay consumer" label="Dribble Detection" />
+          <__UnavailableDetection description="the exact reference build has no Bounty gameplay consumer" label="Bounty Detection" />
+          <__UnavailableDetection description="the exact reference build merges Telekinesis into a zero-speed curve branch instead of detecting the ability" label="Telekinesis Detection" />
+          <__UnavailableDetection description="the exact reference build merges Freeze into a zero-speed curve branch instead of detecting the ability" label="Freeze Detection" />
+          <__UnavailableDetection description="the exact reference build merges Martyrdom into a zero-speed curve branch instead of detecting the ability" label="Martyrdom Detection" />
         </__Card>
       </__SettingsGroup>
     </div>
@@ -312,29 +175,121 @@ function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detect
 
 }
 
-export function __BladeBallFeatureControl({ description, disabled = false, enabled, keybind, label, mode, mode_options = ["Toggle", "Hold"], on_enabled_change, on_keybind_change, on_mode_change }: feature_control_props) {
+function __BladeBallAutoCurve({ disabled, settings, save }: {
+
+  disabled: boolean;
+  settings: bladeball_auto_parry_settings;
+  save: (patch: bladeball_patch<bladeball_auto_parry_settings>, delayed?: boolean) => void;
+
+}) {
+
+  const binding = flat_binding(settings, "auto_curve");
 
   return (
 
-    <__SettingRow description={description} label={label}>
-      <div className="flex items-center gap-2">
-        <__Select disabled={disabled} label={`${label} activation mode`} on_change={on_mode_change} options={mode_options} value={mode} />
-        <__Keybind disabled={disabled} label={`${label} keybind`} on_change={on_keybind_change} value={keybind} />
-        <__Toggle checked={disabled ? false : enabled} disabled={disabled} label={`${label} enabled`} on_change={on_enabled_change} />
-      </div>
-    </__SettingRow>
+    <div className="flex w-full flex-col gap-6" data-blade-ball-page="auto-curve" data-layout="grouped-rows">
+      <__SettingsGroup label="Auto Curve">
+        <__Card>
+          <__BladeBallBoundControl binding={binding} description="Curve the camera only after Auto Parry commits a valid input" disabled={disabled} label="Auto Curve" on_change={(patch) => save(binding_patch("auto_curve", patch))} />
+          <__Row description="Require the Auto Curve keybind instead of keeping the selected curve active" label="Hotkey Mode"><__Toggle checked={settings.hotkey_mode} disabled={disabled} label="Auto Curve hotkey mode" on_change={(hotkey_mode) => save({ hotkey_mode })} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Curve Settings">
+        <__Card>
+          <__Row description="Choose the camera movement pattern used by the current runtime" label="Curve Mode"><__Select disabled={disabled} label="Curve mode" on_change={(value) => save({ curve_mode: option_value(__curve_labels, value, "random") })} options={Object.values(__curve_labels)} value={__curve_labels[settings.curve_mode]} /></__Row>
+          <__Row description="Horizontal angle used by the curve generator" label="Curve Angle"><__Slider disabled={disabled} label="Curve angle" max={180} min={-180} on_change={(curve_angle) => save({ curve_angle }, true)} step={1} suffix="°" value={settings.curve_angle} /></__Row>
+          <__Row description="Vertical mouse delta used by Backwards mode" label="Backwards Y"><__Slider disabled={disabled} label="Backwards Y" max={100} min={-100} on_change={(backwards_y) => save({ backwards_y }, true)} step={1} suffix="" value={settings.backwards_y} /></__Row>
+          <__Row description="Vertical mouse delta used by Accelerated mode" label="Accelerated Y"><__Slider disabled={disabled} label="Accelerated Y" max={100} min={-100} on_change={(accelerated_y) => save({ accelerated_y }, true)} step={1} suffix="" value={settings.accelerated_y} /></__Row>
+          <__Row description="Scale camera movement against the Roblox camera sensitivity" label="Camera Sensitivity"><__Slider disabled={disabled} label="Camera sensitivity" max={10} min={0.1} on_change={(camera_sensitivity) => save({ camera_sensitivity }, true)} step={0.1} suffix="x" value={settings.camera_sensitivity} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+    </div>
 
   );
 
 }
 
-export function __BladeBallDetectionRow({ checked, description, disabled = false, label, on_change }: { checked: boolean; description: string; disabled?: boolean; label: string; on_change: (value: boolean) => void }) {
+function __BladeBallAutoParry({ disabled, settings, save }: {
+
+  disabled: boolean;
+  settings: bladeball_auto_parry_settings;
+  save: (patch: bladeball_patch<bladeball_auto_parry_settings>, delayed?: boolean) => void;
+
+}) {
+
+  const humanizer = flat_binding(settings, "humanizer");
 
   return (
 
-    <__SettingRow description={description} label={label}>
-      <__Toggle checked={disabled ? false : checked} disabled={disabled} label={`${label} enabled`} on_change={on_change} />
-    </__SettingRow>
+    <div className="flex w-full flex-col gap-6" data-blade-ball-page="auto-parry" data-layout="grouped-rows">
+      <__SettingsGroup label="Auto Parry">
+        <__Card>
+          <__BladeBallBoundControl binding={main_binding(settings)} description="Anticipate a confirmed local-target ball approach and send one bounded parry input" disabled={disabled} label="Auto Parry" on_change={save} />
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Parry Settings">
+        <__Card>
+          <__Row description="Choose the physical input sent when the parry window is confirmed" label="Parry Type"><__Select disabled={disabled} label="Parry type" on_change={(value) => save({ parry_type: option_value(__parry_labels, value, "keyboard") })} options={Object.values(__parry_labels)} value={__parry_labels[settings.parry_type]} /></__Row>
+          <__Row description="Keyboard key sent when Parry Type is Keyboard" label="Game Parry Key"><__Keybind disabled={disabled || settings.parry_type !== "keyboard"} label="Game parry key" on_change={(game_parry_key) => save({ game_parry_key })} value={settings.game_parry_key} /></__Row>
+          <__Row description="Scale the accepted timing window without bypassing target and trajectory gates" label="Accuracy"><__Slider disabled={disabled} label="Parry accuracy" max={100} min={0} on_change={(accuracy) => save({ accuracy }, true)} step={1} suffix="%" value={settings.accuracy} /></__Row>
+          <__Row description="Scale recovered speed, distance, and ping timing" label="Curve Multiplier"><__Slider disabled={disabled} label="Curve multiplier" max={5} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier }, true)} step={0.01} suffix="x" value={settings.curve_multiplier} /></__Row>
+          <__Row description="Reject unsafe directional changes before dispatching the parry" label="Dot Protection"><__Toggle checked={settings.dot_protection} disabled={disabled} label="Dot protection enabled" on_change={(dot_protection) => save({ dot_protection })} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Humanizer">
+        <__Card>
+          <__BladeBallBoundControl binding={humanizer} description="Apply a bounded per-pass distance offset to the timing decision" disabled={disabled} label="Humanized Timing" on_change={(patch) => save(binding_patch("humanizer", patch))} />
+          <__Row description="Minimum and maximum distance offsets applied by the humanizer" label="Distance Range"><__RangeSlider disabled={disabled || !settings.humanizer_enabled} label="Humanizer distance range" max={30} min={-20} on_change={([humanizer_distance_min, humanizer_distance_max]) => save({ humanizer_distance_min, humanizer_distance_max }, true)} step={1} suffix=" studs" value={[settings.humanizer_distance_min, settings.humanizer_distance_max]} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Protection">
+        <__Card>
+          <__BladeBallBoundControl binding={settings.singularity_check} description="Suppress normal parry decisions while the verified singularity gate is active" disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
+          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the protected Q input path while the normal block is cooling down" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Curve Randomization">
+        <__Card>
+          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one timing multiplier per ball pass and keep it stable until rearm" disabled={disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
+          <__Row description="Lowest and highest timing multipliers available to the randomizer" label="Multiplier Range"><__RangeSlider disabled={disabled || !settings.randomized_curve_multiplier.enabled} label="Curve multiplier range" max={5} min={0.1} on_change={([min_curve_multiplier, max_curve_multiplier]) => save({ min_curve_multiplier, max_curve_multiplier }, true)} step={0.01} suffix="x" value={[settings.min_curve_multiplier, settings.max_curve_multiplier]} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+    </div>
+
+  );
+
+}
+
+function __BladeBallAutoParryPage({ page, store }: { page: "blade_ability_detection" | "blade_auto_curve" | "blade_auto_parry"; store?: settings_store | undefined }) {
+
+  const { settings: blade, snapshot, notice, hide_notice } = use_bladeball(store);
+  const settings = blade?.auto_parry ?? __auto_parry_defaults;
+  const disabled = snapshot.loading || !store || !blade?.auto_parry;
+
+  function save(patch: bladeball_patch<bladeball_auto_parry_settings>, delayed = false) {
+
+    if (disabled || !store) return;
+    const update = { auto_parry: patch };
+
+    if (delayed) store.queue_slider(update);
+    else void store.update(update);
+
+  }
+
+  const content = page === "blade_ability_detection"
+    ? <__BladeBallAbilityDetection disabled={disabled} save={save} settings={settings} />
+    : page === "blade_auto_curve"
+      ? <__BladeBallAutoCurve disabled={disabled} save={save} settings={settings} />
+      : <__BladeBallAutoParry disabled={disabled} save={save} settings={settings} />;
+
+  return (
+
+    <div className="flex w-full flex-col gap-6">
+      <AnimatePresence>
+        {notice && <__Notice description={notice} on_close={hide_notice} title="Auto Parry settings unavailable" tone="warning" />}
+      </AnimatePresence>
+      {content}
+    </div>
 
   );
 
@@ -343,40 +298,8 @@ export function __BladeBallDetectionRow({ checked, description, disabled = false
 /**begin blade ball combat */
 export function __BladeBallCombat({ page, store }: { page: bladeball_combat_page; store?: settings_store | undefined }) {
 
-  return page === "blade_auto_parry" || page === "blade_auto_curve" || page === "blade_ability_detection" ? <__BladeBallAutoParryPage page={page} store={store} /> : <__BladeBallTrigger ability={page === "blade_ability_triggerbot"} store={store} />;
-
-}
-
-function __BladeBallAbilityDetection({ settings, notice, disabled, on_close, save }: {
-
-  settings: bladeball_auto_parry_settings;
-  notice: notice_state | null;
-  disabled: boolean;
-  on_close: () => void;
-  save: (patch: bladeball_auto_parry_patch) => void;
-
-}) {
-
-  return (
-
-    <div className="flex w-full flex-col gap-6" data-blade-ball-page="ability-detection" data-layout="grouped-rows">
-      <AnimatePresence>
-        {notice && <__Notice description={notice.description} key={notice.title} on_close={on_close} title={notice.title} tone="warning" />}
-      </AnimatePresence>
-      <__SettingsGroup label="Detectors">
-        <__Card>
-          <__BladeBallBoundControl binding={settings.singularity_check} description="Use the same persisted singularity gate as Auto Parry" disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
-          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the same persisted cooldown Q protection as Auto Parry" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
-          <__BladeBallDetectionRow checked={false} description="Unavailable: no same-generation Dribble gameplay method was recovered" disabled label="Dribble Detection" on_change={() => undefined} />
-          <__BladeBallDetectionRow checked={false} description="Unavailable: no same-generation Bounty gameplay method was recovered" disabled label="Bounty Detection" on_change={() => undefined} />
-          <__BladeBallDetectionRow checked={settings.aerodynamic_slash_detection} description="Hold parry during the Aerodynamic Slash protection window" disabled={disabled} label="Aerodynamic Slash Detection" on_change={(aerodynamic_slash_detection) => save({ aerodynamic_slash_detection })} />
-          <__BladeBallDetectionRow checked={settings.stationary_ball_protection} description="Allow an exact-zero-speed local-target realBall past curve rejection" disabled={disabled} label="Stationary Ball Protection" on_change={(stationary_ball_protection) => save({ stationary_ball_protection })} />
-          <__BladeBallBoundControl binding={settings.anti_phantom.binding} description="Use the selected protection when Anti Phantom is recognized" disabled={disabled} label="Anti Phantom" on_change={(binding) => save({ anti_phantom: { binding } })} />
-          <__SettingRow description="Action used by the Anti Phantom protection" label="Protection Type"><__Select disabled={disabled} label="Anti Phantom protection" on_change={(value) => save({ anti_phantom: { protection_type: option_value(__anti_phantom_labels, value, "teleport") } })} options={Object.values(__anti_phantom_labels)} value={__anti_phantom_labels[settings.anti_phantom.protection_type]} /></__SettingRow>
-        </__Card>
-      </__SettingsGroup>
-    </div>
-
-  );
+  return page === "blade_auto_parry" || page === "blade_auto_curve" || page === "blade_ability_detection"
+    ? <__BladeBallAutoParryPage page={page} store={store} />
+    : <__BladeBallTrigger ability={page === "blade_ability_triggerbot"} store={store} />;
 
 }

@@ -1,6 +1,19 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { get_runtime_mode, invoke_backend } from "./__bridge";
+import {
+  __ability_trigger_defaults,
+  __auto_parry_defaults,
+  __auto_spam_defaults,
+  __ball_stats_defaults,
+  __esp_defaults,
+  __fastflag_defaults,
+  __manual_spam_defaults,
+  __player_bindings_defaults,
+  __player_mods_defaults,
+  __ranked_tracker_defaults,
+  __trigger_defaults,
+} from "./__bladeball";
 import { __vd_binding_defaults, type vd_bindings } from "./__vd_bindings";
 import {
   __universal_defaults,
@@ -385,7 +398,7 @@ export type app_state = {
 
   };
   profile_status: "active" | "error" | "idle" | "switching";
-  selected_game: "hypershot" | "universal" | "violence_district" | null;
+  selected_game: "blade_ball" | "hypershot" | "universal" | "violence_district" | null;
   settings: {
 
     application: application_settings;
@@ -1287,7 +1300,18 @@ function create_template_settings_port(): settings_port {
     selected_game: null,
     settings: {
 
+      ability_triggerbot: structuredClone(__ability_trigger_defaults),
       application: structuredClone(__application_defaults),
+      auto_parry: structuredClone(__auto_parry_defaults),
+      auto_spam: structuredClone(__auto_spam_defaults),
+      ball_stats: structuredClone(__ball_stats_defaults),
+      esp: structuredClone(__esp_defaults),
+      fastflags: structuredClone(__fastflag_defaults),
+      manual_spam: structuredClone(__manual_spam_defaults),
+      player_bindings: structuredClone(__player_bindings_defaults),
+      player_mods: structuredClone(__player_mods_defaults),
+      ranked_tracker: structuredClone(__ranked_tracker_defaults),
+      triggerbot: structuredClone(__trigger_defaults),
       universal: structuredClone(__universal_defaults),
       violence_district: structuredClone(__violence_district_defaults),
 

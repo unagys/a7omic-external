@@ -3,8 +3,9 @@ use serde_json::Value;
 
 use crate::settings::{
     AbilityTriggerbotSettings, AppSettings, AutoParrySettings, AutoSpamSettings, BallStatsSettings,
-    CombatLogicMode, EspSettings, FastFlagSettings, ManualSpamSettings, PlayerModsSettings,
-    RankedTrackerSettings, TriggerbotSettings, UniversalSettings, ViolenceDistrictSettings,
+    CombatLogicMode, EspSettings, FastFlagSettings, ManualSpamSettings, PlayerBindingsSettings,
+    PlayerModsSettings, RankedTrackerSettings, TriggerbotSettings, UniversalSettings,
+    ViolenceDistrictSettings,
 };
 use crate::state::GameProfile;
 
@@ -29,6 +30,7 @@ pub(super) struct BladeBallConfig {
     ball_stats: BallStatsSettings,
     esp: EspSettings,
     player_mods: PlayerModsSettings,
+    player_bindings: PlayerBindingsSettings,
     fastflags: FastFlagSettings,
     ranked_tracker: RankedTrackerSettings,
 }
@@ -46,6 +48,7 @@ impl BladeBallConfig {
             ball_stats: settings.ball_stats.clone(),
             esp: settings.esp.clone(),
             player_mods: settings.player_mods.clone(),
+            player_bindings: settings.player_bindings.clone(),
             fastflags: settings.fastflags.clone(),
             ranked_tracker: settings.ranked_tracker.clone(),
         }
@@ -62,6 +65,7 @@ impl BladeBallConfig {
         settings.ball_stats = self.ball_stats;
         settings.esp = self.esp;
         settings.player_mods = self.player_mods;
+        settings.player_bindings = self.player_bindings;
         settings.fastflags = self.fastflags;
         settings.ranked_tracker = self.ranked_tracker;
     }

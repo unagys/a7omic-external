@@ -367,6 +367,7 @@ pub struct MiscPatch {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SettingsPatch {
     pub application: Option<ApplicationPatch>,
     pub universal: Option<UniversalPatch>,
@@ -381,6 +382,7 @@ pub struct SettingsPatch {
     pub ball_stats: Option<BallStatsPatch>,
     pub esp: Option<EspPatch>,
     pub player_mods: Option<PlayerModsPatch>,
+    pub player_bindings: Option<PlayerBindingsPatch>,
     pub fastflags: Option<FastFlagPatch>,
     pub ranked_tracker: Option<RankedTrackerPatch>,
     pub misc: Option<MiscPatch>,

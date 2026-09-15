@@ -54,6 +54,89 @@ pub(crate) use universal_keys::update_universal_keys;
 mod violence_district_keys;
 pub(crate) use violence_district_keys::update_violence_district_keys;
 
+fn player_mods_active(
+    current: &mut AppSettings,
+    keys: &mut FeatureKeys,
+    notices: &mut Vec<FeatureNoticeDto>,
+    state_changed: &mut bool,
+) -> PlayerModsSettings {
+    let walkspeed = current.player_bindings.walkspeed.clone();
+    let jump_power = current.player_bindings.jump_power.clone();
+    let camera_fov = current.player_bindings.camera_fov.clone();
+    let noclip = current.player_bindings.noclip.clone();
+    let fly = current.player_bindings.fly.clone();
+    let spinbot = current.player_bindings.spinbot.clone();
+    let walkspeed_active = keyed_feature_active(
+        &mut current.player_mods.walkspeed_enabled,
+        walkspeed.keybind,
+        walkspeed.mode,
+        &mut keys.blade_walkspeed,
+        walkspeed.notify,
+        "Blade Ball Walkspeed",
+        notices,
+        state_changed,
+    );
+    let jump_power_active = keyed_feature_active(
+        &mut current.player_mods.jump_power_enabled,
+        jump_power.keybind,
+        jump_power.mode,
+        &mut keys.blade_jump_power,
+        jump_power.notify,
+        "Blade Ball Jump Power",
+        notices,
+        state_changed,
+    );
+    let camera_fov_active = keyed_feature_active(
+        &mut current.player_mods.camera_fov_enabled,
+        camera_fov.keybind,
+        camera_fov.mode,
+        &mut keys.blade_camera_fov,
+        camera_fov.notify,
+        "Blade Ball Camera FOV",
+        notices,
+        state_changed,
+    );
+    let noclip_active = keyed_feature_active(
+        &mut current.player_mods.noclip_enabled,
+        noclip.keybind,
+        noclip.mode,
+        &mut keys.blade_noclip,
+        noclip.notify,
+        "Blade Ball Noclip",
+        notices,
+        state_changed,
+    );
+    let fly_active = keyed_feature_active(
+        &mut current.player_mods.fly_enabled,
+        fly.keybind,
+        fly.mode,
+        &mut keys.blade_fly,
+        fly.notify,
+        "Blade Ball Fly",
+        notices,
+        state_changed,
+    );
+    let spinbot_active = keyed_feature_active(
+        &mut current.player_mods.spinbot_enabled,
+        spinbot.keybind,
+        spinbot.mode,
+        &mut keys.blade_spinbot,
+        spinbot.notify,
+        "Blade Ball Spinbot",
+        notices,
+        state_changed,
+    );
+    let mut settings = current.player_mods.clone();
+
+    settings.walkspeed_enabled = walkspeed_active;
+    settings.jump_power_enabled = jump_power_active;
+    settings.camera_fov_enabled = camera_fov_active;
+    settings.noclip_enabled = noclip_active;
+    settings.fly_enabled = fly_active;
+    settings.spinbot_enabled = spinbot_active;
+    settings
+}
+
 pub(crate) fn update_feature_keys(
     app: &AppHandle,
     state: &SharedState,
@@ -191,20 +274,8 @@ pub(crate) fn update_feature_keys(
                     &mut notices,
                     &mut state_changed,
                 ),
-                dribble_detection: bound_feature_active(
-                    &mut settings.dribble_detection,
-                    &mut keys.auto_parry_dribble,
-                    "Dribble Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
-                bounty_detection: bound_feature_active(
-                    &mut settings.bounty_detection,
-                    &mut keys.bounty_detection,
-                    "Bounty Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
+                dribble_detection: false,
+                bounty_detection: false,
                 aerodynamic_slash_detection: bound_feature_active(
                     &mut settings.aerodynamic_slash_detection,
                     &mut keys.aerodynamic_slash_detection,
@@ -212,27 +283,9 @@ pub(crate) fn update_feature_keys(
                     &mut notices,
                     &mut state_changed,
                 ),
-                telekinesis_detection: bound_feature_active(
-                    &mut settings.telekinesis_detection,
-                    &mut keys.telekinesis_detection,
-                    "Telekinesis Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
-                freeze_detection: bound_feature_active(
-                    &mut settings.freeze_detection,
-                    &mut keys.freeze_detection,
-                    "Freeze Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
-                martyrdom_detection: bound_feature_active(
-                    &mut settings.martyrdom_detection,
-                    &mut keys.martyrdom_detection,
-                    "Martyrdom Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
+                telekinesis_detection: false,
+                freeze_detection: false,
+                martyrdom_detection: false,
                 anti_phantom: bound_feature_active(
                     &mut settings.anti_phantom,
                     &mut keys.anti_phantom,
@@ -252,13 +305,7 @@ pub(crate) fn update_feature_keys(
                     &mut notices,
                     &mut state_changed,
                 ),
-                dribble_detection: bound_feature_active(
-                    &mut settings.dribble_detection,
-                    &mut keys.triggerbot_dribble,
-                    "Triggerbot Dribble Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
+                dribble_detection: false,
             }
         };
         let ability_triggerbot_guards = {
@@ -284,13 +331,7 @@ pub(crate) fn update_feature_keys(
                     &mut notices,
                     &mut state_changed,
                 ),
-                dribble_detection: bound_feature_active(
-                    &mut settings.dribble_detection,
-                    &mut keys.auto_spam_dribble,
-                    "Auto Spam Dribble Detection",
-                    &mut notices,
-                    &mut state_changed,
-                ),
+                dribble_detection: false,
                 pulse_detection: bound_feature_active(
                     &mut settings.pulse_detection,
                     &mut keys.auto_spam_pulse,
@@ -300,7 +341,25 @@ pub(crate) fn update_feature_keys(
                 ),
             }
         };
-        let ability_esp = ui_toggle_active(current.esp.ability_esp, &mut keys.ability_esp);
+        let ability_esp = if current.esp.enabled {
+            let keybind = current.esp.ability_esp_keybind;
+            let mode = current.esp.ability_esp_mode;
+            let notify = current.esp.ability_esp_notify;
+            keyed_feature_active(
+                &mut current.esp.ability_esp,
+                keybind,
+                mode,
+                &mut keys.ability_esp,
+                notify,
+                "Blade Ball Ability ESP",
+                &mut notices,
+                &mut state_changed,
+            )
+        } else {
+            keys.ability_esp = false;
+            false
+        };
+        let player_mods = player_mods_active(current, keys, &mut notices, &mut state_changed);
         let activity = (
             CombatActivity {
                 auto_parry,
@@ -318,8 +377,9 @@ pub(crate) fn update_feature_keys(
                 auto_spam: auto_spam_guards,
             },
             ability_esp,
+            player_mods,
         );
-        (activity.0, activity.1, activity.2)
+        (activity.0, activity.1, activity.2, activity.3)
     };
     if state_changed {
         let revision = state.replace_settings((*settings_snapshot).clone());
@@ -335,5 +395,13 @@ pub(crate) fn update_feature_keys(
     for notice in notices {
         emit_feature_notice(app, state, notice);
     }
-    (activity.0, activity.1, activity.2, settings_snapshot)
+    let mut runtime_settings = (*settings_snapshot).clone();
+
+    runtime_settings.player_mods = activity.3;
+    (
+        activity.0,
+        activity.1,
+        activity.2,
+        Arc::new(runtime_settings),
+    )
 }

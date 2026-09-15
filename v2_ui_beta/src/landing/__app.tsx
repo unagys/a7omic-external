@@ -398,7 +398,7 @@ function __Shell() {
     };
 
   }, [__interface_theme]);
-  const __stage: shell_stage                               = shell_open ? "visible" : "hidden";
+  const __stage: shell_stage                               = shell_open || waiting_for_roblox ? "visible" : "hidden";
 
   async function save_hotkeys(request: hotkey_batch_request, release: readonly hotkey_item[] = []) {
 
@@ -700,11 +700,11 @@ function __Shell() {
     >
       <motion.div
         animate={__stage}
-        aria-hidden={!shell_open}
-        className={`absolute inset-0 ${shell_open ? "pointer-events-auto" : "pointer-events-none"}`}
+        aria-hidden={__stage === "hidden"}
+        className={`absolute inset-0 ${shell_open || waiting_for_roblox ? "pointer-events-auto" : "pointer-events-none"}`}
         custom={__reduced_motion}
         initial={__reduced_motion ? false : "hidden"}
-        style={{ visibility: shell_open || shell_present ? "visible" : "hidden" }}
+        style={{ visibility: shell_open || waiting_for_roblox || shell_present ? "visible" : "hidden" }}
         onAnimationComplete={(stage) => {
 
           if (stage === "hidden" && !shell_open) set_shell_present(false);

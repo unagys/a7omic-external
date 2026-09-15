@@ -24,8 +24,10 @@ pub enum CurveMode {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AntiPhantomMode {
-    Delay,
-    Suppress,
+    #[serde(alias = "delay")]
+    Teleport,
+    #[serde(alias = "suppress")]
+    UseAbility,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -240,7 +242,7 @@ impl Default for AutoParrySettings {
             freeze_detection: BoundFeatureSettings::default(),
             martyrdom_detection: BoundFeatureSettings::default(),
             anti_phantom: BoundFeatureSettings::default(),
-            anti_phantom_mode: AntiPhantomMode::Delay,
+            anti_phantom_mode: AntiPhantomMode::Teleport,
             tuning: AutoParryTuningSettings::default(),
         }
     }

@@ -52,6 +52,8 @@ impl CombatEngine {
             external2_mode: settings.combat_logic_mode == CombatLogicMode::External2,
             randomized_curve_multiplier: guards.auto_parry.randomized_curve_multiplier,
             cooldown_protection: guards.auto_parry.cooldown_protection,
+            aerodynamic_slash_detection: guards.auto_parry.aerodynamic_slash_detection,
+            anti_phantom: guards.auto_parry.anti_phantom,
             closest_player_distance,
             scan_special_signals: guards.auto_parry.singularity_check
                 || guards.auto_parry.dribble_detection
@@ -152,6 +154,56 @@ impl CombatEngine {
             ability_reaction_delay,
             now,
         );
+        if let Some(mode) = self.next_anti_phantom(
+            guards.auto_parry.anti_phantom,
+            settings.auto_parry.anti_phantom_mode,
+            &ball,
+            operational,
+        ) {
+            self.reset_rates();
+            if self.auto_parry.has_intent() {
+                self.auto_parry.suppress_intent();
+            }
+            let anti_phantom_teleport = mode == AntiPhantomMode::Teleport;
+            if anti_phantom_teleport {
+                self.state.last_input_result = Some("anti phantom teleport pending".to_string());
+                ball.decision = "phantom_teleport_pending".to_string();
+            } else {
+                let sent = self.dispatch_single(
+                    CombatOwner::AutoParry,
+                    ParryType::Keyboard,
+                    __ANTI_PHANTOM_ABILITY_KEY,
+                    true,
+                );
+                ball.decision = if sent {
+                    "phantom_q_sent"
+                } else {
+                    "phantom_q_failed"
+                }
+                .to_string();
+            }
+            self.finish_state(
+                CombatOwner::AutoParry,
+                activity,
+                trigger.armed,
+                ability_trigger.armed,
+                false,
+                trigger.pending_ms,
+                ability_trigger.pending_ms,
+                None,
+                None,
+                SourceSpamDecision::default(),
+                closest_player_distance,
+                &ball,
+                now,
+            );
+            self.input.observe_ball(&ball);
+            return Ok(CombatUpdate {
+                ball,
+                combat: self.state.clone(),
+                anti_phantom_teleport,
+            });
+        }
         if !operational {
             if self.operational {
                 self.input.clear();
@@ -182,6 +234,7 @@ impl CombatEngine {
             return Ok(CombatUpdate {
                 ball,
                 combat: self.state.clone(),
+                anti_phantom_teleport: false,
             });
         }
         if !self.operational {
@@ -290,11 +343,7 @@ impl CombatEngine {
             if let Some(decision) = automatic_target_guard(&ball) {
                 self.auto_parry.cancel_pending();
                 ball.decision = decision.to_string();
-            } else if let Some((decision, suppress)) = auto_parry_guard(
-                &ball,
-                guards.auto_parry,
-                settings.auto_parry.anti_phantom_mode,
-            ) {
+            } else if let Some((decision, suppress)) = auto_parry_guard(&ball, guards.auto_parry) {
                 if suppress {
                     self.auto_parry.suppress_intent();
                 } else {
@@ -395,6 +444,7 @@ impl CombatEngine {
         Ok(CombatUpdate {
             ball,
             combat: self.state.clone(),
+            anti_phantom_teleport: false,
         })
     }
 }

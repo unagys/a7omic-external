@@ -6,6 +6,14 @@ use uuid::Uuid;
 use crate::auth_clock::monotonic_ms;
 
 const __MAX_LEASE_TTL_S: u64 = 90;
+#[cfg(debug_assertions)]
+const __DEV_SESSION_ID: &str = "00000000-0000-4000-8000-00000000d001";
+#[cfg(debug_assertions)]
+const __DEV_DEVICE_ID: &str = "00000000-0000-4000-8000-00000000d002";
+#[cfg(debug_assertions)]
+const __DEV_RELEASE_ID: &str = "00000000-0000-4000-8000-00000000d003";
+#[cfg(debug_assertions)]
+const __DEV_BUILD_ID: &str = "a7mc-dev-bypass";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,6 +66,40 @@ struct AuthState {
     epoch: u64,
     server_time_watermark_s: Option<u64>,
     lease_sequence: Option<u64>,
+    #[cfg(debug_assertions)]
+    dev_bypass: bool,
+}
+
+impl AuthState {
+    fn is_live_at(&self, now_ms: u64) -> bool {
+        if self.dto.status != AuthStatus::Active {
+            return false;
+        }
+        #[cfg(debug_assertions)]
+        if self.dev_bypass {
+            return true;
+        }
+        self.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+    }
+
+    #[cfg(debug_assertions)]
+    fn keep_dev_active(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.deadline_ms = None;
+        self.server_time_watermark_s = None;
+        self.lease_sequence = None;
+        self.dto = AuthStateDto {
+            status: AuthStatus::Active,
+            session_id: Some(__DEV_SESSION_ID.to_string()),
+            device_id: Some(__DEV_DEVICE_ID.to_string()),
+            release_id: Some(__DEV_RELEASE_ID.to_string()),
+            build_id: Some(__DEV_BUILD_ID.to_string()),
+            generation: Some("1".to_string()),
+            expires_at_s: None,
+            failure_code: None,
+            retryable: false,
+        };
+    }
 }
 
 #[derive(Clone, Default)]
@@ -79,10 +121,7 @@ impl AuthPermit {
     pub(crate) fn run_if_valid<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
         let now_ms = monotonic_ms();
         let state = self.control.inner.read();
-        (state.epoch == self.epoch
-            && state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline))
-        .then(action)
+        (state.epoch == self.epoch && state.is_live_at(now_ms)).then(action)
     }
 
     pub(crate) fn epoch(&self) -> u64 {
@@ -91,6 +130,18 @@ impl AuthPermit {
 }
 
 impl AuthControl {
+    #[cfg(debug_assertions)]
+    pub(crate) fn enable_dev_bypass(&self) {
+        let mut state = self.inner.write();
+        state.dev_bypass = true;
+        state.keep_dev_active();
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn dev_bypass_enabled(&self) -> bool {
+        self.inner.read().dev_bypass
+    }
+
     pub fn snapshot(&self) -> AuthStateDto {
         self.snapshot_at(monotonic_ms())
     }
@@ -108,9 +159,7 @@ impl AuthControl {
     pub(crate) fn permit(&self) -> Option<AuthPermit> {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
-        (state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline))
-        .then(|| AuthPermit {
+        state.is_live_at(now_ms).then(|| AuthPermit {
             control: self.clone(),
             epoch: state.epoch,
         })
@@ -118,6 +167,10 @@ impl AuthControl {
 
     pub fn begin_auth(&self) -> u64 {
         let mut state = self.inner.write();
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            return state.epoch;
+        }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = None;
         state.server_time_watermark_s = None;
@@ -167,9 +220,11 @@ impl AuthControl {
 
     fn temporary_failure_at(&self, failure_code: String, now_ms: u64) {
         let mut state = self.inner.write();
-        if state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
-        {
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            return;
+        }
+        if state.is_live_at(now_ms) {
             state.dto.failure_code = Some(failure_code);
             state.dto.retryable = true;
             return;
@@ -278,6 +333,11 @@ impl AuthControl {
 
     fn finish(&self, status: AuthStatus, failure_code: Option<String>, retryable: bool) {
         let mut state = self.inner.write();
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            state.keep_dev_active();
+            return;
+        }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = None;
         state.server_time_watermark_s = None;
@@ -293,23 +353,18 @@ impl AuthControl {
     #[cfg(test)]
     fn is_active_at(&self, now_ms: u64) -> bool {
         let state = self.inner.read();
-        state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+        state.is_live_at(now_ms)
     }
 
     fn is_epoch_active(&self, epoch: u64) -> bool {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
-        state.epoch == epoch
-            && state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+        state.epoch == epoch && state.is_live_at(now_ms)
     }
 
     fn snapshot_at(&self, now_ms: u64) -> AuthStateDto {
         let mut state = self.inner.write();
-        if state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_none_or(|deadline| now_ms >= deadline)
-        {
+        if state.dto.status == AuthStatus::Active && !state.is_live_at(now_ms) {
             state.epoch = state.epoch.wrapping_add(1);
             state.deadline_ms = None;
             state.server_time_watermark_s = None;

@@ -19,11 +19,6 @@ pub(crate) fn bound_feature_active(
     )
 }
 
-pub(crate) fn ui_toggle_active(enabled: bool, previous_down: &mut bool) -> bool {
-    *previous_down = false;
-    enabled
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn keyed_feature_active(
     enabled: &mut bool,

@@ -331,7 +331,7 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
 
     <motion.div
       animate={{ height: __frame_height, opacity: 1, scale: 1, width: __frame_width }}
-      className="relative isolate grid place-items-center"
+      className="pointer-events-auto relative isolate grid place-items-center"
       data-v2-frame={__waiting ? "waiting" : __dock_ready ? "dock" : "loader"}
       initial={{ height: __frame_height, opacity: 0, scale: 0.96, width: __frame_width }}
       onAnimationComplete={start_drop}

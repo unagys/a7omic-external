@@ -6,6 +6,7 @@ src-tauri/target-*/
 bootstrapper/target/
 crates/*/target/
 tools/*/target/
+/tools/a7omic_intro/build/
 work/
 src-tauri/gen/
 .codebase-memory/

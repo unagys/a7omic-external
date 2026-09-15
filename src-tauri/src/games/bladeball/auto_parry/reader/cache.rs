@@ -8,6 +8,7 @@ impl ReadCache {
         self.last_ball_scan = None;
         self.last_player_scan = None;
         self.signals = None;
+        self.aerodynamic = AerodynamicState::default();
     }
 
     pub(crate) fn read_player(
@@ -233,13 +234,18 @@ impl ReadCache {
     pub(crate) fn read_signals(
         &mut self,
         process: &dyn ProcessIo,
+        workspace: usize,
         model: usize,
         ball: usize,
+        local_position: Vec3,
+        aerodynamic_enabled: bool,
         now: Instant,
     ) -> SpecialSignals {
         if let Some(cached) = self.signals
+            && cached.workspace == workspace
             && cached.model == model
             && cached.ball == ball
+            && cached.aerodynamic_enabled == aerodynamic_enabled
             && now
                 .checked_duration_since(cached.scanned_at)
                 .is_some_and(|elapsed| elapsed < __SIGNAL_SCAN)
@@ -247,19 +253,38 @@ impl ReadCache {
             return cached.signals;
         }
 
-        let mut signals = SpecialSignals::default();
-        scan_signal_tree(process, model, 128, 3, &mut signals);
-        scan_signal_tree(process, ball, 64, 3, &mut signals);
-        for address in [model, ball].into_iter().filter(|address| *address != 0) {
-            if let Ok(names) = Instance::new(process, address).attribute_names() {
-                for name in names {
-                    mark_signal(&name, &mut signals);
-                }
-            }
-        }
+        let runtime = find_runtime(process, workspace);
+        let tornado = runtime.and_then(|runtime| {
+            runtime
+                .find_child("Tornado")
+                .ok()
+                .flatten()
+                .map(|instance| instance.address)
+        });
+        let alive = Instance::new(process, workspace)
+            .find_child("Alive")
+            .ok()
+            .flatten()
+            .map(|instance| instance.address);
+        self.alive_folder = alive;
+        let signals = SpecialSignals {
+            singularity: singularity_active(process, model),
+            aerodynamic_slash: self.aerodynamic.update(
+                process,
+                ball,
+                tornado,
+                aerodynamic_enabled,
+                now,
+            ),
+            phantom: phantom_active(process, runtime),
+            pulse: nearest_pulse_active(process, alive, model, local_position),
+            ..Default::default()
+        };
         self.signals = Some(SignalCache {
+            workspace,
             model,
             ball,
+            aerodynamic_enabled,
             scanned_at: now,
             signals,
         });

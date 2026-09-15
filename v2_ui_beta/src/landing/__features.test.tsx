@@ -11,6 +11,18 @@ import {
   type settings_store,
 } from "../lib/__settings_state";
 import { __universal_defaults } from "../lib/__universal";
+import {
+  __ability_trigger_defaults,
+  __auto_parry_defaults,
+  __auto_spam_defaults,
+  __ball_stats_defaults,
+  __esp_defaults,
+  __manual_spam_defaults,
+  __player_bindings_defaults,
+  __player_mods_defaults,
+  __ranked_tracker_defaults,
+  __trigger_defaults,
+} from "../lib/__bladeball";
 
 const __bridge = vi.hoisted(() => ({
 
@@ -272,15 +284,15 @@ describe("Universal v2 Combat", () => {
 
   });
 
-  it("keeps the universal runtime alias behind an explicit Blade Ball selection", async () => {
+  it("selects the dedicated Blade Ball runtime profile", async () => {
 
     __bridge.mode = "native";
-    const owner   = create_feature_store(feature_state("universal", 1));
+    const owner   = create_feature_store(feature_state(null, 1));
 
-    __bridge.invoke.mockImplementation((command) => {
+    __bridge.invoke.mockImplementation((command, args) => {
 
       if (command === "get_v2_home_state") return Promise.resolve({ game_name: "Blade Ball", thumbnail_url: null });
-      if (command === "select_game_profile") return Promise.resolve(feature_state("universal", 2));
+      if (command === "select_game_profile") return Promise.resolve(feature_state(args?.profile ?? null, 2));
       return Promise.resolve(null);
 
     });
@@ -290,8 +302,9 @@ describe("Universal v2 Combat", () => {
     expect(screen.queryByRole("dialog", { name: "Blade Ball features" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     await screen.findByRole("dialog", { name: "Blade Ball features" });
+    expect(__bridge.invoke).toHaveBeenCalledWith("select_game_profile", { profile: "blade_ball" });
 
-    act(() => owner.emit(feature_state("universal", 3)));
+    act(() => owner.emit(feature_state("blade_ball", 3)));
     expect(screen.getByRole("dialog", { name: "Blade Ball features" })).toBeInTheDocument();
 
   });
@@ -636,20 +649,16 @@ describe("Universal v2 Combat", () => {
 
         settings: {
 
-          blade_ball: {
-
-            ball_stats: {
-
-              curve_check: { color: "#FFFFFF", enabled: false },
-              distance: { color: "#FFFFFF", enabled: false },
-              dot: { color: "#FFFFFF", enabled: false },
-              peak_speed: { color: "#00FFFF", enabled: false },
-              speed: { color: "#FFFFFF", enabled: false },
-              targeting: { color: "#FFFFFF", enabled: false },
-
-            },
-
-          },
+          ability_triggerbot: structuredClone(__ability_trigger_defaults),
+          auto_parry: structuredClone(__auto_parry_defaults),
+          auto_spam: structuredClone(__auto_spam_defaults),
+          ball_stats: structuredClone(__ball_stats_defaults),
+          esp: structuredClone(__esp_defaults),
+          manual_spam: structuredClone(__manual_spam_defaults),
+          player_bindings: structuredClone(__player_bindings_defaults),
+          player_mods: structuredClone(__player_mods_defaults),
+          ranked_tracker: structuredClone(__ranked_tracker_defaults),
+          triggerbot: structuredClone(__trigger_defaults),
 
         },
 
@@ -683,10 +692,10 @@ describe("Universal v2 Combat", () => {
 
     }
     fireEvent.click(screen.getByRole("switch", { name: "Ball Targeting enabled" }));
-    await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { ball_stats: { targeting: { enabled: true } } } }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ ball_stats: { targeting: true } }));
     fireEvent.click(screen.getByRole("button", { expanded: false, name: "Spam" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto Spam" }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto Spam dribble detection enabled" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto Spam Dribble Detection unavailable" })).toBeDisabled());
 
   });
 
@@ -748,11 +757,16 @@ describe("Universal v2 Combat", () => {
 
         settings: {
 
-          blade_ball: {
-
-            esp: { ability_esp: false, ability_esp_color: "#FFFFFF", enabled: false },
-
-          },
+          ability_triggerbot: structuredClone(__ability_trigger_defaults),
+          auto_parry: structuredClone(__auto_parry_defaults),
+          auto_spam: structuredClone(__auto_spam_defaults),
+          ball_stats: structuredClone(__ball_stats_defaults),
+          esp: structuredClone(__esp_defaults),
+          manual_spam: structuredClone(__manual_spam_defaults),
+          player_bindings: structuredClone(__player_bindings_defaults),
+          player_mods: structuredClone(__player_mods_defaults),
+          ranked_tracker: structuredClone(__ranked_tracker_defaults),
+          triggerbot: structuredClone(__trigger_defaults),
 
         },
 
@@ -775,11 +789,11 @@ describe("Universal v2 Combat", () => {
     expect(screen.getByRole("heading", { name: "Ability ESP" })).not.toBeNull();
     await waitFor(() => {
 
-      expect(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" })).not.toBeNull();
+      expect(screen.getByRole("switch", { name: "Ability ESP enabled" })).not.toBeNull();
 
     });
-    fireEvent.click(screen.getByRole("switch", { name: "Blade Ball Ability ESP enabled" }));
-    await waitFor(() => expect(update).toHaveBeenCalledWith({ blade_ball: { esp: { ability_esp: true, enabled: true } } }));
+    fireEvent.click(screen.getByRole("switch", { name: "Ability ESP enabled" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ esp: { ability_esp: true, enabled: true } }));
     expect(screen.queryByRole("button", { name: "Combat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Automation" })).toBeNull();
 

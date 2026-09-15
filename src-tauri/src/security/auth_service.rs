@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use a7mc_client::credential;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use parking_lot::Mutex;
@@ -161,6 +162,11 @@ impl From<String> for FlowError {
     fn from(_: String) -> Self {
         Self::Terminal("AUTH_DENIED".to_string())
     }
+}
+
+fn validate_login_license(license: &str) -> Result<(), FlowError> {
+    credential::validate_license(license)
+        .map_err(|_| FlowError::Terminal("AUTH_DENIED".to_string()))
 }
 
 #[derive(Clone)]

@@ -375,12 +375,6 @@ export function __NotificationHost() {
 
   }, [notification]);
 
-  function dismiss_notification() {
-
-    if (notification?.notification_id !== undefined) close_notification(notification.notification_id);
-
-  }
-
   function finish_notification() {
 
     if (notification_ref.current) return;
@@ -430,7 +424,7 @@ export function __NotificationHost() {
           class_name="border border-settings-border bg-v2-panel shadow-[0_8px_30px_rgba(0,0,0,0.18)] hover:bg-v2-panel-hover"
           description={notification.description}
           icon={<__NotificationIcon kind={notification.kind} />}
-          on_click={dismiss_notification}
+          on_click={() => undefined}
           on_height_change={(height, expanded) => {
 
             if (notification.notification_id !== undefined) {

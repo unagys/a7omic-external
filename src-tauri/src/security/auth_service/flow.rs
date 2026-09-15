@@ -14,6 +14,11 @@ impl AuthFlow {
     pub fn login(&self, app: &AppHandle, license: String) -> Result<AuthStateDto, String> {
         let _auth_guard = self.auth_lock.lock();
         let license = Zeroizing::new(license);
+        #[cfg(debug_assertions)]
+        if self.auth.dev_bypass_enabled() {
+            emit_auth(app, &self.auth);
+            return Ok(self.auth.snapshot());
+        }
 
         let snapshot = self.authenticate(app, &license)?;
         saved_license::save(&license)?;
@@ -90,6 +95,10 @@ impl AuthFlow {
             .auth
             .permit()
             .ok_or_else(|| "authentication is required".to_string())?;
+        #[cfg(debug_assertions)]
+        if self.auth.dev_bypass_enabled() {
+            return Ok(CorePermit::for_dev(permit, capability));
+        }
         let session = self.session.lock();
         let active = session
             .as_ref()
@@ -109,6 +118,7 @@ impl AuthFlow {
         attempt_epoch: u64,
         generation: u64,
     ) -> Result<(), FlowError> {
+        validate_login_license(license)?;
         let release = load_release(app).map_err(|_| FlowError::Config)?;
         let device = DeviceKeys::load_or_create()?;
         let transport = AuthTransport::new()?;

@@ -3,7 +3,9 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
 
 use super::bootstrap_health::BootstrapHealth;
 use super::commands::*;
-use super::notifications::{NotificationQueue, start_notification_test_server};
+use super::notifications::NotificationQueue;
+#[cfg(debug_assertions)]
+use super::notifications::start_notification_test_server;
 use super::single_instance::SingleInstance;
 use super::v2_home::*;
 use super::web_bridge::start_web_bridge;
@@ -23,6 +25,8 @@ pub(crate) fn run() {
     };
     let state = SharedState::with_settings(crate::configs::load_startup());
     let auth = AuthControl::default();
+    #[cfg(debug_assertions)]
+    auth.enable_dev_bypass();
     let auth_service = AuthService::new(auth.clone());
     let notification_queue = NotificationQueue::default();
     let v2_dock_state = V2DockState::default();
@@ -68,7 +72,7 @@ pub(crate) fn run() {
             .visible(false)
             .build()?;
             notifications
-                .set_ignore_cursor_events(false)
+                .set_ignore_cursor_events(true)
                 .map_err(|error| format!("notification cursor setup failed: {error}"))?;
             let notification_affinity = crate::platform::streamproof::apply(&notifications, true);
             if !notification_affinity.applied {
@@ -168,6 +172,13 @@ pub(crate) fn run() {
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
             {
                 api.prevent_close();
+                if window
+                    .app_handle()
+                    .try_state::<V2DockState>()
+                    .is_some_and(|state| state.locks_login_window())
+                {
+                    return;
+                }
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.update(|current| current.menu_open = false);
                 }

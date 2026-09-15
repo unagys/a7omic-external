@@ -1,3 +1,5 @@
+use crate::shared::math::Vec3;
+
 #[test]
 fn arbiter_uses_priority_and_falls_through_inactive_intents() {
     assert_eq!(
@@ -149,6 +151,53 @@ fn external_auto_spam_preserves_the_user_selected_rate() {
 #[test]
 fn ability_triggerbot_always_dispatches_keyboard_q() {
     assert_eq!(ability_trigger_input(), (ParryType::Keyboard, 0x51));
+}
+
+#[test]
+fn anti_phantom_response_is_one_shot_and_teleport_requires_a_real_ball() {
+    let mut engine = CombatEngine::default();
+    let marker_only = BallTelemetryDto {
+        phantom_active: true,
+        local_alive: true,
+        ..Default::default()
+    };
+
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &marker_only, true),
+        None
+    );
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::UseAbility, &marker_only, true,),
+        Some(AntiPhantomMode::UseAbility)
+    );
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::UseAbility, &marker_only, true,),
+        None
+    );
+    assert_eq!(
+        engine.next_anti_phantom(
+            true,
+            AntiPhantomMode::UseAbility,
+            &BallTelemetryDto::default(),
+            true,
+        ),
+        None
+    );
+    let real_ball = BallTelemetryDto {
+        phantom_active: true,
+        local_alive: true,
+        real_ball: true,
+        position: Some(Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &real_ball, true),
+        Some(AntiPhantomMode::Teleport)
+    );
 }
 
 #[test]

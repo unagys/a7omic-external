@@ -220,6 +220,25 @@ mod tests {
         assert!(!auth.is_active());
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_bypass_stays_active_without_a_lease() {
+        let auth = AuthControl::default();
+
+        auth.enable_dev_bypass();
+        let first = auth.permit().unwrap();
+
+        assert_eq!(auth.snapshot().status, AuthStatus::Active);
+        assert_eq!(auth.snapshot().build_id.as_deref(), Some("a7mc-dev-bypass"));
+        assert!(first.is_valid());
+
+        auth.sign_out();
+
+        assert_eq!(auth.snapshot().status, AuthStatus::Active);
+        assert!(!first.is_valid());
+        assert!(auth.permit().is_some_and(|permit| permit.is_valid()));
+    }
+
     #[test]
     fn refresh_rejects_rollback_identity_change_and_sequence_gaps() {
         let auth = AuthControl::default();

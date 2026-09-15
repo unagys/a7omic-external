@@ -16,6 +16,7 @@ impl CombatEngine {
         self.source_spam.reset();
         self.ability_triggerbot = TriggerLatch::default();
         self.last_auto_spam_dispatch_generation = None;
+        self.anti_phantom_latched = false;
         self.state.owner = CombatOwner::None;
     }
 
@@ -31,7 +32,7 @@ impl CombatEngine {
         parry_type: ParryType,
         key: u16,
         external2_mode: bool,
-    ) {
+    ) -> bool {
         self.input.sync_config(parry_type, key);
         let action = self
             .input
@@ -48,9 +49,53 @@ impl CombatEngine {
             Ok(receipt) => {
                 self.state.last_action_source = Some(owner);
                 self.state.last_input_result = Some(format_single(receipt));
+                true
             }
-            Err(error) => self.state.last_input_result = Some(error),
+            Err(error) => {
+                self.state.last_input_result = Some(error);
+                false
+            }
         }
+    }
+
+    pub(crate) fn next_anti_phantom(
+        &mut self,
+        enabled: bool,
+        mode: AntiPhantomMode,
+        ball: &BallTelemetryDto,
+        operational: bool,
+    ) -> Option<AntiPhantomMode> {
+        if !enabled || !ball.phantom_active {
+            self.anti_phantom_latched = false;
+            return None;
+        }
+        if self.anti_phantom_latched || !operational {
+            return None;
+        }
+        if mode == AntiPhantomMode::Teleport && (!ball.real_ball || ball.position.is_none()) {
+            return None;
+        }
+
+        self.anti_phantom_latched = true;
+        Some(mode)
+    }
+
+    pub(crate) fn record_anti_phantom_teleport(
+        &mut self,
+        result: Result<(), String>,
+    ) -> CombatStateDto {
+        match result {
+            Ok(()) => {
+                self.state.last_action_source = Some(CombatOwner::AutoParry);
+                self.state.last_input_result = Some("anti phantom teleport applied".to_string());
+            }
+            Err(error) => {
+                self.state.last_input_result =
+                    Some(format!("anti phantom teleport failed: {error}"));
+            }
+        }
+
+        self.state.clone()
     }
 
     #[allow(clippy::too_many_arguments)]

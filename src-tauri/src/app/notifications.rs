@@ -1,12 +1,17 @@
+#[cfg(debug_assertions)]
 use std::io::{Read, Write};
+#[cfg(debug_assertions)]
 use std::net::TcpListener;
 use std::sync::Arc;
+#[cfg(debug_assertions)]
 use std::thread;
+#[cfg(debug_assertions)]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+#[cfg(debug_assertions)]
 const __NOTIFICATION_TEST_ADDRESS: &str = "127.0.0.1:47631";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -96,7 +101,7 @@ pub(crate) fn show_window(app: tauri::AppHandle) -> Result<(), String> {
         .set_always_on_top(true)
         .map_err(|error| format!("notification topmost setup failed: {error}"))?;
     window
-        .set_ignore_cursor_events(false)
+        .set_ignore_cursor_events(true)
         .map_err(|error| format!("notification cursor setup failed: {error}"))?;
     window
         .show()

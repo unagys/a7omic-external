@@ -1,8 +1,22 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { auth_state } from "../lib/__auth";
 import { __Root } from "./__root";
+
+vi.mock("motion/react", async () => {
+
+  const __actual = await vi.importActual<typeof import("motion/react")>("motion/react");
+
+  return {
+
+    ...__actual,
+    AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
+
+  };
+
+});
 
 const __auth = vi.hoisted(() => ({
 
@@ -97,8 +111,8 @@ describe("v2 auth root", () => {
 
   afterEach(() => {
 
-    vi.useRealTimers();
     cleanup();
+    vi.useRealTimers();
 
   });
 
@@ -221,9 +235,11 @@ describe("v2 auth root", () => {
 
     __auth.get_auth_state.mockResolvedValue(make_auth("signed_out"));
 
-    render(<__Root />);
+    const { container } = render(<__Root />);
+    const __surface = container.querySelector("[data-context-menu-guard]");
 
-    expect(fireEvent.contextMenu(await screen.findByRole("main"))).toBe(false);
+    expect(__surface).not.toBeNull();
+    expect(fireEvent.contextMenu(__surface!)).toBe(false);
 
   });
 
@@ -250,6 +266,21 @@ describe("v2 auth root", () => {
     render(<__Root />);
 
     expect(await screen.findByText("This license is invalid or is not assigned to this client.")).toBeTruthy();
+
+  });
+
+  it("does not expose the raw authentication service error during sign in", async () => {
+
+    __auth.get_auth_state.mockResolvedValue(make_auth("signed_out"));
+    __auth.login_with_license.mockRejectedValue(new Error("Authentication service is unavailable."));
+
+    render(<__Root />);
+
+    fireEvent.change(await screen.findByLabelText("License key"), { target: { value: "test-license" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByText("Could not sign in. Please try again.")).toBeTruthy();
+    expect(screen.queryByText("Authentication service is unavailable.")).toBeNull();
 
   });
 
@@ -301,8 +332,60 @@ describe("v2 auth root", () => {
     });
 
     expect(__auth.restore_saved_login).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
     expect(screen.queryByRole("heading", { name: "Welcome back." })).toBeNull();
+
+  });
+
+  it("returns to login after the saved session retry limit", async () => {
+
+    let __emit_auth!: (state: auth_state) => void;
+    vi.useFakeTimers();
+    __auth.get_auth_state.mockResolvedValue(make_auth("unavailable", "AUTH_UNAVAILABLE", true));
+    __auth.listen_auth_state.mockImplementation(async (callback: (state: auth_state) => void) => {
+
+      __emit_auth = callback;
+      return () => undefined;
+
+    });
+    __auth.restore_saved_login.mockRejectedValue(new Error("Authentication service is unavailable."));
+
+    render(<__Root />);
+
+    await act(async () => {
+
+      await Promise.resolve();
+      await Promise.resolve();
+
+    });
+
+    expect(screen.getByRole("region", { name: "A7OMIC bootstrap status" })).toBeTruthy();
+
+    await act(async () => {
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+    });
+
+    expect(__auth.restore_saved_login).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.runAllTimersAsync();
+      await Promise.resolve();
+
+    });
+
+    expect(__auth.restore_saved_login).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("heading", { name: "Welcome back." })).toBeTruthy();
+    expect(screen.queryByText("Authentication service is unavailable.")).toBeNull();
+    expect(screen.queryByText("Could not sign in. Please try again.")).toBeNull();
+
+    act(() => __emit_auth(make_auth("unavailable", "AUTH_UNAVAILABLE", true)));
+
+    expect(screen.queryByText("Could not sign in. Please try again.")).toBeNull();
 
   });
 

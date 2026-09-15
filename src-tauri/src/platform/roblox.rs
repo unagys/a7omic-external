@@ -169,6 +169,13 @@ impl<'a> Instance<'a> {
         read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
     }
 
+    pub fn attribute_number(&self, name: &str) -> Result<Option<f64>, ProcessError> {
+        let Some(address) = self.find_attribute(name)? else {
+            return Ok(None);
+        };
+        read_value(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
+    }
+
     pub fn attribute_address(&self, name: &str) -> Result<Option<usize>, ProcessError> {
         self.find_attribute(name)
     }

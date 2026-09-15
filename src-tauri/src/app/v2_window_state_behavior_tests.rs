@@ -120,11 +120,37 @@ fn returning_to_compact_mode_resets_the_dock_lifecycle() {
 }
 
 #[test]
+fn compact_auth_window_stays_locked_and_topmost_until_docked() {
+    let state = V2DockState::default();
+
+    for mode in [
+        V2WindowMode::AuthChecking,
+        V2WindowMode::Bootstrap,
+        V2WindowMode::Login,
+        V2WindowMode::Waiting,
+    ] {
+        state.set_compact(mode);
+        assert!(state.locks_login_window());
+        assert!(should_topmost_v2_window(state.locks_login_window(), false));
+    }
+
+    state.set_docked();
+    assert!(!state.locks_login_window());
+    assert!(should_topmost_v2_window(false, true));
+}
+
+#[test]
 fn initial_visibility_is_always_reconciled() {
     assert!(should_sync_visibility(None, true));
     assert!(should_sync_visibility(None, false));
     assert!(!should_sync_visibility(Some(true), true));
     assert!(should_sync_visibility(Some(true), false));
+}
+
+#[test]
+fn observed_window_visibility_overrides_the_cached_state() {
+    assert_eq!(current_visibility(Some(true), Some(false)), Some(false));
+    assert_eq!(current_visibility(Some(false), None), Some(false));
 }
 
 #[test]
@@ -150,9 +176,9 @@ fn insert_toggles_the_v2_shell_once_per_press() {
 }
 
 #[test]
-fn roblox_focus_does_not_open_the_compact_bootstrapper() {
-    assert!(!should_show_v2_window(true, false, true, true));
-    assert!(should_show_v2_window(true, true, true, true));
+fn compact_auth_window_stays_visible_without_shell_state() {
+    assert!(should_show_v2_window(true, false, false, true));
+    assert!(should_show_v2_window(true, false, false, false));
 }
 
 #[test]

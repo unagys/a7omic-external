@@ -16,6 +16,7 @@ pub struct AppSettings {
     pub ball_stats: BallStatsSettings,
     pub esp: EspSettings,
     pub player_mods: PlayerModsSettings,
+    pub player_bindings: PlayerBindingsSettings,
     pub fastflags: FastFlagSettings,
     pub ranked_tracker: RankedTrackerSettings,
 }
@@ -36,6 +37,7 @@ struct AppSettingsWire {
     ball_stats: BallStatsSettings,
     esp: EspSettings,
     player_mods: PlayerModsSettings,
+    player_bindings: PlayerBindingsSettings,
     fastflags: FastFlagSettings,
     ranked_tracker: RankedTrackerSettings,
     misc: Option<MiscSettings>,
@@ -62,6 +64,7 @@ impl From<AppSettingsWire> for AppSettings {
             ball_stats: value.ball_stats,
             esp: value.esp,
             player_mods: value.player_mods,
+            player_bindings: value.player_bindings,
             fastflags: value.fastflags,
             ranked_tracker: value.ranked_tracker,
         }
@@ -251,6 +254,23 @@ pub struct PlayerModsPatch {
     pub fly_speed: Option<f32>,
     pub spinbot_enabled: Option<bool>,
     pub spinbot_speed: Option<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct FeatureBindingPatch {
+    pub keybind: Option<u16>,
+    pub mode: Option<FeatureMode>,
+    pub notify: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct PlayerBindingsPatch {
+    pub walkspeed: Option<FeatureBindingPatch>,
+    pub jump_power: Option<FeatureBindingPatch>,
+    pub camera_fov: Option<FeatureBindingPatch>,
+    pub noclip: Option<FeatureBindingPatch>,
+    pub fly: Option<FeatureBindingPatch>,
+    pub spinbot: Option<FeatureBindingPatch>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -132,6 +132,7 @@ impl Default for CombatStateDto {
 pub struct CombatUpdate {
     pub ball: BallTelemetryDto,
     pub combat: CombatStateDto,
+    pub(crate) anti_phantom_teleport: bool,
 }
 
 #[derive(Default)]

@@ -82,5 +82,6 @@ use external2_state::estimate;
 mod generation;
 mod safety;
 mod source_logic;
+mod special_signals;
 mod timing;
 mod trajectory;

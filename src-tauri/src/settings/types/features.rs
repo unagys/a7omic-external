@@ -209,6 +209,35 @@ impl Default for PlayerModsSettings {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
+pub struct FeatureBindingSettings {
+    pub keybind: u16,
+    pub mode: FeatureMode,
+    pub notify: bool,
+}
+
+impl Default for FeatureBindingSettings {
+    fn default() -> Self {
+        Self {
+            keybind: 0,
+            mode: FeatureMode::Toggle,
+            notify: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct PlayerBindingsSettings {
+    pub walkspeed: FeatureBindingSettings,
+    pub jump_power: FeatureBindingSettings,
+    pub camera_fov: FeatureBindingSettings,
+    pub noclip: FeatureBindingSettings,
+    pub fly: FeatureBindingSettings,
+    pub spinbot: FeatureBindingSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct FastFlagSettings {
     pub continuously_set_fastflags: bool,
     pub fps_boost: bool,

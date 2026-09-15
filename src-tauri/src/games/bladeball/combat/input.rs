@@ -186,6 +186,7 @@ pub struct CombatEngine {
     pub(super) recent_parries: VecDeque<Instant>,
     pub(super) source_spam: SourceSpamState,
     pub(super) last_auto_spam_dispatch_generation: Option<u64>,
+    pub(super) anti_phantom_latched: bool,
     pub(super) operational: bool,
     pub(super) state: CombatStateDto,
     pub(super) config: Option<CombatConfig>,

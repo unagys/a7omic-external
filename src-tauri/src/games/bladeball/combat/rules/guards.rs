@@ -1,7 +1,6 @@
 pub(crate) fn auto_parry_guard(
     ball: &BallTelemetryDto,
     guards: AutoParryGuards,
-    anti_phantom_mode: AntiPhantomMode,
 ) -> Option<(&'static str, bool)> {
     if guards.singularity_check && ball.singularity_active {
         Some(("singularity_hold", false))
@@ -18,10 +17,7 @@ pub(crate) fn auto_parry_guard(
     } else if guards.martyrdom_detection && ball.martyrdom_active {
         Some(("martyrdom_hold", false))
     } else if guards.anti_phantom && ball.phantom_active {
-        Some((
-            "phantom_hold",
-            anti_phantom_mode == AntiPhantomMode::Suppress,
-        ))
+        Some(("phantom_hold", false))
     } else {
         None
     }

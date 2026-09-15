@@ -5,6 +5,7 @@ import __logo from "../assets/__logo.svg";
 import { __LoaderPanel } from "../components/__loader_panel";
 import {
   __signed_out_state,
+  auth_error_is_unavailable,
   auth_error_message,
   auth_failure_message,
   get_auth_state,
@@ -24,6 +25,7 @@ const __NotificationPage = lazy(() => import("./__notification_page").then((modu
 const __discord = get_icon("discord");
 const __loader_height = 320;
 const __loader_width  = 600;
+const __restore_attempt_limit = 3;
 const __restore_retry_delay_ms = 2_000;
 
 const __preview_state: auth_state = {
@@ -119,19 +121,24 @@ export function __Root() {
 
   use_hit_regions();
 
-  const __notification_view                  = new URLSearchParams(window.location.search).get("view") === "notifications";
-  const [auth, set_auth]                     = useState<auth_state | null>(null);
-  const [auth_error, set_auth_error]         = useState<string | null>(null);
-  const [bootstrapped, set_bootstrapped]     = useState(false);
+  const __notification_view                       = new URLSearchParams(window.location.search).get("view") === "notifications";
+  const [auth, set_auth]                          = useState<auth_state | null>(null);
+  const [auth_error, set_auth_error]              = useState<string | null>(null);
+  const [bootstrapped, set_bootstrapped]          = useState(false);
+  const [checking_session, set_checking_session]  = useState(true);
+  const __suppress_restore_outage                 = useRef(true);
 
   useEffect(() => {
 
     if (__notification_view) return;
 
+    __suppress_restore_outage.current = true;
+
     let __disposed = false;
     let __stop: (() => void) | undefined;
     let __retry_timer: number | undefined;
     let __restoring = false;
+    let __restore_attempts = 0;
     const __preview = get_preview_state();
 
     const __schedule_restore = () => {
@@ -152,11 +159,24 @@ export function __Root() {
       set_auth(state);
       set_auth_error(state_error(state));
       if (__finish_bootstrap) set_bootstrapped(true);
-      if (state.status === "unavailable" && state.retryable) __schedule_restore();
-      else if (__retry_timer !== undefined) {
-        window.clearTimeout(__retry_timer);
-        __retry_timer = undefined;
+
+    };
+
+    const __finish_restore = (state: auth_state) => {
+
+      if (state.status === "unavailable" && state.retryable && __restore_attempts < __restore_attempt_limit) {
+        __apply_state(state, true);
+        __schedule_restore();
+        return;
       }
+      if (state.status === "unavailable" && state.retryable) {
+        __apply_state(__signed_out_state, true);
+        set_checking_session(false);
+        return;
+      }
+      __suppress_restore_outage.current = false;
+      __apply_state(state, true);
+      set_checking_session(false);
 
     };
 
@@ -164,22 +184,23 @@ export function __Root() {
 
       if (__disposed) return;
       __restoring = true;
+      __restore_attempts += 1;
+      set_checking_session(true);
       const __request = restore_saved_login();
       try {
 
-        __apply_state(await __request, true);
+        __finish_restore(await __request);
 
       } catch (failure) {
 
         const __latest = await get_auth_state().catch(() => null);
-        const __message = auth_error_message(failure);
         const __state = __latest ?? {
           ...__signed_out_state,
           failure_code: "AUTH_UNAVAILABLE",
-          retryable: __message === "Authentication service is unavailable.",
+          retryable: auth_error_is_unavailable(failure),
           status: "unavailable" as const,
         };
-        __apply_state(__state, true);
+        __finish_restore(__state);
 
       } finally {
 
@@ -190,14 +211,18 @@ export function __Root() {
     };
 
     if (__preview) {
+      __suppress_restore_outage.current = false;
       set_auth(__preview);
       set_bootstrapped(true);
+      set_checking_session(false);
       return;
     }
 
     if (!has_backend()) {
+      __suppress_restore_outage.current = false;
       set_auth(__signed_out_state);
       set_bootstrapped(true);
+      set_checking_session(false);
       return;
     }
 
@@ -206,7 +231,14 @@ export function __Root() {
     void listen_auth_state((state) => {
 
       if (__disposed) return;
-      if (__restoring && state.status === "authenticating") return;
+      if (__restoring) return;
+      if (__suppress_restore_outage.current && state.status === "unavailable" && state.retryable) return;
+      __suppress_restore_outage.current = false;
+      if (__retry_timer !== undefined) {
+        window.clearTimeout(__retry_timer);
+        __retry_timer = undefined;
+      }
+      set_checking_session(false);
       __apply_state(state);
 
     }).then((stop) => {
@@ -230,6 +262,7 @@ export function __Root() {
 
     if (!has_backend()) throw new Error("Authentication is unavailable on the template route.");
 
+    __suppress_restore_outage.current = false;
     set_auth_error(null);
     set_auth((current) => current ? { ...current, failure_code: null, status: "authenticating" } : current);
 
@@ -264,7 +297,7 @@ export function __Root() {
           <__NotificationPage />
         </Suspense>
       ) : <AnimatePresence initial={false} mode="wait">
-        {!bootstrapped || !auth || (auth.status === "unavailable" && auth.retryable) ? (
+        {!bootstrapped || !auth || checking_session ? (
           <__Checking key="checking" />
         ) : auth.status === "active" ? (
           <Suspense fallback={<__Checking />} key="app">

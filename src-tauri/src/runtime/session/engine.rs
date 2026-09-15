@@ -156,6 +156,22 @@ impl EngineSession {
             poll_interval_ms,
             now,
         )?;
+        if update.anti_phantom_teleport {
+            let result = update
+                .ball
+                .position
+                .ok_or_else(|| "anti phantom selected ball position is unavailable".to_string())
+                .and_then(|ball_position| {
+                    self.teleport_near_phantom_ball(ball_position, input_allowed)
+                });
+            update.ball.decision = if result.is_ok() {
+                "phantom_teleported"
+            } else {
+                "phantom_teleport_failed"
+            }
+            .to_string();
+            update.combat = self.combat.record_anti_phantom_teleport(result);
+        }
         let display_speed = update.ball.stable_speed.or(update.ball.speed);
         if update.ball.ball_id != self.ball_peak_id {
             self.ball_peak_id = update.ball.ball_id.clone();
@@ -168,6 +184,68 @@ impl EngineSession {
         self.ball_telemetry = update.ball.clone();
         update.ball = self.ball_telemetry.clone();
         Ok(update)
+    }
+
+    fn teleport_near_phantom_ball(
+        &self,
+        ball_position: Vec3,
+        input_allowed: bool,
+    ) -> Result<(), String> {
+        if !input_allowed || !self.process.target_foreground().unwrap_or(false) {
+            return Err("anti phantom teleport lost the foreground input gate".to_string());
+        }
+        let local_player = Instance::new(&self.process, self.addresses.local_player);
+        let character = local_player
+            .model()
+            .map_err(string_error)?
+            .ok_or_else(|| "anti phantom local character is unavailable".to_string())?;
+        let root = character
+            .find_child("HumanoidRootPart")
+            .map_err(string_error)?
+            .ok_or_else(|| "anti phantom local root is unavailable".to_string())?;
+        let primitive = root
+            .primitive()
+            .map_err(string_error)?
+            .ok_or_else(|| "anti phantom local root primitive is unavailable".to_string())?;
+        let position_address = primitive
+            .checked_add(offsets::primitive::POSITION)
+            .ok_or_else(|| "anti phantom position address overflow".to_string())?;
+        let rotation_address = primitive
+            .checked_add(offsets::primitive::ROTATION)
+            .ok_or_else(|| "anti phantom rotation address overflow".to_string())?;
+        let local_position = self
+            .process
+            .read::<Vec3>(position_address)
+            .map_err(string_error)?;
+        let rotation = self
+            .process
+            .read::<crate::shared::math::Mat3>(rotation_address)
+            .map_err(string_error)?;
+        let destination = anti_phantom_destination(ball_position, local_position)
+            .ok_or_else(|| "anti phantom teleport vector is invalid".to_string())?;
+
+        if !self.process.target_foreground().unwrap_or(false) {
+            return Err("anti phantom teleport lost focus before write".to_string());
+        }
+        self.process
+            .write(position_address, &destination)
+            .map_err(string_error)?;
+        let read_back = self
+            .process
+            .read::<Vec3>(position_address)
+            .map_err(string_error)?;
+        let preserved_rotation = self
+            .process
+            .read::<crate::shared::math::Mat3>(rotation_address)
+            .map_err(string_error)?;
+        if read_back != destination || preserved_rotation != rotation {
+            return Err(
+                "anti phantom teleport read-back did not preserve the requested transform"
+                    .to_string(),
+            );
+        }
+
+        Ok(())
     }
 
     pub fn clear_combat_input(&mut self) {
@@ -355,6 +433,27 @@ impl EngineSession {
             .map(|player| player.name.clone())
             .collect()
     }
+}
+
+pub(super) fn anti_phantom_destination(ball: Vec3, local: Vec3) -> Option<Vec3> {
+    let delta = Vec3 {
+        x: local.x - ball.x,
+        y: local.y - ball.y,
+        z: local.z - ball.z,
+    };
+    let length = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
+    if !length.is_finite() || length <= f32::EPSILON {
+        return None;
+    }
+    let scale = 1.5 / length;
+    let destination = Vec3 {
+        x: ball.x + delta.x * scale,
+        y: ball.y + delta.y * scale,
+        z: ball.z + delta.z * scale,
+    };
+
+    (destination.x.is_finite() && destination.y.is_finite() && destination.z.is_finite())
+        .then_some(destination)
 }
 
 impl std::ops::Deref for EngineSession {

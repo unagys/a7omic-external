@@ -73,12 +73,14 @@ impl CombatEngine {
                     self.clash_rescue.completed_generation = Some(ball.pass_generation);
                 }
             }
-            CombatOwner::Triggerbot => self.dispatch_single(
-                CombatOwner::Triggerbot,
-                settings.triggerbot.parry_type,
-                settings.auto_parry.game_parry_key,
-                external2_mode,
-            ),
+            CombatOwner::Triggerbot => {
+                self.dispatch_single(
+                    CombatOwner::Triggerbot,
+                    settings.triggerbot.parry_type,
+                    settings.auto_parry.game_parry_key,
+                    external2_mode,
+                );
+            }
             CombatOwner::AbilityTriggerbot => {
                 let (parry_type, key) = ability_trigger_input();
                 self.dispatch_single(

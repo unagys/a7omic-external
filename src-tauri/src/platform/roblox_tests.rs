@@ -92,6 +92,36 @@ mod tests {
     }
 
     #[test]
+    fn decodes_a_number_attribute() {
+        let fake = FakeProcess::default();
+        let instance = 0x1000;
+        let component = 0x2000;
+        let entry = 0x3000;
+        let listing = 0x4000;
+        let key = 0x5000;
+        fake.set(instance + __ATTRIBUTE_COMPONENT_MAP, component);
+        fake.set(component, 0x2100_usize);
+        fake.set(component + 0x8, 0x2110_usize);
+        fake.set(0x2100, entry);
+        fake.set(entry, 1_u32);
+        fake.set(entry + 0x10, listing);
+        fake.set(listing, key);
+        fake.set_bytes(key + __ATTRIBUTE_KEY_NAME, b"TornadoTime");
+        fake.set(
+            key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            11_u64,
+        );
+        fake.set(listing + __ATTRIBUTE_VALUE, 1.75_f64);
+
+        assert_eq!(
+            Instance::new(&fake, instance)
+                .attribute_number("TornadoTime")
+                .unwrap(),
+            Some(1.75)
+        );
+    }
+
+    #[test]
     fn scans_attributes_past_invalid_component_counts() {
         let fake = FakeProcess::default();
         let instance = 0x1000;

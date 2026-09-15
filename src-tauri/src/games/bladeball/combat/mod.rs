@@ -22,6 +22,8 @@ use crate::settings::{
 
 use source_parity::{SourceSpamDecision, SourceSpamState};
 
+const __ANTI_PHANTOM_ABILITY_KEY: u16 = 0x51;
+
 mod engine;
 mod input;
 mod rules;

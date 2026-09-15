@@ -164,11 +164,40 @@ impl PlayerModsSettings {
         set(&mut next.fly_speed, patch.fly_speed);
         set(&mut next.spinbot_enabled, patch.spinbot_enabled);
         set(&mut next.spinbot_speed, patch.spinbot_speed);
-        validate_float("walkspeed", next.walkspeed, 0.0, 500.0)?;
-        validate_float("jump power", next.jump_power, 0.0, 500.0)?;
+        validate_float("walkspeed", next.walkspeed, 0.0, 1_000.0)?;
+        validate_float("jump power", next.jump_power, 0.0, 1_000.0)?;
         validate_float("camera FOV", next.camera_fov_degrees, 1.0, 120.0)?;
-        validate_float("fly speed", next.fly_speed, 1.0, 500.0)?;
+        validate_float("fly speed", next.fly_speed, 1.0, 1_000.0)?;
         validate_float("spinbot speed", next.spinbot_speed, -50.0, 50.0)?;
+        *self = next;
+        Ok(())
+    }
+}
+
+impl FeatureBindingSettings {
+    fn apply(&mut self, patch: FeatureBindingPatch, label: &str) -> Result<(), String> {
+        set(&mut self.keybind, patch.keybind);
+        set(&mut self.mode, patch.mode);
+        set(&mut self.notify, patch.notify);
+        validate_optional_key(&format!("{label} keybind"), self.keybind)
+    }
+}
+
+impl PlayerBindingsSettings {
+    pub(crate) fn apply(&mut self, patch: PlayerBindingsPatch) -> Result<(), String> {
+        let mut next = self.clone();
+        for (target, value, label) in [
+            (&mut next.walkspeed, patch.walkspeed, "walkspeed"),
+            (&mut next.jump_power, patch.jump_power, "jump power"),
+            (&mut next.camera_fov, patch.camera_fov, "camera FOV"),
+            (&mut next.noclip, patch.noclip, "noclip"),
+            (&mut next.fly, patch.fly, "fly"),
+            (&mut next.spinbot, patch.spinbot, "spinbot"),
+        ] {
+            if let Some(value) = value {
+                target.apply(value, label)?;
+            }
+        }
         *self = next;
         Ok(())
     }

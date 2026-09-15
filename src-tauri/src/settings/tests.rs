@@ -59,6 +59,26 @@ mod tests {
     }
 
     #[test]
+    fn migrates_legacy_anti_phantom_modes() {
+        assert_eq!(
+            serde_json::from_str::<AntiPhantomMode>(r#""delay""#).unwrap(),
+            AntiPhantomMode::Teleport
+        );
+        assert_eq!(
+            serde_json::from_str::<AntiPhantomMode>(r#""suppress""#).unwrap(),
+            AntiPhantomMode::UseAbility
+        );
+        assert_eq!(
+            serde_json::to_string(&AntiPhantomMode::Teleport).unwrap(),
+            r#""teleport""#
+        );
+        assert_eq!(
+            serde_json::to_string(&AntiPhantomMode::UseAbility).unwrap(),
+            r#""use_ability""#
+        );
+    }
+
+    #[test]
     fn migrates_legacy_misc_into_canonical_application_settings() {
         let settings: AppSettings = serde_json::from_str(
             r#"{
@@ -117,6 +137,7 @@ mod tests {
         assert_eq!(settings.ability_triggerbot.mode, FeatureMode::Hold);
         assert_eq!(settings.esp.layout, EspLayout::Combined);
         assert_eq!(settings.player_mods, PlayerModsSettings::default());
+        assert_eq!(settings.player_bindings, PlayerBindingsSettings::default());
         assert_eq!(settings.fastflags, FastFlagSettings::default());
         assert_eq!(settings.ranked_tracker, RankedTrackerSettings::default());
     }
@@ -154,6 +175,7 @@ mod tests {
         assert_eq!(settings.auto_spam, AutoSpamSettings::default());
         assert_eq!(settings.manual_spam, ManualSpamSettings::default());
         assert_eq!(settings.player_mods, PlayerModsSettings::default());
+        assert_eq!(settings.player_bindings, PlayerBindingsSettings::default());
         assert_eq!(settings.fastflags, FastFlagSettings::default());
         assert_eq!(settings.ranked_tracker, RankedTrackerSettings::default());
     }
@@ -186,6 +208,65 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(settings.auto_spam.rps, 1_000);
+    }
+
+    #[test]
+    fn rejects_the_removed_nested_blade_ball_patch_contract() {
+        let patch = serde_json::from_value::<SettingsPatch>(serde_json::json!({
+            "blade_ball": {
+                "auto_parry": { "enabled": true }
+            }
+        }));
+
+        assert!(patch.is_err());
+    }
+
+    #[test]
+    fn applies_player_bindings_transactionally() {
+        let mut settings = AppSettings::default();
+        settings
+            .apply(SettingsPatch {
+                player_mods: Some(PlayerModsPatch {
+                    walkspeed_enabled: Some(true),
+                    walkspeed: Some(1_000.0),
+                    ..Default::default()
+                }),
+                player_bindings: Some(PlayerBindingsPatch {
+                    walkspeed: Some(FeatureBindingPatch {
+                        keybind: Some(75),
+                        mode: Some(FeatureMode::Hold),
+                        notify: Some(true),
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert!(settings.player_mods.walkspeed_enabled);
+        assert_eq!(settings.player_mods.walkspeed, 1_000.0);
+        assert_eq!(settings.player_bindings.walkspeed.keybind, 75);
+        assert_eq!(settings.player_bindings.walkspeed.mode, FeatureMode::Hold);
+        assert!(settings.player_bindings.walkspeed.notify);
+
+        let result = settings.apply(SettingsPatch {
+            player_mods: Some(PlayerModsPatch {
+                walkspeed: Some(64.0),
+                ..Default::default()
+            }),
+            player_bindings: Some(PlayerBindingsPatch {
+                walkspeed: Some(FeatureBindingPatch {
+                    keybind: Some(255),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        assert!(result.is_err());
+        assert_eq!(settings.player_mods.walkspeed, 1_000.0);
+        assert_eq!(settings.player_bindings.walkspeed.keybind, 75);
     }
 
     #[test]
@@ -349,7 +430,7 @@ mod tests {
 
         let result = settings.apply(SettingsPatch {
             player_mods: Some(PlayerModsPatch {
-                walkspeed: Some(900.0),
+                walkspeed: Some(1_001.0),
                 ..Default::default()
             }),
             fastflags: Some(FastFlagPatch {

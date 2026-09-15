@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  create_settings_port,
   create_settings_store,
   type app_state,
   type settings_patch,
@@ -87,6 +88,24 @@ function deferred<value>() {
 }
 
 describe("settings state", () => {
+
+  it("seeds the canonical Blade Ball contract in template mode", async () => {
+
+    const port = create_settings_port();
+    const initial = await port.get_state();
+
+    expect(initial.settings).toMatchObject({
+
+      auto_parry: { accuracy: 80, enabled: false },
+      player_bindings: { walkspeed: { keybind: 0, mode: "toggle", notify: false } },
+      player_mods: { walkspeed: 32, walkspeed_enabled: false },
+
+    });
+    const updated = await port.update_settings({ player_mods: { walkspeed_enabled: true } });
+
+    expect(updated.settings).toMatchObject({ player_mods: { walkspeed_enabled: true } });
+
+  });
 
   it("reuses settings across one hundred runtime-only state events", async () => {
 

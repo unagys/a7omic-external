@@ -87,4 +87,32 @@ mod tests {
             assert!(!should_forget_saved_login(code), "{code}");
         }
     }
+
+    #[test]
+    fn malformed_license_is_terminal_not_retryable() {
+        let error = validate_login_license("bad-format").unwrap_err();
+
+        assert!(matches!(error, FlowError::Terminal(code) if code == "AUTH_DENIED"));
+        assert!(validate_login_license("0123456789ABCDEF0123456789ABCDEF").is_ok());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_bypass_issues_real_backend_permits_without_a_server_session() {
+        let auth = AuthControl::default();
+        auth.enable_dev_bypass();
+        let flow = AuthFlow::new(auth);
+
+        let input = flow.authorize(CoreCapability::Input).unwrap();
+
+        assert_eq!(
+            input.run_if_valid(CoreCapability::Input, || "allowed"),
+            Some("allowed")
+        );
+        assert!(
+            input
+                .run_if_valid(CoreCapability::MemoryWrite, || "wrong capability")
+                .is_none()
+        );
+    }
 }

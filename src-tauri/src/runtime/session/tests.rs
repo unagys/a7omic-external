@@ -71,6 +71,33 @@ fn normalizes_local_player_ping_to_milliseconds() {
 }
 
 #[test]
+fn anti_phantom_destination_stops_one_and_a_half_studs_from_the_ball() {
+    assert_eq!(
+        engine::anti_phantom_destination(
+            Vec3 {
+                x: 10.0,
+                y: 5.0,
+                z: 0.0,
+            },
+            Vec3 {
+                x: 14.0,
+                y: 5.0,
+                z: 0.0,
+            },
+        ),
+        Some(Vec3 {
+            x: 11.5,
+            y: 5.0,
+            z: 0.0,
+        })
+    );
+    assert_eq!(
+        engine::anti_phantom_destination(Vec3::default(), Vec3::default()),
+        None
+    );
+}
+
+#[test]
 fn frame_counter_tracks_a_drop_within_half_a_second() {
     let started = std::time::Instant::now();
     let mut tracker = engine::FrameRateTracker::default();

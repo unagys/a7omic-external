@@ -536,6 +536,7 @@ function error_text(error: unknown) {
 
 function runtime_profile(game: game_id) {
 
+  if (game === "blade_ball") return "blade_ball";
   if (game === "hypershot") return "hypershot";
   if (game === "violence_district") return "violence_district";
 

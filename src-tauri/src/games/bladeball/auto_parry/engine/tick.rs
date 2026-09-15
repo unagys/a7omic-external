@@ -56,6 +56,28 @@ impl AutoParryEngine {
             return Ok(telemetry);
         };
         self.sync_player(player.model);
+        let signals = if activity.scan_special_signals {
+            self.cache.read_signals(
+                process,
+                workspace,
+                player.model,
+                ball.as_ref().map(|ball| ball.address).unwrap_or_default(),
+                player_position,
+                activity.aerodynamic_slash_detection,
+                now,
+            )
+        } else {
+            SpecialSignals::default()
+        };
+        telemetry.singularity_active = signals.singularity;
+        telemetry.dribble_active = signals.dribble;
+        telemetry.bounty_active = signals.bounty;
+        telemetry.aerodynamic_slash_active = signals.aerodynamic_slash;
+        telemetry.telekinesis_active = signals.telekinesis;
+        telemetry.freeze_active = signals.freeze;
+        telemetry.martyrdom_active = signals.martyrdom;
+        telemetry.phantom_active = signals.phantom;
+        telemetry.pulse_active = signals.pulse;
         let Some(ball) = ball else {
             self.ball_missing_since.get_or_insert(now);
             telemetry.pass_generation = self.pass_generation;
@@ -79,21 +101,6 @@ impl AutoParryEngine {
         telemetry.local_target = !ball.target.is_empty() && ball.target == player.name;
         telemetry.target_state = effective_target_state(telemetry.local_target, self.pass_phase);
         telemetry.snapshot_consistent = ball.snapshot_consistent;
-        let signals = if activity.scan_special_signals {
-            self.cache
-                .read_signals(process, player.model, ball.address, now)
-        } else {
-            SpecialSignals::default()
-        };
-        telemetry.singularity_active = signals.singularity;
-        telemetry.dribble_active = signals.dribble;
-        telemetry.bounty_active = signals.bounty;
-        telemetry.aerodynamic_slash_active = signals.aerodynamic_slash;
-        telemetry.telekinesis_active = signals.telekinesis;
-        telemetry.freeze_active = signals.freeze;
-        telemetry.martyrdom_active = signals.martyrdom;
-        telemetry.phantom_active = signals.phantom;
-        telemetry.pulse_active = signals.pulse;
 
         self.sync_ball(ball.address, now);
         if !ball.snapshot_consistent {
