@@ -53,7 +53,8 @@ impl AutoParryEngine {
         self.ensure_generation(settings, humanizer_active);
         telemetry.accuracy_roll = self.accuracy_roll;
         telemetry.accuracy_chance = self.accuracy_chance;
-        telemetry.humanizer_offset_studs = humanizer_active.then_some(self.humanizer_distance);
+        telemetry.humanizer_offset_studs =
+            humanizer_active.then(|| humanizer_offset(self.humanizer_distance));
         if self.fired_generation == Some(self.pass_generation) {
             telemetry.decision = if self.suppressed_generation == Some(self.pass_generation) {
                 "suppressed"

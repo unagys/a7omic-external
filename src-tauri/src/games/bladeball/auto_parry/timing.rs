@@ -109,7 +109,7 @@ pub fn evaluate(context: TimingContext) -> TimingEnvelope {
         reason = TimingReason::LagBall;
     }
 
-    let humanizer_offset = finite(context.humanizer_offset_studs);
+    let humanizer_offset = finite(context.humanizer_offset_studs).max(0.0);
     let requested_extra_distance = (1.0 + humanizer_offset).max(0.0);
     let hard_lead = finite(context.hard_lead).clamp(0.0, __MAX_ACCEPTANCE_LEAD);
     let requested_cushion = requested_extra_distance / closing_speed.max(1.0);
@@ -252,7 +252,12 @@ mod tests {
     }
 
     #[test]
-    fn humanizer_is_a_distance_offset_and_never_delays_the_hard_deadline() {
+    fn negative_humanizer_is_neutral_and_positive_values_fire_earlier() {
+        let neutral = evaluate(TimingContext {
+            closing_speed: 100.0,
+            physical_speed: 100.0,
+            ..context()
+        });
         let close = evaluate(TimingContext {
             closing_speed: 100.0,
             physical_speed: 100.0,
@@ -265,8 +270,11 @@ mod tests {
             humanizer_offset_studs: 2.0,
             ..context()
         });
-        assert_eq!(close.preferred_extra_distance, 0.0);
-        assert_eq!(close.preferred_lead, close.hard_lead);
+        assert_eq!(
+            close.preferred_extra_distance,
+            neutral.preferred_extra_distance
+        );
+        assert_eq!(close.preferred_lead, neutral.preferred_lead);
         assert!((early.preferred_extra_distance - 3.0).abs() < 0.000_1);
         assert!((early.preferred_lead - 0.080).abs() < 0.000_1);
     }

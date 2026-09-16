@@ -85,15 +85,28 @@ pub(crate) fn external2_parry_ready(
     hard_ready: bool,
     inbound_ready: bool,
     contact_ready: bool,
-    conservative_tti: Option<f32>,
-    preferred_lead: f32,
 ) -> bool {
-    let source_timing_ready = conservative_tti.is_none_or(|time| {
-        time.is_finite() && preferred_lead.is_finite() && time <= preferred_lead.max(0.0)
-    });
-    local_target
-        && (contact_ready
-            || (inbound_ready && (hard_ready || (source_ready && source_timing_ready))))
+    local_target && (contact_ready || (inbound_ready && (hard_ready || source_ready)))
+}
+
+pub(crate) fn external2_timing_ready(
+    conservative_tti: Option<f32>,
+    timing: TimingEnvelope,
+) -> bool {
+    conservative_tti.is_some_and(|time| {
+        time.is_finite()
+            && time >= 0.0
+            && timing.preferred_lead.is_finite()
+            && time <= timing.preferred_lead.max(0.0)
+    })
+}
+
+pub(crate) fn survival_curve_multiplier(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(1.0)
+    } else {
+        1.0
+    }
 }
 
 pub(crate) fn hold_external2_curve(
@@ -101,13 +114,9 @@ pub(crate) fn hold_external2_curve(
     source_distance_ready: bool,
     hard_ready: bool,
 ) -> bool {
-    rejected && source_distance_ready && !hard_ready
+    rejected && !source_distance_ready && !hard_ready
 }
 
-pub(crate) fn external2_q_rescue_allowed(image: Option<&str>) -> bool {
-    const __VERIFIED_DEFLECT_IMAGES: &[&str] = &[];
-
-    image.is_some_and(|image| {
-        image != __EXTERNAL2_BOUNTY_IMAGE && __VERIFIED_DEFLECT_IMAGES.contains(&image.trim())
-    })
+pub(crate) fn external2_q_rescue_allowed(_image: Option<&str>) -> bool {
+    true
 }

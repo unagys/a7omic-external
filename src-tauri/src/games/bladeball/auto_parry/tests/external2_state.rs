@@ -80,7 +80,47 @@ fn target_flicker_cannot_rearm_a_committed_pass() {
 }
 
 #[test]
-fn external2_retries_once_after_the_block_window_expires() {
+fn external2_arms_one_emergency_retry_without_mutating_generic_recovery() {
+    let settings = AutoParrySettings {
+        tuning: AutoParryTuningSettings {
+            recovery_enabled: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut engine = AutoParryEngine::default();
+
+    engine.sync_tuning(&settings, true);
+
+    assert!(!engine.tuning.recovery_enabled);
+    assert_eq!(engine.recovery_retry_limit, 1);
+}
+
+#[test]
+fn external2_keeps_user_recovery_tuning_out_of_the_emergency_path() {
+    let settings = AutoParrySettings {
+        tuning: AutoParryTuningSettings {
+            recovery_enabled: true,
+            recovery_delay_ms: 99,
+            recovery_normal_delay_ms: 99,
+            recovery_deadline_ms: 99.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut engine = AutoParryEngine::default();
+
+    engine.sync_tuning(&settings, true);
+
+    assert!(engine.tuning.recovery_enabled);
+    assert_eq!(engine.tuning.recovery_delay_ms, 99);
+    assert_eq!(engine.tuning.recovery_normal_delay_ms, 99);
+    assert_eq!(engine.tuning.recovery_deadline_ms, 99.0);
+    assert_eq!(engine.recovery_retry_limit, 1);
+}
+
+#[test]
+fn external2_retries_once_only_inside_the_terminal_window() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -92,10 +132,7 @@ fn external2_retries_once_after_the_block_window_expires() {
         input_ack_state: InputAckState::PendingPrimary,
         block_cooldown_known: true,
         tuning: AutoParryTuningSettings {
-            recovery_enabled: true,
-            recovery_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
-            recovery_normal_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
-            recovery_deadline_ms: __EXTERNAL2_RECOVERY_DEADLINE_MS,
+            recovery_enabled: false,
             ..Default::default()
         },
         ..Default::default()
@@ -108,8 +145,18 @@ fn external2_retries_once_after_the_block_window_expires() {
         30.0,
         300.0,
         false,
+        Some(0.040),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS - 1)),
+    ));
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        30.0,
+        300.0,
+        false,
         Some(0.075),
-        now + Duration::from_millis(34),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
     assert!(engine.recover_unaccepted_pass(
         true,
@@ -118,8 +165,8 @@ fn external2_retries_once_after_the_block_window_expires() {
         30.0,
         300.0,
         false,
-        Some(0.075),
-        now + Duration::from_millis(35),
+        Some(0.040),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
     assert_eq!(engine.pass_generation, 7);
     assert_eq!(engine.pass_phase, PassPhase::Armed);
@@ -134,7 +181,7 @@ fn external2_retries_once_after_the_block_window_expires() {
         300.0,
         true,
         Some(0.030),
-        now + Duration::from_millis(70),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS) * 2),
     ));
 }
 
@@ -341,10 +388,7 @@ fn external2_unknown_cooldown_cannot_ack_or_unlock_a_retry() {
         block_cooldown_known: false,
         block_cooldown_active: false,
         tuning: AutoParryTuningSettings {
-            recovery_enabled: true,
-            recovery_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
-            recovery_normal_delay_ms: __EXTERNAL2_ACK_DELAY_MS,
-            recovery_deadline_ms: __EXTERNAL2_RECOVERY_DEADLINE_MS,
+            recovery_enabled: false,
             ..Default::default()
         },
         ..Default::default()
@@ -358,8 +402,8 @@ fn external2_unknown_cooldown_cannot_ack_or_unlock_a_retry() {
         30.0,
         300.0,
         false,
-        Some(0.075),
-        now + Duration::from_millis(35),
+        Some(0.040),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     );
 
     assert!(!recovered);
@@ -438,8 +482,8 @@ fn external2_primary_and_retry_keep_coherent_telemetry() {
         30.0,
         300.0,
         false,
-        Some(0.075),
-        now + Duration::from_millis(35),
+        Some(0.040),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
 
     let mut retry = primary;
@@ -451,14 +495,14 @@ fn external2_primary_and_retry_keep_coherent_telemetry() {
         &settings,
         activity,
         &mut input,
-        now + Duration::from_millis(35),
+        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     );
 
     assert_eq!(retry.decision, "input_retry_fired");
     assert_eq!(retry.input_ack_state, "input_retry_fired");
     assert_eq!(retry.input_retry_count, 1);
     assert_eq!(retry.action_sequence, Some(2));
-    engine.update_input_ack(now + Duration::from_millis(70));
+    engine.update_input_ack(now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS) * 2));
     engine.apply_generation_telemetry(&mut retry);
     assert_eq!(retry.input_ack_state, "input_retry_exhausted");
     assert_eq!(

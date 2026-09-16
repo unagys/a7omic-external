@@ -59,7 +59,9 @@ impl AutoParryEngine {
         else {
             return false;
         };
-        if !self.tuning.recovery_enabled || committed_distance <= self.tuning.recovery_distance {
+        if (!external2_mode && !self.tuning.recovery_enabled)
+            || committed_distance <= self.tuning.recovery_distance
+        {
             return false;
         }
         let elapsed = now.checked_duration_since(action_at).unwrap_or_default();
@@ -75,13 +77,25 @@ impl AutoParryEngine {
             }
             return false;
         }
-        let hard_deadline = time_to_impact.is_some_and(|time| {
-            time.is_finite() && time * 1_000.0 <= self.tuning.recovery_deadline_ms
-        });
+        let recovery_deadline_ms = if external2_mode {
+            __EXTERNAL2_RECOVERY_DEADLINE_MS
+        } else {
+            self.tuning.recovery_deadline_ms
+        };
+        let hard_deadline = time_to_impact
+            .is_some_and(|time| time.is_finite() && time * 1_000.0 <= recovery_deadline_ms);
         let urgent = contact || hard_deadline || distance <= self.tuning.recovery_distance;
+        if external2_mode && !urgent {
+            return false;
+        }
         let crossed_recovery_band = distance <= (committed_distance * 0.72).max(6.0);
         let delay_ready = if urgent {
-            elapsed >= Duration::from_millis(u64::from(self.tuning.recovery_delay_ms))
+            let delay_ms = if external2_mode {
+                __EXTERNAL2_ACK_DELAY_MS
+            } else {
+                self.tuning.recovery_delay_ms
+            };
+            elapsed >= Duration::from_millis(u64::from(delay_ms))
         } else {
             elapsed >= Duration::from_millis(u64::from(self.tuning.recovery_normal_delay_ms))
                 && crossed_recovery_band

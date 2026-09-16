@@ -1,4 +1,9 @@
 impl AutoParryEngine {
+    pub(crate) fn sync_tuning(&mut self, settings: &AutoParrySettings, external2_mode: bool) {
+        self.tuning = settings.tuning;
+        self.recovery_retry_limit = u8::from(external2_mode || self.tuning.recovery_enabled);
+    }
+
     pub(crate) fn revalidate_dispatch(
         &mut self,
         process: &dyn ProcessIo,
@@ -46,14 +51,7 @@ impl AutoParryEngine {
         now: Instant,
     ) -> Result<BallTelemetryDto, String> {
         let started = Instant::now();
-        self.tuning = settings.tuning;
-        if activity.external2_mode {
-            self.tuning.recovery_enabled = true;
-            self.tuning.recovery_delay_ms = __EXTERNAL2_ACK_DELAY_MS;
-            self.tuning.recovery_normal_delay_ms = __EXTERNAL2_ACK_DELAY_MS;
-            self.tuning.recovery_deadline_ms = __EXTERNAL2_RECOVERY_DEADLINE_MS;
-        }
-        self.recovery_retry_limit = 1;
+        self.sync_tuning(settings, activity.external2_mode);
         self.intent_ready = false;
         self.latency.begin_tick(now, poll_interval_ms);
         let mut result = self.tick_inner(

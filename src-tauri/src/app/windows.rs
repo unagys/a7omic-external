@@ -23,9 +23,10 @@ use super::v2_window_native::{
 };
 pub(crate) use super::v2_window_state::{V2DockState, V2HitRegion};
 use super::v2_window_state::{
-    V2WindowMode, can_toggle_v2_shell, current_visibility, next_cursor_ignore, next_v2_shell_state,
-    should_close_v2_shell, should_show_v2_window, should_sync_bounds, should_sync_visibility,
-    should_topmost_v2_window, target_surface_bounds, update_v2_focus_gate, work_area_bounds,
+    V2WindowMode, can_toggle_v2_shell, compact_bounds, current_visibility, next_cursor_ignore,
+    next_v2_shell_state, requested_v2_shell_state, should_close_v2_shell, should_show_v2_window,
+    should_sync_bounds, should_sync_visibility, should_topmost_v2_window, target_surface_bounds,
+    update_v2_focus_gate, work_area_bounds,
 };
 
 const __V2_DOCK_TITLE: &str = "Atomic External";
@@ -57,7 +58,9 @@ pub(crate) fn sync_v2_window(
     let login_locked = mode.is_compact();
     let info = v2_monitor(window.hwnd().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
-    let (x, y, width, height) = work_area_bounds(&info);
+    let requested_width = logical_width.ceil().min(i32::MAX as f64) as i32;
+    let requested_height = logical_height.ceil().min(i32::MAX as f64) as i32;
+    let (x, y, width, height) = compact_bounds(&info, requested_width, requested_height);
 
     dock_state.set_compact(mode);
     window
@@ -166,6 +169,19 @@ pub(crate) fn start_v2_dock_visibility(
                 {
                     shell_open = false;
                     state.update(|current| current.menu_open = false);
+                }
+                if let Some(next_open) = requested_v2_shell_state(
+                    shell_open,
+                    menu_open,
+                    compact,
+                    focus_allowed,
+                    capture_ready,
+                ) && set_v2_shell(&window, next_open).is_ok()
+                {
+                    shell_open = next_open;
+                    if next_open {
+                        release_cursor();
+                    }
                 }
                 let toggle_allowed = can_toggle_v2_shell(compact, focus_allowed, capture_ready);
 

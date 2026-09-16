@@ -153,6 +153,20 @@ pub(super) fn work_area_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
     )
 }
 
+pub(super) fn compact_bounds(
+    info: &MONITORINFO,
+    requested_width: i32,
+    requested_height: i32,
+) -> (i32, i32, i32, i32) {
+    let (work_x, work_y, work_width, work_height) = work_area_bounds(info);
+    let width = requested_width.clamp(1, work_width);
+    let height = requested_height.clamp(1, work_height);
+    let x = work_x + (work_width - width) / 2;
+    let y = work_y + (work_height - height) / 2;
+
+    (x, y, width, height)
+}
+
 fn monitor_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
     (
         info.rcMonitor.left,
@@ -191,6 +205,18 @@ pub(super) fn should_sync_visibility(visible: Option<bool>, should_show: bool) -
 
 pub(super) fn can_toggle_v2_shell(compact: bool, focus_allowed: bool, capture_ready: bool) -> bool {
     capture_ready && (compact || focus_allowed)
+}
+
+pub(super) fn requested_v2_shell_state(
+    open: bool,
+    requested: bool,
+    compact: bool,
+    focus_allowed: bool,
+    capture_ready: bool,
+) -> Option<bool> {
+    (open != requested
+        && (!requested || can_toggle_v2_shell(compact, focus_allowed, capture_ready)))
+    .then_some(requested)
 }
 
 pub(super) fn should_show_v2_window(

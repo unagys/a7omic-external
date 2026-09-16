@@ -14,12 +14,6 @@ impl AutoParryEngine {
                 telemetry.cooldown_rescue_sent = true;
                 return telemetry;
             }
-            if !self.cooldown_rescue_allowed {
-                telemetry.decision = "cooldown_no_deflect_ability".to_string();
-                telemetry.last_input_result =
-                    Some("cooldown: active ability cannot deflect".to_string());
-                return telemetry;
-            }
             let action = input
                 .send_input(InputRequest::Parry {
                     mode: InputMode::External2,

@@ -329,21 +329,22 @@ impl AutoParryEngine {
             geometry_radius: geometry.bounding_radius(),
             ping_ms,
             humanizer_offset_studs: if activity.humanizer {
-                self.humanizer_distance
+                humanizer_offset(self.humanizer_distance)
             } else {
                 0.0
             },
         });
         apply_timing(&mut telemetry, timing);
+        let preferred_ready =
+            activity.external2_mode && external2_timing_ready(conservative_tti, timing);
+        let external2_deadline_ready = hard_ready || preferred_ready;
         let ready = if activity.external2_mode {
             external2_parry_ready(
                 telemetry.local_target,
                 source_ready,
-                hard_ready,
+                external2_deadline_ready,
                 inbound_ready,
                 contact || contact_ready,
-                conservative_tti,
-                timing.preferred_lead,
             )
         } else {
             source_ready
@@ -357,7 +358,11 @@ impl AutoParryEngine {
         telemetry.stationary_fallback =
             contact_ready && !estimate.incoming() && command_tti.is_none();
         let curve_hold = if activity.external2_mode {
-            hold_external2_curve(source_curve.rejected, source_distance_ready, hard_ready)
+            hold_external2_curve(
+                source_curve.rejected,
+                source_distance_ready,
+                external2_deadline_ready,
+            )
         } else {
             hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
         };
@@ -381,6 +386,8 @@ impl AutoParryEngine {
         telemetry.timing_reason = if activity.external2_mode {
             if source_ready {
                 "external2_source_distance"
+            } else if preferred_ready && !hard_ready {
+                "external2_preferred_deadline"
             } else {
                 "external2_hard_deadline"
             }

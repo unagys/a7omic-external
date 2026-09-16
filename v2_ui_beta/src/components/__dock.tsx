@@ -291,13 +291,19 @@ export function __Dock({ active_id, loading_only = false, on_navigate, on_prepar
 
     }
 
-    window.addEventListener("a7mc:v2-roblox-ready", show_injecting);
+    function check_roblox() {
+
+      void watch_roblox();
+
+    }
+
+    window.addEventListener("a7mc:v2-roblox-ready", check_roblox);
     const __timer = window.setInterval(() => void watch_roblox(), 1200);
 
     return () => {
 
       __active = false;
-      window.removeEventListener("a7mc:v2-roblox-ready", show_injecting);
+      window.removeEventListener("a7mc:v2-roblox-ready", check_roblox);
       window.clearInterval(__timer);
 
     };

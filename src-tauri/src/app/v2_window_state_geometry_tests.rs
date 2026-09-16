@@ -30,6 +30,14 @@ fn full_surface_stops_before_the_taskbar() {
 }
 
 #[test]
+fn compact_surface_uses_the_requested_centered_bounds() {
+    assert_eq!(
+        compact_bounds(&monitor_info(), 323, 110),
+        (1_118, 641, 323, 110)
+    );
+}
+
+#[test]
 fn fullscreen_target_uses_the_entire_monitor() {
     let info = monitor_info();
 

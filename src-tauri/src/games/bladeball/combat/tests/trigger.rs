@@ -52,16 +52,16 @@ fn suppressed_trigger_does_not_fire_late() {
 }
 
 #[test]
-fn scheduler_caps_catch_up_and_counts_drops() {
+fn scheduler_drops_catch_up_and_emits_one_pulse_per_tick() {
     let start = Instant::now();
     for rate in [50, 100, 300, 1_000] {
         let mut scheduler = PulseAccumulator::default();
         assert_eq!(scheduler.tick(true, rate, start), 0);
         assert_eq!(
             scheduler.tick(true, rate, start + Duration::from_secs(1)),
-            8
+            1
         );
-        assert_eq!(scheduler.dropped, u64::from(rate - 8));
+        assert_eq!(scheduler.dropped, u64::from(rate - 1));
     }
 }
 
@@ -86,8 +86,9 @@ fn scheduler_resets_debt_on_rate_change_and_pause() {
     assert_eq!(scheduler.tick(true, 100, start), 0);
     assert_eq!(
         scheduler.tick(true, 100, start + Duration::from_millis(50)),
-        5
+        1
     );
+    assert_eq!(scheduler.dropped, 4);
     assert_eq!(
         scheduler.tick(true, 300, start + Duration::from_millis(51)),
         0

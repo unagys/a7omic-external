@@ -135,6 +135,44 @@ describe("v2 dock boot", () => {
 
   });
 
+  it("keeps waiting when a native ready event reports an incompatible build", async () => {
+
+    __bridge.invoke_backend.mockResolvedValue({
+
+      roblox_running: false,
+      roblox_version: "version-mismatch",
+
+    });
+    render(
+
+      <__Dock
+        active_id="home"
+        on_navigate={() => undefined}
+        on_ready={() => undefined}
+        on_waiting_change={() => undefined}
+      />,
+
+    );
+
+    await act(async () => {
+
+      await Promise.resolve();
+
+    });
+    expect(screen.getByLabelText("Waiting for Roblox")).toBeTruthy();
+
+    await act(async () => {
+
+      window.dispatchEvent(new Event("a7mc:v2-roblox-ready"));
+      await Promise.resolve();
+
+    });
+
+    expect(__bridge.invoke_backend).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Waiting for Roblox")).toBeTruthy();
+
+  });
+
   it("boots when the native show event fired before React mounted", async () => {
 
     window.dispatchEvent(new Event("a7mc:v2-show"));

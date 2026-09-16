@@ -178,7 +178,7 @@ impl AutoParryEngine {
             self.source_curve.observe(curve_observation)
         };
         let humanizer_offset = if activity.humanizer {
-            self.humanizer_distance
+            humanizer_offset(self.humanizer_distance)
         } else {
             0.0
         };
@@ -191,12 +191,12 @@ impl AutoParryEngine {
             source_logic::external2_parry_distance(
                 source_speed,
                 ping_ms,
-                source_distance_multiplier,
+                survival_curve_multiplier(source_distance_multiplier),
             )
         } else {
             source_logic::parry_distance(source_speed, ping_ms, settings.accuracy)
         };
-        let source_trigger_distance = (source_distance + humanizer_offset).max(0.0);
+        let source_trigger_distance = humanized_trigger_distance(source_distance, humanizer_offset);
         let source_distance_ready = telemetry.local_target
             && current_distance <= source_trigger_distance
             && (!activity.external2_mode || source_inbound);

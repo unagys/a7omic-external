@@ -6,9 +6,11 @@ param(
 $ErrorActionPreference = "Stop"
 
 $verified_frame_counters = @{
+    "version-4310300497aa4917" = 16
     "version-f5a60436d48947d3" = 16
 }
 $metadata_url = "https://www.rbxoffsets.com/api/v1/windows/offsets/$Version"
+$upstream_url = "https://offsets.imtheo.lol/offsets.json"
 $fastflag_url = "https://offsets.imtheo.lol/FFlags.json"
 $client_url   = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer"
 $repo_root    = Split-Path -Parent $PSScriptRoot
@@ -40,12 +42,17 @@ $metadata_version = [string]$metadata.version
 $source_url   = "https://www.rbxoffsets.com/api/v1/windows/offsets/$metadata_version/json"
 $response     = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
 $data         = $response.Content | ConvertFrom-Json
+$upstream_response = Invoke-WebRequest -UseBasicParsing -Uri $upstream_url -TimeoutSec 30
+$upstream_data = $upstream_response.Content | ConvertFrom-Json
 $fastflag_response = Invoke-WebRequest -UseBasicParsing -Uri $fastflag_url -TimeoutSec 30
 $fastflag_data = $fastflag_response.Content | ConvertFrom-Json
 $client       = Invoke-RestMethod -UseBasicParsing -Uri $client_url -TimeoutSec 30
 
 if (-not $data."Roblox Version" -or -not $data.Offsets) {
     throw "The downloaded offsets file has an invalid schema."
+}
+if (-not $upstream_data."Roblox Version" -or -not $upstream_data.Offsets) {
+    throw "The upstream offsets file has an invalid schema."
 }
 
 if (
@@ -84,8 +91,42 @@ try {
     $sha256.Dispose()
 }
 
-if (-not $expected_hash -or $actual_hash -ne $expected_hash) {
+if (-not $expected_hash) {
     throw "The downloaded offsets checksum is invalid."
+}
+if ($actual_hash -ne $expected_hash) {
+    $confirm_response = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
+    $confirm_hash = $null
+    $confirm_sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $confirm_bytes = [Text.Encoding]::UTF8.GetBytes($confirm_response.Content)
+        $confirm_hash = ([BitConverter]::ToString($confirm_sha256.ComputeHash($confirm_bytes))).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $confirm_sha256.Dispose()
+    }
+    if ($confirm_hash -ne $actual_hash -or $upstream_data."Roblox Version" -ne $metadata_version) {
+        throw "The downloaded offsets checksum is invalid."
+    }
+
+    $upstream_mismatches = @()
+    foreach ($group in $upstream_data.Offsets.PSObject.Properties) {
+        $mirror_group = $data.Offsets.PSObject.Properties[$group.Name]
+        foreach ($key in $group.Value.PSObject.Properties) {
+            if (
+                [long]$key.Value -ne 0 -and
+                (
+                    $null -eq $mirror_group -or
+                    $null -eq $mirror_group.Value.PSObject.Properties[$key.Name] -or
+                    $mirror_group.Value.PSObject.Properties[$key.Name].Value -ne $key.Value
+                )
+            ) {
+                $upstream_mismatches += "$($group.Name).$($key.Name)"
+            }
+        }
+    }
+    if ($upstream_mismatches.Count -ne 0) {
+        throw "The offset mirror disagrees with upstream: $($upstream_mismatches -join ', ')."
+    }
 }
 
 if ($null -eq $data.Offsets.VisualEngine.FrameCounter) {
@@ -107,6 +148,37 @@ if ($null -eq $data.Offsets.VisualEngine.FrameCounter) {
         throw "VisualEngine.FrameCounter must be a positive 16-bit offset."
     }
     $data.Offsets.VisualEngine | Add-Member -NotePropertyName "FrameCounter" -NotePropertyValue $frame_counter
+}
+
+$legacy_offset_aliases = @(
+    @{ TargetGroup = "MeshContentProvider"; TargetKey = "Cache"; SourceGroup = "MeshContentProvider"; SourceKey = "LRUHolder" }
+    @{ TargetGroup = "MeshContentProvider"; TargetKey = "LRUCache"; SourceGroup = "LRUHolder"; SourceKey = "MemEnforcedLRUCache" }
+    @{ TargetGroup = "MeshContentProvider"; TargetKey = "MeshData"; SourceGroup = "CachedItem"; SourceKey = "FileMeshData" }
+    @{ TargetGroup = "MeshContentProvider"; TargetKey = "ToMeshData"; SourceGroup = "LRUNode"; SourceKey = "CachedItem" }
+    @{ TargetGroup = "MeshContentProvider"; TargetKey = "AssetID"; SourceGroup = "LRUNode"; SourceKey = "AssetID" }
+    @{ TargetGroup = "MeshData"; TargetKey = "FaceEnd"; SourceGroup = "FileMeshData"; SourceKey = "FacesEnd" }
+    @{ TargetGroup = "MeshData"; TargetKey = "FaceStart"; SourceGroup = "FileMeshData"; SourceKey = "Faces" }
+    @{ TargetGroup = "MeshData"; TargetKey = "VertexEnd"; SourceGroup = "FileMeshData"; SourceKey = "VerticesEnd" }
+    @{ TargetGroup = "MeshData"; TargetKey = "VertexStart"; SourceGroup = "FileMeshData"; SourceKey = "Vertices" }
+)
+foreach ($alias in $legacy_offset_aliases) {
+    $source_group = $data.Offsets.PSObject.Properties[$alias.SourceGroup]
+    $source_key = if ($null -ne $source_group) {
+        $source_group.Value.PSObject.Properties[$alias.SourceKey]
+    } else {
+        $null
+    }
+    if ($null -eq $source_key) {
+        throw "The downloaded offsets are missing $($alias.SourceGroup).$($alias.SourceKey)."
+    }
+    $target_group = $data.Offsets.PSObject.Properties[$alias.TargetGroup]
+    if ($null -eq $target_group) {
+        $data.Offsets | Add-Member -NotePropertyName $alias.TargetGroup -NotePropertyValue ([pscustomobject]@{})
+        $target_group = $data.Offsets.PSObject.Properties[$alias.TargetGroup]
+    }
+    if ($null -eq $target_group.Value.PSObject.Properties[$alias.TargetKey]) {
+        $target_group.Value | Add-Member -NotePropertyName $alias.TargetKey -NotePropertyValue $source_key.Value
+    }
 }
 
 $missing_offset_keys = @()
@@ -216,7 +288,7 @@ if ($null -ne $current_fastflag_data) {
             if ($current_fastflag_data."Roblox Version" -eq $fastflag_version) {
                 $selected_offsets[$key.Name] = $key.Value
                 $missing_names = @($missing_names | Where-Object { $_ -ne $key.Name })
-            } else {
+            } elseif ($required_names -contains $key.Name) {
                 $missing_fastflag_keys += $key.Name
             }
         }

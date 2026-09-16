@@ -403,6 +403,36 @@ describe("v2 application shell", () => {
 
   });
 
+  it("opens the shell when the dock finishes booting", async () => {
+
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? backend_state(false) : undefined);
+    const { __App } = await import("./__app");
+    const { container } = render(<__App />);
+    const __shell = container.querySelector("main > div");
+
+    await waitFor(() => expect(__tauri.invoke).toHaveBeenCalledWith("get_app_state", {}));
+    expect(__shell?.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(screen.getByTestId("v2-dock"));
+
+    expect(__shell?.getAttribute("aria-hidden")).toBe("false");
+    expect(__tauri.invoke).toHaveBeenCalledWith("set_menu_open", { open: true });
+
+  });
+
+  it("keeps the shell mounted when legacy universal settings omit utilities", async () => {
+
+    const __state = backend_state();
+
+    __state.selected_game = "blade_ball";
+    delete (__state.settings.universal as Partial<typeof __universal_defaults>).utilities;
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? __state : undefined);
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await waitFor(() => expect(screen.getByTestId("v2-dock")).toBeInTheDocument());
+
+  });
+
   it("keeps stats and hotkeys visible while the native shell closes and reopens", async () => {
 
     const { __App } = await import("./__app");

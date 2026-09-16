@@ -552,6 +552,9 @@ function __Shell() {
 
     set_waiting_for_roblox(false);
     set_dock_ready(true);
+    (window as v2_window).__A7MC_V2_SHELL_OPEN__ = true;
+    set_shell_open(true);
+    void invoke_backend("set_menu_open", { open: true }).catch(() => undefined);
 
   }, []);
 
@@ -903,11 +906,11 @@ function __Shell() {
         initial="hidden"
         variants={__metrics_motion}
       >
-        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} lag_notifier={__universal?.utilities.lag_notifier_enabled} />
+        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} lag_notifier={__universal?.utilities?.lag_notifier_enabled} />
       </motion.div>}
       {!__loading_only && !waiting_for_roblox && dock_ready && (__settings_snapshot.selected_game === "universal" || __settings_snapshot.selected_game === "hypershot") ? <>
-        <__ArrayList right_offset={hotkey_list_visible} settings={__universal ?? null} visible={Boolean(__universal?.utilities.array_list_enabled)} />
-        <__MusicPlayer visible={Boolean(__universal?.utilities.music_player_enabled)} />
+        <__ArrayList right_offset={hotkey_list_visible} settings={__universal ?? null} visible={Boolean(__universal?.utilities?.array_list_enabled)} />
+        <__MusicPlayer visible={Boolean(__universal?.utilities?.music_player_enabled)} />
       </> : null}
       <AnimatePresence initial={false}>
         {!__loading_only && !waiting_for_roblox && dock_ready && ((active_id !== "settings" && active_id !== "workspace") || !shell_open) && hotkey_list_visible && (

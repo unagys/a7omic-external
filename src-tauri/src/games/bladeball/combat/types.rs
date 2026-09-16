@@ -1,4 +1,3 @@
-pub(super) const __MAX_BATCH_PULSES: u32 = 8;
 pub(super) const __INPUT_BACKOFF: Duration = Duration::from_millis(100);
 pub(super) const __RATE_WINDOW: Duration = Duration::from_secs(1);
 pub(super) const __MANUAL_CPS_REFRESH: Duration = Duration::from_millis(500);

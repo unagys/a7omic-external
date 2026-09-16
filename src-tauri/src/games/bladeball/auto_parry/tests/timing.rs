@@ -15,6 +15,15 @@ fn humanizer_is_triangular_and_stable_for_a_generation() {
 }
 
 #[test]
+fn humanizer_never_moves_the_source_trigger_later() {
+    assert_eq!(humanizer_offset(-2.0), 0.0);
+    assert_eq!(humanizer_offset(2.0), 2.0);
+    assert_eq!(humanized_trigger_distance(40.0, -2.0), 40.0);
+    assert_eq!(humanized_trigger_distance(40.0, 2.0), 42.0);
+    assert_eq!(humanized_trigger_distance(f32::NAN, f32::NAN), 0.0);
+}
+
+#[test]
 fn latency_lead_accounts_for_ping_frame_and_staleness() {
     let now = Instant::now();
     let mut latency = LatencyTracker::default();
@@ -218,5 +227,38 @@ fn body_geometry_rejects_an_expanded_gameplay_hitbox() {
         y: 30.0,
         z: 30.0,
     }));
+}
+
+#[test]
+fn more_even_external2_pressure_deadline_is_actionable() {
+    let timing = super::super::timing::evaluate(TimingContext {
+        hard_lead: 0.070,
+        closing_speed: 650.0,
+        physical_speed: 650.0,
+        acceleration: 0.0,
+        observation_age_ms: 80.0,
+        replication_interval_ms: 90.0,
+        confidence: 0.2,
+        derived_speed: 650.0,
+        command_speed: 650.0,
+        lag_ball: false,
+        clash: false,
+        geometry_radius: 7.0,
+        ping_ms: Some(80.0),
+        humanizer_offset_studs: 0.0,
+    });
+    let between_deadlines = (timing.hard_lead + timing.preferred_lead) * 0.5;
+
+    assert!(timing.preferred_lead > timing.hard_lead);
+    assert!(between_deadlines > timing.hard_lead);
+    assert!(external2_timing_ready(Some(between_deadlines), timing));
+}
+
+#[test]
+fn more_even_curve_randomization_never_delays_baseline() {
+    assert_eq!(survival_curve_multiplier(0.61), 1.0);
+    assert_eq!(survival_curve_multiplier(1.0), 1.0);
+    assert_eq!(survival_curve_multiplier(1.46), 1.46);
+    assert_eq!(survival_curve_multiplier(f32::NAN), 1.0);
 }
 use super::*;

@@ -55,9 +55,13 @@ pub(crate) fn get_v2_boot_state(state: tauri::State<'_, SharedState>) -> V2BootS
         .or_else(crate::platform::process::target_version);
 
     V2BootStateDto {
-        roblox_running: detected.is_some(),
+        roblox_running: boot_ready(detected.as_deref()),
         roblox_version: detected.unwrap_or_else(|| crate::offsets::CLIENT_VERSION.to_string()),
     }
+}
+
+fn boot_ready(detected: Option<&str>) -> bool {
+    detected.is_some()
 }
 
 #[tauri::command]
@@ -251,6 +255,13 @@ impl From<HomePlayerActions> for V2PlayerActionsDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boot_readiness_only_requires_a_detected_target() {
+        assert!(boot_ready(Some("version-ddf602d9cfe44005")));
+        assert!(boot_ready(Some("version-c5aecda2245e4fae")));
+        assert!(!boot_ready(None));
+    }
 
     #[test]
     fn player_actions_use_a_closed_command_set() {

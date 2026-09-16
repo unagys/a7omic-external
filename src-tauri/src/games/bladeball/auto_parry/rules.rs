@@ -31,6 +31,23 @@ pub(crate) fn source_relative(
     }
 }
 
+pub(crate) fn humanizer_offset(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn humanized_trigger_distance(source_distance: f32, offset: f32) -> f32 {
+    let source_distance = if source_distance.is_finite() {
+        source_distance.max(0.0)
+    } else {
+        0.0
+    };
+    source_distance + humanizer_offset(offset)
+}
+
 pub(crate) fn effective_target_state(local_target: bool, pass_phase: PassPhase) -> String {
     if !local_target {
         return "other".to_string();

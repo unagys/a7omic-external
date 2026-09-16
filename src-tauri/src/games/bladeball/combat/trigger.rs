@@ -147,12 +147,12 @@ impl PulseAccumulator {
             .saturating_add(elapsed_nanos.saturating_mul(u128::from(rate)));
         let due = self.debt_nanos / 1_000_000_000;
         self.debt_nanos %= 1_000_000_000;
-        let batch = due.min(u128::from(__MAX_BATCH_PULSES)) as u32;
+        let pulse = u32::from(due > 0);
         let dropped = due
-            .saturating_sub(u128::from(batch))
+            .saturating_sub(u128::from(pulse))
             .min(u128::from(u64::MAX)) as u64;
         self.dropped = self.dropped.saturating_add(dropped);
-        batch
+        pulse
     }
 
     pub(super) fn pause(&mut self) {

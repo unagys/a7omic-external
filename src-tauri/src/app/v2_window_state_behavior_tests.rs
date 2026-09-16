@@ -194,6 +194,26 @@ fn docked_gameplay_surface_still_follows_roblox_focus() {
 }
 
 #[test]
+fn a_pending_menu_request_opens_when_roblox_regains_focus() {
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, true, true),
+        Some(true)
+    );
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, false, true),
+        None
+    );
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, true, false),
+        None
+    );
+    assert_eq!(
+        requested_v2_shell_state(true, true, false, true, true),
+        None
+    );
+}
+
+#[test]
 fn returning_to_roblox_cannot_restore_a_stale_open_shell() {
     assert!(should_close_v2_shell(false, true, false));
     assert!(!should_close_v2_shell(false, true, true));

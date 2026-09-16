@@ -157,66 +157,20 @@ fn modern_source_distance_still_wins_over_legacy_curve_hold() {
 }
 
 #[test]
-fn external2_hard_deadline_requires_target_and_overrides_curve_rejection() {
-    assert!(external2_parry_ready(
-        true,
-        false,
-        true,
-        true,
-        false,
-        Some(0.3),
-        0.18
-    ));
-    assert!(!external2_parry_ready(
-        false,
-        false,
-        true,
-        true,
-        false,
-        Some(0.01),
-        0.18
-    ));
-    assert!(!external2_parry_ready(
-        true,
-        false,
-        true,
-        false,
-        false,
-        Some(0.01),
-        0.18
-    ));
+fn external2_source_distance_and_hard_deadline_override_curve_rejection() {
+    assert!(external2_parry_ready(true, false, true, true, false));
+    assert!(!external2_parry_ready(false, false, true, true, false));
+    assert!(!external2_parry_ready(true, false, true, false, false));
     assert!(!hold_external2_curve(true, true, true));
-    assert!(hold_external2_curve(true, true, false));
-    assert!(!hold_external2_curve(true, false, false));
+    assert!(!hold_external2_curve(true, true, false));
+    assert!(hold_external2_curve(true, false, false));
     assert!(!hold_external2_curve(false, true, false));
 }
 
 #[test]
-fn external2_source_distance_waits_for_the_preferred_timing_window() {
-    assert!(!external2_parry_ready(
-        true,
-        true,
-        false,
-        true,
-        false,
-        Some(0.3),
-        0.18
-    ));
-    assert!(external2_parry_ready(
-        true,
-        true,
-        false,
-        true,
-        false,
-        Some(0.15),
-        0.18
-    ));
-    assert!(external2_parry_ready(
-        true, true, false, true, false, None, 0.18
-    ));
-    assert!(!external2_parry_ready(
-        true, true, false, false, false, None, 0.18
-    ));
+fn external2_source_distance_has_no_second_timing_gate() {
+    assert!(external2_parry_ready(true, true, false, true, false));
+    assert!(!external2_parry_ready(true, true, false, false, false));
 }
 
 #[test]
@@ -254,7 +208,7 @@ fn external2_cooldown_sends_q_as_soon_as_source_distance_is_ready() {
 }
 
 #[test]
-fn external2_bounty_never_uses_q_as_a_cooldown_rescue() {
+fn external2_cooldown_matches_source_q_without_an_ability_filter() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -275,15 +229,16 @@ fn external2_bounty_never_uses_q_as_a_cooldown_rescue() {
     let telemetry = BallTelemetryDto::default();
     let mut input = FakeInput::default();
 
-    let held = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
+    let rescued = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
 
-    assert_eq!(held.decision, "cooldown_no_deflect_ability");
-    assert_eq!(input.external2_parries, 0);
+    assert_eq!(rescued.decision, "cooldown_q_sent");
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
     assert_eq!(engine.fired_generation, None);
     assert!(!engine.has_intent());
-    assert!(!external2_q_rescue_allowed(Some(__EXTERNAL2_BOUNTY_IMAGE)));
-    assert!(!external2_q_rescue_allowed(None));
-    assert!(!external2_q_rescue_allowed(Some("rbxassetid://deflect")));
+    assert!(external2_q_rescue_allowed(Some(__EXTERNAL2_BOUNTY_IMAGE)));
+    assert!(external2_q_rescue_allowed(None));
+    assert!(external2_q_rescue_allowed(Some("rbxassetid://deflect")));
 }
 
 #[test]
