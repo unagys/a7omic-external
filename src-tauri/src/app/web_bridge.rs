@@ -179,6 +179,12 @@ async fn invoke(
         "get_esp_preview_scene" => json_result(commands::get_esp_preview_scene(app.state())),
         "get_universal_state" => json_result(commands::get_universal_state(app.state())),
         "get_runtime_performance" => json_result(commands::get_runtime_performance(app.state())),
+        "set_auto_parry_trace" => {
+            let Some(enabled) = args.get("enabled").and_then(Value::as_bool) else {
+                return json_result::<()>(Err("enabled must be a boolean".to_string()));
+            };
+            json_result(commands::set_auto_parry_trace(app.state(), enabled).await)
+        }
         "get_v2_boot_state" => json_value(super::v2_home::get_v2_boot_state(app.state())),
         "get_v2_home_state" => json_result(
             super::v2_home::get_v2_home_state(app.state(), app.state(), app.state()).await,

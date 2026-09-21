@@ -54,6 +54,7 @@ pub struct StreamproofStatus {
 pub struct AppStateDto {
     pub connection: ConnectionStatus,
     pub target_pid: Option<u32>,
+    pub target_generation: Option<String>,
     pub target_version: Option<String>,
     pub target_path: Option<String>,
     pub target_identity_verified: bool,
@@ -74,6 +75,7 @@ impl Default for AppStateDto {
         Self {
             connection: ConnectionStatus::Searching,
             target_pid: None,
+            target_generation: None,
             target_version: None,
             target_path: None,
             target_identity_verified: false,

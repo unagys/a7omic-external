@@ -3,6 +3,8 @@ pub(super) struct InputDispatcher {
     pub(super) now: Instant,
     pub(super) backoff_until: Option<Instant>,
     pub(super) config: Option<(ParryType, u16)>,
+    pub(super) guard: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub(super) revision: Option<u64>,
 }
 
 impl Default for InputDispatcher {
@@ -18,6 +20,8 @@ impl InputDispatcher {
             now: Instant::now(),
             backoff_until: None,
             config: None,
+            guard: None,
+            revision: None,
         }
     }
 
@@ -28,6 +32,8 @@ impl InputDispatcher {
             now,
             backoff_until: None,
             config: None,
+            guard: None,
+            revision: None,
         }
     }
 
@@ -98,7 +104,14 @@ impl Drop for InputDispatcher {
 }
 
 impl InputSink for InputDispatcher {
+    fn diagnostics(&mut self) -> crate::games::bladeball::auto_parry::InputDiagnostics {
+        self.service.diagnostics()
+    }
     fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String> {
+        if self.guard.as_ref().is_some_and(|current| !current()) {
+            self.clear();
+            return Ok(InputDispatchReceipt::Cancelled);
+        }
         if self.blocked() {
             return Err("input backoff active".to_string());
         }
@@ -117,6 +130,8 @@ pub(super) struct CombatConfig {
     pub(super) logic_mode: CombatLogicMode,
     pub(super) game_parry_key: u16,
     pub(super) auto_parry_type: ParryType,
+    pub(super) kill_pre_parry: bool,
+    pub(super) kill_pre_parry_minimum_speed: f32,
     pub(super) triggerbot_type: ParryType,
     pub(super) auto_spam_type: ParryType,
     pub(super) manual_spam_type: ParryType,
@@ -142,6 +157,8 @@ impl CombatConfig {
             logic_mode: settings.combat_logic_mode,
             game_parry_key: settings.auto_parry.game_parry_key,
             auto_parry_type: settings.auto_parry.parry_type,
+            kill_pre_parry: settings.auto_parry.kill_pre_parry,
+            kill_pre_parry_minimum_speed: settings.auto_parry.kill_pre_parry_minimum_speed,
             triggerbot_type: settings.triggerbot.parry_type,
             auto_spam_type: settings.auto_spam.parry_type,
             manual_spam_type: settings.manual_spam.parry_type,
@@ -185,6 +202,9 @@ pub struct CombatEngine {
     pub(super) clash_until: Option<Instant>,
     pub(super) recent_parries: VecDeque<Instant>,
     pub(super) source_spam: SourceSpamState,
+    pub(super) cursor_clash: CursorClash,
+    pub(super) kill_pre_parry: KillPreParry,
+    pub(super) slashes_fury: SlashesFurySpam,
     pub(super) last_auto_spam_dispatch_generation: Option<u64>,
     pub(super) anti_phantom_latched: bool,
     pub(super) operational: bool,

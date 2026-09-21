@@ -99,6 +99,7 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
         current.target_pid = None;
+        current.target_generation = None;
         current.target_version = None;
         current.target_path = None;
         current.target_identity_verified = false;

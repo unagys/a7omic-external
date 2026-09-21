@@ -85,7 +85,7 @@ async function invoke_local(command: string, args: Record<string, unknown>) {
       headers: {
 
         "content-type": "application/json",
-        "x-a7omic-bridge-token": __token,
+        "x-atomic-bridge-token": __token,
 
       },
       method: "POST",

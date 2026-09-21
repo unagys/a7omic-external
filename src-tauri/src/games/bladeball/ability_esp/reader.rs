@@ -40,7 +40,15 @@ pub(crate) fn read_target_ability(
         return None;
     }
 
-    for name in [__equipped_ability, __current_ability] {
+    read_equipped_ability(player)
+}
+
+pub(crate) fn read_equipped_ability(player: Instance<'_>) -> Option<String> {
+    if player.address == 0 {
+        return None;
+    }
+
+    for name in [__current_ability, __equipped_ability] {
         let Some(value) = player.attribute_string(name).ok().flatten() else {
             continue;
         };

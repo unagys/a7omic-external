@@ -50,7 +50,7 @@ pub(crate) struct ViewportTracker {
 }
 
 impl ViewportTracker {
-    pub(super) fn sample(
+    pub(crate) fn sample(
         &mut self,
         process: &TargetProcess,
         render_engine: usize,

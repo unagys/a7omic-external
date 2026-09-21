@@ -18,71 +18,16 @@ use crate::state::SharedState;
 const __SAMPLE_CAPACITY: usize = 512;
 const __TRACE_CAPACITY: usize = 512;
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimeLaneDto {
-    pub samples: usize,
-    pub p50_us: u64,
-    pub p95_us: u64,
-    pub p99_us: u64,
-    pub deadline_misses: u64,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimePerfDto {
-    pub refresh_hz: f32,
-    pub roblox_fps: Option<f32>,
-    pub ping_ms: Option<f32>,
-    pub control: RuntimeLaneDto,
-    pub render: RuntimeLaneDto,
-    pub maintenance: RuntimeLaneDto,
-    pub present_interval: RuntimeLaneDto,
-    pub present_fps: f32,
-    pub dropped_frames: u64,
-    pub coalesced_events: u64,
-    pub viewport_anchor_mode: String,
-    pub viewport_generation: u64,
-    pub viewport_age_ms: Option<u64>,
-    pub world_generation: u64,
-    pub world_age_ms: Option<u64>,
-    pub output_intent_age_ms: Option<u64>,
-    pub trace_enabled: bool,
-    pub trace_events_buffered: usize,
-    pub updated_at_ms: u64,
-    #[serde(flatten)]
-    pub system: SystemTelemetryDto,
-    pub alerts: Vec<PerformanceAlertDto>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct RuntimeTraceEventDto {
-    pub sequence: u64,
-    pub lane: String,
-    pub generation: u64,
-    pub elapsed_us: u64,
-    pub deadline_us: u64,
-    pub viewport_generation: u64,
-    pub viewport_age_ms: Option<u64>,
-    pub world_generation: u64,
-    pub world_age_ms: Option<u64>,
-    pub anchor_mode: Option<String>,
-    pub target_locked: Option<bool>,
-    pub target_bone: Option<String>,
-    pub aim_error_px: Option<f32>,
-    pub intent_age_ms: Option<u64>,
-    pub dropped: u64,
-    pub coalesced: u64,
-    pub combat_v2_mode: Option<UniversalCombatRuntimeMode>,
-    pub combat_v2_drop_reason: Option<CombatDropReason>,
-    pub shadow_aimbot: Option<CombatShadowReason>,
-    pub shadow_trigger: Option<CombatShadowReason>,
-    pub shadow_silent: Option<CombatShadowReason>,
-}
+#[path = "__metrics_types.rs"]
+mod types;
+pub use types::{OverlayStagesDto, RuntimeLaneDto, RuntimePerfDto, RuntimeTraceEventDto};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum RuntimeLane {
     Control,
     Render,
     Maintenance,
+    PresentRender,
 }
 
 #[derive(Debug)]
@@ -124,12 +69,25 @@ impl SampleWindow {
     }
 }
 
+fn present_rate(times: &VecDeque<Instant>) -> f32 {
+    times
+        .front()
+        .zip(times.back())
+        .and_then(|(first, last)| last.checked_duration_since(*first))
+        .filter(|span| !span.is_zero())
+        .map_or(0.0, |span| (times.len() - 1) as f32 / span.as_secs_f32())
+}
+
 #[derive(Debug)]
 struct RuntimeMetricsState {
     control: SampleWindow,
     render: SampleWindow,
     maintenance: SampleWindow,
     present_interval: SampleWindow,
+    present_render: SampleWindow,
+    overlay_stages: [SampleWindow; 5],
+    present_times: VecDeque<Instant>,
+    presented_frames: u64,
     last_presented_at: Option<Instant>,
     trace_enabled: bool,
     trace_capacity: usize,
@@ -144,6 +102,10 @@ impl RuntimeMetricsState {
             render: SampleWindow::new(__SAMPLE_CAPACITY),
             maintenance: SampleWindow::new(__SAMPLE_CAPACITY),
             present_interval: SampleWindow::new(__SAMPLE_CAPACITY),
+            present_render: SampleWindow::new(__SAMPLE_CAPACITY),
+            overlay_stages: std::array::from_fn(|_| SampleWindow::new(__SAMPLE_CAPACITY)),
+            present_times: VecDeque::with_capacity(__SAMPLE_CAPACITY + 1),
+            presented_frames: 0,
             last_presented_at: None,
             trace_enabled,
             trace_capacity,
@@ -251,12 +213,14 @@ impl RuntimeMetrics {
             RuntimeLane::Control => state.control.record(elapsed, Some(deadline)),
             RuntimeLane::Render => state.render.record(elapsed, Some(deadline)),
             RuntimeLane::Maintenance => state.maintenance.record(elapsed, Some(deadline)),
+            RuntimeLane::PresentRender => state.present_render.record(elapsed, Some(deadline)),
         }
         state.record_trace(
             match lane {
                 RuntimeLane::Control => "control",
                 RuntimeLane::Render => "render",
                 RuntimeLane::Maintenance => "maintenance",
+                RuntimeLane::PresentRender => "present_render",
             },
             0,
             duration_us(elapsed),
@@ -264,14 +228,47 @@ impl RuntimeMetrics {
         );
     }
 
-    pub(super) fn record_present(&self, generation: u64, presented_at: Instant) {
+    pub(super) fn record_present(
+        &self,
+        generation: u64,
+        presented_at: Instant,
+        deadline: Duration,
+    ) {
         let mut state = self.state.lock();
+        state.presented_frames = state.presented_frames.saturating_add(1);
+        if state.present_times.len() == __SAMPLE_CAPACITY + 1 {
+            state.present_times.pop_front();
+        }
+        state.present_times.push_back(presented_at);
         if let Some(previous) = state.last_presented_at {
             let elapsed = presented_at.saturating_duration_since(previous);
-            state.present_interval.record(elapsed, None);
-            state.record_trace("presentation", generation, duration_us(elapsed), 0);
+            state.present_interval.record(elapsed, Some(deadline));
+            state.record_trace(
+                "presentation",
+                generation,
+                duration_us(elapsed),
+                duration_us(deadline),
+            );
         }
         state.last_presented_at = Some(presented_at);
+    }
+
+    pub(super) fn present_fps(&self) -> f32 {
+        present_rate(&self.state.lock().present_times)
+    }
+
+    pub(super) fn pause_present(&self) {
+        let mut state = self.state.lock();
+        state.last_presented_at = None;
+        state.present_times.clear();
+        state.present_interval.values.clear();
+    }
+
+    pub(super) fn record_overlay_stages(&self, elapsed: [Duration; 5], deadline: Duration) {
+        let mut state = self.state.lock();
+        for (stage, elapsed) in state.overlay_stages.iter_mut().zip(elapsed) {
+            stage.record(elapsed, Some(deadline));
+        }
     }
 
     #[cfg(test)]
@@ -313,11 +310,7 @@ impl RuntimeMetrics {
     ) -> RuntimePerfDto {
         let state = self.state.lock();
         let present_interval = state.present_interval.dto();
-        let present_fps = if present_interval.p50_us > 0 {
-            1_000_000.0 / present_interval.p50_us as f32
-        } else {
-            0.0
-        };
+        let present_fps = present_rate(&state.present_times);
         RuntimePerfDto {
             refresh_hz,
             roblox_fps: None,
@@ -327,6 +320,15 @@ impl RuntimeMetrics {
             maintenance: state.maintenance.dto(),
             present_interval,
             present_fps,
+            presented_frames: state.presented_frames,
+            present_render: state.present_render.dto(),
+            overlay_stages: OverlayStagesDto {
+                prepare: state.overlay_stages[0].dto(),
+                acquire: state.overlay_stages[1].dto(),
+                encode: state.overlay_stages[2].dto(),
+                submit: state.overlay_stages[3].dto(),
+                present: state.overlay_stages[4].dto(),
+            },
             dropped_frames,
             coalesced_events,
             viewport_anchor_mode: anchor_mode.to_string(),
@@ -337,6 +339,7 @@ impl RuntimeMetrics {
             output_intent_age_ms,
             trace_enabled: state.trace_enabled,
             trace_events_buffered: state.trace.len(),
+            auto_parry_trace: super::AutoParryTraceStatus::default(),
             updated_at_ms: unix_ms(),
             system: SystemTelemetryDto::default(),
             alerts: Vec::new(),

@@ -1,0 +1,315 @@
+use super::*;
+
+#[test]
+fn cooldown_response_does_not_ack_submitted_input() {
+    for sent in [1, 2] {
+        let now = Instant::now();
+        let mut engine = AutoParryEngine {
+            pass_generation: 100,
+            pass_phase: PassPhase::Armed,
+            block_cooldown_known: true,
+            recovery_retry_limit: 1,
+            ..Default::default()
+        };
+        let settings = AutoParrySettings::default();
+        let activity = FeatureActivity {
+            auto_parry: true,
+            external2_mode: true,
+            ..Default::default()
+        };
+        let mut input = FakeInput {
+            sent: Some(sent),
+            ..Default::default()
+        };
+        let mut telemetry = engine.dispatch_ready(
+            BallTelemetryDto {
+                distance: Some(20.655468),
+                ..Default::default()
+            },
+            &settings,
+            activity,
+            &mut input,
+            now,
+        );
+        assert_eq!(telemetry.input_ack_state, "input_unconfirmed");
+        for delay in [62, 100, 136] {
+            assert!(!engine.recover_unaccepted_pass(
+                true,
+                true,
+                true,
+                12.501869,
+                640.0,
+                true,
+                Some(0.008690898),
+                now + Duration::from_millis(delay),
+            ));
+            assert!(!engine.prepare_generation(&mut telemetry, &settings, false));
+            assert_eq!(engine.fired_generation, Some(100));
+        }
+        engine.block_cooldown_active = true;
+        engine.update_input_ack(now + Duration::from_millis(137));
+        assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
+        assert_eq!(engine.input_ack_reason, "awaiting_physical_evidence");
+        assert_eq!(engine.unaccepted_retries, 0);
+        assert_eq!(input.parries, 1);
+    }
+}
+
+fn ack_ball(address: usize, target: &str, from: Option<&str>, command: Vec3) -> BallState {
+    BallState {
+        address,
+        name: "ball".to_string(),
+        target: target.to_string(),
+        from: from.map(str::to_string),
+        position: Vec3 {
+            x: 21.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        reported_velocity: command,
+        reported_velocity_valid: true,
+        command_velocity: Some(command),
+        radius: 1.5,
+        snapshot_consistent: true,
+    }
+}
+
+fn pending_ack(now: Instant, ball: usize) -> AutoParryEngine {
+    AutoParryEngine {
+        tracked_ball: Some(ball),
+        pass_generation: 9,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(9),
+        departure_proven: true,
+        outbound_motion_seen: true,
+        last_action_at: Some(now),
+        committed_distance: Some(20.0),
+        input_ack_state: InputAckState::PendingPrimary,
+        input_ack_reason: "awaiting_physical_evidence",
+        ..Default::default()
+    }
+}
+
+#[test]
+fn same_ball_physical_outbound_acknowledges_local_input() {
+    let now = Instant::now();
+    let ball_address = 0xb411;
+    let mut engine = pending_ack(now, ball_address);
+    let ball = ack_ball(
+        ball_address,
+        "local",
+        None,
+        Vec3 {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        },
+    );
+    let motion = estimate(
+        Vec3 {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        -100.0,
+        1.0,
+        0.010,
+    );
+
+    assert!(engine.observe_physical_ack(
+        &ball,
+        "local",
+        motion.relative,
+        Some(motion),
+        true,
+        now + Duration::from_millis(10),
+    ));
+    assert_eq!(engine.input_ack_state, InputAckState::Acknowledged);
+    assert_eq!(engine.input_ack_reason, "physical_outbound");
+    assert_eq!(engine.input_ack_latency_ms, Some(10.0));
+}
+
+#[test]
+fn local_from_departure_acknowledges_without_global_counter() {
+    let now = Instant::now();
+    let ball_address = 0xb411;
+    let mut engine = pending_ack(now, ball_address);
+    let command = Vec3 {
+        x: 120.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    let ball = ack_ball(ball_address, "other", Some("local"), command);
+
+    assert!(engine.observe_physical_ack(
+        &ball,
+        "local",
+        Vec3 {
+            x: 20.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        None,
+        false,
+        now + Duration::from_millis(12),
+    ));
+    assert_eq!(engine.input_ack_state, InputAckState::Acknowledged);
+    assert_eq!(
+        engine.input_ack_reason,
+        "local_departure_with_outbound_command"
+    );
+}
+
+#[test]
+fn foreign_departure_and_wrong_ball_cannot_ack_local_input() {
+    let now = Instant::now();
+    let ball_address = 0xb411;
+    let mut engine = pending_ack(now, ball_address);
+    let command = Vec3 {
+        x: 120.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    let foreign = ack_ball(ball_address, "other", Some("someone_else"), command);
+    let wrong_ball = ack_ball(ball_address + 1, "other", Some("local"), command);
+    let relative = Vec3 {
+        x: 20.0,
+        y: 0.0,
+        z: 0.0,
+    };
+
+    assert!(!engine.observe_physical_ack(
+        &foreign,
+        "local",
+        relative,
+        None,
+        false,
+        now + Duration::from_millis(10),
+    ));
+    assert!(!engine.observe_physical_ack(
+        &wrong_ball,
+        "local",
+        relative,
+        None,
+        false,
+        now + Duration::from_millis(11),
+    ));
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
+}
+
+#[test]
+fn acknowledged_pass_waits_for_a_distinct_target_return() {
+    #[derive(Deserialize)]
+    struct Frame {
+        at_us: u64,
+        ball: Vec3,
+        relative: Vec3,
+        reported: Vec3,
+        command: Vec3,
+        component: f32,
+        local_target: bool,
+        hold: bool,
+        return_ready: bool,
+    }
+    let frames: Vec<Frame> =
+        serde_json::from_str(include_str!("fixtures/__ack_target_lag.json")).unwrap();
+    let now = Instant::now();
+    let (process, mut engine) = generation::return_fixture(now, 180.0, 1, 1.0);
+    engine.motion.reset();
+    engine.reset_generation();
+    engine.pass_phase = PassPhase::Committed;
+    engine.fired_generation = Some(engine.pass_generation);
+    engine.input_ack_state = InputAckState::Acknowledged;
+    engine.departure_ready = false;
+    engine.pass_min_distance = Some(48.70147);
+    engine.last_local_target = true;
+    engine.cache.player.as_mut().unwrap().collider_size = Some(Vec3 {
+        x: 2.0,
+        y: 2.0,
+        z: 1.0,
+    });
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        input_allowed: true,
+        ..Default::default()
+    };
+    let mut returned = false;
+    let mut decisions = Vec::new();
+    let mut premature = Vec::new();
+    for frame in frames {
+        let at = now + Duration::from_micros(frame.at_us);
+        engine.cache.last_ball_scan = Some(at);
+        engine.cooldown.local_player = 0x2000;
+        engine.cooldown.gradient = Some(0xd000);
+        engine.cooldown.resolved_at = Some(at);
+        process.set(
+            0xd000 + offsets::ui_gradient::OFFSET + size_of::<f32>(),
+            frame.component,
+        );
+        let cached = engine.cache.ball.as_mut().unwrap();
+        cached.target_resolved_at = at;
+        cached.linear_velocity = Some(0xc000);
+        cached.validated_at = at;
+        engine.cache.player.as_mut().unwrap().validated_at = at;
+        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(
+            0xb000 + offsets::primitive::POSITION,
+            sub(frame.ball, frame.relative),
+        );
+        process.set(
+            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            frame.reported,
+        );
+        process.set(
+            0xc000 + offsets::linear_velocity::VECTOR_VELOCITY,
+            frame.command,
+        );
+        process.set(
+            0xa000 + 0x18,
+            if frame.local_target {
+                *b"local"
+            } else {
+                *b"other"
+            },
+        );
+        let telemetry = engine
+            .evaluate(
+                &process,
+                0x1000,
+                0x2000,
+                None,
+                Some(480.0),
+                &settings,
+                activity,
+                4.0,
+                at,
+            )
+            .unwrap();
+        if frame.hold && engine.has_intent() {
+            premature.push((
+                frame.at_us,
+                telemetry.decision.clone(),
+                telemetry.conservative_tti_ms,
+            ));
+        }
+        if frame.return_ready {
+            decisions.push((
+                frame.at_us,
+                telemetry.decision.clone(),
+                telemetry.required_lead_ms,
+                telemetry.conservative_tti_ms,
+            ));
+            returned |= engine.has_intent();
+        }
+    }
+    assert!(
+        premature.is_empty(),
+        "premature curved-return inputs: {premature:?}"
+    );
+    assert!(
+        returned,
+        "the actual target return must remain eligible: {decisions:?}"
+    );
+}

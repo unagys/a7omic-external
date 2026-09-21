@@ -297,31 +297,42 @@ impl CurveTracker {
     }
 }
 
-pub fn speed_divisor_multiplier(accuracy: u8) -> f32 {
-    0.7 + (f32::from(accuracy) - 0.8) * (0.35 / 99.0)
+#[cfg(test)]
+pub fn speed_divisor_multiplier(accuracy: f32) -> f32 {
+    0.7 + (finite(accuracy) - 0.8) * (0.35 / 99.0)
 }
 
-pub fn parry_distance(speed: f32, ping_ms: Option<f32>, accuracy: u8) -> f32 {
+pub fn legacy_accuracy_percent(multiplier: f32) -> u8 {
+    (((finite(multiplier) - 0.7) / (0.35 / 99.0)) + 0.8)
+        .round()
+        .clamp(0.0, 100.0) as u8
+}
+
+pub fn parry_distance(speed: f32, ping_ms: Option<f32>, accuracy_multiplier: f32) -> f32 {
     let speed = finite(speed).max(0.0);
     let ping = finite(ping_ms.unwrap_or_default()).max(0.0) / 10.0;
     let ping_threshold = (ping / 10.0).clamp(5.0, 17.0);
     let capped_speed = (speed - 9.5).clamp(0.0, 650.0);
-    let divisor = (2.4 + capped_speed * 0.002) * speed_divisor_multiplier(accuracy);
+    let divisor = (2.4 + capped_speed * 0.002) * finite(accuracy_multiplier).clamp(0.0, 2.0);
     ping_threshold + (speed / divisor.max(0.001)).max(9.5)
 }
 
-pub fn external2_parry_distance(speed: f32, ping_ms: Option<f32>, curve_multiplier: f32) -> f32 {
+pub fn external2_parry_distance(speed: f32, ping_ms: Option<f32>, accuracy_multiplier: f32) -> f32 {
     let speed = finite(speed).max(0.0);
     let ping = finite(ping_ms.unwrap_or_default()).max(0.0);
-    let curve_multiplier = finite(curve_multiplier).max(0.0);
+    let accuracy_multiplier = finite(accuracy_multiplier).clamp(0.0, 2.0);
     let capped_speed = (speed - 9.5).clamp(0.0, 820.0);
-    let speed_distance = (speed / (2.4 + capped_speed * 0.002)).max(9.5);
+    let speed_divisor = (2.4 + capped_speed * 0.002) * accuracy_multiplier;
+    let speed_distance = (speed / speed_divisor.max(0.001)).max(9.5);
     let minimum = if speed > 50.0 { 25.0 } else { 20.0 };
-    ((speed_distance + ping / 10.0) * curve_multiplier).max(minimum)
+    (speed_distance + ping / 10.0).max(minimum)
 }
 
 pub fn auto_spam_target_check(speed: f32, ping_ms: Option<f32>) -> f32 {
     let speed = finite(speed).max(0.0);
+    if ping_ms.is_none() {
+        return (speed / 5.0).floor().max(30.3).clamp(30.3, 70.0);
+    }
     let ping = finite(ping_ms.unwrap_or_default()).max(0.0) / 10.0;
     let ping_factor = ping / 500.0;
     if ping > 0.0 && ping < 130.0 {

@@ -3,7 +3,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+mod __cursor_clash;
+mod __kill_pre_parry;
+mod __slashes_fury;
 mod source_parity;
+use __cursor_clash::CursorClash;
+use __kill_pre_parry::KillPreParry;
+use __slashes_fury::{
+    __SLASHES_FURY_RPS, __SLASHES_FURY_START_BURST, SlashesFurySpam, slashes_fury_input_valid,
+};
 
 use crate::auth_services::{AuthControl, AuthService};
 #[cfg(test)]
@@ -16,6 +24,7 @@ use crate::games::bladeball::auto_parry::{
 use crate::games::bladeball::ball::BallConnection;
 use crate::games::bladeball::ball::service::BallService;
 use crate::process::ProcessIo;
+use crate::services::players::PlayerRosterSnapshot;
 use crate::settings::{
     AntiPhantomMode, AppSettings, AutoSpamTuningSettings, CombatLogicMode, ParryType,
 };

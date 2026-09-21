@@ -309,6 +309,21 @@ describe("Universal v2 Combat", () => {
 
   });
 
+  it("refreshes Universal detection when the same process joins another session", async () => {
+
+    __bridge.mode = "native";
+    const first = { ...feature_state(null, 1), target_generation: "pid:42:model:100:universe:0:place:0" };
+    const owner = create_feature_store(first);
+    __bridge.invoke.mockResolvedValueOnce({ game_name: null, thumbnail_url: null });
+    render(<__Features on_close={vi.fn()} store={owner.store} />);
+    await screen.findByRole("complementary", { name: "Universal supported game" });
+    __bridge.invoke.mockResolvedValueOnce({ game_name: "Blade Ball", thumbnail_url: null });
+    act(() => owner.emit({ ...first, target_generation: "pid:42:model:200:universe:1:place:2" }));
+    await screen.findByRole("complementary", { name: "Blade Ball supported game" });
+    expect(__bridge.invoke.mock.calls.filter(([command]) => command === "get_v2_home_state")).toHaveLength(2);
+
+  });
+
   it("switches between every game from the persistent web preview picker", async () => {
 
     const __previous_url = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -695,7 +710,7 @@ describe("Universal v2 Combat", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ ball_stats: { targeting: true } }));
     fireEvent.click(screen.getByRole("button", { expanded: false, name: "Spam" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto Spam" }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Auto Spam Dribble Detection unavailable" })).toBeDisabled());
+    await waitFor(() => expect(screen.queryByText("Dribble Detection")).toBeNull());
 
   });
 

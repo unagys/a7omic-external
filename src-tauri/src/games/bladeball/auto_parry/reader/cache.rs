@@ -1,14 +1,103 @@
+use super::*;
+
 impl ReadCache {
     pub(crate) fn reset(&mut self) {
         self.workspace = 0;
         self.balls_folder = None;
         self.alive_folder = None;
         self.ball = None;
+        self.ball_candidates.clear();
+        self.ball_markers.clear();
         self.player = None;
         self.last_ball_scan = None;
         self.last_player_scan = None;
+        self.clear_slashes_fury_counter();
         self.signals = None;
         self.aerodynamic = AerodynamicState::default();
+    }
+
+    pub(crate) fn read_slashes_fury_counter(
+        &mut self,
+        process: &dyn ProcessIo,
+        ball: usize,
+        character: usize,
+        local_player: usize,
+        wide_search: bool,
+        now: Instant,
+    ) -> Option<u8> {
+        const __SCAN_INTERVAL: Duration = Duration::from_millis(40);
+
+        if ball == 0 {
+            self.clear_slashes_fury_counter();
+            return None;
+        }
+        let scope = (ball, character, local_player);
+        if self.slashes_fury_scope != scope {
+            self.clear_slashes_fury_counter();
+            self.slashes_fury_scope = scope;
+            self.slashes_fury_ball = ball;
+        }
+        if self.slashes_fury_label.is_none()
+            && let Some(reader) = &self.slashes_fury_reader
+            && let Some((label, root)) = reader.poll(scope, now)
+        {
+            self.slashes_fury_label = Some(label);
+            self.slashes_fury_label_root = Some(root);
+        }
+        if let Some(label) = self.slashes_fury_label {
+            let visible = read_value::<u8>(process, label + offsets::gui_object::VISIBLE)
+                .ok()
+                .is_some_and(|visible| visible != 0);
+            let observed = visible
+                .then(|| read_string(process, label + offsets::gui_object::TEXT).ok())
+                .flatten()
+                .and_then(|value| parse_slashes_fury_counter(&value));
+            if let Some(value) = resolve_fury_counter(self.slashes_fury_counter_value, observed) {
+                if self.slashes_fury_counter_value == Some(35) && value < 35 {
+                    self.slashes_fury_terminal_seen = false;
+                }
+                self.slashes_fury_counter_value = Some(value);
+                self.slashes_fury_terminal_seen |= value >= 35;
+                if observed.is_none() {
+                    self.slashes_fury_label = None;
+                    self.slashes_fury_label_root = None;
+                    self.slashes_fury_scanned_at = Some(now);
+                }
+                return Some(value);
+            }
+            self.slashes_fury_label = None;
+            self.slashes_fury_label_root = None;
+        }
+        let scan_interval = if self.slashes_fury_terminal_seen {
+            Duration::from_millis(250)
+        } else {
+            __SCAN_INTERVAL
+        };
+        if self
+            .slashes_fury_scanned_at
+            .is_some_and(|scanned_at| now.saturating_duration_since(scanned_at) < scan_interval)
+        {
+            return None;
+        }
+        self.slashes_fury_scanned_at = Some(now);
+
+        if let Some(reader) = &self.slashes_fury_reader {
+            reader.request(scope, wide_search);
+        }
+        None
+    }
+
+    pub(crate) fn clear_slashes_fury_counter(&mut self) {
+        self.slashes_fury_ball = 0;
+        self.slashes_fury_label = None;
+        self.slashes_fury_label_root = None;
+        self.slashes_fury_counter_value = None;
+        self.slashes_fury_scope = (0, 0, 0);
+        if let Some(reader) = &self.slashes_fury_reader {
+            reader.clear();
+        }
+        self.slashes_fury_scanned_at = None;
+        self.slashes_fury_terminal_seen = false;
     }
 
     pub(crate) fn read_player(
@@ -214,15 +303,31 @@ impl ReadCache {
         let other_target = current.as_ref().is_some_and(|ball| {
             local_name.is_some_and(|name| !ball.target.is_empty() && ball.target != name)
         });
-        let should_scan = self.ball.is_none()
+        let mut should_scan = self.ball.is_none()
             || (other_target
                 && self.last_ball_scan.is_none_or(|last| {
                     now.checked_duration_since(last)
                         .is_some_and(|elapsed| elapsed >= __OTHER_TARGET_SCAN)
                 }));
+        if should_scan && let Some(ball) = current.as_ref() {
+            let children = Instance::new(process, folder)
+                .children()
+                .map_err(|error| error.to_string())?;
+            if children.len() == 1 && children[0].address == ball.address {
+                self.last_ball_scan = Some(now);
+                should_scan = false;
+            }
+        }
         if should_scan {
             self.last_ball_scan = Some(now);
-            self.ball = scan_ball(process, folder, local_name, now)?;
+            self.ball = scan_ball(
+                process,
+                folder,
+                local_name,
+                now,
+                &mut self.ball_candidates,
+                &mut self.ball_markers,
+            )?;
             current = self
                 .ball
                 .as_mut()
@@ -291,4 +396,187 @@ impl ReadCache {
         signals
     }
 }
-use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FuryCounterCandidate {
+    pub(super) value: u8,
+    pub(super) score: u16,
+    pub(super) strong_context: bool,
+    pub(super) decisive: bool,
+}
+
+pub(super) fn fury_counter_candidate(
+    label: Instance<'_>,
+    root: usize,
+    root_score: u16,
+    text: &str,
+) -> Option<FuryCounterCandidate> {
+    let value = parse_slashes_fury_counter(text)?;
+    let explicit_total = text.trim().ends_with("/35");
+    let mut score = root_score + u16::from(explicit_total) * 300;
+    let mut named_context = false;
+    let mut billboard = false;
+    let mut current = Some(label);
+
+    for _ in 0..6 {
+        let Some(instance) = current else {
+            break;
+        };
+        let name = instance.name().unwrap_or_default();
+        let class = instance.class().unwrap_or_default();
+        if fury_counter_name(&name) {
+            named_context = true;
+            score = score.saturating_add(180);
+        }
+        if class == "BillboardGui" {
+            billboard = true;
+            score = score.saturating_add(120);
+        }
+        if instance.address == root {
+            break;
+        }
+        current = instance.parent().ok().flatten();
+    }
+
+    let strong_context = explicit_total || named_context;
+    (strong_context || billboard).then_some(FuryCounterCandidate {
+        value,
+        score,
+        strong_context,
+        decisive: fury_counter_is_decisive(explicit_total, named_context, billboard),
+    })
+}
+
+fn fury_counter_is_decisive(explicit_total: bool, named_context: bool, billboard: bool) -> bool {
+    explicit_total || (billboard && named_context)
+}
+
+pub(super) fn fury_counter_progressed(
+    previous: Option<u8>,
+    observed: u8,
+    strong_context: bool,
+) -> bool {
+    strong_context || previous.is_some_and(|previous| observed > previous && observed <= 35)
+}
+
+fn fury_counter_name(value: &str) -> bool {
+    let normalized = value
+        .chars()
+        .filter(|value| value.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    ["slash", "fury", "counter", "count", "combo"]
+        .iter()
+        .any(|token| normalized.contains(token))
+}
+
+fn resolve_fury_counter(previous: Option<u8>, observed: Option<u8>) -> Option<u8> {
+    match (previous, observed) {
+        (Some(previous), Some(observed)) if previous < 35 && observed < previous => Some(previous),
+        (Some(35), Some(observed)) => Some(observed),
+        (_, Some(observed)) => Some(observed),
+        (Some(previous), None) if previous >= 32 => Some(35),
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_slashes_fury_counter(value: &str) -> Option<u8> {
+    let value = value.trim();
+    let counter = value
+        .strip_suffix("/35")
+        .or_else(|| value.strip_suffix('x'))
+        .or_else(|| value.strip_suffix('X'))
+        .unwrap_or(value)
+        .trim();
+    (!counter.is_empty() && counter.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| counter.parse::<u8>().ok())
+        .flatten()
+        .filter(|value| *value <= 35)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        fury_counter_is_decisive, fury_counter_name, fury_counter_progressed,
+        parse_slashes_fury_counter, resolve_fury_counter,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn missing_fury_label_never_scans_on_the_control_thread() {
+        struct CountingProcess(AtomicUsize);
+        impl crate::process::ProcessIo for CountingProcess {
+            fn read_bytes(
+                &self,
+                _: usize,
+                buffer: &mut [u8],
+            ) -> Result<(), crate::process::ProcessError> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                buffer.fill(0);
+                Ok(())
+            }
+        }
+        let process = CountingProcess(AtomicUsize::new(0));
+        let mut cache = super::ReadCache::default();
+        assert_eq!(
+            cache.read_slashes_fury_counter(
+                &process,
+                0x1000,
+                0x2000,
+                0x3000,
+                true,
+                super::Instant::now()
+            ),
+            None
+        );
+        assert_eq!(
+            process.0.load(Ordering::Relaxed),
+            0,
+            "counter discovery blocked the control thread with remote reads"
+        );
+    }
+
+    #[test]
+    fn fury_counter_accepts_only_a_plain_bounded_number() {
+        assert_eq!(parse_slashes_fury_counter(" 34 "), Some(34));
+        assert_eq!(parse_slashes_fury_counter("35"), Some(35));
+        assert_eq!(parse_slashes_fury_counter("34/35"), Some(34));
+        assert_eq!(parse_slashes_fury_counter("34x"), Some(34));
+        assert_eq!(parse_slashes_fury_counter("36"), None);
+        assert_eq!(parse_slashes_fury_counter("36/35"), None);
+        assert_eq!(parse_slashes_fury_counter("Level 7"), None);
+    }
+
+    #[test]
+    fn fury_counter_context_rejects_unrelated_numeric_labels() {
+        assert!(fury_counter_name("FuryCounter"));
+        assert!(fury_counter_name("slashes combo"));
+        assert!(!fury_counter_name("Ability"));
+        assert!(!fury_counter_name("Cooldown"));
+    }
+
+    #[test]
+    fn fury_counter_requires_context_or_live_progress() {
+        assert!(!fury_counter_progressed(None, 0, false));
+        assert!(!fury_counter_progressed(Some(0), 0, false));
+        assert!(fury_counter_progressed(Some(0), 4, false));
+        assert!(fury_counter_progressed(None, 0, true));
+    }
+
+    #[test]
+    fn fury_counter_only_short_circuits_on_exact_context() {
+        assert!(fury_counter_is_decisive(true, false, false));
+        assert!(fury_counter_is_decisive(false, true, true));
+        assert!(!fury_counter_is_decisive(false, true, false));
+        assert!(!fury_counter_is_decisive(false, false, true));
+    }
+
+    #[test]
+    fn fury_counter_disappearance_finishes_the_brake_zone() {
+        assert_eq!(resolve_fury_counter(Some(31), None), None);
+        assert_eq!(resolve_fury_counter(Some(32), None), Some(35));
+        assert_eq!(resolve_fury_counter(Some(34), None), Some(35));
+        assert_eq!(resolve_fury_counter(Some(24), Some(7)), Some(24));
+        assert_eq!(resolve_fury_counter(Some(35), Some(0)), Some(0));
+    }
+}

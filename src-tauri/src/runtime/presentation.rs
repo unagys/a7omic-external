@@ -33,8 +33,6 @@ pub(super) struct PresentationContext<'a> {
     pub(super) last_player_motion: &'a mut Instant,
     pub(super) last_render: &'a mut Instant,
     pub(super) last_metrics: &'a mut Instant,
-    pub(super) last_rendered_at: &'a mut Option<Instant>,
-    pub(super) smoothed_fps: &'a mut Option<f32>,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
     pub(super) bounds: WindowBounds,
     pub(super) recorder: &'a mut GameplayRecorder,
@@ -66,8 +64,6 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         last_player_motion,
         last_render,
         last_metrics,
-        last_rendered_at,
-        smoothed_fps,
         renderer,
         bounds,
         recorder,
@@ -81,12 +77,12 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         runtime_metrics,
     } = context;
     if let Some(renderer) = renderer.as_ref() {
+        renderer.set_cadence(cadence);
         while let Some(event) = renderer.poll_event() {
             match event {
-                PresentationEvent::Presented(presented_at) => {
-                    if let Some(fps) = sample_fps(last_rendered_at, smoothed_fps, presented_at) {
-                        active.set_render_fps(fps);
-                    }
+                PresentationEvent::Presented(_presented_at) => {
+                    let fps = runtime_metrics.present_fps();
+                    active.set_render_fps(fps);
                 }
                 PresentationEvent::Failed(error) => {
                     record_runtime_result(
@@ -128,9 +124,10 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
     let render =
         game_active && target_focused && frame_due(now, last_render, cadence.render_interval());
     if !target_focused {
-        *last_rendered_at = None;
-        *smoothed_fps = None;
         active.set_render_fps(0.0);
+    }
+    if !target_focused || state.read(|current| current.menu_open) {
+        active.clear_cursor_target();
     }
     if update_players || update_player_motion || render {
         let ability_esp = ability_esp_active || recorder.is_recording();

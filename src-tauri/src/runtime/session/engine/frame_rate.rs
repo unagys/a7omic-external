@@ -8,6 +8,7 @@ struct FrameCounterSample {
 
 #[derive(Default)]
 pub(in super::super) struct FrameRateTracker {
+    source: usize,
     samples: std::collections::VecDeque<FrameCounterSample>,
 }
 
@@ -15,16 +16,19 @@ impl FrameRateTracker {
     /**BEGIN update */
     pub(in super::super) fn update(
         &mut self,
+        source: usize,
         counter: u32,
         sampled_at: std::time::Instant,
     ) -> Option<f32> {
-        if self
-            .samples
-            .back()
-            .is_some_and(|sample| counter.wrapping_sub(sample.counter) > __FPS_MAX_COUNTER_STEP)
+        if source != self.source
+            || self
+                .samples
+                .back()
+                .is_some_and(|sample| counter.wrapping_sub(sample.counter) > __FPS_MAX_COUNTER_STEP)
         {
             self.samples.clear();
         }
+        self.source = source;
         self.samples.push_back(FrameCounterSample {
             counter,
             sampled_at,
@@ -44,10 +48,5 @@ impl FrameRateTracker {
         let frames = counter.wrapping_sub(first.counter);
         let fps = frames as f32 / elapsed.as_secs_f32();
         (fps.is_finite() && (0.0..=2_000.0).contains(&fps)).then_some(fps)
-    }
-
-    /**BEGIN reset */
-    pub(in super::super) fn reset(&mut self) {
-        self.samples.clear();
     }
 }

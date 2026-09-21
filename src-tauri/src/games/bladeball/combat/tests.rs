@@ -8,6 +8,8 @@ pub(super) struct FakeCalls {
     pub(super) external2_single: u32,
     pub(super) spam: Vec<u32>,
     pub(super) external2_spam: Vec<u32>,
+    pub(super) external2_spam_types: Vec<ParryType>,
+    pub(super) external2_spam_alternating: Vec<bool>,
     pub(super) releases: u32,
     pub(super) fail: bool,
     pub(super) partial_events: Option<u32>,
@@ -66,7 +68,11 @@ impl InputSink for FakeInput {
                     sent: 1,
                     started_at_ms: 0,
                     completed_at_ms: 0,
+                    completed_at: None,
                     dispatch_ms: 0.0,
+                    permit_us: 0,
+                    ownership_us: 0,
+                    send_us: 0,
                     partial: false,
                 }))
             }
@@ -81,7 +87,11 @@ impl InputSink for FakeInput {
                     sent: 2,
                     started_at_ms: 0,
                     completed_at_ms: 0,
+                    completed_at: None,
                     dispatch_ms: 0.0,
+                    permit_us: 0,
+                    ownership_us: 0,
+                    send_us: 0,
                     partial: false,
                 }))
             }
@@ -109,24 +119,36 @@ impl InputSink for FakeInput {
             InputRequest::Spam {
                 mode: InputMode::External2,
                 pulses,
+                parry_type,
+                alternate_devices,
                 ..
             } => {
                 calls.external2_spam.push(pulses);
+                calls.external2_spam_types.push(parry_type);
+                calls.external2_spam_alternating.push(alternate_devices);
+                let requested_events = pulses * 2;
+                let sent_events = calls
+                    .partial_events
+                    .unwrap_or(requested_events)
+                    .min(requested_events);
                 Ok(InputDispatchReceipt::Spam(SpamReceipt {
                     sequence: calls.external2_spam.len() as u64,
                     requested_pulses: pulses,
-                    completed_pulses: pulses,
-                    requested_events: pulses * 2,
-                    sent_events: pulses * 2,
+                    completed_pulses: sent_events / 2,
+                    requested_events,
+                    sent_events,
                     dispatch_ms: 0.0,
-                    emergency_release: false,
+                    emergency_release: !sent_events.is_multiple_of(2),
                 }))
             }
         }
     }
 
     fn release(&mut self, _parry_type: ParryType, _key: u16) {
-        self.calls.lock().unwrap().releases += 1;
+        self.calls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .releases += 1;
     }
 
     fn take_error(&mut self) -> Option<String> {
@@ -134,6 +156,7 @@ impl InputSink for FakeInput {
     }
 }
 
+mod __clash_turn;
 mod input;
 mod owner;
 mod spam;

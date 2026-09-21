@@ -63,14 +63,39 @@ pub(crate) fn dispatch_context_matches(
     expected_player_model: Option<usize>,
     player: &PlayerState,
     ball: &BallState,
+    predictive_return: bool,
 ) -> bool {
+    let target_matches = ball.target == player.name
+        || (predictive_return && predictive_dispatch_context_matches(player, ball));
     expected_ball_id.is_some_and(|expected| expected == format!("{:016x}", ball.address))
         && expected_player_model == Some(player.model)
         && player.alive
         && player.position.is_some()
         && ball.snapshot_consistent
         && !ball.target.is_empty()
-        && ball.target == player.name
+        && target_matches
+}
+
+pub(crate) fn predictive_dispatch_context_matches(player: &PlayerState, ball: &BallState) -> bool {
+    let Some(player_position) = player.position else {
+        return false;
+    };
+    if ball.target.is_empty()
+        || ball.target == player.name
+        || ball.from.as_deref() != Some(player.name.as_str())
+        || !ball.reported_velocity_valid
+    {
+        return false;
+    }
+    let relative = sub(ball.position, player_position);
+    let geometry = fallback_geometry(player.fallback_radius, ball.radius, 1.0);
+    let speed = length(ball.reported_velocity);
+    if speed < 5.0 || closing(relative, ball.reported_velocity) / speed < 0.7 {
+        return false;
+    }
+    geometry
+        .ray_toi(relative, ball.reported_velocity, 0.120)
+        .is_some()
 }
 
 pub(crate) fn targeted_time_to_impact(
@@ -133,6 +158,78 @@ pub(crate) fn earliest_time(left: Option<f32>, right: Option<f32>) -> Option<f32
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
+}
+
+pub(crate) fn waiting_for_physical_turn(
+    ball: &BallState,
+    motion: MotionEstimate,
+    geometry: CollisionGeometry,
+    lead: f32,
+) -> bool {
+    let Some(command) = ball.command_velocity else {
+        return false;
+    };
+    if !ball.reported_velocity_valid
+        || motion.distinct_segments == 0
+        || geometry.contains(motion.relative)
+    {
+        return false;
+    }
+    let relative_observed = sub(motion.observed_ball_velocity, motion.player_velocity);
+    let relative_reported = sub(ball.reported_velocity, motion.player_velocity);
+    let physically_urgent = [relative_observed, relative_reported]
+        .into_iter()
+        .all(|velocity| geometry.ray_toi(motion.relative, velocity, lead).is_some());
+    let physical_homing_urgent =
+        [relative_observed, relative_reported]
+            .into_iter()
+            .any(|velocity| {
+                let radial = closing(motion.relative, velocity);
+                radial > 5.0
+                    && radial >= length(velocity) * 0.75
+                    && geometry.distance_outside(motion.relative) / radial <= lead
+            });
+    if physically_urgent || physical_homing_urgent {
+        return false;
+    }
+    let command_closing = closing(motion.relative, command);
+    if command_closing < -5.0 {
+        // a curve aimed away cannot inherit a straight-line homing deadline.
+        return true;
+    }
+    let command_urgent = command_closing > 5.0
+        && geometry.ray_toi(motion.relative, command, lead).is_some()
+        && geometry
+            .ray_toi(motion.relative, sub(command, motion.player_velocity), lead)
+            .is_some();
+    if command_urgent {
+        // visual replication can remain outbound past the server's next contact.
+        return false;
+    }
+    if command_homing_ready(command, motion, geometry, lead) {
+        // a homing command can reach its deadline before its ray intersects the body.
+        return false;
+    }
+    command_closing > 5.0
+        && closing(motion.relative, ball.reported_velocity) < -5.0
+        && closing(motion.relative, motion.observed_ball_velocity) < -5.0
+}
+
+pub(crate) fn command_homing_ready(
+    command: Vec3,
+    motion: MotionEstimate,
+    geometry: CollisionGeometry,
+    lead: f32,
+) -> bool {
+    motion.distinct_segments > 0
+        && [command, sub(command, motion.player_velocity)]
+            .into_iter()
+            .all(|velocity| {
+                let radial = closing(motion.relative, velocity);
+                radial > 5.0
+                    && radial >= length(velocity) * 0.75
+                    && geometry.distance_outside(motion.relative) / radial <= lead
+            })
 }
 
 #[cfg(test)]

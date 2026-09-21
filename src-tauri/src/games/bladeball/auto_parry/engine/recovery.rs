@@ -15,15 +15,13 @@ impl AutoParryEngine {
     ) -> bool {
         if external2_mode {
             if self.pass_phase == PassPhase::OutboundProof {
-                if self.input_ack_state.blocks_spam() {
-                    self.input_ack_state = InputAckState::Cancelled;
-                }
                 return false;
             }
             if !context_valid || !local_target {
                 if matches!(
                     self.input_ack_state,
                     InputAckState::PendingPrimary
+                        | InputAckState::PendingRescue
                         | InputAckState::RetryReady
                         | InputAckState::PendingRetry
                 ) {
@@ -31,9 +29,8 @@ impl AutoParryEngine {
                 }
                 return false;
             }
-            if self.input_ack_state != InputAckState::PendingPrimary {
-                return false;
-            }
+            // a delayed response does not prove that submitted input was rejected.
+            return false;
         }
         if !local_target
             || !matches!(
@@ -69,12 +66,7 @@ impl AutoParryEngine {
         let required_loss = (committed_distance * 0.12).clamp(1.0, 3.0);
         let inbound = closing_speed >= 5.0 && lost_distance >= required_loss;
         if !inbound {
-            if external2_mode
-                && elapsed >= Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS))
-                && (closing_speed <= 0.0 || distance >= committed_distance)
-            {
-                self.input_ack_state = InputAckState::Cancelled;
-            }
+            // distance jitter is not departure or a rejected primary input.
             return false;
         }
         let recovery_deadline_ms = if external2_mode {
@@ -140,7 +132,7 @@ impl AutoParryEngine {
         if self.accuracy_chance.is_some() {
             return;
         }
-        self.accuracy_chance = Some(settings.accuracy);
+        self.accuracy_chance = Some(source_logic::legacy_accuracy_percent(settings.accuracy));
         self.accuracy_roll = None;
         self.humanizer_distance = if humanizer_active {
             self.random_triangular(
@@ -200,39 +192,33 @@ impl AutoParryEngine {
         self.humanizer_distance = 0.0;
         self.generation_curve_multiplier = None;
         self.outbound_velocity = None;
+        self.origin_outbound = None;
+        self.cooldown_outbound = None;
+        self.origin_departed = false;
+        self.origin_turn_seen = false;
+        self.return_confirmed = false;
+        self.predictive_return = false;
+        self.predictive_generation = None;
+        self.outbound_overlap_generation = None;
+        self.outbound_overlap_until = None;
+        self.outbound_overlap_departed = false;
+        self.outbound_overlap_started_local = false;
         self.pass_min_distance = None;
         self.outbound_peak_distance = None;
         self.departure_proven = false;
+        self.outbound_motion_seen = false;
+        self.departure_ready = true;
         self.armed_inbound_seen = false;
         self.target_departed = false;
         self.committed_distance = None;
         self.unaccepted_retries = 0;
         self.input_ack_state = InputAckState::Idle;
-        self.ack_cooldown_seen_inactive = false;
+        self.input_ack_reason = "none";
+        self.input_ack_latency_ms = None;
         self.cooldown_rescue_generation = None;
     }
 
     pub(crate) fn update_input_ack(&mut self, now: Instant) {
-        let pending = matches!(
-            self.input_ack_state,
-            InputAckState::PendingPrimary | InputAckState::RetryReady | InputAckState::PendingRetry
-        );
-        if pending && self.block_cooldown_known && !self.block_cooldown_active {
-            self.ack_cooldown_seen_inactive = true;
-        }
-        if pending
-            && self.block_cooldown_known
-            && self.block_cooldown_active
-            && self.ack_cooldown_seen_inactive
-        {
-            if self.input_ack_state == InputAckState::RetryReady {
-                self.fired_generation = Some(self.pass_generation);
-                self.pass_phase = PassPhase::Committed;
-                self.intent_ready = false;
-            }
-            self.input_ack_state = InputAckState::Acknowledged;
-            return;
-        }
         if self.input_ack_state == InputAckState::PendingRetry
             && self.last_action_at.is_some_and(|action_at| {
                 now.checked_duration_since(action_at)
@@ -242,11 +228,84 @@ impl AutoParryEngine {
             })
         {
             self.input_ack_state = InputAckState::Exhausted;
+            self.input_ack_reason = "retry_exhausted_without_physical_evidence";
         }
     }
 
+    pub(crate) fn observe_physical_ack(
+        &mut self,
+        ball: &BallState,
+        local: &str,
+        relative: Vec3,
+        motion: Option<MotionEstimate>,
+        distinct_motion: bool,
+        now: Instant,
+    ) -> bool {
+        let pending = matches!(
+            self.input_ack_state,
+            InputAckState::PendingPrimary
+                | InputAckState::PendingRescue
+                | InputAckState::PendingRetry
+        );
+        let Some(action_at) = self.last_action_at else {
+            return false;
+        };
+        if !pending
+            || self.fired_generation != Some(self.pass_generation)
+            || self.tracked_ball != Some(ball.address)
+            || self.pass_phase != PassPhase::OutboundProof
+            || !self.departure_proven
+            || !ball.snapshot_consistent
+            || !valid_vec(relative)
+            || now <= action_at
+        {
+            return false;
+        }
+
+        let local_departure =
+            !ball.target.is_empty() && ball.target != local && ball.from.as_deref() == Some(local);
+        let command_outbound = ball.command_velocity.is_some_and(|command| {
+            if !valid_vec(command) {
+                return false;
+            }
+            let speed = length(command);
+            let threshold = (speed * 0.12).max(self.tuning.pass_radial_minimum);
+            speed >= 5.0 && closing(relative, command) <= -threshold
+        });
+        let motion_outbound = distinct_motion
+            && motion.is_some_and(|motion| {
+                let speed = motion.latest.speed.max(motion.relative_speed);
+                let threshold = (speed * 0.12).max(self.tuning.pass_radial_minimum);
+                let separation = (speed * motion.latest.dt * 0.25).max(0.35);
+                let observed_relative = sub(motion.observed_ball_velocity, motion.player_velocity);
+                motion.distinct_segments > 0
+                    && speed.is_finite()
+                    && speed >= 5.0
+                    && motion.latest.closing <= -threshold
+                    && closing(relative, observed_relative) <= -threshold
+                    && motion.latest.distance_delta >= separation
+            });
+        let reason = match (motion_outbound, local_departure && command_outbound) {
+            (true, true) => "physical_outbound_and_local_departure",
+            (true, false) => "physical_outbound",
+            (false, true) => "local_departure_with_outbound_command",
+            (false, false) => return false,
+        };
+
+        self.input_ack_state = InputAckState::Acknowledged;
+        self.input_ack_reason = reason;
+        self.input_ack_latency_ms = now
+            .checked_duration_since(action_at)
+            .map(|elapsed| elapsed.as_secs_f32() * 1_000.0);
+        true
+    }
+
     pub(crate) fn apply_generation_telemetry(&self, telemetry: &mut BallTelemetryDto) {
+        telemetry.return_confirmed = self.return_confirmed;
+        telemetry.predictive_return = self.predictive_return;
         telemetry.input_ack_state = self.input_ack_state.as_str().to_string();
+        telemetry.input_ack_reason = self.input_ack_reason.to_string();
+        telemetry.input_ack_latency_ms = self.input_ack_latency_ms;
         telemetry.input_retry_count = self.unaccepted_retries;
         telemetry.curve_multiplier = telemetry
             .curve_multiplier

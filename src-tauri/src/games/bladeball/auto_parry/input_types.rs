@@ -1,13 +1,21 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct InputReceipt {
     pub sequence: u64,
     pub requested: u32,
     pub sent: u32,
     pub started_at_ms: u64,
     pub completed_at_ms: u64,
+    #[serde(skip)]
+    pub completed_at: Option<Instant>,
     pub dispatch_ms: f32,
+    #[serde(default)]
+    pub permit_us: u64,
+    #[serde(default)]
+    pub ownership_us: u64,
+    #[serde(default)]
+    pub send_us: u64,
     pub partial: bool,
 }
 
@@ -59,11 +67,13 @@ pub enum InputRequest {
         parry_type: ParryType,
         key: u16,
         pulses: u32,
+        alternate_devices: bool,
     },
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum InputDispatchReceipt {
+    Cancelled,
     MouseMoved,
     MouseButton(bool),
     TimedClick(TimedClickReceipt),

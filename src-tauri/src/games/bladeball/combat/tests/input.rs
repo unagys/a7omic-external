@@ -61,6 +61,7 @@ fn external2_input_uses_the_typed_dispatch_path() {
             parry_type: ParryType::Mouse,
             key: 70,
             pulses: 3,
+            alternate_devices: false,
         })
         .unwrap();
 
@@ -252,3 +253,103 @@ fn close_fast_pass_confirms_clash_without_a_one_tick_physics_flag() {
     ));
 }
 use super::*;
+#[test]
+fn a_revision_change_between_input_requests_cancels_the_remaining_action() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let current = Arc::new(AtomicBool::new(true));
+    let mut dispatcher = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        Instant::now(),
+    );
+    dispatcher.sync_config(ParryType::Keyboard, 70);
+    let guard = current.clone();
+    dispatcher.guard = Some(Arc::new(move || guard.load(Ordering::Acquire)));
+    dispatcher
+        .send_input(InputRequest::MoveMouse { x: 1, y: 0 })
+        .unwrap();
+    current.store(false, Ordering::Release);
+    let result = dispatcher.send_input(InputRequest::Parry {
+        mode: InputMode::External2,
+        parry_type: ParryType::Keyboard,
+        key: 70,
+    });
+    assert!(matches!(result, Ok(InputDispatchReceipt::Cancelled)));
+    assert_eq!(calls.lock().unwrap().external2_single, 0);
+    assert_eq!(calls.lock().unwrap().releases, 1);
+}
+#[test]
+fn a_new_settings_revision_cancels_an_undispatched_intent() {
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        Instant::now(),
+    );
+    engine.input.sync_config(ParryType::Keyboard, 70);
+    engine.set_input_guard(4, Arc::new(|| true));
+    engine.auto_parry.queue_intent(BallTelemetryDto::default());
+    assert!(engine.auto_parry.has_intent());
+    engine.set_input_guard(5, Arc::new(|| true));
+    assert!(!engine.auto_parry.has_intent());
+    assert_eq!(calls.lock().unwrap().releases, 1);
+    engine.set_input_guard(5, Arc::new(|| true));
+    assert_eq!(calls.lock().unwrap().releases, 1);
+}
+
+#[test]
+fn a_cancelled_parry_remains_eligible_after_the_input_scope_recovers() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for rescue in [false, true] {
+        let now = Instant::now();
+        let calls = Arc::new(Mutex::new(FakeCalls::default()));
+        let current = Arc::new(AtomicBool::new(false));
+        let mut dispatcher = InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: calls.clone(),
+            }),
+            now,
+        );
+        dispatcher.sync_config(ParryType::Keyboard, 70);
+        let guard = current.clone();
+        dispatcher.guard = Some(Arc::new(move || guard.load(Ordering::Acquire)));
+        let mut engine = AutoParryEngine::default();
+        engine.pass_generation = 7;
+        engine.block_cooldown_known = true;
+        engine.block_cooldown_active = rescue;
+        engine.cooldown_rescue_allowed = rescue;
+        engine.cooldown_rescue_key = rescue.then_some(0x37);
+        let settings = AppSettings::default();
+        let activity = FeatureActivity {
+            auto_parry: true,
+            external2_mode: true,
+            cooldown_protection: true,
+            input_allowed: true,
+            ..Default::default()
+        };
+        let mut ball = BallTelemetryDto {
+            distance: Some(12.0),
+            ..Default::default()
+        };
+        assert!(engine.prepare_generation(&mut ball, &settings.auto_parry, false));
+        ball = engine.queue_intent(ball);
+        ball = engine.dispatch_ready(ball, &settings.auto_parry, activity, &mut dispatcher, now);
+        assert_eq!(ball.decision, "dispatch_context_changed");
+        assert_eq!(calls.lock().unwrap().external2_single, 0);
+        assert_eq!(engine.fired_generation, None);
+        assert!(engine.last_input_receipt.is_none());
+        assert!(!engine.has_intent());
+
+        current.store(true, Ordering::Release);
+        assert!(engine.prepare_generation(&mut ball, &settings.auto_parry, false));
+        ball = engine.queue_intent(ball);
+        ball = engine.dispatch_ready(ball, &settings.auto_parry, activity, &mut dispatcher, now);
+        assert_eq!(calls.lock().unwrap().external2_single, 1);
+        assert_eq!(engine.fired_generation, Some(7));
+        assert!(!engine.prepare_generation(&mut ball, &settings.auto_parry, false));
+    }
+}

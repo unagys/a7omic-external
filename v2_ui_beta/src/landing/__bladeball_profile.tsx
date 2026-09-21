@@ -63,19 +63,19 @@ const __enabled_keys: Record<player_id, player_enabled_key> = {
 
 };
 
-const __flag_items: readonly { description: string; key: fastflag_toggle_key; label: string }[] = [
+const __flag_items: readonly { key: fastflag_toggle_key; label: string }[] = [
 
-  { description: "Request Roblox's own FPS counter", key: "display_roblox_fps", label: "Display Roblox FPS" },
-  { description: "Apply the existing A7OMIC FPS preset", key: "fps_boost", label: "FPS Boost" },
-  { description: "Apply the existing gray-sky preset", key: "gray_sky", label: "Gray Sky" },
-  { description: "Apply the existing region-routing preset", key: "force_region", label: "Force Region" },
-  { description: "Apply the existing lag-ball preset", key: "lag_ball", label: "Lag Ball" },
-  { description: "Apply the configured shadow-quality value", key: "disable_shadows", label: "Disable Shadows" },
-  { description: "Apply the existing GUI visibility preset", key: "hide_gui", label: "Hide GUI" },
-  { description: "Apply the existing latency-oriented preset", key: "ping_boost", label: "Ping Boost" },
-  { description: "Apply the configured low-quality value", key: "low_quality", label: "Low Quality" },
-  { description: "Apply the streamable FPS and ping preset", key: "fps_ping_boost_streamable", label: "FPS/Ping Boost Streamable" },
-  { description: "Reapply enabled presets while the verified process remains attached", key: "continuously_set_fastflags", label: "Continuously Set FastFlags" },
+  { key: "display_roblox_fps", label: "Display Roblox FPS" },
+  { key: "fps_boost", label: "FPS Boost" },
+  { key: "gray_sky", label: "Gray Sky" },
+  { key: "force_region", label: "Force Region" },
+  { key: "lag_ball", label: "Lag Ball" },
+  { key: "disable_shadows", label: "Disable Shadows" },
+  { key: "hide_gui", label: "Hide GUI" },
+  { key: "ping_boost", label: "Ping Boost" },
+  { key: "low_quality", label: "Low Quality" },
+  { key: "fps_ping_boost_streamable", label: "FPS/Ping Boost Streamable" },
+  { key: "continuously_set_fastflags", label: "Continuously Set FastFlags" },
 
 ] as const;
 
@@ -92,10 +92,9 @@ function player_binding(mods: bladeball_player_mods_settings, bindings: bladebal
 
 }
 
-function __PlayerFeature({ bindings, description, disabled, id, label, mods, store }: {
+function __PlayerFeature({ bindings, disabled, id, label, mods, store }: {
 
   bindings: bladeball_player_bindings_settings;
-  description: string;
   disabled: boolean;
   id: player_id;
   label: string;
@@ -125,7 +124,7 @@ function __PlayerFeature({ bindings, description, disabled, id, label, mods, sto
 
   }
 
-  return <__BladeBallBoundControl binding={player_binding(mods, bindings, id)} description={description} disabled={disabled} label={label} on_change={save} />;
+  return <__BladeBallBoundControl binding={player_binding(mods, bindings, id)} disabled={disabled} label={label} on_change={save} />;
 
 }
 
@@ -151,19 +150,19 @@ function __PlayerMovement({ store }: { store?: settings_store | undefined }) {
     <div className="flex w-full flex-col gap-6" data-blade-ball-page="player-movement" data-layout="grouped-rows">
       <__SettingsGroup label="Movement">
         <__Card>
-          <__PlayerFeature bindings={bindings} description="Override the local player's movement speed while active" disabled={disabled} id="walkspeed" label="Walkspeed" mods={mods} store={store} />
-          <__PlayerFeature bindings={bindings} description="Override the local player's jump power while active" disabled={disabled} id="jump_power" label="Jump Power" mods={mods} store={store} />
-          <__PlayerFeature bindings={bindings} description="Move the local character without collision while active" disabled={disabled} id="noclip" label="Noclip" mods={mods} store={store} />
-          <__PlayerFeature bindings={bindings} description="Apply bounded camera-relative flight while active" disabled={disabled} id="fly" label="Fly" mods={mods} store={store} />
-          <__PlayerFeature bindings={bindings} description="Rotate the local character at the configured rate while active" disabled={disabled} id="spinbot" label="Spinbot" mods={mods} store={store} />
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="walkspeed" label="Walkspeed" mods={mods} store={store} />
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="jump_power" label="Jump Power" mods={mods} store={store} />
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="noclip" label="Noclip" mods={mods} store={store} />
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="fly" label="Fly" mods={mods} store={store} />
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="spinbot" label="Spinbot" mods={mods} store={store} />
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Values">
         <__Card>
-          <__Row description="Movement speed applied while Walkspeed is active" label="Walk Speed"><__Slider disabled={disabled} label="Walk speed" max={1000} min={1} on_change={(walkspeed) => save({ walkspeed }, true)} suffix="" value={mods.walkspeed} /></__Row>
-          <__Row description="Jump power applied while Jump Power is active" label="Jump Power"><__Slider disabled={disabled} label="Jump power" max={1000} min={1} on_change={(jump_power) => save({ jump_power }, true)} suffix="" value={mods.jump_power} /></__Row>
-          <__Row description="Flight speed applied while Fly is active" label="Fly Speed"><__Slider disabled={disabled} label="Fly speed" max={1000} min={1} on_change={(fly_speed) => save({ fly_speed }, true)} suffix="" value={mods.fly_speed} /></__Row>
-          <__Row description="Rotation rate applied while Spinbot is active" label="Spinbot Speed"><__Slider disabled={disabled} label="Spinbot speed" max={50} min={1} on_change={(spinbot_speed) => save({ spinbot_speed }, true)} suffix="" value={mods.spinbot_speed} /></__Row>
+          <__Row label="Walk Speed"><__Slider disabled={disabled} label="Walk speed" max={1000} min={1} on_change={(walkspeed) => save({ walkspeed }, true)} suffix="" value={mods.walkspeed} /></__Row>
+          <__Row label="Jump Power"><__Slider disabled={disabled} label="Jump power" max={1000} min={1} on_change={(jump_power) => save({ jump_power }, true)} suffix="" value={mods.jump_power} /></__Row>
+          <__Row label="Fly Speed"><__Slider disabled={disabled} label="Fly speed" max={1000} min={1} on_change={(fly_speed) => save({ fly_speed }, true)} suffix="" value={mods.fly_speed} /></__Row>
+          <__Row label="Spinbot Speed"><__Slider disabled={disabled} label="Spinbot speed" max={50} min={1} on_change={(spinbot_speed) => save({ spinbot_speed }, true)} suffix="" value={mods.spinbot_speed} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -184,8 +183,8 @@ function __PlayerCamera({ store }: { store?: settings_store | undefined }) {
     <div className="flex w-full flex-col gap-6" data-blade-ball-page="player-camera" data-layout="grouped-rows">
       <__SettingsGroup label="Camera">
         <__Card>
-          <__PlayerFeature bindings={bindings} description="Override the local camera field of view while active" disabled={disabled} id="camera_fov" label="Camera FOV" mods={mods} store={store} />
-          <__Row description="Field of view restored to the original value when disabled or detached" label="FOV"><__Slider disabled={disabled} label="Camera FOV" max={120} min={30} on_change={(camera_fov_degrees) => { if (store && !disabled) store.queue_slider({ player_mods: { camera_fov_degrees } }); }} suffix="°" value={mods.camera_fov_degrees} /></__Row>
+          <__PlayerFeature bindings={bindings} disabled={disabled} id="camera_fov" label="Camera FOV" mods={mods} store={store} />
+          <__Row label="FOV"><__Slider disabled={disabled} label="Camera FOV" max={120} min={30} on_change={(camera_fov_degrees) => { if (store && !disabled) store.queue_slider({ player_mods: { camera_fov_degrees } }); }} suffix="°" value={mods.camera_fov_degrees} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -217,17 +216,17 @@ function __FastFlags({ store }: { store?: settings_store | undefined }) {
       {warning && <__Notice description="Blade Ball's vendor baseline warns that FastFlags can cause bans and may require a Roblox restart. These controls expose only A7OMIC presets with native restore ownership." on_close={() => set_warning(false)} title="Ban-risk settings" tone="warning" />}
       <__SettingsGroup label="FastFlags">
         <__Card>
-          {__flag_items.map(({ description, key, label }) => (
+          {__flag_items.map(({ key, label }) => (
 
-            <__Row description={description} key={key} label={label}><__Toggle checked={Boolean(values[key])} disabled={disabled} label={label + " enabled"} on_change={(value) => save({ [key]: value })} /></__Row>
+            <__Row key={key} label={label}><__Toggle checked={Boolean(values[key])} disabled={disabled} label={label + " enabled"} on_change={(value) => save({ [key]: value })} /></__Row>
 
           ))}
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Preset Values">
         <__Card>
-          <__Row description="Native value used while Disable Shadows is enabled" label="Shadow Quality"><__Slider disabled={disabled || !values.disable_shadows} label="Disable shadows value" max={21} min={0} on_change={(disable_shadows_value) => save({ disable_shadows_value }, true)} suffix="" value={values.disable_shadows_value} /></__Row>
-          <__Row description="Native quality value used while Low Quality is enabled" label="Low Quality Value"><__Slider disabled={disabled || !values.low_quality} label="Low quality value" max={255} min={0} on_change={(low_quality_value) => save({ low_quality_value }, true)} suffix="" value={values.low_quality_value} /></__Row>
+          <__Row label="Shadow Quality"><__Slider disabled={disabled || !values.disable_shadows} label="Disable shadows value" max={21} min={0} on_change={(disable_shadows_value) => save({ disable_shadows_value }, true)} suffix="" value={values.disable_shadows_value} /></__Row>
+          <__Row label="Low Quality Value"><__Slider disabled={disabled || !values.low_quality} label="Low quality value" max={255} min={0} on_change={(low_quality_value) => save({ low_quality_value }, true)} suffix="" value={values.low_quality_value} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -311,11 +310,11 @@ function __Interface({ store }: { store?: settings_store | undefined }) {
     <div className="flex w-full flex-col gap-6" data-blade-ball-page="interface" data-layout="grouped-rows">
       <__SettingsGroup label="Interface">
         <__Card>
-          <__BladeBallBoundControl binding={menu_binding} description="Global shortcut used to show or hide A7OMIC" disabled={disabled} label="Menu Key" on_change={save_menu} />
-          <__Row description="Primary accent used by settings controls" label="Accent Color"><__ColorPicker disabled={disabled} label="Accent color" on_change={(accent_color) => save_interface({ accent_color }, true)} value={value.accent_color ?? "#478AF7"} /></__Row>
-          <__Row description="Dim the game behind the feature window" label="Background Dimming"><__Toggle checked={value.background_dimming} disabled={disabled} label="Background dimming enabled" on_change={(background_dimming) => save_interface({ background_dimming })} /></__Row>
-          <__Row description="Show the native animated snow background" label="Snowfall"><__Toggle checked={value.snow_effect} disabled={disabled} label="Snowfall enabled" on_change={(snow_effect) => save_interface({ snow_effect })} /></__Row>
-          <__Row description="Use the full display-frame animation path" label="Interface Motion"><__Toggle checked={value.motion} disabled={disabled} label="Interface motion enabled" on_change={(motion) => save_interface({ motion })} /></__Row>
+          <__BladeBallBoundControl binding={menu_binding} disabled={disabled} label="Menu Key" on_change={save_menu} />
+          <__Row label="Accent Color"><__ColorPicker disabled={disabled} label="Accent color" on_change={(accent_color) => save_interface({ accent_color }, true)} value={value.accent_color ?? "#478AF7"} /></__Row>
+          <__Row label="Background Dimming"><__Toggle checked={value.background_dimming} disabled={disabled} label="Background dimming enabled" on_change={(background_dimming) => save_interface({ background_dimming })} /></__Row>
+          <__Row label="Snowfall"><__Toggle checked={value.snow_effect} disabled={disabled} label="Snowfall enabled" on_change={(snow_effect) => save_interface({ snow_effect })} /></__Row>
+          <__Row label="Interface Motion"><__Toggle checked={value.motion} disabled={disabled} label="Interface motion enabled" on_change={(motion) => save_interface({ motion })} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -360,13 +359,13 @@ function __Application({ store }: { store?: settings_store | undefined }) {
     <div className="flex w-full flex-col gap-6" data-blade-ball-page="application" data-layout="grouped-rows">
       <__SettingsGroup label="Application">
         <__Card>
-          <__Row description="Watch for the supported Roblox client automatically" label="Auto Detect Roblox"><__Toggle checked={application.client.auto_detect} disabled={disabled} label="Auto detect Roblox enabled" on_change={(auto_detect) => { if (store && !disabled) void store.update({ application: { client: { auto_detect } } }); }} /></__Row>
-          <__Row description="Attach the selected game profile after a verified client is found" label="Auto Attach"><__Toggle checked={application.launch.auto_attach} disabled={disabled} label="Auto attach enabled" on_change={(auto_attach) => { if (store && !disabled) void store.update({ application: { launch: { auto_attach } } }); }} /></__Row>
-          <__Row description="Load the selected scoped config when its profile starts" label="Apply Active Config"><__Toggle checked={application.launch.apply_active_config} disabled={disabled} label="Apply active config enabled" on_change={(apply_active_config) => { if (store && !disabled) void store.update({ application: { launch: { apply_active_config } } }); }} /></__Row>
-          <__Row description="Show the live overlay frame rate" label="Display FPS"><__Toggle checked={behavior.display_fps} disabled={disabled} label="Display FPS enabled" on_change={(display_fps) => set_behavior({ display_fps })} /></__Row>
-          <__Row description="Show the live network latency" label="Display Ping"><__Toggle checked={behavior.display_ping} disabled={disabled} label="Display Ping enabled" on_change={(display_ping) => set_behavior({ display_ping })} /></__Row>
-          <__Row description="Reduce startup work while preserving the current feature contract" label="Fast Loading"><__Toggle checked={behavior.fast_loading} disabled={disabled} label="Fast loading enabled" on_change={(fast_loading) => set_behavior({ fast_loading })} /></__Row>
-          <__Row description="Warn when the active roster contains a recognized staff identity" label="Staff Detection"><__Toggle checked={behavior.staff_detection} disabled={disabled} label="Staff detection enabled" on_change={(staff_detection) => set_behavior({ staff_detection })} /></__Row>
+          <__Row label="Auto Detect Roblox"><__Toggle checked={application.client.auto_detect} disabled={disabled} label="Auto detect Roblox enabled" on_change={(auto_detect) => { if (store && !disabled) void store.update({ application: { client: { auto_detect } } }); }} /></__Row>
+          <__Row label="Auto Attach"><__Toggle checked={application.launch.auto_attach} disabled={disabled} label="Auto attach enabled" on_change={(auto_attach) => { if (store && !disabled) void store.update({ application: { launch: { auto_attach } } }); }} /></__Row>
+          <__Row label="Apply Active Config"><__Toggle checked={application.launch.apply_active_config} disabled={disabled} label="Apply active config enabled" on_change={(apply_active_config) => { if (store && !disabled) void store.update({ application: { launch: { apply_active_config } } }); }} /></__Row>
+          <__Row label="Display FPS"><__Toggle checked={behavior.display_fps} disabled={disabled} label="Display FPS enabled" on_change={(display_fps) => set_behavior({ display_fps })} /></__Row>
+          <__Row label="Display Ping"><__Toggle checked={behavior.display_ping} disabled={disabled} label="Display Ping enabled" on_change={(display_ping) => set_behavior({ display_ping })} /></__Row>
+          <__Row label="Fast Loading"><__Toggle checked={behavior.fast_loading} disabled={disabled} label="Fast loading enabled" on_change={(fast_loading) => set_behavior({ fast_loading })} /></__Row>
+          <__Row label="Staff Detection"><__Toggle checked={behavior.staff_detection} disabled={disabled} label="Staff detection enabled" on_change={(staff_detection) => set_behavior({ staff_detection })} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Privacy">

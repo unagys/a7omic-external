@@ -2,6 +2,8 @@ impl AutoParryEngine {
     pub(crate) fn reset_tracking(&mut self) {
         self.motion.reset();
         self.command.reset();
+        self.dribble.reset();
+        self.ability_press.reset();
         self.source_curve = CurveTracker::default();
         self.tracked_player_model = None;
         self.tracked_ball = None;
@@ -89,11 +91,21 @@ impl AutoParryEngine {
     }
 
     pub fn auto_spam_suppression(&self) -> Option<&'static str> {
-        if self.block_cooldown_active {
+        self.auto_spam_suppression_for(false)
+    }
+
+    pub(crate) fn auto_spam_suppression_for(
+        &self,
+        allow_cooldown_return: bool,
+    ) -> Option<&'static str> {
+        if self.block_cooldown_active && !allow_cooldown_return {
             return Some("spam_blocked_by_cooldown");
         }
         if self.input_ack_state.blocks_spam() {
             return Some("spam_waiting_for_parry_ack");
+        }
+        if self.fired_generation == Some(self.pass_generation) {
+            return Some("spam_waiting_for_next_pass");
         }
         (!self.block_cooldown_known).then_some("spam_waiting_for_cooldown_state")
     }
@@ -111,8 +123,29 @@ impl AutoParryEngine {
         }
     }
 
+    pub(crate) fn commit_external_parry(&mut self, generation: u64, now: Instant) -> bool {
+        if self.pass_generation != generation {
+            return false;
+        }
+        self.intent_ready = false;
+        self.pending_restore = None;
+        self.fired_generation = Some(self.pass_generation);
+        self.suppressed_generation = None;
+        self.pass_phase = PassPhase::Committed;
+        self.last_action_at = Some(now);
+        true
+    }
+
     pub fn defer_intent(&mut self) {
         self.intent_ready = false;
+    }
+
+    pub(crate) fn cancel_dispatch(&mut self, mut telemetry: BallTelemetryDto) -> BallTelemetryDto {
+        self.cancel_pending();
+        telemetry.decision = "dispatch_context_changed".to_string();
+        self.last_input_result = Some("input cancelled before send".to_string());
+        telemetry.last_input_result = self.last_input_result.clone();
+        telemetry
     }
 
     pub fn cancel_pending(&mut self) {
@@ -120,7 +153,10 @@ impl AutoParryEngine {
         self.pending_restore = None;
         if matches!(
             self.input_ack_state,
-            InputAckState::PendingPrimary | InputAckState::RetryReady | InputAckState::PendingRetry
+            InputAckState::PendingPrimary
+                | InputAckState::PendingRescue
+                | InputAckState::RetryReady
+                | InputAckState::PendingRetry
         ) {
             self.input_ack_state = InputAckState::Cancelled;
         }

@@ -1,6 +1,7 @@
 import { AnimatePresence } from "motion/react";
 
 import {
+  __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
   __SettingsNotice as __Notice,
   __SettingsRangeSlider as __RangeSlider,
@@ -128,6 +129,39 @@ function main_binding(settings: bladeball_auto_parry_settings): bound_feature_se
 
 }
 
+function humanizer_randomness(settings: bladeball_auto_parry_settings) {
+
+  const distance = Math.max(Math.abs(settings.humanizer_distance_min), Math.abs(settings.humanizer_distance_max));
+
+  return Math.min(100, Math.round(distance * 5));
+
+}
+
+function parry_accuracy_multiplier(value: number) {
+
+  if (Number.isFinite(value) && value > 2 && value <= 100) {
+
+    return 0.7 + (value - 0.8) * (0.35 / 99);
+
+  }
+
+  return value;
+
+}
+
+function humanizer_range_patch(randomness: number): bladeball_patch<bladeball_auto_parry_settings> {
+
+  const distance = Math.round(Math.max(0, Math.min(100, randomness)) / 5);
+
+  return {
+
+    humanizer_distance_max: distance,
+    humanizer_distance_min: -distance,
+
+  };
+
+}
+
 function __UnavailableDetection({ label, description }: { label: string; description: string }) {
 
   return (
@@ -151,18 +185,17 @@ function __BladeBallAbilityDetection({ disabled, settings, save }: {
   return (
 
     <div className="flex w-full flex-col gap-6" data-blade-ball-page="ability-detection" data-layout="grouped-rows">
-      <__SettingsGroup label="Supported Protection">
+      <__SettingsGroup label="Protection">
         <__Card>
-          <__BladeBallBoundControl binding={settings.singularity_check} description="Suppress normal parry decisions while the verified singularity gate is active" disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
-          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the protected Q input path while the normal block is cooling down" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
-          <__BladeBallBoundControl binding={settings.aerodynamic_slash_detection} description="Hold normal parry during the recovered Tornado and AeroDynamicSlashVFX protection window" disabled={disabled} label="Aerodynamic Slash Detection" on_change={(aerodynamic_slash_detection) => save({ aerodynamic_slash_detection })} />
-          <__BladeBallBoundControl binding={settings.anti_phantom} description="React once when an exact Runtime transmission marker owns a WeldConstraint" disabled={disabled} label="Anti Phantom" on_change={(anti_phantom) => save({ anti_phantom })} />
-          <__Row description="Choose the bounded response used for the recovered Phantom marker" label="Protection Type"><__Select disabled={disabled || !settings.anti_phantom.enabled} label="Anti Phantom protection" on_change={(value) => save({ anti_phantom_mode: option_value(__anti_phantom_labels, value, "teleport") })} options={Object.values(__anti_phantom_labels)} value={__anti_phantom_labels[settings.anti_phantom_mode]} /></__Row>
+          <__BladeBallBoundControl binding={settings.singularity_check} disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
+          <__BladeBallBoundControl binding={settings.cooldown_protection} disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
+          <__BladeBallBoundControl binding={settings.aerodynamic_slash_detection} disabled={disabled} label="Aerodynamic Slash Detection" on_change={(aerodynamic_slash_detection) => save({ aerodynamic_slash_detection })} />
+          <__BladeBallBoundControl binding={settings.anti_phantom} disabled={disabled} label="Anti Phantom" on_change={(anti_phantom) => save({ anti_phantom })} />
+          <__Row label="Protection Type"><__Select disabled={disabled || !settings.anti_phantom.enabled} label="Anti Phantom protection" on_change={(value) => save({ anti_phantom_mode: option_value(__anti_phantom_labels, value, "teleport") })} options={Object.values(__anti_phantom_labels)} value={__anti_phantom_labels[settings.anti_phantom_mode]} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Awaiting Game Evidence">
         <__Card>
-          <__UnavailableDetection description="the exact reference build has no Dribble gameplay consumer" label="Dribble Detection" />
           <__UnavailableDetection description="the exact reference build has no Bounty gameplay consumer" label="Bounty Detection" />
           <__UnavailableDetection description="the exact reference build merges Telekinesis into a zero-speed curve branch instead of detecting the ability" label="Telekinesis Detection" />
           <__UnavailableDetection description="the exact reference build merges Freeze into a zero-speed curve branch instead of detecting the ability" label="Freeze Detection" />
@@ -196,11 +229,18 @@ function __BladeBallAutoCurve({ disabled, settings, save }: {
       </__SettingsGroup>
       <__SettingsGroup label="Curve Settings">
         <__Card>
-          <__Row description="Choose the camera movement pattern used by the current runtime" label="Curve Mode"><__Select disabled={disabled} label="Curve mode" on_change={(value) => save({ curve_mode: option_value(__curve_labels, value, "random") })} options={Object.values(__curve_labels)} value={__curve_labels[settings.curve_mode]} /></__Row>
-          <__Row description="Horizontal angle used by the curve generator" label="Curve Angle"><__Slider disabled={disabled} label="Curve angle" max={180} min={-180} on_change={(curve_angle) => save({ curve_angle }, true)} step={1} suffix="°" value={settings.curve_angle} /></__Row>
-          <__Row description="Vertical mouse delta used by Backwards mode" label="Backwards Y"><__Slider disabled={disabled} label="Backwards Y" max={100} min={-100} on_change={(backwards_y) => save({ backwards_y }, true)} step={1} suffix="" value={settings.backwards_y} /></__Row>
-          <__Row description="Vertical mouse delta used by Accelerated mode" label="Accelerated Y"><__Slider disabled={disabled} label="Accelerated Y" max={100} min={-100} on_change={(accelerated_y) => save({ accelerated_y }, true)} step={1} suffix="" value={settings.accelerated_y} /></__Row>
-          <__Row description="Scale camera movement against the Roblox camera sensitivity" label="Camera Sensitivity"><__Slider disabled={disabled} label="Camera sensitivity" max={10} min={0.1} on_change={(camera_sensitivity) => save({ camera_sensitivity }, true)} step={0.1} suffix="x" value={settings.camera_sensitivity} /></__Row>
+          <__Row label="Curve Mode"><__Select disabled={disabled} label="Curve mode" on_change={(value) => save({ curve_mode: option_value(__curve_labels, value, "random") })} options={Object.values(__curve_labels)} value={__curve_labels[settings.curve_mode]} /></__Row>
+          <__Row label="Curve Angle"><__Slider disabled={disabled} label="Curve angle" max={180} min={-180} on_change={(curve_angle) => save({ curve_angle }, true)} step={1} suffix="°" value={settings.curve_angle} /></__Row>
+          <__Row label="Backwards Y"><__Slider disabled={disabled} label="Backwards Y" max={100} min={-100} on_change={(backwards_y) => save({ backwards_y }, true)} step={1} suffix="" value={settings.backwards_y} /></__Row>
+          <__Row label="Accelerated Y"><__Slider disabled={disabled} label="Accelerated Y" max={100} min={-100} on_change={(accelerated_y) => save({ accelerated_y }, true)} step={1} suffix="" value={settings.accelerated_y} /></__Row>
+          <__Row label="Camera Sensitivity"><__Slider disabled={disabled} label="Camera sensitivity" max={10} min={0.1} on_change={(camera_sensitivity) => save({ camera_sensitivity }, true)} step={0.1} suffix="x" value={settings.camera_sensitivity} /></__Row>
+          <__Row label="Curve Multiplier"><__Slider disabled={disabled} label="Curve multiplier" max={5} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier }, true)} step={0.01} suffix="x" value={settings.curve_multiplier} /></__Row>
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Curve Randomization">
+        <__Card>
+          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one multiplier per ball pass and keep it stable until rearm" disabled={disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
+          <__Row label="Multiplier Range"><__RangeSlider disabled={disabled || !settings.randomized_curve_multiplier.enabled} label="Curve multiplier range" max={5} min={0.1} on_change={([min_curve_multiplier, max_curve_multiplier]) => save({ min_curve_multiplier, max_curve_multiplier }, true)} step={0.01} suffix="x" value={[settings.min_curve_multiplier, settings.max_curve_multiplier]} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>
@@ -229,29 +269,22 @@ function __BladeBallAutoParry({ disabled, settings, save }: {
       </__SettingsGroup>
       <__SettingsGroup label="Parry Settings">
         <__Card>
-          <__Row description="Choose the physical input sent when the parry window is confirmed" label="Parry Type"><__Select disabled={disabled} label="Parry type" on_change={(value) => save({ parry_type: option_value(__parry_labels, value, "keyboard") })} options={Object.values(__parry_labels)} value={__parry_labels[settings.parry_type]} /></__Row>
-          <__Row description="Keyboard key sent when Parry Type is Keyboard" label="Game Parry Key"><__Keybind disabled={disabled || settings.parry_type !== "keyboard"} label="Game parry key" on_change={(game_parry_key) => save({ game_parry_key })} value={settings.game_parry_key} /></__Row>
-          <__Row description="Scale the accepted timing window without bypassing target and trajectory gates" label="Accuracy"><__Slider disabled={disabled} label="Parry accuracy" max={100} min={0} on_change={(accuracy) => save({ accuracy }, true)} step={1} suffix="%" value={settings.accuracy} /></__Row>
-          <__Row description="Scale recovered speed, distance, and ping timing" label="Curve Multiplier"><__Slider disabled={disabled} label="Curve multiplier" max={5} min={0.1} on_change={(curve_multiplier) => save({ curve_multiplier }, true)} step={0.01} suffix="x" value={settings.curve_multiplier} /></__Row>
+          <__Row label="Parry Type"><__Select disabled={disabled} label="Parry type" on_change={(value) => save({ parry_type: option_value(__parry_labels, value, "keyboard") })} options={Object.values(__parry_labels)} value={__parry_labels[settings.parry_type]} /></__Row>
+          <__Row label="Game Parry Key">
+            <__BindingControls disabled={disabled || settings.parry_type !== "keyboard"} label="Game Parry Key">
+              <__Keybind disabled={disabled || settings.parry_type !== "keyboard"} label="Game parry key" on_change={(game_parry_key) => save({ game_parry_key })} value={settings.game_parry_key} />
+            </__BindingControls>
+          </__Row>
+          <__Row label="Parry Accuracy Multiplier"><__Slider disabled={disabled} fixed_decimals={3} label="Parry accuracy multiplier" max={2} min={0} on_change={(accuracy) => save({ accuracy }, true)} step={0.001} suffix="" value={parry_accuracy_multiplier(settings.accuracy)} /></__Row>
           <__Row description="Reject unsafe directional changes before dispatching the parry" label="Dot Protection"><__Toggle checked={settings.dot_protection} disabled={disabled} label="Dot protection enabled" on_change={(dot_protection) => save({ dot_protection })} /></__Row>
+          <__Row label="Kill Pre Parry"><__Toggle checked={settings.kill_pre_parry} disabled={disabled} label="Kill Pre Parry enabled" on_change={(kill_pre_parry) => save({ kill_pre_parry })} /></__Row>
+          {settings.kill_pre_parry && <__Row label="Minimum Speed"><__Slider disabled={disabled} label="Kill Pre Parry minimum speed" max={5000} min={0} on_change={(kill_pre_parry_minimum_speed) => save({ kill_pre_parry_minimum_speed }, true)} step={1} suffix="" value={settings.kill_pre_parry_minimum_speed} /></__Row>}
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Humanizer">
         <__Card>
-          <__BladeBallBoundControl binding={humanizer} description="Apply a bounded per-pass distance offset to the timing decision" disabled={disabled} label="Humanized Timing" on_change={(patch) => save(binding_patch("humanizer", patch))} />
-          <__Row description="Minimum and maximum distance offsets applied by the humanizer" label="Distance Range"><__RangeSlider disabled={disabled || !settings.humanizer_enabled} label="Humanizer distance range" max={30} min={-20} on_change={([humanizer_distance_min, humanizer_distance_max]) => save({ humanizer_distance_min, humanizer_distance_max }, true)} step={1} suffix=" studs" value={[settings.humanizer_distance_min, settings.humanizer_distance_max]} /></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Protection">
-        <__Card>
-          <__BladeBallBoundControl binding={settings.singularity_check} description="Suppress normal parry decisions while the verified singularity gate is active" disabled={disabled} label="Singularity Check" on_change={(singularity_check) => save({ singularity_check })} />
-          <__BladeBallBoundControl binding={settings.cooldown_protection} description="Use the protected Q input path while the normal block is cooling down" disabled={disabled} label="Cooldown Protection" on_change={(cooldown_protection) => save({ cooldown_protection })} />
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Curve Randomization">
-        <__Card>
-          <__BladeBallBoundControl binding={settings.randomized_curve_multiplier} description="Choose one timing multiplier per ball pass and keep it stable until rearm" disabled={disabled} label="Randomized Curve Multiplier" on_change={(randomized_curve_multiplier) => save({ randomized_curve_multiplier })} />
-          <__Row description="Lowest and highest timing multipliers available to the randomizer" label="Multiplier Range"><__RangeSlider disabled={disabled || !settings.randomized_curve_multiplier.enabled} label="Curve multiplier range" max={5} min={0.1} on_change={([min_curve_multiplier, max_curve_multiplier]) => save({ min_curve_multiplier, max_curve_multiplier }, true)} step={0.01} suffix="x" value={[settings.min_curve_multiplier, settings.max_curve_multiplier]} /></__Row>
+          <__BladeBallBoundControl binding={humanizer} disabled={disabled} label="Humanized Timing" on_change={(patch) => save(binding_patch("humanizer", patch))} />
+          <__Row label="Randomness"><__Slider disabled={disabled || !settings.humanizer_enabled} label="Humanizer randomness" max={100} min={0} on_change={(randomness) => save(humanizer_range_patch(randomness), true)} step={5} suffix="%" value={humanizer_randomness(settings)} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>

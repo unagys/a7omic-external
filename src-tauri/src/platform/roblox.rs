@@ -356,3 +356,7 @@ fn add(address: usize, offset: usize) -> Result<usize, ProcessError> {
 #[cfg(test)]
 #[path = "roblox_tests.rs"]
 mod roblox_tests;
+
+#[path = "roblox/__attributes.rs"]
+mod attributes;
+pub(crate) use attributes::AttributeCache;

@@ -97,10 +97,16 @@ mod tests {
         }
 
         fn set_string(&self, address: usize, value: &str) {
-            assert!(value.len() < 16);
+            let data = if value.len() >= 16 {
+                let data = address + 0x10_0000;
+                self.set(address, data);
+                data
+            } else {
+                address
+            };
             let mut memory = self.bytes.lock().unwrap();
             for (index, byte) in value.as_bytes().iter().enumerate() {
-                memory.insert(address + index, *byte);
+                memory.insert(data + index, *byte);
             }
             drop(memory);
             self.set(address + offsets::misc::STRING_LENGTH, value.len() as u64);
@@ -126,6 +132,19 @@ mod tests {
         assert_eq!(
             read_target_ability(Instance::new(&process, player), 0x9000).as_deref(),
             Some("Continuity Zero")
+        );
+    }
+
+    #[test]
+    fn current_ability_wins_when_the_loadout_attribute_is_stale() {
+        let process = FakeProcess::new();
+        let player = 0x1000;
+        set_string_attribute(&process, player, __equipped_ability, "Infinity", 0);
+        set_string_attribute(&process, player, __current_ability, "Rapture", 1);
+
+        assert_eq!(
+            read_equipped_ability(Instance::new(&process, player)).as_deref(),
+            Some("Rapture")
         );
     }
 

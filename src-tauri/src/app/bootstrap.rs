@@ -126,6 +126,7 @@ pub(crate) fn run() {
             get_universal_state,
             get_runtime_performance,
             get_runtime_trace,
+            set_auto_parry_trace,
             get_v2_boot_state,
             get_v2_home_state,
             get_v2_explorer_state,

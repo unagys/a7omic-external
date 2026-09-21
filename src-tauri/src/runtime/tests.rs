@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
-    cached_settings, capture_ready, combat_error_key, combat_poll_interval, recording_activity,
-    runtime_sleep_interval, sample_fps, update_focus_gate, worker_panic_reason, FeatureKeys,
-    RuntimeCadence,
+    FeatureKeys, RuntimeCadence, cached_settings, capture_ready, combat_error_key,
+    combat_poll_interval, recording_activity, runtime_sleep_interval, sample_fps,
+    update_focus_gate, worker_panic_reason,
 };
 use crate::games::bladeball::combat::CombatActivity;
 use crate::settings::AppSettings;

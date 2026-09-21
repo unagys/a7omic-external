@@ -65,6 +65,10 @@ impl BallService {
         self.input.take_error()
     }
 
+    pub(crate) fn diagnostics(&mut self) -> crate::games::bladeball::auto_parry::InputDiagnostics {
+        self.input.diagnostics()
+    }
+
     pub(crate) fn observe(&self, telemetry: &BallTelemetryDto) {
         let update = self.heartbeat.update(telemetry);
         self.target_detector.detect(&update, &self.connection);

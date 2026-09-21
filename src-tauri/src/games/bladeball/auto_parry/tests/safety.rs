@@ -35,7 +35,7 @@ fn suppressed_intent_stays_consumed_without_claiming_an_input() {
         ..Default::default()
     };
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let mut telemetry = BallTelemetryDto::default();
@@ -75,7 +75,7 @@ fn busy_key_does_not_consume_the_physical_generation() {
         ..Default::default()
     };
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let mut input = FakeInput {
@@ -152,6 +152,7 @@ fn dispatch_context_requires_the_same_character_ball_and_target() {
         address: 0x2000,
         name: "realBall".to_string(),
         target: "local".to_string(),
+        from: None,
         position: Vec3::default(),
         reported_velocity: Vec3::default(),
         reported_velocity_valid: false,
@@ -166,18 +167,21 @@ fn dispatch_context_requires_the_same_character_ball_and_target() {
         Some(player.model),
         &player,
         &ball,
+        false,
     ));
     assert!(!dispatch_context_matches(
         Some(&ball_id),
         Some(0x3000),
         &player,
         &ball,
+        false,
     ));
     assert!(!dispatch_context_matches(
         Some("0000000000003000"),
         Some(player.model),
         &player,
         &ball,
+        false,
     ));
     assert!(!dispatch_context_matches(
         Some(&ball_id),
@@ -187,6 +191,161 @@ fn dispatch_context_requires_the_same_character_ball_and_target() {
             target: "other".to_string(),
             ..ball
         },
+        false,
+    ));
+}
+
+#[test]
+fn predictive_dispatch_still_requires_fresh_inbound_contact_geometry() {
+    let player = PlayerState {
+        name: "local".to_string(),
+        model: 0x1000,
+        alive: true,
+        position: Some(Vec3::default()),
+        collider_size: None,
+        collider_rotation: None,
+        fallback_radius: 6.0,
+    };
+    let ball = BallState {
+        address: 0x2000,
+        name: "realBall".to_string(),
+        target: "other".to_string(),
+        from: Some("local".to_string()),
+        position: Vec3 {
+            x: 4.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        reported_velocity: Vec3 {
+            x: -100.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let ball_id = format!("{:016x}", ball.address);
+    assert!(dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        true,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        false,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &BallState {
+            position: Vec3 {
+                x: 20.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            reported_velocity: Vec3 {
+                x: 100.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            ..ball
+        },
+        true,
+    ));
+}
+
+#[test]
+fn captured_outbound_contact_waits_for_fresh_inbound_revalidation() {
+    let player = PlayerState {
+        name: "local".to_string(),
+        model: 0x1000,
+        alive: true,
+        position: Some(Vec3::default()),
+        collider_size: None,
+        collider_rotation: None,
+        fallback_radius: 6.0,
+    };
+    let ball = BallState {
+        address: 0x2000,
+        name: "realBall".to_string(),
+        target: "other".to_string(),
+        from: Some("local".to_string()),
+        position: Vec3 {
+            x: 1.426_452_6,
+            y: -0.211_210_25,
+            z: -1.047_202,
+        },
+        reported_velocity: Vec3 {
+            x: 51.538_63,
+            y: 1.844_508_8,
+            z: -18.496_479,
+        },
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: -3.094_928_5,
+            y: -5.382_665_6,
+            z: 1.134_377_7,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let ball_id = format!("{:016x}", ball.address);
+
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        true,
+    ));
+    let inbound = BallState {
+        position: Vec3 {
+            x: 2.718_444_8,
+            y: -0.287_158_97,
+            z: -1.481_353_2,
+        },
+        reported_velocity: Vec3 {
+            x: -11.659_374,
+            y: -1.536_865_2,
+            z: 6.538_605_7,
+        },
+        ..ball
+    };
+    assert!(dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &inbound,
+        true,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &inbound,
+        false,
+    ));
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &BallState {
+            reported_velocity_valid: false,
+            ..inbound
+        },
+        true,
     ));
 }
 

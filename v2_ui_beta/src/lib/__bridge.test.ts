@@ -28,12 +28,12 @@ describe("local backend bridge", () => {
     expect(__fetch).toHaveBeenCalledTimes(4);
     expect(__fetch.mock.calls[1]?.[1]).toMatchObject({
 
-      headers: expect.objectContaining({ "x-a7omic-bridge-token": "old" }),
+      headers: expect.objectContaining({ "x-atomic-bridge-token": "old" }),
 
     });
     expect(__fetch.mock.calls[3]?.[1]).toMatchObject({
 
-      headers: expect.objectContaining({ "x-a7omic-bridge-token": "new" }),
+      headers: expect.objectContaining({ "x-atomic-bridge-token": "new" }),
 
     });
 

@@ -123,19 +123,54 @@ describe("Blade Ball settings", () => {
 
   it("writes Auto Parry and Auto Curve through the native top-level schema", async () => {
 
-    const { queue_slider, store, update } = make_store();
+    const { publish, queue_slider, store, update } = make_store();
     const view = render(<__BladeBallCombat page="blade_auto_parry" store={store} />);
 
+    expect(screen.queryByRole("button", { name: "Auto Parry notifications" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Auto Parry keybind settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto Parry notifications" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith({ auto_parry: { notify: false } }));
     fireEvent.click(screen.getByRole("switch", { name: "Auto Parry enabled" }));
     await waitFor(() => expect(update).toHaveBeenLastCalledWith({ auto_parry: { enabled: true } }));
-    fireEvent.change(screen.getByRole("slider", { name: "Parry accuracy" }), { target: { value: "92" } });
-    expect(queue_slider).toHaveBeenLastCalledWith({ auto_parry: { accuracy: 92 } });
+    expect(screen.getByRole("button", { name: "Set Parry accuracy multiplier custom value" })).toHaveTextContent("0.980");
+    fireEvent.change(screen.getByRole("slider", { name: "Parry accuracy multiplier" }), { target: { value: "1.25" } });
+    expect(queue_slider).toHaveBeenLastCalledWith({ auto_parry: { accuracy: 1.25 } });
+    expect(screen.getByRole("slider", { name: "Humanizer randomness" })).toHaveValue("10");
+    expect(screen.getByText("Randomness")).toBeInTheDocument();
+    expect(screen.queryByText("Timing Range")).toBeNull();
+    expect(screen.queryByText("Strength")).toBeNull();
+    expect(screen.queryByText("Distance Range")).toBeNull();
+    expect(screen.queryByText(/studs/)).toBeNull();
+    expect(screen.queryByText("Choose the physical input sent when the parry window is confirmed")).toBeNull();
+    expect(screen.getByText("Parry Accuracy Multiplier")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Kill Pre Parry enabled" })).not.toBeChecked();
+    expect(screen.queryByRole("slider", { name: "Kill Pre Parry minimum speed" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Kill Pre Parry enabled" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ auto_parry: { kill_pre_parry: true } }));
+    const current = store.get_snapshot();
+    const settings = structuredClone(current.state!.settings) as Record<string, Record<string, unknown>>;
+
+    settings.auto_parry!.kill_pre_parry = true;
+    act(() => publish({ ...current, state: { ...current.state!, settings } as never }));
+    expect(screen.getByRole("slider", { name: "Kill Pre Parry minimum speed" })).toHaveValue("150");
+    fireEvent.change(screen.getByRole("slider", { name: "Kill Pre Parry minimum speed" }), { target: { value: "325" } });
+    expect(queue_slider).toHaveBeenLastCalledWith({ auto_parry: { kill_pre_parry_minimum_speed: 325 } });
+    expect(screen.getByRole("button", { name: "Game Parry Key keybind settings" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Game parry key: F" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Game Parry Key keybind settings" }));
+    expect(screen.getByRole("button", { name: "Game parry key: F" })).toBeInTheDocument();
+    expect(screen.queryByText("Curve Multiplier")).toBeNull();
+    expect(screen.queryByText("Curve Randomization")).toBeNull();
+    expect(screen.queryByText("Protection")).toBeNull();
+    expect(screen.queryByLabelText("Singularity Check binding controls")).toBeNull();
+    expect(screen.queryByLabelText("Cooldown Protection binding controls")).toBeNull();
 
     view.rerender(<__BladeBallCombat page="blade_auto_curve" store={store} />);
     expect(screen.getByRole("button", { name: "Curve mode" }).textContent).toContain("Random");
     expect(screen.getByRole("slider", { name: "Backwards Y" })).toHaveValue("42");
+    expect(screen.getByText("Curve Multiplier")).toBeInTheDocument();
+    expect(screen.getByText("Curve Randomization")).toBeInTheDocument();
+    expect(screen.getByLabelText("Randomized Curve Multiplier binding controls")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Auto Curve enabled" }));
     await waitFor(() => expect(update).toHaveBeenLastCalledWith({ auto_parry: { auto_curve_enabled: true } }));
     fireEvent.click(screen.getByRole("switch", { name: "Auto Curve hotkey mode" }));
@@ -148,15 +183,18 @@ describe("Blade Ball settings", () => {
     const { publish, store, update } = make_store();
 
     render(<__BladeBallCombat page="blade_ability_detection" store={store} />);
-    for (const label of ["Dribble Detection", "Bounty Detection", "Telekinesis Detection", "Freeze Detection", "Martyrdom Detection"]) {
+    for (const label of ["Bounty Detection", "Telekinesis Detection", "Freeze Detection", "Martyrdom Detection"]) {
 
       expect(screen.getByRole("switch", { name: label + " unavailable" })).toBeDisabled();
 
     }
+    expect(screen.queryByRole("button", { name: "Ability protection mode" })).toBeNull();
     expect(screen.getByLabelText("Singularity Check binding controls")).toBeInTheDocument();
     expect(screen.getByLabelText("Cooldown Protection binding controls")).toBeInTheDocument();
     expect(screen.getByLabelText("Aerodynamic Slash Detection binding controls")).toBeInTheDocument();
     expect(screen.getByLabelText("Anti Phantom binding controls")).toBeInTheDocument();
+    expect(screen.queryByText("Suppress normal parry decisions while the verified singularity gate is active")).toBeNull();
+    expect(screen.queryByText("Choose the bounded response used for the recovered Phantom marker")).toBeNull();
     expect(screen.getByRole("button", { name: "Anti Phantom protection" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("switch", { name: "Aerodynamic Slash Detection enabled" }));
@@ -177,10 +215,22 @@ describe("Blade Ball settings", () => {
 
   it("routes spam, trigger, ESP, and flat Ball Stats patches to their real fields", async () => {
 
-    const { queue_slider, store, update } = make_store();
+    const { publish, queue_slider, store, update } = make_store();
     const view = render(<__BladeBallSpam manual={false} store={store} />);
 
     expect(screen.getByRole("slider", { name: "Spam threshold" })).toHaveValue("1.8");
+    expect(screen.queryByText("Maximum requested actions per second, bounded by the native input dispatcher")).toBeNull();
+    expect(screen.queryByText("Minimum shared target counter required before spam can arm")).toBeNull();
+    expect(screen.queryByText("Divide ball speed before applying the minimum-distance cap")).toBeNull();
+    expect(screen.queryByText("Cap the speed-derived base distance before latency is added")).toBeNull();
+    expect(screen.queryByText("Scale the negative-dot distance adjustment from current ball speed")).toBeNull();
+    expect(screen.queryByText("Keep local-target clash tracking until both distances pass this value")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Slashes of Fury enabled" })).toBeChecked();
+    expect(screen.getByRole("slider", { name: "Slashes of Fury RPS" })).toHaveValue("500");
+    fireEvent.change(screen.getByRole("slider", { name: "Slashes of Fury RPS" }), { target: { value: "450" } });
+    expect(queue_slider).toHaveBeenLastCalledWith({ auto_spam: { slashes_fury_rps: 450 } });
+    fireEvent.click(screen.getByRole("switch", { name: "Slashes of Fury enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ auto_spam: { slashes_fury: false } });
     fireEvent.change(screen.getByRole("slider", { name: "Maximum spam distance" }), { target: { value: "44" } });
     expect(queue_slider).toHaveBeenLastCalledWith({ auto_spam: { max_spam_distance: 44 } });
     fireEvent.click(screen.getByRole("switch", { name: "Auto Spam enabled" }));
@@ -191,26 +241,58 @@ describe("Blade Ball settings", () => {
     expect(queue_slider).toHaveBeenLastCalledWith({ manual_spam: { target_cps: 300 } });
 
     view.rerender(<__BladeBallCombat page="blade_triggerbot" store={store} />);
+    expect(screen.queryByText("React once for each accepted selected-ball target edge")).toBeNull();
     expect(screen.getByRole("slider", { name: "Triggerbot reaction time" })).toHaveValue("18");
+    expect(screen.getByRole("slider", { name: "Triggerbot reaction range minimum" })).toHaveValue("0");
+    expect(screen.getByRole("slider", { name: "Triggerbot reaction range maximum" })).toHaveValue("100");
+    expect(screen.getByText("Reaction Range")).toBeInTheDocument();
+    expect(screen.queryByText("Minimum Reaction")).toBeNull();
+    expect(screen.queryByText("Maximum Reaction")).toBeNull();
+    expect(screen.queryByText("Fixed delay in whole milliseconds")).toBeNull();
+    expect(screen.queryByText("Require the ball to pass the configured speed before a trigger is accepted")).toBeNull();
+    expect(screen.queryByText("Always enforced by the runtime latch: one action per selected ball and target edge")).toBeNull();
+    expect(screen.queryByText("Suppress this trigger while the verified Singularity state is active")).toBeNull();
+    expect(screen.queryByText("Minimum Speed")).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Triggerbot minimum speed" })).toBeNull();
+    expect(screen.getByText("Detection")).toBeInTheDocument();
+    expect(screen.getByLabelText("Singularity Detection binding controls")).toBeInTheDocument();
+    expect(screen.queryByText("Dribble Detection")).toBeNull();
     expect(screen.getByRole("switch", { name: "No Double Click is always enforced" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "No Double Click is always enforced" })).toBeDisabled();
     fireEvent.click(screen.getByRole("switch", { name: "Triggerbot enabled" }));
     expect(update).toHaveBeenLastCalledWith({ triggerbot: { enabled: true } });
 
+    const current  = store.get_snapshot();
+    const settings = structuredClone(current.state!.settings) as Record<string, Record<string, unknown>>;
+
+    settings.triggerbot!.no_click_on_spawn = true;
+    act(() => publish({ ...current, state: { ...current.state!, settings } as never }));
+    expect(screen.getByText("Minimum Speed")).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Triggerbot minimum speed" })).toBeInTheDocument();
+
     view.rerender(<__BladeBallCombat page="blade_ability_triggerbot" store={store} />);
+    expect(screen.queryByText("Send one bounded Q pulse for each accepted selected-ball target edge")).toBeNull();
+    expect(screen.queryByText("Minimum Speed")).toBeNull();
     expect(screen.getByRole("slider", { name: "Ability Triggerbot reaction time" })).toHaveValue("30");
     fireEvent.click(screen.getByRole("switch", { name: "Singularity Detection enabled" }));
     expect(update).toHaveBeenLastCalledWith({ ability_triggerbot: { singularity_detection: { enabled: true } } });
 
     view.rerender(<__BladeBallVisuals store={store} />);
+    expect(screen.queryByText("Master gate for every Blade Ball player overlay layer")).toBeNull();
+    expect(screen.getByText("Draw each tracked player's equipped ability and recovered icon")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Ability ESP enabled" }));
     expect(update).toHaveBeenLastCalledWith({ esp: { ability_esp: true, enabled: true } });
     fireEvent.click(screen.getByRole("switch", { name: "Blade Ball player names enabled" }));
     expect(update).toHaveBeenLastCalledWith({ esp: { enabled: true, names: true } });
 
     view.rerender(<__BladeBallBallStats store={store} />);
+    expect(screen.queryByText("Show the latest measured real-ball speed")).toBeNull();
+    expect(screen.getByText("Outline the opponent selected by your cursor. This does not confirm a successful parry.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Ball Targeting enabled" }));
     expect(update).toHaveBeenLastCalledWith({ ball_stats: { targeting: true } });
+    expect(screen.getByRole("switch", { name: "Debug Target enabled" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Debug Target enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ ball_stats: { debug_target: true } });
 
   });
 

@@ -30,6 +30,10 @@ pub(crate) enum RuntimeRequest {
     StartRecording(Sender<Result<RecorderStateDto, String>>),
     StopRecording(Sender<Result<RecorderStateDto, String>>),
     GetRecorderState(Sender<RecorderStateDto>),
+    SetParryTrace(
+        Box<Option<AutoParryTrace>>,
+        Sender<(AutoParryTraceStatus, AutoParryTrace)>,
+    ),
 }
 
 #[derive(Default)]
@@ -243,6 +247,34 @@ impl RuntimeControl {
     pub fn get_runtime_trace(&self) -> Result<Vec<RuntimeTraceEventDto>, String> {
         self.auth.require_active()?;
         Ok(self.runtime_metrics.trace_snapshot())
+    }
+
+    pub(crate) async fn set_auto_parry_trace(
+        &self,
+        enabled: bool,
+    ) -> Result<AutoParryTraceStatus, String> {
+        self.auth.require_active()?;
+        let requests = self.requests.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let next = enabled.then(AutoParryTrace::open_default).transpose()?;
+            let (sender, receiver) = mpsc::channel();
+            requests
+                .send(RuntimeRequest::SetParryTrace(Box::new(next), sender))
+                .map_err(|_| "runtime worker is unavailable".to_string())?;
+            let (mut status, mut old) = receiver
+                .recv()
+                .map_err(|_| "diagnostics control disconnected".to_string())?;
+            old.close();
+            if !enabled {
+                let final_status = old.status();
+                status.written = final_status.written;
+                status.dropped = final_status.dropped;
+                status.error = final_status.error;
+            }
+            Ok(status)
+        })
+        .await
+        .map_err(|error| error.to_string())?
     }
 
     pub(crate) fn home_snapshot(&self) -> Result<HomeSnapshot, String> {

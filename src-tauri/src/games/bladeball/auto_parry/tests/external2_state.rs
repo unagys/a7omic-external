@@ -11,7 +11,7 @@ fn denied_keyboard_dispatch_clears_pressed_state() {
             })
             .is_err()
     );
-    assert!(!input.keyboard_pressed.load(Ordering::Acquire));
+    assert!(!input.keyboard_held());
 }
 
 pub(super) fn estimate(velocity: Vec3, closing: f32, delta: f32, dt: f32) -> MotionEstimate {
@@ -31,6 +31,7 @@ pub(super) fn estimate(velocity: Vec3, closing: f32, delta: f32, dt: f32) -> Mot
         fast_velocity: velocity,
         raw_velocity: None,
         player_velocity: Vec3::default(),
+        observed_ball_velocity: velocity,
         derived_speed: length(velocity),
         relative_speed: length(velocity),
         closing_speed: closing,
@@ -80,7 +81,7 @@ fn target_flicker_cannot_rearm_a_committed_pass() {
 }
 
 #[test]
-fn external2_arms_one_emergency_retry_without_mutating_generic_recovery() {
+fn external2_disables_ambiguous_retry_without_mutating_generic_recovery() {
     let settings = AutoParrySettings {
         tuning: AutoParryTuningSettings {
             recovery_enabled: false,
@@ -93,11 +94,11 @@ fn external2_arms_one_emergency_retry_without_mutating_generic_recovery() {
     engine.sync_tuning(&settings, true);
 
     assert!(!engine.tuning.recovery_enabled);
-    assert_eq!(engine.recovery_retry_limit, 1);
+    assert_eq!(engine.recovery_retry_limit, 0);
 }
 
 #[test]
-fn external2_keeps_user_recovery_tuning_out_of_the_emergency_path() {
+fn external2_keeps_legacy_recovery_tuning_without_enabling_unknown_retries() {
     let settings = AutoParrySettings {
         tuning: AutoParryTuningSettings {
             recovery_enabled: true,
@@ -116,11 +117,11 @@ fn external2_keeps_user_recovery_tuning_out_of_the_emergency_path() {
     assert_eq!(engine.tuning.recovery_delay_ms, 99);
     assert_eq!(engine.tuning.recovery_normal_delay_ms, 99);
     assert_eq!(engine.tuning.recovery_deadline_ms, 99.0);
-    assert_eq!(engine.recovery_retry_limit, 1);
+    assert_eq!(engine.recovery_retry_limit, 0);
 }
 
 #[test]
-fn external2_retries_once_only_inside_the_terminal_window() {
+fn external2_keeps_unknown_input_committed_inside_the_terminal_window() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -158,7 +159,7 @@ fn external2_retries_once_only_inside_the_terminal_window() {
         Some(0.075),
         now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
-    assert!(engine.recover_unaccepted_pass(
+    assert!(!engine.recover_unaccepted_pass(
         true,
         true,
         true,
@@ -169,10 +170,10 @@ fn external2_retries_once_only_inside_the_terminal_window() {
         now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
     assert_eq!(engine.pass_generation, 7);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
-    assert_eq!(engine.fired_generation, None);
-    assert_eq!(engine.unaccepted_retries, 1);
-    assert_eq!(engine.input_ack_state, InputAckState::RetryReady);
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(engine.fired_generation, Some(7));
+    assert_eq!(engine.unaccepted_retries, 0);
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
     assert!(!engine.recover_unaccepted_pass(
         true,
         true,
@@ -186,7 +187,37 @@ fn external2_retries_once_only_inside_the_terminal_window() {
 }
 
 #[test]
-fn external2_outbound_proof_cancels_unconfirmed_recovery() {
+fn cooldown_edge_does_not_ack_after_small_distance_noise() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 34,
+        pass_phase: PassPhase::Committed,
+        fired_generation: Some(34),
+        last_action_at: Some(now),
+        committed_distance: Some(11.87),
+        input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: true,
+        ..Default::default()
+    };
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        12.11,
+        66.12,
+        false,
+        Some(0.107),
+        now + Duration::from_millis(62),
+    ));
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
+    engine.block_cooldown_active = true;
+    engine.update_input_ack(now + Duration::from_millis(75));
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
+    assert_eq!(engine.unaccepted_retries, 0);
+}
+
+#[test]
+fn external2_outbound_proof_keeps_unconfirmed_physical_ack_pending() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -219,7 +250,7 @@ fn external2_outbound_proof_cancels_unconfirmed_recovery() {
     assert_eq!(engine.pass_phase, PassPhase::OutboundProof);
     assert_eq!(engine.fired_generation, Some(7));
     assert_eq!(engine.unaccepted_retries, 0);
-    assert_eq!(engine.input_ack_state, InputAckState::Cancelled);
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
 }
 
 #[test]
@@ -315,7 +346,7 @@ fn external2_target_change_without_motion_cannot_rearm() {
 }
 
 #[test]
-fn recognized_block_cooldown_stops_unaccepted_recovery() {
+fn recognized_block_cooldown_stops_recovery_without_acknowledging() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -327,7 +358,6 @@ fn recognized_block_cooldown_stops_unaccepted_recovery() {
         block_cooldown_known: true,
         block_cooldown_active: true,
         input_ack_state: InputAckState::PendingPrimary,
-        ack_cooldown_seen_inactive: true,
         tuning: AutoParryTuningSettings {
             recovery_enabled: true,
             recovery_delay_ms: 18,
@@ -351,7 +381,7 @@ fn recognized_block_cooldown_stops_unaccepted_recovery() {
     assert_eq!(engine.pass_phase, PassPhase::Committed);
     assert_eq!(engine.fired_generation, Some(7));
     assert_eq!(engine.unaccepted_retries, 0);
-    assert_eq!(engine.input_ack_state, InputAckState::Acknowledged);
+    assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
 }
 
 #[test]
@@ -372,7 +402,6 @@ fn external2_preexisting_cooldown_is_not_a_false_ack() {
     engine.update_input_ack(now + Duration::from_millis(1));
 
     assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
-    assert!(!engine.ack_cooldown_seen_inactive);
 }
 
 #[test]
@@ -408,19 +437,17 @@ fn external2_unknown_cooldown_cannot_ack_or_unlock_a_retry() {
 
     assert!(!recovered);
     assert_eq!(engine.input_ack_state, InputAckState::PendingPrimary);
-    assert!(!engine.ack_cooldown_seen_inactive);
     assert_eq!(engine.fired_generation, Some(7));
 }
 
 #[test]
-fn external2_late_primary_ack_cancels_a_ready_retry() {
+fn cooldown_edge_cannot_cancel_a_ready_retry() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
         pass_phase: PassPhase::Armed,
         fired_generation: None,
         input_ack_state: InputAckState::RetryReady,
-        ack_cooldown_seen_inactive: true,
         block_cooldown_known: true,
         block_cooldown_active: true,
         intent_ready: true,
@@ -429,14 +456,14 @@ fn external2_late_primary_ack_cancels_a_ready_retry() {
 
     engine.update_input_ack(now);
 
-    assert_eq!(engine.input_ack_state, InputAckState::Acknowledged);
-    assert_eq!(engine.fired_generation, Some(7));
-    assert_eq!(engine.pass_phase, PassPhase::Committed);
-    assert!(!engine.has_intent());
+    assert_eq!(engine.input_ack_state, InputAckState::RetryReady);
+    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert!(engine.has_intent());
 }
 
 #[test]
-fn external2_primary_and_retry_keep_coherent_telemetry() {
+fn external2_unknown_primary_keeps_coherent_telemetry_until_response() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -475,7 +502,7 @@ fn external2_primary_and_retry_keep_coherent_telemetry() {
         engine.auto_spam_suppression(),
         Some("spam_waiting_for_parry_ack")
     );
-    assert!(engine.recover_unaccepted_pass(
+    assert!(!engine.recover_unaccepted_pass(
         true,
         true,
         true,
@@ -486,30 +513,76 @@ fn external2_primary_and_retry_keep_coherent_telemetry() {
         now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
     ));
 
-    let mut retry = primary;
-    retry.distance = Some(30.0);
-    let retry = engine.queue_intent(retry);
-    assert_eq!(retry.decision, "input_retry_ready");
-    let mut retry = engine.dispatch_ready(
-        retry,
-        &settings,
-        activity,
-        &mut input,
-        now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
-    );
-
-    assert_eq!(retry.decision, "input_retry_fired");
-    assert_eq!(retry.input_ack_state, "input_retry_fired");
-    assert_eq!(retry.input_retry_count, 1);
-    assert_eq!(retry.action_sequence, Some(2));
-    engine.update_input_ack(now + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS) * 2));
-    engine.apply_generation_telemetry(&mut retry);
-    assert_eq!(retry.input_ack_state, "input_retry_exhausted");
+    let mut pending = primary;
+    pending.distance = Some(30.0);
+    assert!(!engine.prepare_generation(&mut pending, &settings, false));
+    engine.update_input_ack(now + Duration::from_millis(120));
+    engine.apply_generation_telemetry(&mut pending);
+    assert_eq!(pending.input_ack_state, "input_unconfirmed");
+    assert_eq!(pending.input_retry_count, 0);
+    assert_eq!(pending.action_sequence, Some(1));
     assert_eq!(
         engine.auto_spam_suppression(),
         Some("spam_waiting_for_parry_ack")
     );
-    assert_eq!(input.external2_parries, 2);
+    engine.block_cooldown_active = true;
+    engine.update_input_ack(now + Duration::from_millis(137));
+    engine.apply_generation_telemetry(&mut pending);
+    assert_eq!(pending.input_ack_state, "input_unconfirmed");
+    assert_eq!(input.external2_parries, 1);
+}
+
+#[test]
+fn a_slow_native_send_does_not_expire_the_ack_window_before_completion() {
+    let started = Instant::now();
+    let completed = started + Duration::from_millis(300);
+    let mut engine = AutoParryEngine {
+        pass_generation: 7,
+        pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
+        recovery_retry_limit: 1,
+        ..Default::default()
+    };
+    let mut input = FakeInput {
+        completed_at: Some(completed),
+        ..Default::default()
+    };
+    let primary = engine.dispatch_ready(
+        BallTelemetryDto {
+            distance: Some(55.0),
+            ..Default::default()
+        },
+        &AutoParrySettings::default(),
+        FeatureActivity {
+            auto_parry: true,
+            external2_mode: true,
+            ..Default::default()
+        },
+        &mut input,
+        started,
+    );
+    assert_eq!(primary.decision, "input_unconfirmed");
+    assert_eq!(engine.last_action_at, Some(completed));
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        30.0,
+        300.0,
+        false,
+        Some(0.040),
+        completed + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS - 1)),
+    ));
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        30.0,
+        300.0,
+        false,
+        Some(0.040),
+        completed + Duration::from_millis(u64::from(__EXTERNAL2_ACK_DELAY_MS)),
+    ));
 }
 
 #[test]
@@ -583,5 +656,120 @@ fn external2_auto_spam_stops_for_cooldown_and_unresolved_ack() {
         engine.auto_spam_suppression(),
         Some("spam_waiting_for_parry_ack")
     );
+}
+
+#[test]
+fn outbound_overlap_rearms_after_a_new_target_cycle() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 41,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(41),
+        input_ack_state: InputAckState::Acknowledged,
+        ..Default::default()
+    };
+    let mut telemetry = BallTelemetryDto {
+        local_target: true,
+        distance: Some(5.6),
+        pass_generation: 41,
+        pass_phase: "outbound_proof".to_string(),
+        ..Default::default()
+    };
+
+    assert!(engine.arm_outbound_overlap(&mut telemetry, now));
+    assert_eq!(engine.pass_generation, 42);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert!(telemetry.predictive_return);
+    assert_eq!(telemetry.target_state, "predicted_return");
+
+    engine.fired_generation = Some(42);
+    engine.predictive_generation = Some(42);
+    assert!(engine.hold_predictive_return(true, None, now + Duration::from_millis(1),));
+    assert!(!engine.outbound_overlap_departed);
+    assert!(engine.hold_predictive_return(false, None, now + Duration::from_millis(20),));
+    assert!(engine.outbound_overlap_departed);
+    assert!(!engine.hold_predictive_return(true, None, now + Duration::from_millis(60),));
+    assert!(!engine.predictive_return);
+    assert_eq!(engine.predictive_generation, None);
+    assert_eq!(engine.outbound_overlap_generation, None);
+    assert_eq!(engine.pass_generation, 43);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert_eq!(engine.fired_generation, None);
+}
+
+#[test]
+fn outbound_overlap_started_away_consumes_its_delayed_target_edge() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 51,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(51),
+        input_ack_state: InputAckState::Acknowledged,
+        ..Default::default()
+    };
+    let mut telemetry = BallTelemetryDto {
+        local_target: false,
+        distance: Some(5.6),
+        pass_generation: 51,
+        pass_phase: "outbound_proof".to_string(),
+        ..Default::default()
+    };
+
+    assert!(engine.arm_outbound_overlap(&mut telemetry, now));
+    assert_eq!(engine.pass_generation, 52);
+    assert!(engine.outbound_overlap_departed);
+    assert!(!engine.outbound_overlap_started_local);
+
+    engine.fired_generation = Some(52);
+    engine.predictive_generation = Some(52);
+    assert!(engine.hold_predictive_return(true, None, now + Duration::from_millis(40),));
+    assert_eq!(engine.pass_generation, 52);
+    assert_eq!(engine.fired_generation, Some(52));
+    assert!(!engine.predictive_return);
+    assert_eq!(engine.predictive_generation, None);
+}
+
+#[test]
+fn proven_target_departure_arms_overlap_after_the_physical_turn() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 180,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(180),
+        input_ack_state: InputAckState::Cancelled,
+        outbound_motion_seen: true,
+        ..Default::default()
+    };
+    let mut telemetry = BallTelemetryDto {
+        local_player: Some("7IAN_DDANGKONG".to_string()),
+        from: Some("7IAN_DDANGKONG".to_string()),
+        local_target: false,
+        distance: Some(5.946_894_6),
+        pass_generation: 180,
+        pass_phase: "outbound_proof".to_string(),
+        outbound_motion_seen: true,
+        input_ack_state: "input_recovery_cancelled".to_string(),
+        ..Default::default()
+    };
+
+    assert!(engine.arm_outbound_overlap(&mut telemetry, now));
+    assert_eq!(engine.pass_generation, 181);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert!(engine.predictive_return);
+    assert_eq!(telemetry.target_state, "predicted_return");
+
+    let mut unproven = AutoParryEngine {
+        pass_generation: 180,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(180),
+        input_ack_state: InputAckState::Cancelled,
+        outbound_motion_seen: true,
+        ..Default::default()
+    };
+    let mut wrong_origin = BallTelemetryDto {
+        from: Some("other".to_string()),
+        ..telemetry
+    };
+    assert!(!unproven.arm_outbound_overlap(&mut wrong_origin, now));
 }
 use super::*;

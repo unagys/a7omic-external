@@ -40,6 +40,7 @@ import type {
   settings_store,
 } from "../lib/__settings_state";
 import { __UniversalOverlay } from "./__universal_settings";
+import { __ParryTrace, type parry_trace_status } from "./__parry_trace";
 
 export type settings_page_id =
   | "about"
@@ -119,6 +120,8 @@ type system_metric = {
 type runtime_perf = {
 
   alerts?: performance_alert[];
+  auto_parry_trace?: parry_trace_status;
+  present_render?: runtime_lane;
 
   coalesced_events: number;
   control: runtime_lane;
@@ -1446,6 +1449,7 @@ function __PerformanceRuntimePage() {
 
     ["Control", value?.control ?? __empty_lane],
     ["Render", value?.render ?? __empty_lane],
+    ["GPU frame", value?.present_render ?? __empty_lane],
     ["Maintenance", value?.maintenance ?? __empty_lane],
     ["Present interval", value?.present_interval ?? __empty_lane],
 
@@ -1471,6 +1475,7 @@ function __PerformanceRuntimePage() {
           <__Row label="Runtime trace"><__Value>{value?.trace_enabled ? `${value.trace_events_buffered} buffered` : "Unavailable"}</__Value></__Row>
         </__Card>
       </__SettingsGroup>
+      <__ParryTrace status={value?.auto_parry_trace} />
     </div>
 
   );

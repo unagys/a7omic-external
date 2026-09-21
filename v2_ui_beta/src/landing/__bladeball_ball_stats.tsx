@@ -19,14 +19,14 @@ import type { settings_store } from "../lib/__settings_state";
 
 type ball_stat_key = "curve_check" | "distance" | "dot" | "peak_speed" | "speed" | "targeting";
 
-const __items: readonly { key: ball_stat_key; label: string; description: string }[] = [
+const __items: readonly { key: ball_stat_key; label: string }[] = [
 
-  { description: "Show whether the selected real ball currently targets the local player", key: "targeting", label: "Ball Targeting" },
-  { description: "Show the latest measured real-ball speed", key: "speed", label: "Ball Speed" },
-  { description: "Show the highest speed observed for the current ball generation", key: "peak_speed", label: "Ball Peak Speed" },
-  { description: "Show the current ball-to-player distance", key: "distance", label: "Ball Distance" },
-  { description: "Show the current trajectory dot product", key: "dot", label: "Ball Dot" },
-  { description: "Show the current curve classification", key: "curve_check", label: "Ball Curve Check" },
+  { key: "targeting", label: "Ball Targeting" },
+  { key: "speed", label: "Ball Speed" },
+  { key: "peak_speed", label: "Ball Peak Speed" },
+  { key: "distance", label: "Ball Distance" },
+  { key: "dot", label: "Ball Dot" },
+  { key: "curve_check", label: "Ball Curve Check" },
 
 ] as const;
 
@@ -43,7 +43,7 @@ export function __BladeBallBallStats({ store }: { store?: settings_store | undef
   const values   = settings?.ball_stats ?? __ball_stats_defaults;
   const disabled = snapshot.loading || !store || !settings?.ball_stats;
 
-  function set_enabled(key: ball_stat_key, enabled: boolean) {
+  function set_enabled(key: ball_stat_key | "debug_target", enabled: boolean) {
 
     if (disabled || !store) return;
     void store.update({ ball_stats: { [key]: enabled } });
@@ -65,9 +65,9 @@ export function __BladeBallBallStats({ store }: { store?: settings_store | undef
       </AnimatePresence>
       <__SettingsGroup label="Ball Stats">
         <__Card>
-          {__items.map(({ description, key, label }) => (
+          {__items.map(({ key, label }) => (
 
-            <__Row description={description} key={key} label={label}>
+            <__Row key={key} label={label}>
               <div className="flex items-center gap-2">
                 <__ColorPicker disabled={disabled} label={label + " color"} on_change={(color) => set_color(key, color)} swatch_only value={stat_color(values, key)} />
                 <__Toggle checked={values[key]} disabled={disabled} label={label + " enabled"} on_change={(enabled) => set_enabled(key, enabled)} />
@@ -75,6 +75,13 @@ export function __BladeBallBallStats({ store }: { store?: settings_store | undef
             </__Row>
 
           ))}
+        </__Card>
+      </__SettingsGroup>
+      <__SettingsGroup label="Diagnostics">
+        <__Card>
+          <__Row description="Outline the opponent selected by your cursor. This does not confirm a successful parry." label="Debug Target">
+            <__Toggle checked={values.debug_target ?? false} disabled={disabled} label="Debug Target enabled" on_change={(enabled) => set_enabled("debug_target", enabled)} />
+          </__Row>
         </__Card>
       </__SettingsGroup>
     </div>

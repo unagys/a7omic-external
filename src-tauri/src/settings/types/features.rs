@@ -1,3 +1,14 @@
+pub(crate) const __SLASHES_FURY_DEFAULT_RPS: u16 = 500;
+pub(crate) const __SLASHES_FURY_MAX_RPS: u16 = 500;
+
+pub(crate) fn normalize_slashes_fury_rps(value: u16) -> u16 {
+    if value == 1_000 {
+        __SLASHES_FURY_DEFAULT_RPS
+    } else {
+        value.clamp(50, __SLASHES_FURY_MAX_RPS)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct TriggerbotSettings {
@@ -80,6 +91,8 @@ pub struct AutoSpamSettings {
     pub mode: FeatureMode,
     pub notify: bool,
     pub rps: u16,
+    pub slashes_fury: bool,
+    pub slashes_fury_rps: u16,
     pub parry_type: ParryType,
     pub spam_threshold: f32,
     pub min_spam_distance_speed_divisor: f32,
@@ -100,6 +113,8 @@ impl Default for AutoSpamSettings {
             mode: FeatureMode::Toggle,
             notify: true,
             rps: 300,
+            slashes_fury: true,
+            slashes_fury_rps: __SLASHES_FURY_DEFAULT_RPS,
             parry_type: ParryType::Keyboard,
             spam_threshold: 1.5,
             min_spam_distance_speed_divisor: 5.0,

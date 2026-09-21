@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn missing_target_observations_are_not_negative_target_evidence() {
+    assert_eq!(
+        format_targeting(&BallTelemetryDto::default()),
+        "Targeting: N/A"
+    );
+    let mut ball = BallTelemetryDto {
+        real_ball: true,
+        ..Default::default()
+    };
+    assert_eq!(format_targeting(&ball), "Targeting: N/A");
+    ball.target = Some("fixture".to_string());
+    assert_eq!(format_targeting(&ball), "Targeting: No");
+    ball.local_target = true;
+    assert_eq!(format_targeting(&ball), "Targeting: Yes");
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

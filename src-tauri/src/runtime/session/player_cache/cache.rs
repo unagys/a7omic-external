@@ -95,7 +95,7 @@ impl EngineSession {
         let locked = self.universal.locked_motion_parts();
         self.request_motion(MotionSelection {
             locked,
-            full: false,
+            full: self.bladeball_debug_target,
         });
     }
 

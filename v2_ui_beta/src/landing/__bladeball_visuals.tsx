@@ -73,18 +73,18 @@ export function __BladeBallVisuals({ store }: { store?: settings_store | undefin
       </AnimatePresence>
       <__SettingsGroup label="ESP">
         <__Card>
-          <__Row description="Master gate for every Blade Ball player overlay layer" label="Player ESP"><__Toggle checked={settings.enabled} disabled={disabled} label="Blade Ball Player ESP enabled" on_change={(enabled) => save({ enabled })} /></__Row>
-          <__Row description="Draw the recovered Roblox username above each tracked player" label="Player Names"><__Toggle checked={settings.names} disabled={disabled} label="Blade Ball player names enabled" on_change={(names) => save({ names, ...(names ? { enabled: true } : {}) })} /></__Row>
+          <__Row label="Player ESP"><__Toggle checked={settings.enabled} disabled={disabled} label="Blade Ball Player ESP enabled" on_change={(enabled) => save({ enabled })} /></__Row>
+          <__Row label="Player Names"><__Toggle checked={settings.names} disabled={disabled} label="Blade Ball player names enabled" on_change={(names) => save({ names, ...(names ? { enabled: true } : {}) })} /></__Row>
           <__BladeBallBoundControl binding={ability_binding(settings)} description="Draw each tracked player's equipped ability and recovered icon" disabled={disabled} label="Ability ESP" on_change={(patch) => save(ability_patch(patch))} />
-          <__Row description="Draw player distance using the shared projection snapshot" label="Distance"><__Toggle checked={settings.distance} disabled={disabled} label="Blade Ball distance enabled" on_change={(distance) => save({ distance, ...(distance ? { enabled: true } : {}) })} /></__Row>
-          <__Row description="Choose the shared Blade Ball username and ability pill layout" label="Layout"><__Select disabled={disabled} label="Blade Ball ESP layout" on_change={(layout) => save({ layout: layout === "External 2" ? "external_2" : "combined" })} options={["Combined", "External 2"]} value={settings.layout === "external_2" ? "External 2" : "Combined"} /></__Row>
+          <__Row label="Distance"><__Toggle checked={settings.distance} disabled={disabled} label="Blade Ball distance enabled" on_change={(distance) => save({ distance, ...(distance ? { enabled: true } : {}) })} /></__Row>
+          <__Row label="Layout"><__Select disabled={disabled} label="Blade Ball ESP layout" on_change={(layout) => save({ layout: layout === "External 2" ? "external_2" : "combined" })} options={["Combined", "External 2"]} value={settings.layout === "external_2" ? "External 2" : "Combined"} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Colors">
         <__Card>
-          <__Row description="Username text color" label="Name Color"><__ColorPicker disabled={disabled || !settings.names} label="Blade Ball name color" on_change={(names_color) => save({ names_color }, true)} value={settings.names_color} /></__Row>
-          <__Row description="Ability pill text and icon color" label="Ability Color"><__ColorPicker disabled={disabled || !settings.ability_esp} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color }, true)} value={settings.ability_esp_color} /></__Row>
-          <__Row description="Distance text color" label="Distance Color"><__ColorPicker disabled={disabled || !settings.distance} label="Blade Ball distance color" on_change={(distance_color) => save({ distance_color }, true)} value={settings.distance_color} /></__Row>
+          <__Row label="Name Color"><__ColorPicker disabled={disabled || !settings.names} label="Blade Ball name color" on_change={(names_color) => save({ names_color }, true)} value={settings.names_color} /></__Row>
+          <__Row label="Ability Color"><__ColorPicker disabled={disabled || !settings.ability_esp} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color }, true)} value={settings.ability_esp_color} /></__Row>
+          <__Row label="Distance Color"><__ColorPicker disabled={disabled || !settings.distance} label="Blade Ball distance color" on_change={(distance_color) => save({ distance_color }, true)} value={settings.distance_color} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>

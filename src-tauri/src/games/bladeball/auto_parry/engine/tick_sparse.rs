@@ -17,7 +17,6 @@ pub(super) struct SparseTickContext<'a> {
     pub(super) now: Instant,
     pub(super) ping_ms: Option<f32>,
     pub(super) render_fps: Option<f32>,
-    pub(super) command_changed: bool,
     pub(super) contact_ready: bool,
     pub(super) source_curve: source_logic::CurveResult,
     pub(super) source_distance_ready: bool,
@@ -50,7 +49,6 @@ impl AutoParryEngine {
             now,
             ping_ms,
             render_fps,
-            command_changed,
             contact_ready,
             source_curve,
             source_distance_ready,
@@ -60,18 +58,6 @@ impl AutoParryEngine {
             clash_distance,
             command_speed,
         } = context;
-        let generation_before = self.pass_generation;
-        if command_changed {
-            self.sync_command_pass(
-                command_relative,
-                ball.command_velocity,
-                telemetry.local_target,
-            );
-        }
-        self.sync_stationary_target(telemetry.local_target, contact_ready, current_distance, now);
-        if self.pass_generation != generation_before {
-            self.mark_clash(now);
-        }
         telemetry.pass_generation = self.pass_generation;
         telemetry.pass_phase = self.pass_phase.as_str().to_string();
         telemetry.target_state = effective_target_state(telemetry.local_target, self.pass_phase);
@@ -102,12 +88,17 @@ impl AutoParryEngine {
             command_speed.max(source_speed),
             &self.tuning,
         );
-        let required_lead = speed_required_lead_with_tuning(
-            base_required_lead + close_clash_bonus,
-            command_speed.max(source_speed),
-            command_projected,
-            &self.tuning,
-        );
+        let required_lead = if activity.external2_mode {
+            // speed already shortens time to impact.
+            base_required_lead
+        } else {
+            speed_required_lead_with_tuning(
+                base_required_lead + close_clash_bonus,
+                command_speed.max(source_speed),
+                command_projected,
+                &self.tuning,
+            )
+        };
         let command_closing = ball
             .command_velocity
             .map(|velocity| closing(command_relative, velocity).max(0.0))
@@ -139,6 +130,7 @@ impl AutoParryEngine {
             clash: telemetry.clash_ready,
             geometry_radius: command_geometry.bounding_radius(),
             ping_ms,
+            humanizer_active: activity.humanizer,
             humanizer_offset_studs: if activity.humanizer {
                 humanizer_offset(self.humanizer_distance)
             } else {
@@ -149,13 +141,12 @@ impl AutoParryEngine {
         apply_timing(&mut telemetry, timing);
         let hard_ready =
             contact_ready || conservative_tti.is_some_and(|time| time <= required_lead);
-        let preferred_ready =
-            activity.external2_mode && external2_timing_ready(conservative_tti, timing);
-        let external2_deadline_ready = hard_ready || preferred_ready;
+        let accuracy_ready = activity.external2_mode
+            && external2_timing_ready(conservative_tti, timing, settings.accuracy);
+        let external2_deadline_ready = accuracy_ready;
         let ready = if activity.external2_mode {
             external2_parry_ready(
                 telemetry.local_target,
-                source_ready,
                 external2_deadline_ready,
                 inbound_ready,
                 contact_ready,
@@ -221,8 +212,8 @@ impl AutoParryEngine {
             telemetry.timing_reason = if activity.external2_mode {
                 if source_ready {
                     "external2_source_distance"
-                } else if preferred_ready && !hard_ready {
-                    "external2_preferred_deadline"
+                } else if accuracy_ready && !hard_ready {
+                    "external2_accuracy_deadline"
                 } else {
                     "external2_hard_deadline"
                 }

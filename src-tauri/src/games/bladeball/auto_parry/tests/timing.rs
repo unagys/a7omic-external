@@ -2,7 +2,7 @@
 fn humanizer_is_triangular_and_stable_for_a_generation() {
     let mut engine = AutoParryEngine::default();
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         humanizer_distance_min: -2,
         humanizer_distance_max: 2,
         ..Default::default()
@@ -24,6 +24,15 @@ fn humanizer_never_moves_the_source_trigger_later() {
 }
 
 #[test]
+fn humanizer_cannot_bypass_a_known_timing_deadline() {
+    assert!(humanizer_source_ready(true, false, true, false));
+    assert!(humanizer_source_ready(true, true, false, false));
+    assert!(!humanizer_source_ready(true, true, true, false));
+    assert!(humanizer_source_ready(true, true, true, true));
+    assert!(!humanizer_source_ready(false, true, true, true));
+}
+
+#[test]
 fn latency_lead_accounts_for_ping_frame_and_staleness() {
     let now = Instant::now();
     let mut latency = LatencyTracker::default();
@@ -33,8 +42,8 @@ fn latency_lead_accounts_for_ping_frame_and_staleness() {
     let low = latency.required_lead(now, Some(10.0), Some(120.0), 0.0, false);
     let high = latency.required_lead(now, Some(100.0), Some(60.0), 20.0, false);
     assert!(high > low);
-    assert!((0.070..=0.090).contains(&low));
-    assert!((0.090..=0.170).contains(&high));
+    assert!((0.069..=0.071).contains(&low), "low={low}");
+    assert!((0.110..=0.113).contains(&high), "high={high}");
 }
 
 #[test]
@@ -46,6 +55,34 @@ fn low_ping_still_keeps_server_acceptance_headroom() {
     latency.input.push(0.5);
 
     let lead = latency.required_lead(now, Some(14.0), Some(120.0), 0.0, false);
+
+    assert!((0.069..=0.071).contains(&lead), "lead={lead}");
+}
+
+#[test]
+fn measured_input_latency_is_not_replaced_by_a_fixed_hundred_twenty_ms_reserve() {
+    let now = Instant::now();
+    let mut latency = LatencyTracker::default();
+    latency.scheduler.push(1.0);
+    latency.compute.push(0.5);
+    latency.input.push(4.7);
+
+    let lead = latency.required_lead(now, Some(14.0), Some(120.0), 0.0, false);
+
+    assert!((0.070..=0.100).contains(&lead), "lead={lead}");
+}
+
+#[test]
+fn input_reserve_does_not_release_an_unconfirmed_physical_turn() {
+    let now = Instant::now();
+    let mut latency = LatencyTracker::default();
+
+    let lead = latency.turn_guard_lead_with_tuning(
+        now,
+        Some(14.0),
+        Some(120.0),
+        &AutoParryTuningSettings::default(),
+    );
 
     assert!((0.070..=0.090).contains(&lead));
 }
@@ -83,7 +120,7 @@ fn missing_ping_uses_the_safe_fallback_after_three_seconds() {
         false,
     );
     assert!(fallback <= live);
-    assert!((0.070..=0.090).contains(&fallback));
+    assert!((0.084..=0.087).contains(&fallback), "fallback={fallback}");
 }
 
 #[test]
@@ -97,9 +134,9 @@ fn stale_live_observation_keeps_real_server_slack() {
     let fresh = latency.required_lead(now, Some(15.0), Some(60.0), 0.0, false);
     let stale = latency.required_lead(now, Some(15.0), Some(60.0), 40.0, false);
 
-    assert!(fresh >= 0.070);
+    assert!((fresh - 0.070).abs() < 0.000_1, "fresh={fresh}");
     assert!(stale > fresh);
-    assert!(stale <= 0.170);
+    assert!((stale - 0.110).abs() < 0.000_1, "stale={stale}");
 }
 
 #[test]
@@ -121,8 +158,8 @@ fn lag_ball_staleness_is_projected_without_ignoring_normal_limits() {
     motion.span_ms = 100.0;
     motion.observation_age_ms = 140.0;
 
-    assert!((normal - 0.170).abs() < 0.000_1);
-    assert!((lag - 0.180).abs() < 0.000_1);
+    assert!((normal - 0.190).abs() < 0.000_1, "normal={normal}");
+    assert!((lag - 0.245).abs() < 0.000_1, "lag={lag}");
     assert_eq!(stale_observation_limit(motion, true), 180.0);
     assert_eq!(stale_observation_limit(motion, false), 120.0);
 }
@@ -134,7 +171,7 @@ fn lag_ball_uses_the_replication_deadline_before_the_position_catches_up() {
 
     let lead = latency.required_lead(now, Some(15.0), Some(120.0), 0.0, true);
 
-    assert!((lead - 0.105).abs() < 0.000_1);
+    assert!((lead - 0.105).abs() < 0.000_1, "lead={lead}");
 }
 
 #[test]
@@ -146,7 +183,7 @@ fn fast_ball_lead_scales_without_moving_slow_attacks_far_away() {
 
     assert!((slow - 0.070).abs() < 0.000_1);
     assert!((fast - 0.135).abs() < 0.000_1);
-    assert!((extreme - 0.170).abs() < 0.000_1);
+    assert!((extreme - 0.225).abs() < 0.000_1);
     assert!((lag_fast - 0.155).abs() < 0.000_1);
 }
 
@@ -230,7 +267,7 @@ fn body_geometry_rejects_an_expanded_gameplay_hitbox() {
 }
 
 #[test]
-fn more_even_external2_pressure_deadline_is_actionable() {
+fn external2_accuracy_scales_the_timing_deadline_without_random_misses() {
     let timing = super::super::timing::evaluate(TimingContext {
         hard_lead: 0.070,
         closing_speed: 650.0,
@@ -245,20 +282,84 @@ fn more_even_external2_pressure_deadline_is_actionable() {
         clash: false,
         geometry_radius: 7.0,
         ping_ms: Some(80.0),
+        humanizer_active: false,
         humanizer_offset_studs: 0.0,
     });
-    let between_deadlines = (timing.hard_lead + timing.preferred_lead) * 0.5;
-
     assert!(timing.preferred_lead > timing.hard_lead);
-    assert!(between_deadlines > timing.hard_lead);
-    assert!(external2_timing_ready(Some(between_deadlines), timing));
+    assert!((accuracy_deadline(timing, 0.0) - timing.preferred_lead).abs() < 0.000_1);
+    assert!((accuracy_deadline(timing, 1.0) - timing.hard_lead).abs() < 0.000_1);
+    assert!(accuracy_deadline(timing, 1.25) < accuracy_deadline(timing, 1.05));
+    assert!(accuracy_deadline(timing, 2.0) < accuracy_deadline(timing, 1.25));
+    assert!(accuracy_deadline(timing, 2.0) >= 0.040);
+    assert!(!external2_timing_ready(Some(0.060), timing, 2.0));
+    assert!(external2_timing_ready(Some(0.060), timing, 1.0));
 }
+
+use super::*;
 
 #[test]
-fn more_even_curve_randomization_never_delays_baseline() {
-    assert_eq!(survival_curve_multiplier(0.61), 1.0);
-    assert_eq!(survival_curve_multiplier(1.0), 1.0);
-    assert_eq!(survival_curve_multiplier(1.46), 1.46);
-    assert_eq!(survival_curve_multiplier(f32::NAN), 1.0);
+fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
+    let now = Instant::now();
+    let (process, mut engine) = generation::return_fixture(now, 194.0, 1, 1.0);
+    engine.motion.reset();
+    engine.reset_generation();
+    engine.pass_phase = PassPhase::Armed;
+    engine.fired_generation = None;
+    let settings = AutoParrySettings {
+        accuracy: 1.0,
+        ..Default::default()
+    };
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        input_allowed: true,
+        ..Default::default()
+    };
+    let mut ready = false;
+    for index in 0..40 {
+        let at = now + Duration::from_millis(index * 4);
+        let distance = 194.0 - index as f32 * 3.6;
+        engine.cache.last_ball_scan = Some(at);
+        engine.cache.player.as_mut().unwrap().validated_at = at;
+        let cached = engine.cache.ball.as_mut().unwrap();
+        cached.validated_at = at;
+        cached.target_resolved_at = at;
+        process.set(
+            0x8000 + offsets::primitive::POSITION,
+            Vec3 {
+                x: distance,
+                y: 0.0,
+                z: 0.0,
+            },
+        );
+        process.set(
+            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            Vec3 {
+                x: -900.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        );
+        let telemetry = engine
+            .evaluate(
+                &process,
+                0x1000,
+                0x2000,
+                Some(14.0),
+                Some(480.0),
+                &settings,
+                activity,
+                4.0,
+                at,
+            )
+            .unwrap();
+        if distance > 150.0 {
+            assert!(
+                !engine.has_intent(),
+                "premature at {distance}: {telemetry:?}"
+            );
+        }
+        ready |= engine.has_intent();
+    }
+    assert!(ready, "the approaching ball must still receive a parry");
 }
-use super::*;

@@ -264,7 +264,7 @@ export function __BladeBallConfigs({ store }: { store?: settings_store | undefin
       </__SettingsGroup>
       <__SettingsGroup label="Actions">
         <__Card>
-          <__Row description="Create a game-scoped config from the current Blade Ball settings" label="Name">
+          <__Row label="Name">
             <div className="flex w-44 flex-wrap items-center justify-end gap-2 @min-[460px]:w-auto">
               <input aria-label="Blade Ball Config Name" className="h-8 w-40 rounded-lg border border-settings-border bg-settings-primary px-2 text-[13px] text-settings-text-primary outline-none focus-visible:ring-2 focus-visible:ring-[#478af7]" disabled={!ready} maxLength={64} onChange={(event) => set_name(event.target.value)} placeholder="Config name" value={name} />
               <__Button disabled={!ready || !target} label="Create" on_click={() => void run("Create", () => invoke_backend("save_config", { name: target, scope: __scope }), target).then((saved) => { if (saved) set_name(""); })} />
@@ -279,7 +279,7 @@ export function __BladeBallConfigs({ store }: { store?: settings_store | undefin
       </__SettingsGroup>
       <__SettingsGroup label="Behavior">
         <__Card>
-          <__Row description="Load this Blade Ball config when its profile starts" label="Auto Load"><__Toggle checked={entry?.auto_load ?? false} disabled={!ready || !entry} label="Blade Ball config auto load" on_change={() => void run("Auto Load", () => invoke_backend("set_config_auto_load", { name: entry?.auto_load ? null : entry?.name, scope: __scope }))} /></__Row>
+          <__Row label="Auto Load"><__Toggle checked={entry?.auto_load ?? false} disabled={!ready || !entry} label="Blade Ball config auto load" on_change={() => void run("Auto Load", () => invoke_backend("set_config_auto_load", { name: entry?.auto_load ? null : entry?.name, scope: __scope }))} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Files">

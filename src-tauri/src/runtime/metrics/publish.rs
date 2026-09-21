@@ -10,13 +10,18 @@ pub(crate) fn publish_runtime_performance(
     recorder_drops: u64,
     roblox_fps: Option<f32>,
     ping_ms: Option<f32>,
+    auto_parry_trace: &crate::runtime::AutoParryTrace,
 ) {
     let dropped_frames = renderer
         .as_ref()
         .map(PresentationWorker::dropped_frames)
         .unwrap_or_default();
     let anchor_mode = anchor_mode(universal.viewport_anchor_mode);
-    let coalesced_events = dropped_frames.saturating_add(recorder_drops);
+    let coalesced_events = renderer
+        .as_ref()
+        .map(PresentationWorker::coalesced_frames)
+        .unwrap_or_default()
+        .saturating_add(recorder_drops);
     options
         .runtime_metrics
         .record_runtime_state(universal, dropped_frames, coalesced_events);
@@ -36,6 +41,7 @@ pub(crate) fn publish_runtime_performance(
     );
     performance.roblox_fps = roblox_fps;
     performance.ping_ms = ping_ms;
+    performance.auto_parry_trace = auto_parry_trace.status();
     performance.system = options.system_telemetry.read().clone();
     let (policy, notifications) = state.read(|current| {
         (

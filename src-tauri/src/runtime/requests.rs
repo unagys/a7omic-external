@@ -42,9 +42,20 @@ pub(crate) fn handle_requests(
     attach_enabled: &mut bool,
     feature_keys: &mut FeatureKeys,
     renderer: &mut Option<PresentationWorker>,
+    auto_parry_trace: &mut AutoParryTrace,
 ) {
     while let Ok(request) = requests.try_recv() {
         match request {
+            RuntimeRequest::SetParryTrace(next, reply) => {
+                if let Some(active) = session.as_mut() {
+                    auto_parry_trace
+                        .record_input(active.combat_input_diagnostics(), "diagnostics_control");
+                }
+                auto_parry_trace.write("diagnostics_stopped", "user_control", Instant::now(), true);
+                let next = (*next).unwrap_or_else(|| auto_parry_trace.idle());
+                let old = std::mem::replace(auto_parry_trace, next);
+                let _ = reply.send((auto_parry_trace.status(), old));
+            }
             RuntimeRequest::SelectProfile(profile, reply) => {
                 if let Err(error) = auth.require_active() {
                     let _ = reply.send(Err(error));
@@ -67,6 +78,7 @@ pub(crate) fn handle_requests(
                     let _ = app.emit("app://recorder-state", recorder.state());
                 }
 
+                auto_parry_trace.release_input(session, "profile_changed");
                 let restore_error = cleanup_profile(app, session, active_game, renderer);
                 *feature_keys = FeatureKeys::default();
                 if profile.is_some() {
@@ -127,6 +139,7 @@ pub(crate) fn handle_requests(
                     let _ = recorder.stop(session.as_ref());
                     let _ = app.emit("app://recorder-state", recorder.state());
                 }
+                auto_parry_trace.release_input(session, "rescan");
                 let cleanup_error = cleanup_profile(app, session, active_game, renderer);
                 *session = None;
                 *workspace.write() = None;
@@ -134,6 +147,7 @@ pub(crate) fn handle_requests(
                 state.update(|current| {
                     current.connection = ConnectionStatus::Searching;
                     current.target_pid = None;
+                    current.target_generation = None;
                     current.target_version = None;
                     current.target_path = None;
                     current.target_identity_verified = false;
@@ -156,6 +170,7 @@ pub(crate) fn handle_requests(
                     let _ = recorder.stop(session.as_ref());
                     let _ = app.emit("app://recorder-state", recorder.state());
                 }
+                auto_parry_trace.release_input(session, "eject");
                 let cleanup_error = cleanup_profile(app, session, active_game, renderer);
                 *session = None;
                 *workspace.write() = None;
@@ -164,6 +179,7 @@ pub(crate) fn handle_requests(
                 state.update(|current| {
                     current.connection = ConnectionStatus::Stopped;
                     current.target_pid = None;
+                    current.target_generation = None;
                     current.target_version = None;
                     current.target_path = None;
                     current.target_identity_verified = false;
@@ -311,6 +327,7 @@ pub(crate) fn disconnect_runtime(
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
         current.target_pid = None;
+        current.target_generation = None;
         current.target_version = None;
         current.target_path = None;
         current.target_identity_verified = false;

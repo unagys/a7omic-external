@@ -77,14 +77,7 @@ fn draw_metrics(
     }
     if settings.ball_stats.targeting {
         let text = if settings.combat_logic_mode == CombatLogicMode::External2 {
-            format!(
-                "Targeting: {}",
-                if ball_telemetry.local_target {
-                    "Yes"
-                } else {
-                    "No"
-                }
-            )
+            format_targeting(ball_telemetry)
         } else {
             let target = if ball_telemetry.target_state == "outbound" {
                 "Outbound"
@@ -230,6 +223,23 @@ fn format_source_number(label: &str, value: Option<f32>, missing: &str) -> Strin
         .filter(|value| value.is_finite())
         .map(|value| format!("{label}: {}", value as i32))
         .unwrap_or_else(|| format!("{label}: {missing}"))
+}
+
+fn format_targeting(telemetry: &BallTelemetryDto) -> String {
+    let value = if !telemetry.real_ball {
+        "N/A"
+    } else if telemetry.local_target {
+        "Yes"
+    } else if telemetry
+        .target
+        .as_ref()
+        .is_some_and(|name| !name.is_empty())
+    {
+        "No"
+    } else {
+        "N/A"
+    };
+    format!("Targeting: {value}")
 }
 
 fn format_source_curve(telemetry: &BallTelemetryDto) -> String {

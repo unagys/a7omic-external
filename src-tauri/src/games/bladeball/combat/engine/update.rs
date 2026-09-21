@@ -1,13 +1,6 @@
 use super::*;
 
 impl CombatEngine {
-    pub(crate) fn with_auth(auth: AuthService) -> Self {
-        Self {
-            input: InputDispatcher::with_auth(auth),
-            ..Self::default()
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -19,58 +12,20 @@ impl CombatEngine {
         settings: &AppSettings,
         activity: CombatActivity,
         guards: CombatGuards,
+        players: &PlayerRosterSnapshot,
         closest_player_distance: Option<f32>,
         input_allowed: bool,
         poll_interval_ms: f32,
         now: Instant,
     ) -> Result<CombatUpdate, String> {
-        if let Some(error) = self.input.begin_tick(now) {
-            self.state.last_input_result = Some(error);
-        }
-        let next_config = CombatConfig::from_settings(settings);
-        let config_changed = self.config.is_some_and(|current| current != next_config);
-        let logic_mode_changed = self
-            .config
-            .is_some_and(|current| current.logic_mode != next_config.logic_mode);
-        if config_changed {
-            self.input.invalidate_config();
-            self.reset_rates();
-            self.auto_parry.cancel_pending();
-        }
-        if logic_mode_changed {
-            self.clash_rescue = ClashRescue::default();
-            self.clash_until = None;
-            self.recent_parries.clear();
-            self.source_spam.reset();
-            self.last_auto_spam_dispatch_generation = None;
-        }
-        self.config = Some(next_config);
-        let auto_activity = FeatureActivity {
-            auto_parry: activity.auto_parry,
-            humanizer: activity.humanizer,
-            auto_curve: activity.auto_curve,
-            external2_mode: settings.combat_logic_mode == CombatLogicMode::External2,
-            randomized_curve_multiplier: guards.auto_parry.randomized_curve_multiplier,
-            cooldown_protection: guards.auto_parry.cooldown_protection,
-            aerodynamic_slash_detection: guards.auto_parry.aerodynamic_slash_detection,
-            anti_phantom: guards.auto_parry.anti_phantom,
+        let config_changed = self.sync_config(settings, now);
+        let auto_activity = Self::auto_activity(
+            settings,
+            activity,
+            guards,
             closest_player_distance,
-            scan_special_signals: guards.auto_parry.singularity_check
-                || guards.auto_parry.dribble_detection
-                || guards.auto_parry.bounty_detection
-                || guards.auto_parry.aerodynamic_slash_detection
-                || guards.auto_parry.telekinesis_detection
-                || guards.auto_parry.freeze_detection
-                || guards.auto_parry.martyrdom_detection
-                || guards.auto_parry.anti_phantom
-                || guards.triggerbot.singularity_detection
-                || guards.triggerbot.dribble_detection
-                || guards.ability_triggerbot.singularity_detection
-                || guards.auto_spam.singularity_check
-                || guards.auto_spam.dribble_detection
-                || guards.auto_spam.pulse_detection,
             input_allowed,
-        };
+        );
         let mut ball = match self.auto_parry.evaluate(
             process,
             workspace,
@@ -100,7 +55,42 @@ impl CombatEngine {
                 .prime(ball.ball_id.as_deref(), ball.local_target);
         }
 
+        self.kill_pre_parry.observe(
+            settings.auto_parry.kill_pre_parry && activity.auto_parry,
+            local_player,
+            players,
+            &ball,
+            unix_ms(),
+            now,
+        );
+
         let operational = input_allowed && ball.local_alive;
+        let source_window =
+            Duration::from_millis(u64::from(settings.auto_spam.tuning.source_parry_window_ms));
+        let fury_ready = self.slashes_fury.observe(
+            activity.auto_spam && settings.auto_spam.slashes_fury,
+            input_allowed,
+            &ball,
+            now,
+        );
+        ball.slashes_fury_active = self.slashes_fury.blocks_auto_parry();
+        if ball.slashes_fury_active {
+            self.auto_parry.cancel_pending();
+        }
+        self.prime_fury_handoff(&ball);
+        let selected_target_distance = self.cursor_target().and_then(|target| {
+            players
+                .players
+                .iter()
+                .find(|player| target.matches(player) && player.health > 0.0)
+                .map(|player| player.distance)
+        });
+        let spam_player_distance = self
+            .slashes_fury
+            .spam_player_distance(selected_target_distance, closest_player_distance);
+        if !ball.local_alive {
+            self.set_cursor_target(workspace, 0, None);
+        }
         let trigger_speed = ball.stable_speed.or(ball.derived_speed).or(ball.speed);
         let trigger_block = trigger_guard(&ball, guards.triggerbot);
         let trigger_eligible = (!settings.triggerbot.no_click_on_spawn
@@ -205,6 +195,11 @@ impl CombatEngine {
             });
         }
         if !operational {
+            self.kill_pre_parry.reset(if input_allowed {
+                "local_inactive"
+            } else {
+                "input_blocked"
+            });
             if self.operational {
                 self.input.clear();
             }
@@ -243,8 +238,6 @@ impl CombatEngine {
         self.operational = true;
 
         let manual_ready = activity.manual_spam;
-        let source_window =
-            Duration::from_millis(u64::from(settings.auto_spam.tuning.source_parry_window_ms));
         self.prune_recent_parries(now, source_window);
         let modern_mode = settings.combat_logic_mode == CombatLogicMode::Modern;
         let external2_mode = settings.combat_logic_mode == CombatLogicMode::External2;
@@ -254,7 +247,7 @@ impl CombatEngine {
         let live_clash = modern_mode
             && clash_signal_ready_with_tuning(
                 &ball,
-                closest_player_distance,
+                spam_player_distance,
                 spam_windows,
                 physical_clash,
                 &settings.auto_spam.tuning,
@@ -270,7 +263,7 @@ impl CombatEngine {
         if modern_mode {
             ball.clash_ready = auto_spam_ready(
                 &ball,
-                closest_player_distance,
+                spam_player_distance,
                 spam_windows,
                 live_clash || clash_latched,
             );
@@ -279,14 +272,14 @@ impl CombatEngine {
             && clash_rescue_ready_with_tuning(
                 self.clash_rescue,
                 &ball,
-                closest_player_distance,
+                spam_player_distance,
                 physical_clash,
                 now,
                 &settings.auto_spam.tuning,
             );
         let recent_source_spam = source_auto_spam_ready(
             &ball,
-            closest_player_distance,
+            spam_player_distance,
             spam_windows,
             self.recent_parries.len(),
         );
@@ -302,45 +295,50 @@ impl CombatEngine {
             );
         let same_generation_parry =
             modern_mode && same_generation_spam_blocked(self.clash_rescue, ball.pass_generation);
-        let mut source_decision = if !modern_mode && activity.auto_spam {
-            self.source_spam.evaluate(
-                process,
-                workspace,
-                &ball,
-                closest_player_distance,
-                &settings.auto_spam,
-                guards.auto_spam.singularity_check && ball.singularity_active,
-                now,
-            )
-        } else {
-            SourceSpamDecision::default()
-        };
-        if !source_decision.ready
-            && source_spam_ready(source_decision.ready, recent_source_spam, external2_mode)
-        {
+        let mut source_decision = self.spam_decision(
+            workspace,
+            &mut ball,
+            spam_player_distance,
+            settings,
+            activity,
+            guards,
+            recent_source_spam,
+            now,
+        );
+        if fury_ready {
             source_decision.ready = true;
-            source_decision.reason = "recent_parries";
-        }
-        let auto_spam_suppression = if external2_mode && activity.auto_spam {
-            self.auto_parry.auto_spam_suppression()
-        } else {
-            None
-        };
-        if let Some(reason) = auto_spam_suppression {
+            source_decision.reason = "slashes_fury_charge";
+        } else if self.slashes_fury.blocks_normal_spam() {
             source_decision.ready = false;
-            source_decision.reason = reason;
+            source_decision.reason = self.slashes_fury.wait_reason();
         }
-        let auto_ready = activity.auto_spam
-            && auto_spam_suppression.is_none()
-            && if !modern_mode {
+        let normal_auto_spam_ready = activity.auto_spam
+            && !self.slashes_fury.blocks_normal_spam()
+            && if external2_mode {
+                let target_guard = if source_decision.predictive_return {
+                    auto_parry_target_guard(&ball)
+                } else {
+                    automatic_target_guard(&ball)
+                };
                 auto_block.is_none()
                     && source_decision.ready
-                    && auto_spam_can_own(activity.auto_parry, &ball)
+                    && ball.local_alive
+                    && target_guard.is_none()
+            } else if !modern_mode {
+                auto_block.is_none()
+                    && source_decision.ready
+                    && auto_spam_can_own_with_cooldown(
+                        activity.auto_parry,
+                        external2_mode,
+                        false,
+                        &ball,
+                    )
             } else {
                 auto_block.is_none() && modern_source_spam && post_ready && !same_generation_parry
             };
+        let auto_spam_ready_to_own = fury_ready || normal_auto_spam_ready;
         if self.auto_parry.has_intent() {
-            if let Some(decision) = automatic_target_guard(&ball) {
+            if let Some(decision) = auto_parry_target_guard(&ball) {
                 self.auto_parry.cancel_pending();
                 ball.decision = decision.to_string();
             } else if let Some((decision, suppress)) = auto_parry_guard(&ball, guards.auto_parry) {
@@ -360,15 +358,39 @@ impl CombatEngine {
             }
         }
         let auto_parry_ready = self.auto_parry.has_intent();
+        let kill_pre_parry_block = auto_parry_guard(&ball, guards.auto_parry)
+            .map(|(reason, _)| reason)
+            .or_else(|| automatic_target_guard(&ball));
+        let turn_already_handled = external2_mode && self.cursor_clash.turn_handled(&ball);
+        let kill_pre_parry_ready = settings.auto_parry.kill_pre_parry
+            && activity.auto_parry
+            && !turn_already_handled
+            && self.kill_pre_parry.ready(
+                &ball,
+                settings.auto_parry.kill_pre_parry_minimum_speed,
+                self.input.blocked(),
+                kill_pre_parry_block,
+                now,
+            );
+        let auto_ready = fury_ready
+            || (auto_spam_ready_to_own
+                && (external2_mode
+                    || !auto_spam_yields_to_cooldown_rescue(
+                        external2_mode,
+                        auto_parry_ready,
+                        &ball,
+                    )));
         let auto_parry_owned = auto_parry_ready;
-        let ability_triggerbot_owned = ability_trigger.fire;
-        let triggerbot_owned =
-            trigger.fire && (!auto_parry_owned || settings.triggerbot.auto_turn_off_auto_parry);
+        let ability_triggerbot_owned = ability_trigger.fire && !turn_already_handled;
+        let triggerbot_owned = trigger.fire
+            && !turn_already_handled
+            && (!auto_parry_owned || settings.triggerbot.auto_turn_off_auto_parry);
         let mut owner = choose_owner(
             manual_ready,
             auto_ready,
             ability_triggerbot_owned,
             triggerbot_owned,
+            kill_pre_parry_ready,
             auto_parry_owned,
         );
         let restore = if matches!(owner, CombatOwner::None | CombatOwner::AutoParry) {
@@ -380,35 +402,35 @@ impl CombatEngine {
             owner = CombatOwner::AutoParry;
         }
 
-        if owner != CombatOwner::AutoParry && auto_parry_ready {
+        if owner == CombatOwner::KillPreParry && auto_parry_ready {
+            self.auto_parry.cancel_pending();
+            ball.decision = "kill_pre_parry_owned".to_string();
+        } else if owner != CombatOwner::AutoParry
+            && !((external2_mode || fury_ready) && owner == CombatOwner::AutoSpam)
+            && auto_parry_ready
+        {
             self.auto_parry.suppress_intent();
             ball.decision = "suppressed".to_string();
         }
 
-        if owner == CombatOwner::AutoParry && auto_parry_ready {
-            let focus_current = process.target_foreground().unwrap_or(input_allowed);
-            let expected_ball_id = ball.ball_id.clone();
-            let context_current = focus_current
-                && input_allowed
-                && self.auto_parry.revalidate_dispatch(
-                    process,
-                    workspace,
-                    local_player,
-                    expected_ball_id.as_deref(),
-                    now,
-                )?;
-            if !context_current {
-                self.auto_parry.cancel_pending();
-                ball.decision = if focus_current {
-                    "dispatch_context_changed"
-                } else {
-                    "focus_changed"
-                }
-                .to_string();
-                owner = CombatOwner::None;
-            }
+        let slashes_fury_dispatch = owner == CombatOwner::AutoSpam && fury_ready;
+        if ((owner == CombatOwner::AutoParry && auto_parry_ready)
+            || owner == CombatOwner::KillPreParry
+            || (external2_mode && owner == CombatOwner::AutoSpam)
+            || slashes_fury_dispatch)
+            && !self.revalidate_parry(
+                process,
+                workspace,
+                local_player,
+                &mut ball,
+                input_allowed,
+                now,
+            )?
+        {
+            owner = CombatOwner::None;
         }
 
+        let dispatch_started = Instant::now();
         ball = self.dispatch_owner(
             ball,
             owner,
@@ -418,9 +440,10 @@ impl CombatEngine {
             source_window,
             settings,
             auto_activity,
-            closest_player_distance,
+            spam_player_distance,
             now,
         );
+        ball.timings.dispatch_us = dispatch_started.elapsed().as_micros() as u64;
 
         let (auto_spam_ball_window, auto_spam_target_window) = spam_windows
             .map(|(ball_window, target_window)| (Some(ball_window), Some(target_window)))

@@ -1,5 +1,6 @@
 use super::*;
 
+mod __auto_spam;
 mod actions;
 mod dispatch;
 mod update;

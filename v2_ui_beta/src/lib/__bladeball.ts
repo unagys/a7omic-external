@@ -7,6 +7,7 @@ import { shallow_equal, use_settings } from "./__use_settings";
 export type bladeball_parry_type = "keyboard" | "mouse";
 export type bladeball_curve_mode = "accelerated" | "backwards" | "high" | "random";
 export type bladeball_anti_phantom_mode = "teleport" | "use_ability";
+export type bladeball_dribble_mode = "disabled" | "shadow" | "heuristic_only" | "validated_binding";
 export type bladeball_esp_layout = "combined" | "external_2";
 
 export type bladeball_patch<value> = {
@@ -39,6 +40,7 @@ export type bladeball_auto_parry_settings = {
   curve_multiplier: number;
   dot_protection: boolean;
   dribble_detection: bound_feature_settings;
+  dribble_mode: bladeball_dribble_mode;
   enabled: boolean;
   freeze_detection: bound_feature_settings;
   game_parry_key: number;
@@ -50,6 +52,8 @@ export type bladeball_auto_parry_settings = {
   humanizer_mode: feature_mode;
   humanizer_notify: boolean;
   keybind: number;
+  kill_pre_parry: boolean;
+  kill_pre_parry_minimum_speed: number;
   martyrdom_detection: bound_feature_settings;
   max_curve_multiplier: number;
   min_curve_multiplier: number;
@@ -98,6 +102,8 @@ export type bladeball_auto_spam_settings = {
   pulse_detection: bound_feature_settings;
   rps: number;
   singularity_check: bound_feature_settings;
+  slashes_fury: boolean;
+  slashes_fury_rps: number;
   spam_threshold: number;
 
 };
@@ -115,6 +121,7 @@ export type bladeball_manual_spam_settings = {
 
 export type bladeball_ball_stats_settings = {
 
+  debug_target: boolean;
   curve_check: boolean;
   curve_check_color: string;
   distance: boolean;
@@ -235,7 +242,7 @@ const __player_binding: bladeball_feature_binding_settings = {
 
 export const __auto_parry_defaults: bladeball_auto_parry_settings = {
 
-  accuracy: 80,
+  accuracy: 0.98,
   accelerated_y: 35,
   aerodynamic_slash_detection: { ...__binding },
   anti_phantom: { ...__binding },
@@ -253,6 +260,7 @@ export const __auto_parry_defaults: bladeball_auto_parry_settings = {
   curve_multiplier: 1,
   dot_protection: true,
   dribble_detection: { ...__binding },
+  dribble_mode: "shadow",
   enabled: false,
   freeze_detection: { ...__binding },
   game_parry_key: 70,
@@ -264,6 +272,8 @@ export const __auto_parry_defaults: bladeball_auto_parry_settings = {
   humanizer_mode: "toggle",
   humanizer_notify: true,
   keybind: 117,
+  kill_pre_parry: false,
+  kill_pre_parry_minimum_speed: 150,
   martyrdom_detection: { ...__binding },
   max_curve_multiplier: 1.46,
   min_curve_multiplier: 0.61,
@@ -326,6 +336,8 @@ export const __auto_spam_defaults: bladeball_auto_spam_settings = {
   pulse_detection: { ...__binding },
   rps: 300,
   singularity_check: { ...__binding },
+  slashes_fury: true,
+  slashes_fury_rps: 500,
   spam_threshold: 1.5,
 
 };
@@ -343,6 +355,7 @@ export const __manual_spam_defaults: bladeball_manual_spam_settings = {
 
 export const __ball_stats_defaults: bladeball_ball_stats_settings = {
 
+  debug_target: false,
   curve_check: false,
   curve_check_color: "#FFFFFF",
   distance: false,

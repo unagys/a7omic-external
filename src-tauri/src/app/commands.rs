@@ -88,6 +88,14 @@ pub(crate) fn get_runtime_trace(
 }
 
 #[tauri::command]
+pub(crate) async fn set_auto_parry_trace(
+    runtime: tauri::State<'_, RuntimeControl>,
+    enabled: bool,
+) -> Result<runtime::AutoParryTraceStatus, String> {
+    runtime.set_auto_parry_trace(enabled).await
+}
+
+#[tauri::command]
 pub(crate) fn get_auth_state(auth: tauri::State<'_, AuthControl>) -> AuthStateDto {
     auth.snapshot()
 }

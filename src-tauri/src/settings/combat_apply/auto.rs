@@ -7,6 +7,11 @@ impl AutoParrySettings {
         set(&mut next.notify, patch.notify);
         set(&mut next.parry_type, patch.parry_type);
         set(&mut next.game_parry_key, patch.game_parry_key);
+        set(&mut next.kill_pre_parry, patch.kill_pre_parry);
+        set(
+            &mut next.kill_pre_parry_minimum_speed,
+            patch.kill_pre_parry_minimum_speed,
+        );
         set(&mut next.accuracy, patch.accuracy);
         set(&mut next.dot_protection, patch.dot_protection);
         apply_bound(&mut next.singularity_check, patch.singularity_check)?;
@@ -40,6 +45,7 @@ impl AutoParrySettings {
         )?;
         set(&mut next.min_curve_multiplier, patch.min_curve_multiplier);
         set(&mut next.max_curve_multiplier, patch.max_curve_multiplier);
+        set(&mut next.dribble_mode, patch.dribble_mode);
         apply_bound(&mut next.dribble_detection, patch.dribble_detection)?;
         apply_bound(&mut next.bounty_detection, patch.bounty_detection)?;
         apply_bound(
@@ -70,9 +76,13 @@ impl AutoParrySettings {
                 return Err(format!("{label} must be a valid virtual key"));
             }
         }
-        if self.accuracy > 100 {
-            return Err("accuracy must be between 0 and 100".to_string());
-        }
+        validate_float(
+            "kill pre parry minimum speed",
+            self.kill_pre_parry_minimum_speed,
+            0.0,
+            5_000.0,
+        )?;
+        validate_float("parry accuracy multiplier", self.accuracy, 0.0, 2.0)?;
         if !(-20..=30).contains(&self.humanizer_distance_min)
             || !(-20..=30).contains(&self.humanizer_distance_max)
         {
@@ -107,6 +117,12 @@ impl AutoParrySettings {
         )?;
         if self.min_curve_multiplier > self.max_curve_multiplier {
             return Err("minimum curve multiplier cannot exceed maximum".to_string());
+        }
+        if self.dribble_mode == DribbleMode::ValidatedBinding {
+            return Err("dribble mode requires a validated runtime binding".to_string());
+        }
+        if self.dribble_detection.enabled {
+            return Err("legacy dribble detection is unavailable; use dribble mode".to_string());
         }
         self.tuning.validate()?;
 

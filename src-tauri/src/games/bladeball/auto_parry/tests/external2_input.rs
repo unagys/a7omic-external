@@ -1,3 +1,5 @@
+const __TEST_RESCUE_KEY: u16 = 0x37;
+
 #[test]
 fn external2_dispatches_the_matching_input_pulse() {
     let now = Instant::now();
@@ -7,7 +9,7 @@ fn external2_dispatches_the_matching_input_pulse() {
         ..Default::default()
     };
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let activity = FeatureActivity {
@@ -44,7 +46,7 @@ fn external2_recovery_keeps_the_legacy_input() {
         ..Default::default()
     };
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let activity = FeatureActivity {
@@ -72,7 +74,7 @@ fn external2_recovery_keeps_the_legacy_input() {
 }
 
 #[test]
-fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
+fn external2_cooldown_reserves_the_pass_until_rescue_outcome() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -80,10 +82,11 @@ fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
         block_cooldown_known: true,
         block_cooldown_active: true,
         cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
         ..Default::default()
     };
     let settings = AutoParrySettings {
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let activity = FeatureActivity {
@@ -111,10 +114,10 @@ fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
     );
     assert_eq!(input.external2_parries, 1);
     assert_eq!(input.last_type, Some(ParryType::Keyboard));
-    assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
     assert_eq!(engine.cooldown_rescue_generation, Some(7));
-    assert_eq!(engine.fired_generation, None);
-    assert_eq!(engine.pass_phase, PassPhase::Armed);
+    assert_eq!(engine.fired_generation, Some(7));
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
 
     let repeated = engine.queue_intent(rescued);
     let repeated = engine.dispatch_ready(
@@ -127,7 +130,7 @@ fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
 
     assert_eq!(repeated.decision, "cooldown_q_wait");
     assert_eq!(input.external2_parries, 1);
-    assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
 
     engine.block_cooldown_active = false;
     let parry = engine.queue_intent(repeated);
@@ -139,13 +142,86 @@ fn external2_cooldown_sends_one_q_per_generation_then_parries_when_clear() {
         now + Duration::from_millis(2),
     );
 
-    assert_eq!(parry.decision, "input_unconfirmed");
+    assert_eq!(parry.decision, "cooldown_q_wait");
     assert!(parry.cooldown_rescue_sent);
-    assert_eq!(input.external2_parries, 2);
-    assert_eq!(input.last_type, Some(settings.parry_type));
-    assert_eq!(input.last_key, Some(settings.game_parry_key));
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(input.last_type, Some(ParryType::Keyboard));
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
     assert_eq!(engine.fired_generation, Some(7));
     assert_eq!(engine.pass_phase, PassPhase::Committed);
+}
+
+#[test]
+fn a_rescue_cooldown_reset_does_not_repeat_input_on_the_same_pass() {
+    let now = Instant::now();
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        cooldown_protection: true,
+        ..Default::default()
+    };
+    let mut engine = AutoParryEngine {
+        pass_generation: 55,
+        pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
+        block_cooldown_active: true,
+        cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
+        recovery_retry_limit: 1,
+        ..Default::default()
+    };
+    let mut input = FakeInput::default();
+    let mut telemetry = engine.dispatch_ready(
+        BallTelemetryDto {
+            distance: Some(54.19),
+            ..Default::default()
+        },
+        &settings,
+        activity,
+        &mut input,
+        now,
+    );
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
+    engine.block_cooldown_active = false;
+    engine.update_input_ack(now + Duration::from_millis(31));
+    telemetry.distance = Some(51.88);
+    assert!(!engine.prepare_generation(&mut telemetry, &settings, false));
+    assert_eq!(input.parries, 1);
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        45.0,
+        300.0,
+        false,
+        Some(0.100),
+        now + Duration::from_millis(70),
+    ));
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        20.0,
+        300.0,
+        false,
+        Some(0.040),
+        now + Duration::from_millis(90),
+    ));
+    assert!(!engine.prepare_generation(&mut telemetry, &settings, false));
+    assert_eq!(engine.unaccepted_retries, 0);
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
+    assert_eq!(input.parries, 1);
+    assert!(!engine.recover_unaccepted_pass(
+        true,
+        true,
+        true,
+        8.0,
+        300.0,
+        true,
+        Some(0.005),
+        now + Duration::from_millis(170),
+    ));
 }
 
 #[test]
@@ -157,10 +233,73 @@ fn modern_source_distance_still_wins_over_legacy_curve_hold() {
 }
 
 #[test]
+fn an_unsent_rescue_does_not_reserve_the_pass() {
+    let mut engine = AutoParryEngine {
+        pass_generation: 7,
+        pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
+        block_cooldown_active: true,
+        cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
+        ..Default::default()
+    };
+    let mut input = FakeInput {
+        sent: Some(0),
+        ..Default::default()
+    };
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        cooldown_protection: true,
+        ..Default::default()
+    };
+    let telemetry = engine.dispatch_ready(
+        BallTelemetryDto::default(),
+        &AutoParrySettings::default(),
+        activity,
+        &mut input,
+        Instant::now(),
+    );
+    assert_eq!(telemetry.decision, "cooldown_q_busy");
+    assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.cooldown_rescue_generation, None);
+    assert_eq!(engine.input_ack_state, InputAckState::Idle);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
+}
+
+#[test]
+fn rescue_cancellation_and_a_new_pass_do_not_leave_f_blocked() {
+    let mut engine = AutoParryEngine {
+        pass_generation: 7,
+        pass_phase: PassPhase::Committed,
+        fired_generation: Some(7),
+        input_ack_state: InputAckState::PendingRescue,
+        ..Default::default()
+    };
+    engine.cancel_pending();
+    assert_eq!(engine.input_ack_state, InputAckState::Cancelled);
+    engine.reset_generation();
+    engine.pass_generation = 8;
+    engine.pass_phase = PassPhase::Armed;
+    let mut telemetry = BallTelemetryDto::default();
+    let settings = AutoParrySettings::default();
+    assert!(engine.prepare_generation(&mut telemetry, &settings, false));
+    let mut input = FakeInput::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        ..Default::default()
+    };
+    engine.dispatch_ready(telemetry, &settings, activity, &mut input, Instant::now());
+    assert_eq!(input.last_key, Some(settings.game_parry_key));
+    assert_eq!(input.parries, 1);
+}
+
+#[test]
 fn external2_source_distance_and_hard_deadline_override_curve_rejection() {
-    assert!(external2_parry_ready(true, false, true, true, false));
-    assert!(!external2_parry_ready(false, false, true, true, false));
-    assert!(!external2_parry_ready(true, false, true, false, false));
+    assert!(external2_parry_ready(true, true, true, false));
+    assert!(!external2_parry_ready(false, true, true, false));
+    assert!(!external2_parry_ready(true, true, false, false));
     assert!(!hold_external2_curve(true, true, true));
     assert!(!hold_external2_curve(true, true, false));
     assert!(hold_external2_curve(true, false, false));
@@ -168,13 +307,13 @@ fn external2_source_distance_and_hard_deadline_override_curve_rejection() {
 }
 
 #[test]
-fn external2_source_distance_has_no_second_timing_gate() {
-    assert!(external2_parry_ready(true, true, false, true, false));
-    assert!(!external2_parry_ready(true, true, false, false, false));
+fn external2_source_distance_cannot_bypass_the_timing_deadline() {
+    assert!(!external2_parry_ready(true, false, true, false));
+    assert!(external2_parry_ready(true, true, true, false));
 }
 
 #[test]
-fn external2_cooldown_sends_q_as_soon_as_source_distance_is_ready() {
+fn external2_cooldown_sends_the_ability_key_as_soon_as_source_distance_is_ready() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -182,6 +321,7 @@ fn external2_cooldown_sends_q_as_soon_as_source_distance_is_ready() {
         block_cooldown_known: true,
         block_cooldown_active: true,
         cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
         intent_ready: true,
         ..Default::default()
     };
@@ -202,13 +342,93 @@ fn external2_cooldown_sends_q_as_soon_as_source_distance_is_ready() {
 
     assert_eq!(rescued.decision, "cooldown_q_sent");
     assert_eq!(input.external2_parries, 1);
-    assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
-    assert_eq!(engine.fired_generation, None);
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
+    assert_eq!(engine.fired_generation, Some(7));
     assert!(!engine.has_intent());
 }
 
 #[test]
-fn external2_cooldown_matches_source_q_without_an_ability_filter() {
+fn predictive_clash_return_uses_the_ready_ability_during_a_cooldown_ui_gap() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 476,
+        pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
+        block_cooldown_active: false,
+        cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
+        last_action_at: Some(now - Duration::from_millis(53)),
+        intent_ready: true,
+        ..Default::default()
+    };
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        cooldown_protection: true,
+        ..Default::default()
+    };
+    let telemetry = BallTelemetryDto {
+        predictive_return: true,
+        conservative_tti_ms: Some(23.551),
+        distance: Some(6.784),
+        ..Default::default()
+    };
+    let mut input = FakeInput::default();
+
+    let rescued = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
+
+    assert_eq!(rescued.decision, "cooldown_q_sent");
+    assert!(!rescued.block_cooldown_active);
+    assert!(rescued.cooldown_rescue_sent);
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
+    assert_eq!(engine.cooldown_rescue_generation, Some(476));
+    assert_eq!(engine.fired_generation, Some(476));
+}
+
+#[test]
+fn confirmed_rapid_return_uses_the_ready_ability_during_a_cooldown_ui_gap() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 110,
+        pass_phase: PassPhase::Armed,
+        block_cooldown_known: true,
+        block_cooldown_active: false,
+        cooldown_rescue_allowed: true,
+        cooldown_rescue_key: Some(__TEST_RESCUE_KEY),
+        last_action_at: Some(now - Duration::from_millis(171)),
+        intent_ready: true,
+        ..Default::default()
+    };
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        cooldown_protection: true,
+        ..Default::default()
+    };
+    let telemetry = BallTelemetryDto {
+        return_confirmed: true,
+        conservative_tti_ms: Some(104.472),
+        distance: Some(13.354),
+        ..Default::default()
+    };
+    let mut input = FakeInput::default();
+
+    let rescued = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
+
+    assert_eq!(rescued.decision, "cooldown_q_sent");
+    assert!(!rescued.block_cooldown_active);
+    assert!(rescued.cooldown_rescue_sent);
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(input.last_key, Some(__TEST_RESCUE_KEY));
+    assert_eq!(engine.cooldown_rescue_generation, Some(110));
+    assert_eq!(engine.fired_generation, Some(110));
+}
+
+#[test]
+fn external2_cooldown_waits_for_block_when_the_ability_is_not_ready() {
     let now = Instant::now();
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -229,16 +449,43 @@ fn external2_cooldown_matches_source_q_without_an_ability_filter() {
     let telemetry = BallTelemetryDto::default();
     let mut input = FakeInput::default();
 
-    let rescued = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
+    let waiting = engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
 
-    assert_eq!(rescued.decision, "cooldown_q_sent");
-    assert_eq!(input.external2_parries, 1);
-    assert_eq!(input.last_key, Some(__EXTERNAL2_ABILITY_KEY));
+    assert_eq!(waiting.decision, "cooldown_wait");
+    assert_eq!(input.external2_parries, 0);
+    assert_eq!(input.last_key, None);
     assert_eq!(engine.fired_generation, None);
+    assert_eq!(engine.pass_phase, PassPhase::Armed);
     assert!(!engine.has_intent());
-    assert!(external2_q_rescue_allowed(Some(__EXTERNAL2_BOUNTY_IMAGE)));
-    assert!(external2_q_rescue_allowed(None));
-    assert!(external2_q_rescue_allowed(Some("rbxassetid://deflect")));
+    assert!(external2_q_rescue_supported(Some(__EXTERNAL2_BOUNTY_IMAGE)));
+    assert!(!external2_q_rescue_supported(None));
+    assert!(external2_q_rescue_allowed(true, Some(0.4)));
+    assert!(!external2_q_rescue_allowed(true, Some(0.399)));
+    assert!(!external2_q_rescue_allowed(false, Some(0.5)));
+
+    engine.block_cooldown_active = false;
+    let ready = engine.queue_intent(waiting);
+    let parry = engine.dispatch_ready(
+        ready,
+        &settings,
+        activity,
+        &mut input,
+        now + Duration::from_millis(11),
+    );
+
+    assert_eq!(parry.decision, "input_unconfirmed");
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(input.last_key, Some(settings.game_parry_key));
+    assert_eq!(engine.fired_generation, Some(7));
+}
+
+#[test]
+fn ability_hotkey_text_maps_to_the_windows_virtual_key() {
+    assert_eq!(parse_ability_key("7"), Some(0x37));
+    assert_eq!(parse_ability_key(" q "), Some(0x51));
+    assert_eq!(parse_ability_key("F1"), None);
+    assert_eq!(parse_ability_key("?"), None);
+    assert_eq!(parse_ability_key(""), None);
 }
 
 #[test]
@@ -267,6 +514,43 @@ fn external2_dispatch_does_not_recheck_an_authorized_timing_intent() {
     assert_eq!(fired.decision, "input_unconfirmed");
     assert_eq!(input.external2_parries, 1);
     assert_eq!(engine.fired_generation, Some(7));
+}
+
+#[test]
+fn external2_dispatch_cannot_repeat_the_primary_generation() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 7,
+        pass_phase: PassPhase::Armed,
+        intent_ready: true,
+        ..Default::default()
+    };
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        external2_mode: true,
+        ..Default::default()
+    };
+    let mut input = FakeInput::default();
+
+    let first = engine.dispatch_ready(
+        BallTelemetryDto::default(),
+        &settings,
+        activity,
+        &mut input,
+        now,
+    );
+    let repeated = engine.dispatch_ready(
+        first,
+        &settings,
+        activity,
+        &mut input,
+        now + Duration::from_millis(20),
+    );
+
+    assert_eq!(input.external2_parries, 1);
+    assert_eq!(engine.fired_generation, Some(7));
+    assert_eq!(repeated.decision, "duplicate_generation");
 }
 
 #[test]

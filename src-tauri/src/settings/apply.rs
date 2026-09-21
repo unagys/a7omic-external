@@ -101,6 +101,7 @@ impl AppSettings {
         }
 
         if let Some(value) = patch.ball_stats {
+            set(&mut next.ball_stats.debug_target, value.debug_target);
             set(&mut next.ball_stats.targeting, value.targeting);
             set_color(&mut next.ball_stats.targeting_color, value.targeting_color)?;
             set(&mut next.ball_stats.speed, value.speed);
@@ -193,6 +194,8 @@ fn load_path(path: &PathBuf) -> Result<(AppSettings, bool), String> {
         .map_err(|error| format!("invalid settings: {error}"))?;
     let mut settings = serde_json::from_value::<AppSettings>(raw.clone())
         .map_err(|error| format!("invalid settings: {error}"))?;
+    settings.auto_spam.slashes_fury_rps =
+        normalize_slashes_fury_rps(settings.auto_spam.slashes_fury_rps);
     settings.universal.migrate_legacy(&raw);
     settings
         .violence_district
@@ -311,6 +314,23 @@ mod tests {
         assert!(load_path(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
         assert!(!directory.join(__RUNTIME_V2_BACKUP).exists());
+
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn legacy_fury_flood_rate_loads_as_the_smooth_default() {
+        let directory = test_directory("fury-rate");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let mut value = serde_json::to_value(AppSettings::default()).unwrap();
+        value["auto_spam"]["slashes_fury_rps"] = serde_json::json!(1_000);
+        fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+
+        let (settings, _) = load_path(&path).unwrap();
+
+        assert_eq!(settings.auto_spam.slashes_fury_rps, 500);
 
         fs::remove_file(path).unwrap();
         fs::remove_dir(directory).unwrap();

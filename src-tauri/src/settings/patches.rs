@@ -128,7 +128,10 @@ pub struct AutoParryPatch {
     pub notify: Option<bool>,
     pub parry_type: Option<ParryType>,
     pub game_parry_key: Option<u16>,
-    pub accuracy: Option<u8>,
+    pub kill_pre_parry: Option<bool>,
+    pub kill_pre_parry_minimum_speed: Option<f32>,
+    #[serde(default, deserialize_with = "deserialize_optional_accuracy_multiplier")]
+    pub accuracy: Option<f32>,
     pub dot_protection: Option<bool>,
     pub singularity_check: Option<BoundFeaturePatch>,
     pub curve_multiplier: Option<f32>,
@@ -152,6 +155,7 @@ pub struct AutoParryPatch {
     pub randomized_curve_multiplier: Option<BoundFeaturePatch>,
     pub min_curve_multiplier: Option<f32>,
     pub max_curve_multiplier: Option<f32>,
+    pub dribble_mode: Option<DribbleMode>,
     pub dribble_detection: Option<BoundFeaturePatch>,
     pub bounty_detection: Option<BoundFeaturePatch>,
     pub aerodynamic_slash_detection: Option<BoundFeaturePatch>,
@@ -161,6 +165,15 @@ pub struct AutoParryPatch {
     pub anti_phantom: Option<BoundFeaturePatch>,
     pub anti_phantom_mode: Option<AntiPhantomMode>,
     pub tuning: Option<AutoParryTuningPatch>,
+}
+
+fn deserialize_optional_accuracy_multiplier<'de, D>(
+    deserializer: D,
+) -> Result<Option<f32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<f32>::deserialize(deserializer).map(|value| value.map(normalize_accuracy_multiplier))
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -203,6 +216,8 @@ pub struct AutoSpamPatch {
     pub mode: Option<FeatureMode>,
     pub notify: Option<bool>,
     pub rps: Option<u16>,
+    pub slashes_fury: Option<bool>,
+    pub slashes_fury_rps: Option<u16>,
     pub parry_type: Option<ParryType>,
     pub spam_threshold: Option<f32>,
     pub min_spam_distance_speed_divisor: Option<f32>,

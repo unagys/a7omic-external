@@ -4,8 +4,10 @@ pub(crate) fn auto_parry_guard(
 ) -> Option<(&'static str, bool)> {
     if guards.singularity_check && ball.singularity_active {
         Some(("singularity_hold", false))
-    } else if guards.dribble_detection && ball.dribble_active {
-        Some(("dribble_hold", false))
+    } else if ball.slashes_fury_active {
+        Some(("slashes_fury_hold", false))
+    } else if ball.ability_takeover_active {
+        Some(("ability_takeover_hold", false))
     } else if guards.bounty_detection && ball.bounty_active {
         Some(("bounty_hold", false))
     } else if guards.aerodynamic_slash_detection && ball.aerodynamic_slash_active {
@@ -35,14 +37,28 @@ pub(crate) fn automatic_target_guard(ball: &BallTelemetryDto) -> Option<&'static
     }
 }
 
+pub(crate) fn auto_parry_target_guard(ball: &BallTelemetryDto) -> Option<&'static str> {
+    if !ball.real_ball {
+        Some("no_real_ball")
+    } else if !ball.local_target && !ball.predictive_return {
+        Some("wrong_target")
+    } else if !ball.snapshot_consistent {
+        Some("replication_transition")
+    } else {
+        None
+    }
+}
+
 pub(crate) fn trigger_guard(
     ball: &BallTelemetryDto,
     guards: TriggerbotGuards,
 ) -> Option<&'static str> {
     if guards.singularity_detection && ball.singularity_active {
         Some("singularity")
-    } else if guards.dribble_detection && ball.dribble_active {
-        Some("dribble")
+    } else if ball.slashes_fury_active {
+        Some("slashes_fury")
+    } else if ball.ability_takeover_active {
+        Some("ability_takeover")
     } else {
         None
     }
@@ -54,8 +70,10 @@ pub(crate) fn auto_spam_guard(
 ) -> Option<&'static str> {
     if guards.singularity_check && ball.singularity_active {
         Some("singularity")
-    } else if guards.dribble_detection && ball.dribble_active {
-        Some("dribble")
+    } else if ball.slashes_fury_active {
+        Some("slashes_fury")
+    } else if ball.ability_takeover_active {
+        Some("ability_takeover")
     } else if guards.pulse_detection && ball.pulse_active {
         Some("pulse")
     } else {
@@ -66,8 +84,10 @@ pub(crate) fn auto_spam_guard(
 pub(crate) fn active_special_signal(ball: &BallTelemetryDto) -> Option<&'static str> {
     if ball.singularity_active {
         Some("singularity")
-    } else if ball.dribble_active {
-        Some("dribble")
+    } else if ball.slashes_fury_active {
+        Some("slashes_fury")
+    } else if ball.ability_takeover_active {
+        Some("ability_takeover")
     } else if ball.bounty_active {
         Some("bounty")
     } else if ball.aerodynamic_slash_active {
@@ -87,17 +107,63 @@ pub(crate) fn active_special_signal(ball: &BallTelemetryDto) -> Option<&'static 
     }
 }
 
-pub(crate) fn auto_spam_can_own(auto_parry_active: bool, ball: &BallTelemetryDto) -> bool {
-    if automatic_target_guard(ball).is_some() || !ball.local_alive || ball.block_cooldown_active {
+pub(crate) fn auto_spam_can_own(
+    auto_parry_active: bool,
+    allow_predictive_return: bool,
+    ball: &BallTelemetryDto,
+) -> bool {
+    auto_spam_can_own_with_cooldown(auto_parry_active, allow_predictive_return, false, ball)
+}
+
+pub(crate) fn auto_spam_can_own_with_cooldown(
+    auto_parry_active: bool,
+    allow_predictive_return: bool,
+    allow_cooldown_return: bool,
+    ball: &BallTelemetryDto,
+) -> bool {
+    let target_blocked = if allow_predictive_return {
+        auto_parry_target_guard(ball).is_some()
+    } else {
+        automatic_target_guard(ball).is_some()
+    };
+    if target_blocked || !ball.local_alive || (ball.block_cooldown_active && !allow_cooldown_return)
+    {
         return false;
     }
     if !auto_parry_active {
         return true;
     }
-    ball.pass_phase == "committed"
+    matches!(ball.pass_phase.as_str(), "armed" | "committed")
         && ball
             .closing_speed
             .is_some_and(|speed| speed.is_finite() && speed > 5.0)
+}
+
+#[cfg(test)]
+mod ability_takeover_tests {
+    use super::*;
+
+    #[test]
+    fn ability_takeover_blocks_every_automatic_parry_owner() {
+        let ball = BallTelemetryDto {
+            ability_takeover_active: true,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            auto_parry_guard(&ball, AutoParryGuards::default()),
+            Some(("ability_takeover_hold", false))
+        );
+        assert_eq!(
+            trigger_guard(&ball, TriggerbotGuards::default()),
+            Some("ability_takeover")
+        );
+        assert_eq!(
+            auto_spam_guard(&ball, AutoSpamGuards::default()),
+            Some("ability_takeover")
+        );
+        assert_eq!(active_special_signal(&ball), Some("ability_takeover"));
+    }
 }
 
 #[cfg(test)]
@@ -168,11 +234,23 @@ pub(crate) fn triggerbot_can_override_auto_parry(
     trigger_fire && triggerbot_active && override_enabled
 }
 
+pub(crate) fn auto_spam_yields_to_cooldown_rescue(
+    external2_mode: bool,
+    auto_parry_ready: bool,
+    ball: &BallTelemetryDto,
+) -> bool {
+    external2_mode
+        && auto_parry_ready
+        && ball.block_cooldown_active
+        && ball.cooldown_rescue_available
+}
+
 pub(crate) fn choose_owner(
     manual_spam: bool,
     auto_spam: bool,
     ability_triggerbot: bool,
     triggerbot: bool,
+    kill_pre_parry: bool,
     auto_parry: bool,
 ) -> CombatOwner {
     if manual_spam {
@@ -183,6 +261,8 @@ pub(crate) fn choose_owner(
         CombatOwner::AbilityTriggerbot
     } else if triggerbot {
         CombatOwner::Triggerbot
+    } else if kill_pre_parry {
+        CombatOwner::KillPreParry
     } else if auto_parry {
         CombatOwner::AutoParry
     } else {

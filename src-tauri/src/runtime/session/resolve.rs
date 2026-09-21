@@ -52,7 +52,14 @@ pub(super) fn resolve_addresses(
     })
 }
 
-pub(super) fn read_ranked_elo(process: &dyn ProcessIo, player: Instance<'_>) -> Option<i32> {
+pub(super) fn read_ranked_elo(
+    process: &dyn ProcessIo,
+    player: Instance<'_>,
+    enabled: bool,
+) -> Option<i32> {
+    if !enabled {
+        return None;
+    }
     for name in ["RankedElo", "Elo", "RankedRating", "Rating"] {
         if let Some(value) = player
             .attribute_string(name)

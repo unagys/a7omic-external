@@ -15,6 +15,7 @@ use crate::state::{GameProfile, SharedState};
 
 #[derive(Serialize)]
 pub(crate) struct V2HomeStateDto {
+    target_generation: Option<String>,
     game_name: Option<String>,
     thumbnail_url: Option<String>,
     roblox_version: Option<String>,
@@ -45,6 +46,8 @@ pub(crate) struct V2PlayerActionsDto {
 pub(crate) struct V2PlayerSelectorDto {
     user_id: Option<u64>,
     name: String,
+    player_generation: String,
+    target_generation: String,
 }
 
 #[tauri::command]
@@ -92,6 +95,9 @@ pub(crate) async fn get_v2_home_state(
     let latest = state.snapshot();
     let player_mods = get_home_player_mods(&latest.settings, latest.selected_game);
     Ok(V2HomeStateDto {
+        target_generation: runtime
+            .as_ref()
+            .map(|value| value.target_generation.clone()),
         game_name,
         thumbnail_url,
         roblox_version,
@@ -163,6 +169,8 @@ pub(crate) fn set_v2_player_action(
             HomePlayerSelector {
                 user_id: player.user_id,
                 name: name.to_string(),
+                player_generation: player.player_generation,
+                target_generation: player.target_generation,
             },
             enabled,
         )

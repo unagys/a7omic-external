@@ -19,10 +19,22 @@ pub(super) struct V2PlayerDto {
 
 #[derive(Serialize)]
 pub(super) struct V2ServerPlayerDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    player_generation: Option<String>,
     user_id: Option<u64>,
     name: String,
     display_name: String,
     avatar_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    distance: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_health: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    life_state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    teammate: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -220,12 +232,18 @@ pub(super) async fn server_player_details(
         .server_players
         .iter()
         .map(|player| V2ServerPlayerDto {
+            player_generation: player.player_generation.clone(),
             user_id: player.user_id,
             name: player.name.clone(),
             display_name: player.display_name.clone(),
             avatar_url: player
                 .user_id
                 .and_then(|user_id| avatars.get(&user_id).cloned()),
+            distance: player.distance,
+            health: player.health,
+            max_health: player.max_health,
+            life_state: player.life_state.clone(),
+            teammate: player.teammate,
         })
         .collect()
 }

@@ -54,6 +54,7 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
                 && application.preferences.behavior.auto_detect_roblox
         });
     } else if !authorized && *was_authorized {
+        auto_parry_trace.release_input(session, "authority_revoked");
         disconnect_runtime(
             app,
             state,
@@ -115,5 +116,6 @@ pub(super) fn prepare_tick(context: PrepareTick<'_>) {
         attach_enabled,
         feature_keys,
         renderer,
+        auto_parry_trace,
     );
 }

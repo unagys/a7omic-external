@@ -7,7 +7,11 @@ fn performance_snapshot_reports_present_percentiles_and_deadline_misses() {
     let metrics = RuntimeMetrics::for_tests(false, 16);
     let start = Instant::now();
     for frame in 0..6 {
-        metrics.record_present(frame, start + Duration::from_millis(frame * 2));
+        metrics.record_present(
+            frame,
+            start + Duration::from_millis(frame * 2),
+            Duration::from_micros(2083),
+        );
     }
     metrics.record_lane(
         RuntimeLane::Control,
@@ -25,6 +29,30 @@ fn performance_snapshot_reports_present_percentiles_and_deadline_misses() {
     assert_eq!(snapshot.viewport_generation, 42);
     assert_eq!(snapshot.world_generation, 84);
     assert_eq!(snapshot.output_intent_age_ms, Some(1));
+}
+
+#[test]
+fn present_rate_counts_elapsed_time_including_a_long_stall() {
+    let metrics = RuntimeMetrics::for_tests(false, 16);
+    let start = Instant::now();
+    for (generation, millis) in [0, 2, 4, 6, 8, 28].into_iter().enumerate() {
+        metrics.record_present(
+            generation as u64,
+            start + Duration::from_millis(millis),
+            Duration::from_micros(2083),
+        );
+    }
+    let snapshot = metrics.snapshot(480.0, 9, 12, "captured", 0, None, 0, None, None);
+    assert_eq!(snapshot.present_interval.p50_us, 2_000);
+    assert!((snapshot.present_fps - 178.571_43).abs() < 0.001);
+    assert_eq!(snapshot.presented_frames, 6);
+    assert_eq!(snapshot.dropped_frames, 9);
+    assert_eq!(snapshot.coalesced_events, 12);
+    assert_eq!(snapshot.present_interval.deadline_misses, 1);
+    metrics.pause_present();
+    assert_eq!(metrics.present_fps(), 0.0);
+    let paused = metrics.snapshot(480.0, 9, 12, "captured", 0, None, 0, None, None);
+    assert_eq!(paused.present_interval.samples, 0);
 }
 
 #[test]

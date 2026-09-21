@@ -5,6 +5,82 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dribble_shadow_is_backward_compatible_and_protection_is_opt_in() {
+        let old: AutoParrySettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.dribble_mode, DribbleMode::Shadow);
+
+        let mut settings = AppSettings::default();
+        settings
+            .apply(SettingsPatch {
+                auto_parry: Some(AutoParryPatch {
+                    dribble_mode: Some(DribbleMode::Disabled),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(settings.auto_parry.dribble_mode, DribbleMode::Disabled);
+
+        settings
+            .apply(SettingsPatch {
+                auto_parry: Some(AutoParryPatch {
+                    dribble_mode: Some(DribbleMode::HeuristicOnly),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(settings.auto_parry.dribble_mode, DribbleMode::HeuristicOnly);
+
+        let unsupported = settings.apply(SettingsPatch {
+            auto_parry: Some(AutoParryPatch {
+                dribble_mode: Some(DribbleMode::ValidatedBinding),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            unsupported.unwrap_err(),
+            "dribble mode requires a validated runtime binding"
+        );
+        assert_eq!(settings.auto_parry.dribble_mode, DribbleMode::HeuristicOnly);
+
+        let legacy = settings.apply(SettingsPatch {
+            auto_parry: Some(AutoParryPatch {
+                dribble_detection: Some(BoundFeaturePatch {
+                    enabled: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            legacy.unwrap_err(),
+            "legacy dribble detection is unavailable; use dribble mode"
+        );
+    }
+
+    #[test]
+    fn debug_target_is_opt_in_and_independent_from_esp() {
+        let old: BallStatsSettings = serde_json::from_str("{}").unwrap();
+        assert!(!old.debug_target);
+        let mut settings = AppSettings::default();
+        settings.esp.enabled = false;
+        settings
+            .apply(SettingsPatch {
+                ball_stats: Some(BallStatsPatch {
+                    debug_target: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(settings.ball_stats.debug_target);
+        assert!(!settings.esp.enabled);
+    }
+
+    #[test]
     fn applies_valid_patch() {
         let mut settings = AppSettings::default();
         settings
@@ -128,8 +204,12 @@ mod tests {
         assert!(!settings.triggerbot.notify);
         assert_eq!(settings.triggerbot.minimum_speed, 10.0);
         assert!(settings.triggerbot.auto_turn_off_auto_parry);
+        assert!(!settings.auto_parry.kill_pre_parry);
+        assert_eq!(settings.auto_parry.kill_pre_parry_minimum_speed, 150.0);
         assert_eq!(settings.auto_spam.keybind, 121);
         assert_eq!(settings.auto_spam.rps, 300);
+        assert!(settings.auto_spam.slashes_fury);
+        assert_eq!(settings.auto_spam.slashes_fury_rps, 500);
         assert_eq!(settings.manual_spam.keybind, 122);
         assert_eq!(settings.manual_spam.mode, FeatureMode::Hold);
         assert_eq!(settings.manual_spam.target_cps, 300);
@@ -162,8 +242,10 @@ mod tests {
         assert!(settings.team_check);
         assert!(settings.auto_parry.enabled);
         assert_eq!(settings.auto_parry.keybind, 65);
-        assert_eq!(settings.auto_parry.accuracy, 73);
+        assert!((settings.auto_parry.accuracy - 0.955_252_5).abs() < 0.000_1);
         assert_eq!(settings.auto_parry.game_parry_key, 71);
+        assert!(!settings.auto_parry.kill_pre_parry);
+        assert_eq!(settings.auto_parry.kill_pre_parry_minimum_speed, 150.0);
         assert!(settings.esp.enabled);
         assert_eq!(settings.esp.names_color, "#123456");
         assert!(!settings.application.security.stream_proof);
@@ -187,6 +269,8 @@ mod tests {
             .apply(SettingsPatch {
                 auto_spam: Some(AutoSpamPatch {
                     rps: Some(1_000),
+                    slashes_fury: Some(false),
+                    slashes_fury_rps: Some(500),
                     ..Default::default()
                 }),
                 manual_spam: Some(ManualSpamPatch {
@@ -197,6 +281,8 @@ mod tests {
             })
             .unwrap();
         assert_eq!(settings.auto_spam.rps, 1_000);
+        assert!(!settings.auto_spam.slashes_fury);
+        assert_eq!(settings.auto_spam.slashes_fury_rps, 500);
         assert_eq!(settings.manual_spam.target_cps, 50);
 
         let result = settings.apply(SettingsPatch {
@@ -208,6 +294,26 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(settings.auto_spam.rps, 1_000);
+
+        let result = settings.apply(SettingsPatch {
+            auto_spam: Some(AutoSpamPatch {
+                slashes_fury_rps: Some(49),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(result.is_err());
+        assert_eq!(settings.auto_spam.slashes_fury_rps, 500);
+
+        let result = settings.apply(SettingsPatch {
+            auto_spam: Some(AutoSpamPatch {
+                slashes_fury_rps: Some(501),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(result.is_err());
+        assert_eq!(settings.auto_spam.slashes_fury_rps, 500);
     }
 
     #[test]
@@ -276,6 +382,8 @@ mod tests {
             .apply(SettingsPatch {
                 auto_parry: Some(AutoParryPatch {
                     enabled: Some(true),
+                    kill_pre_parry: Some(true),
+                    kill_pre_parry_minimum_speed: Some(325.0),
                     humanizer_enabled: Some(true),
                     humanizer_distance_min: Some(-6),
                     humanizer_distance_max: Some(9),
@@ -288,6 +396,8 @@ mod tests {
             .unwrap();
 
         assert!(settings.auto_parry.enabled);
+        assert!(settings.auto_parry.kill_pre_parry);
+        assert_eq!(settings.auto_parry.kill_pre_parry_minimum_speed, 325.0);
         assert!(settings.auto_parry.humanizer_enabled);
         assert_eq!(settings.auto_parry.humanizer_distance_min, -6);
         assert_eq!(settings.auto_parry.humanizer_distance_max, 9);
@@ -303,6 +413,16 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(settings.auto_parry.humanizer_distance_min, -6);
+
+        let result = settings.apply(SettingsPatch {
+            auto_parry: Some(AutoParryPatch {
+                kill_pre_parry_minimum_speed: Some(5_001.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(result.is_err());
+        assert_eq!(settings.auto_parry.kill_pre_parry_minimum_speed, 325.0);
     }
 
     #[test]

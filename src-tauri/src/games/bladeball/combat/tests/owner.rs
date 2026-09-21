@@ -1,37 +1,42 @@
+use crate::services::players::{PlayerKey, PlayerRosterSnapshot, PlayerSnapshot};
 use crate::shared::math::Vec3;
 
 #[test]
 fn arbiter_uses_priority_and_falls_through_inactive_intents() {
     assert_eq!(
-        choose_owner(true, true, true, true, true),
+        choose_owner(true, true, true, true, true, true),
         CombatOwner::ManualSpam
     );
     assert_eq!(
-        choose_owner(false, true, true, true, true),
+        choose_owner(false, true, true, true, true, true),
         CombatOwner::AutoSpam
     );
     assert_eq!(
-        choose_owner(false, false, true, true, true),
+        choose_owner(false, false, true, true, true, true),
         CombatOwner::AbilityTriggerbot
     );
     assert_eq!(
-        choose_owner(false, false, false, true, true),
+        choose_owner(false, false, false, true, true, true),
         CombatOwner::Triggerbot
     );
     assert_eq!(
-        choose_owner(false, false, false, false, true),
+        choose_owner(false, false, false, false, false, true),
         CombatOwner::AutoParry
     );
     assert_eq!(
-        choose_owner(false, true, false, false, true),
+        choose_owner(false, false, false, false, true, true),
+        CombatOwner::KillPreParry
+    );
+    assert_eq!(
+        choose_owner(false, true, false, false, true, true),
         CombatOwner::AutoSpam
     );
     assert_eq!(
-        choose_owner(false, true, false, false, false),
+        choose_owner(false, true, false, false, false, false),
         CombatOwner::AutoSpam
     );
     assert_eq!(
-        choose_owner(false, false, false, false, false),
+        choose_owner(false, false, false, false, false, false),
         CombatOwner::None
     );
 }
@@ -42,6 +47,27 @@ fn passive_triggerbot_never_blocks_an_auto_parry_deadline() {
     assert!(!triggerbot_can_override_auto_parry(true, false, true));
     assert!(!triggerbot_can_override_auto_parry(true, true, false));
     assert!(triggerbot_can_override_auto_parry(true, true, true));
+}
+
+#[test]
+fn auto_spam_yields_when_auto_parry_can_rescue_an_active_cooldown() {
+    let rescue = BallTelemetryDto {
+        block_cooldown_active: true,
+        cooldown_rescue_available: true,
+        ..Default::default()
+    };
+
+    assert!(auto_spam_yields_to_cooldown_rescue(true, true, &rescue));
+    assert!(!auto_spam_yields_to_cooldown_rescue(false, true, &rescue));
+    assert!(!auto_spam_yields_to_cooldown_rescue(true, false, &rescue));
+    assert!(!auto_spam_yields_to_cooldown_rescue(
+        true,
+        true,
+        &BallTelemetryDto {
+            cooldown_rescue_available: false,
+            ..rescue
+        },
+    ));
 }
 
 #[test]
@@ -72,6 +98,26 @@ fn automatic_target_guard_requires_a_real_local_consistent_ball() {
         automatic_target_guard(&BallTelemetryDto {
             snapshot_consistent: false,
             ..valid
+        }),
+        Some("replication_transition")
+    );
+}
+
+#[test]
+fn predictive_return_only_bypasses_the_auto_parry_target_guard() {
+    let predicted = BallTelemetryDto {
+        real_ball: true,
+        local_target: false,
+        predictive_return: true,
+        snapshot_consistent: true,
+        ..Default::default()
+    };
+    assert_eq!(auto_parry_target_guard(&predicted), None);
+    assert_eq!(automatic_target_guard(&predicted), Some("wrong_target"));
+    assert_eq!(
+        auto_parry_target_guard(&BallTelemetryDto {
+            snapshot_consistent: false,
+            ..predicted
         }),
         Some("replication_transition")
     );
@@ -151,6 +197,101 @@ fn external_auto_spam_preserves_the_user_selected_rate() {
 #[test]
 fn ability_triggerbot_always_dispatches_keyboard_q() {
     assert_eq!(ability_trigger_input(), (ParryType::Keyboard, 0x51));
+}
+
+#[test]
+fn kill_pre_parry_owns_one_input_and_commits_the_generation() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine {
+        input: InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: Arc::clone(&calls),
+            }),
+            now,
+        ),
+        ..Default::default()
+    };
+    let victim = |health, sequence, updated_at_ms| PlayerSnapshot {
+        key: PlayerKey {
+            player_address: 2,
+            generation: 1,
+        },
+        address: 2,
+        character_address: 3,
+        name: "Victim".to_string(),
+        health,
+        max_health: 100.0,
+        updated_at_ms,
+        sequence,
+        ..Default::default()
+    };
+    let hit = BallTelemetryDto {
+        ball_id: Some("ball-a".to_string()),
+        target: Some("Victim".to_string()),
+        from: Some("Local".to_string()),
+        local_player: Some("Local".to_string()),
+        real_ball: true,
+        local_alive: true,
+        snapshot_consistent: true,
+        pass_generation: 4,
+        ..Default::default()
+    };
+    engine.kill_pre_parry.observe(
+        true,
+        1,
+        &PlayerRosterSnapshot {
+            sequence: 1,
+            updated_at_ms: 10_000,
+            players: Arc::from(vec![victim(100.0, 1, 10_000)]),
+        },
+        &hit,
+        10_000,
+        now,
+    );
+    engine.kill_pre_parry.observe(
+        true,
+        1,
+        &PlayerRosterSnapshot {
+            sequence: 2,
+            updated_at_ms: 10_010,
+            players: Arc::from(vec![victim(0.0, 2, 10_010)]),
+        },
+        &hit,
+        10_010,
+        now + Duration::from_millis(10),
+    );
+    let ball = BallTelemetryDto {
+        ball_id: Some("ball-a".to_string()),
+        real_ball: true,
+        local_target: true,
+        local_alive: true,
+        snapshot_consistent: true,
+        pass_generation: 5,
+        stable_speed: Some(500.0),
+        ..Default::default()
+    };
+    assert!(engine.kill_pre_parry.ready(&ball, 150.0, false, None, now));
+    engine.auto_parry.pass_generation = 5;
+
+    let result = engine.dispatch_owner(
+        ball.clone(),
+        CombatOwner::KillPreParry,
+        None,
+        false,
+        false,
+        Duration::from_millis(500),
+        &AppSettings::default(),
+        FeatureActivity::default(),
+        None,
+        now,
+    );
+
+    assert_eq!(result.decision, "kill_pre_parry_fired");
+    assert_eq!(calls.lock().unwrap().single, 1);
+    assert_eq!(engine.auto_parry.fired_generation, Some(5));
+    assert!(!engine.kill_pre_parry.armed());
+    assert!(!engine.kill_pre_parry.ready(&ball, 150.0, false, None, now));
 }
 
 #[test]
@@ -234,7 +375,7 @@ fn auto_spam_cannot_double_the_auto_parry_generation() {
 }
 
 #[test]
-fn auto_parry_reserves_the_first_local_inbound_pass() {
+fn auto_spam_can_take_a_new_inbound_pass() {
     let armed = BallTelemetryDto {
         local_target: true,
         local_alive: true,
@@ -267,12 +408,13 @@ fn auto_parry_reserves_the_first_local_inbound_pass() {
         ..committed.clone()
     };
 
-    assert!(!auto_spam_can_own(true, &armed));
-    assert!(auto_spam_can_own(true, &committed));
-    assert!(!auto_spam_can_own(true, &outbound));
-    assert!(!auto_spam_can_own(true, &delayed_target));
-    assert!(!auto_spam_can_own(true, &cooldown));
-    assert!(auto_spam_can_own(false, &armed));
+    assert!(auto_spam_can_own(true, false, &armed));
+    assert!(auto_spam_can_own(true, false, &committed));
+    assert!(!auto_spam_can_own(true, false, &outbound));
+    assert!(!auto_spam_can_own(true, false, &delayed_target));
+    assert!(!auto_spam_can_own(true, false, &cooldown));
+    assert!(!auto_spam_can_own(true, true, &cooldown));
+    assert!(auto_spam_can_own(false, false, &armed));
 }
 
 #[test]

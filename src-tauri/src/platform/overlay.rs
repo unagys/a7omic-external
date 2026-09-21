@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use egui::{
     Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Pos2, RawInput, Rect, Stroke,
@@ -11,6 +12,9 @@ use egui_wgpu::{Renderer, ScreenDescriptor};
 
 use super::exact_overlay::ExactRenderer;
 use crate::shared::frame::{DrawCommand, RenderFrame, TextFont};
+
+mod __composition;
+use __composition::Composition;
 
 const __inter: &str = "inter";
 
@@ -24,6 +28,7 @@ fn preferred_present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode 
 pub struct OverlayRenderer {
     _window: Arc<tauri::Window>,
     surface: wgpu::Surface<'static>,
+    composition: Option<Composition>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -31,14 +36,41 @@ pub struct OverlayRenderer {
     renderer: Renderer,
     exact_renderer: ExactRenderer,
     avatars: HashMap<u64, TextureHandle>,
+    timings: [Duration; 5],
 }
 
 impl OverlayRenderer {
     pub async fn new(window: Arc<tauri::Window>) -> Result<Self, String> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|error| error.to_string())?;
+        if let Some(backends) = wgpu::Backends::from_env() {
+            return Self::with_backend(window, backends).await;
+        }
+        match Self::with_backend(window.clone(), wgpu::Backends::DX12).await {
+            Ok(renderer) => Ok(renderer),
+            Err(error) => {
+                eprintln!("[overlay] DirectComposition unavailable: {error}; trying Vulkan");
+                Self::with_backend(window, wgpu::Backends::VULKAN).await
+            }
+        }
+    }
+
+    async fn with_backend(
+        window: Arc<tauri::Window>,
+        backends: wgpu::Backends,
+    ) -> Result<Self, String> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
+        let composition = (backends == wgpu::Backends::DX12)
+            .then(|| Composition::new(&window))
+            .transpose()?;
+        let surface = if let Some(composition) = &composition {
+            composition.surface(&instance)?
+        } else {
+            instance
+                .create_surface(window.clone())
+                .map_err(|error| error.to_string())?
+        };
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -78,6 +110,15 @@ impl OverlayRenderer {
             desired_maximum_frame_latency: 1,
         };
         surface.configure(&device, &config);
+        if let Some(composition) = &composition {
+            composition.commit()?;
+        }
+        eprintln!(
+            "[overlay] adapter={:?} present_mode={:?} maximum_frame_latency={}",
+            adapter.get_info(),
+            config.present_mode,
+            config.desired_maximum_frame_latency
+        );
         let context = Context::default();
         let mut fonts = FontDefinitions::default();
         fonts.font_data.insert(
@@ -96,6 +137,7 @@ impl OverlayRenderer {
         Ok(Self {
             _window: window,
             surface,
+            composition,
             device,
             queue,
             config,
@@ -103,17 +145,23 @@ impl OverlayRenderer {
             renderer,
             exact_renderer,
             avatars: HashMap::new(),
+            timings: [Duration::ZERO; 5],
         })
     }
 
-    pub fn render(&mut self, frame: &RenderFrame) -> Result<(), String> {
+    pub fn render(&mut self, frame: &RenderFrame) -> Result<bool, String> {
+        let started = Instant::now();
+        self.timings = [Duration::ZERO; 5];
         if frame.width == 0 || frame.height == 0 {
-            return Ok(());
+            return Ok(false);
         }
         if self.config.width != frame.width || self.config.height != frame.height {
             self.config.width = frame.width;
             self.config.height = frame.height;
             self.surface.configure(&self.device, &self.config);
+            if let Some(composition) = &self.composition {
+                composition.commit()?;
+            }
         }
 
         let input = RawInput {
@@ -144,15 +192,22 @@ impl OverlayRenderer {
                 .update_texture(&self.device, &self.queue, *id, delta);
         }
 
+        self.timings[0] = started.elapsed();
+        let acquired = Instant::now();
         let texture = match self.surface.get_current_texture() {
             Ok(texture) => texture,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                if let Some(composition) = &self.composition {
+                    composition.commit()?;
+                }
+                return Ok(false);
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(()),
+            Err(wgpu::SurfaceError::Timeout) => return Ok(false),
             Err(error) => return Err(error.to_string()),
         };
+        self.timings[1] = acquired.elapsed();
+        let encoded = Instant::now();
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -200,14 +255,28 @@ impl OverlayRenderer {
             self.renderer
                 .render(&mut pass.forget_lifetime(), &paint_jobs, &descriptor);
         }
+        self.timings[2] = encoded.elapsed();
+        let submitted = Instant::now();
         self.queue
             .submit(command_buffers.into_iter().chain([encoder.finish()]));
+        self.timings[3] = submitted.elapsed();
+        let presented = Instant::now();
         texture.present();
+        self.timings[4] = presented.elapsed();
 
         for id in &output.textures_delta.free {
             self.renderer.free_texture(id);
         }
-        Ok(())
+        Ok(true)
+    }
+
+    pub(crate) fn timings(&self) -> [Duration; 5] {
+        self.timings
+    }
+
+    pub(crate) fn native_pacing(&self) -> bool {
+        // wgpu's dx12 acquire waits on the frame-latency handle with latency set to one.
+        self.composition.is_some()
     }
 
     fn cache_images(&mut self, frame: &RenderFrame) {

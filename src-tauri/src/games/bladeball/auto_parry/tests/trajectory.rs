@@ -72,6 +72,113 @@ fn zoomies_toi_requires_an_inbound_intersection() {
 }
 
 #[test]
+fn physical_turn_guard_keeps_real_contact_and_stale_velocity_recovery() {
+    let mut motion = estimate(
+        Vec3 {
+            x: 35.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        -35.0,
+        0.35,
+        0.01,
+    );
+    motion.relative = Vec3 {
+        x: 12.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    let mut ball = BallState {
+        address: 1,
+        name: String::new(),
+        target: "local".to_string(),
+        from: None,
+        position: motion.relative,
+        reported_velocity: motion.observed_ball_velocity,
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: -35.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let geometry = CollisionGeometry::sphere(6.0);
+    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    ball.command_velocity.as_mut().unwrap().x = -200.0;
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    ball.command_velocity.as_mut().unwrap().y = 400.0;
+    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    ball.command_velocity.as_mut().unwrap().y = 0.0;
+    ball.command_velocity.as_mut().unwrap().x = -35.0;
+    motion.observed_ball_velocity.x = -35.0;
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    motion.observed_ball_velocity.x = 35.0;
+    motion.player_velocity.x = 100.0;
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    motion.player_velocity.x = 0.0;
+    motion.relative.x = 5.0;
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    motion.relative.x = 12.0;
+    ball.command_velocity.as_mut().unwrap().x = 35.0;
+    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    motion.observed_ball_velocity.x = -100.0;
+    ball.reported_velocity.x = -100.0;
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+}
+
+#[test]
+fn aligned_fast_physical_return_beats_stale_outbound_command() {
+    let geometry = CollisionGeometry::sphere(6.0);
+    let mut motion = estimate(
+        Vec3 {
+            x: 88.67911,
+            y: 20.05699,
+            z: 384.03815,
+        },
+        164.02252,
+        -1.0647,
+        0.004,
+    );
+    motion.relative = Vec3 {
+        x: -19.44168,
+        y: -7.517044,
+        z: -29.585974,
+    };
+    motion.observed_ball_velocity = Vec3 {
+        x: 14.245805,
+        y: 2.1905763,
+        z: 44.687508,
+    };
+    motion.player_velocity = Vec3::default();
+    motion.distinct_segments = 2;
+    let ball = BallState {
+        address: 1,
+        name: "ball".to_string(),
+        target: "local".to_string(),
+        from: Some("other".to_string()),
+        position: Vec3::default(),
+        command_velocity: Some(Vec3 {
+            x: -285.94305,
+            y: -66.59569,
+            z: -395.98193,
+        }),
+        reported_velocity: Vec3 {
+            x: 88.67911,
+            y: 20.05699,
+            z: 384.03815,
+        },
+        reported_velocity_valid: true,
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+
+    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.107));
+    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.040));
+}
+
+#[test]
 fn targeted_deadline_covers_a_homing_path_before_linear_contact() {
     let mut motion = estimate(
         Vec3 {

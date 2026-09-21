@@ -120,20 +120,28 @@ describe("Blade Ball profile settings", () => {
 
     fireEvent.click(screen.getByRole("switch", { name: "Walkspeed enabled" }));
     expect(update).toHaveBeenLastCalledWith({ player_mods: { walkspeed_enabled: true } });
+    expect(screen.queryByRole("button", { name: "Walkspeed notifications" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Walkspeed keybind settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Walkspeed notifications" }));
     expect(update).toHaveBeenLastCalledWith({ player_bindings: { walkspeed: { notify: true } } });
     fireEvent.change(screen.getByRole("slider", { name: "Walk speed" }), { target: { value: "1000" } });
     expect(queue_slider).toHaveBeenLastCalledWith({ player_mods: { walkspeed: 1000 } });
+    expect(screen.queryByText("Override the local player's movement speed while active")).toBeNull();
 
     view.rerender(<__BladeBallProfile page="blade_fastflags" store={store} />);
+    expect(screen.queryByText("Apply the existing A7OMIC FPS preset")).toBeNull();
+    expect(screen.getByText("Blade Ball's vendor baseline warns that FastFlags can cause bans and may require a Roblox restart. These controls expose only A7OMIC presets with native restore ownership.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "FPS Boost enabled" }));
     expect(update).toHaveBeenLastCalledWith({ fastflags: { fps_boost: true } });
 
     view.rerender(<__BladeBallProfile page="blade_interface" store={store} />);
+    expect(screen.queryByText("Dim the game behind the feature window")).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Background dimming enabled" }));
     expect(update).toHaveBeenLastCalledWith({ application: { preferences: { interface: { background_dimming: false } } } });
 
     view.rerender(<__BladeBallProfile page="blade_application" store={store} />);
+    expect(screen.queryByText("Show the live overlay frame rate")).toBeNull();
+    expect(screen.getByText("Request native capture exclusion for supported A7OMIC windows")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Staff detection enabled" }));
     expect(update).toHaveBeenLastCalledWith({ application: { preferences: { behavior: { staff_detection: true } } } });
 

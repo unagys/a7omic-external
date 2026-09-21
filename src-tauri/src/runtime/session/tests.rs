@@ -71,6 +71,21 @@ fn normalizes_local_player_ping_to_milliseconds() {
 }
 
 #[test]
+fn disabled_ranked_tracking_does_not_scan_player_attributes() {
+    struct UnreadableProcess;
+    impl ProcessIo for UnreadableProcess {
+        fn read_bytes(&self, _: usize, _: &mut [u8]) -> Result<(), ProcessError> {
+            panic!("disabled ranked tracking must not read the process");
+        }
+    }
+    let process = UnreadableProcess;
+    assert_eq!(
+        read_ranked_elo(&process, Instance::new(&process, 0x1000), false),
+        None
+    );
+}
+
+#[test]
 fn anti_phantom_destination_stops_one_and_a_half_studs_from_the_ball() {
     assert_eq!(
         engine::anti_phantom_destination(
@@ -102,9 +117,10 @@ fn frame_counter_tracks_a_drop_within_half_a_second() {
     let started = std::time::Instant::now();
     let mut tracker = engine::FrameRateTracker::default();
 
-    assert_eq!(tracker.update(1_000, started), None);
+    assert_eq!(tracker.update(0x100, 1_000, started), None);
     for sample in 1..=4 {
         let fps = tracker.update(
+            0x100,
             1_000 + sample * 12,
             started + std::time::Duration::from_millis(sample as u64 * 100),
         );
@@ -119,6 +135,7 @@ fn frame_counter_tracks_a_drop_within_half_a_second() {
         let counter = 1_048 + (sample - 4) * 6;
         let fps = tracker
             .update(
+                0x100,
                 counter,
                 started + std::time::Duration::from_millis(sample as u64 * 100),
             )
@@ -134,16 +151,24 @@ fn frame_counter_stays_available_when_sampling_jitters() {
     let started = std::time::Instant::now();
     let mut tracker = engine::FrameRateTracker::default();
 
-    assert_eq!(tracker.update(10_000, started), None);
+    assert_eq!(tracker.update(0x100, 10_000, started), None);
     for (millis, counter) in [(125, 10_015), (250, 10_030), (375, 10_045)] {
         assert_eq!(
-            tracker.update(counter, started + std::time::Duration::from_millis(millis)),
+            tracker.update(
+                0x100,
+                counter,
+                started + std::time::Duration::from_millis(millis)
+            ),
             None,
         );
     }
     assert!(
         tracker
-            .update(10_061, started + std::time::Duration::from_millis(510))
+            .update(
+                0x100,
+                10_061,
+                started + std::time::Duration::from_millis(510)
+            )
             .is_some()
     );
 }
@@ -262,7 +287,7 @@ fn traces_live_auto_parry_without_input() {
     .expect("live target should attach");
     let settings = AutoParrySettings {
         enabled: true,
-        accuracy: 100,
+        accuracy: 1.050_707,
         ..Default::default()
     };
     let activity = FeatureActivity {
@@ -310,7 +335,7 @@ fn fires_one_live_auto_parry() {
     .expect("live target should attach");
     let settings = AutoParrySettings {
         enabled: true,
-        accuracy: 100,
+        accuracy: 1.050_707,
         parry_type: crate::settings::ParryType::Keyboard,
         game_parry_key: 70,
         ..Default::default()

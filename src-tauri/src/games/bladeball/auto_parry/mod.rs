@@ -3,8 +3,6 @@ pub(crate) mod source_logic;
 mod timing;
 
 use std::mem::size_of;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,18 +19,25 @@ use crate::auth_services::{AuthControl, AuthService, CoreCapability, CorePermit}
 use crate::offsets;
 use crate::process::{ProcessIo, read_value};
 use crate::sdk::{Instance, read_string};
-use crate::settings::{AutoParrySettings, AutoParryTuningSettings, CurveMode, ParryType};
+use crate::settings::{
+    AutoParrySettings, AutoParryTuningSettings, CurveMode, DribbleMode, ParryType,
+};
 use crate::shared::math::{Mat3, Vec3};
-use crate::shared::timer::HighResolutionTimer;
 use physics::{CollisionGeometry, MotionEstimate, MotionTracker};
 use source_logic::{CurveObservation, CurveTracker};
 use timing::{TimingContext, TimingEnvelope};
 
+mod __dribble;
+mod __input_history;
 mod engine;
 mod input;
+use __dribble::*;
+pub use __input_history::InputDiagnostics;
+use __input_history::InputHistory;
 pub(crate) mod input_types;
 mod latency;
 mod reader;
+pub(crate) use reader::FuryReader;
 mod rules;
 mod types;
 

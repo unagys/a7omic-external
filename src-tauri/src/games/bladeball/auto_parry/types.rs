@@ -11,11 +11,11 @@ pub(crate) const __DUPLICATE_GUARD: Duration = Duration::from_millis(6);
 pub(crate) const __COOLDOWN_GUARD: Duration = Duration::from_millis(12);
 pub(crate) const __COOLDOWN_CACHE_VALIDATION: Duration = Duration::from_millis(250);
 pub(crate) const __EXTERNAL2_COOLDOWN_THRESHOLD: f32 = 0.4;
-pub(crate) const __EXTERNAL2_ABILITY_KEY: u16 = 0x51;
 pub(crate) const __EXTERNAL2_BOUNTY_IMAGE: &str = "rbxassetid://17676181458";
 pub(crate) const __EXTERNAL2_ACK_DELAY_MS: u16 = 60;
 pub(crate) const __EXTERNAL2_RECOVERY_DEADLINE_MS: f32 = 45.0;
 pub(crate) const __CLASH_WINDOW: Duration = Duration::from_millis(650);
+pub(crate) const __OUTBOUND_OVERLAP_WINDOW: Duration = Duration::from_millis(240);
 pub(crate) const __SIGNAL_SCAN: Duration = Duration::from_millis(50);
 pub(crate) const __AERODYNAMIC_SCAN: Duration = Duration::from_millis(100);
 pub(crate) const __AERODYNAMIC_ACTIVE_LIMIT: Duration = Duration::from_nanos(1_000_999_999);
@@ -32,164 +32,19 @@ pub(crate) const __FALLBACK_PLAYER_RADIUS: f32 = 6.0;
 pub(crate) const __FALLBACK_BALL_RADIUS: f32 = 1.5;
 pub(crate) const __MAX_BALL_COLLISION_RADIUS: f32 = 3.0;
 pub(crate) const __SERVER_ACCEPTANCE_MS: f32 = 16.67;
+pub(crate) const __INPUT_HOOK_RESERVE_MS: f32 = 8.0;
 pub(crate) const __MAX_COMMAND_SPEED: f32 = 10_000.0;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BallTelemetryDto {
-    pub ball_id: Option<String>,
-    pub ball_name: Option<String>,
-    pub target: Option<String>,
-    pub target_state: String,
-    pub local_player: Option<String>,
-    pub real_ball: bool,
-    pub local_target: bool,
-    pub local_alive: bool,
-    pub snapshot_consistent: bool,
-    pub clash_ready: bool,
-    pub block_cooldown_known: bool,
-    pub block_cooldown_active: bool,
-    pub cooldown_rescue_available: bool,
-    pub cooldown_rescue_sent: bool,
-    pub position: Option<Vec3>,
-    pub velocity: Option<Vec3>,
-    pub reported_velocity_valid: bool,
-    pub speed: Option<f32>,
-    pub command_velocity: Option<Vec3>,
-    pub command_speed: Option<f32>,
-    pub command_velocity_valid: bool,
-    pub derived_speed: Option<f32>,
-    pub reported_velocity_trusted: bool,
-    pub distance: Option<f32>,
-    pub time_to_impact_ms: Option<f32>,
-    pub conservative_tti_ms: Option<f32>,
-    pub approach_dot: Option<f32>,
-    pub curve_score: Option<f32>,
-    pub predicted_miss: Option<f32>,
-    pub stable_speed: Option<f32>,
-    pub closing_speed: Option<f32>,
-    pub trigger_distance: Option<f32>,
-    pub hard_trigger_distance: Option<f32>,
-    pub observation_age_ms: Option<f32>,
-    pub replication_interval_ms: Option<f32>,
-    pub lag_ball_compensated: bool,
-    pub motion_confidence: Option<f32>,
-    pub required_lead_ms: Option<f32>,
-    pub preferred_lead_ms: Option<f32>,
-    pub context_cushion_ms: Option<f32>,
-    pub timing_pressure: Option<f32>,
-    pub preferred_extra_distance: Option<f32>,
-    pub stationary_fallback: bool,
-    pub timing_reason: String,
-    pub geometry_mode: String,
-    pub pass_phase: String,
-    pub humanizer_offset_studs: Option<f32>,
-    pub action_sequence: Option<u64>,
-    pub swept_contact: bool,
-    pub pass_generation: u64,
-    pub would_fire: bool,
-    pub decision: String,
-    pub ping_ms: Option<f32>,
-    pub accuracy_roll: Option<u8>,
-    pub accuracy_chance: Option<u8>,
-    pub last_input_result: Option<String>,
-    pub auto_curve_active: bool,
-    pub curve_multiplier: Option<f32>,
-    pub input_ack_state: String,
-    pub input_retry_count: u8,
-    pub singularity_active: bool,
-    pub dribble_active: bool,
-    pub bounty_active: bool,
-    pub aerodynamic_slash_active: bool,
-    pub telekinesis_active: bool,
-    pub freeze_active: bool,
-    pub martyrdom_active: bool,
-    pub phantom_active: bool,
-    pub pulse_active: bool,
-    pub updated_at_ms: u64,
-}
-
-impl Default for BallTelemetryDto {
-    fn default() -> Self {
-        Self {
-            ball_id: None,
-            ball_name: None,
-            target: None,
-            target_state: "unknown".to_string(),
-            local_player: None,
-            real_ball: false,
-            local_target: false,
-            local_alive: false,
-            snapshot_consistent: false,
-            clash_ready: false,
-            block_cooldown_known: false,
-            block_cooldown_active: false,
-            cooldown_rescue_available: false,
-            cooldown_rescue_sent: false,
-            position: None,
-            velocity: None,
-            reported_velocity_valid: false,
-            speed: None,
-            command_velocity: None,
-            command_speed: None,
-            command_velocity_valid: false,
-            derived_speed: None,
-            reported_velocity_trusted: false,
-            distance: None,
-            time_to_impact_ms: None,
-            conservative_tti_ms: None,
-            approach_dot: None,
-            curve_score: None,
-            predicted_miss: None,
-            stable_speed: None,
-            closing_speed: None,
-            trigger_distance: None,
-            hard_trigger_distance: None,
-            observation_age_ms: None,
-            replication_interval_ms: None,
-            lag_ball_compensated: false,
-            motion_confidence: None,
-            required_lead_ms: None,
-            preferred_lead_ms: None,
-            context_cushion_ms: None,
-            timing_pressure: None,
-            preferred_extra_distance: None,
-            stationary_fallback: false,
-            timing_reason: "none".to_string(),
-            geometry_mode: "none".to_string(),
-            pass_phase: PassPhase::Searching.as_str().to_string(),
-            humanizer_offset_studs: None,
-            action_sequence: None,
-            swept_contact: false,
-            pass_generation: 0,
-            would_fire: false,
-            decision: "no_ball".to_string(),
-            ping_ms: None,
-            accuracy_roll: None,
-            accuracy_chance: None,
-            last_input_result: None,
-            auto_curve_active: false,
-            curve_multiplier: None,
-            input_ack_state: InputAckState::Idle.as_str().to_string(),
-            input_retry_count: 0,
-            singularity_active: false,
-            dribble_active: false,
-            bounty_active: false,
-            aerodynamic_slash_active: false,
-            telekinesis_active: false,
-            freeze_active: false,
-            martyrdom_active: false,
-            phantom_active: false,
-            pulse_active: false,
-            updated_at_ms: unix_ms(),
-        }
-    }
-}
+#[path = "__telemetry.rs"]
+mod telemetry;
+pub use telemetry::{BallTelemetryDto, DecisionTimings};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FeatureActivity {
     pub auto_parry: bool,
     pub humanizer: bool,
     pub auto_curve: bool,
+    pub slashes_fury: bool,
     pub external2_mode: bool,
     pub randomized_curve_multiplier: bool,
     pub cooldown_protection: bool,
@@ -228,6 +83,7 @@ pub(crate) enum InputAckState {
     #[default]
     Idle,
     PendingPrimary,
+    PendingRescue,
     RetryReady,
     PendingRetry,
     Acknowledged,
@@ -258,6 +114,7 @@ impl InputAckState {
         match self {
             Self::Idle => "idle",
             Self::PendingPrimary => "input_unconfirmed",
+            Self::PendingRescue => "cooldown_q_pending",
             Self::RetryReady => "input_retry_ready",
             Self::PendingRetry => "input_retry_fired",
             Self::Acknowledged => "input_acknowledged",
@@ -270,6 +127,7 @@ impl InputAckState {
         matches!(
             self,
             Self::PendingPrimary
+                | Self::PendingRescue
                 | Self::RetryReady
                 | Self::PendingRetry
                 | Self::Exhausted
@@ -283,6 +141,7 @@ pub(crate) struct BallState {
     pub(crate) address: usize,
     pub(crate) name: String,
     pub(crate) target: String,
+    pub(crate) from: Option<String>,
     pub(crate) position: Vec3,
     pub(crate) reported_velocity: Vec3,
     pub(crate) reported_velocity_valid: bool,
@@ -305,7 +164,6 @@ pub(crate) struct PlayerState {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SpecialSignals {
     pub(crate) singularity: bool,
-    pub(crate) dribble: bool,
     pub(crate) bounty: bool,
     pub(crate) aerodynamic_slash: bool,
     pub(crate) telekinesis: bool,
@@ -342,7 +200,11 @@ pub(crate) struct CachedBall {
     pub(crate) address: usize,
     pub(crate) primitive: usize,
     pub(crate) real_attribute: Option<usize>,
+    pub(crate) real_cache: Option<crate::sdk::AttributeCache>,
     pub(crate) target_attribute: Option<usize>,
+    pub(crate) target_cache: Option<crate::sdk::AttributeCache>,
+    pub(crate) from_attribute: Option<usize>,
+    pub(crate) from_cache: Option<crate::sdk::AttributeCache>,
     pub(crate) target_resolved_at: Instant,
     pub(crate) linear_velocity: Option<usize>,
     pub(crate) linear_velocity_scanned_at: Instant,
@@ -369,9 +231,19 @@ pub(crate) struct ReadCache {
     pub(crate) balls_folder: Option<usize>,
     pub(crate) alive_folder: Option<usize>,
     pub(crate) ball: Option<CachedBall>,
+    pub(crate) ball_candidates: std::collections::HashMap<usize, CachedBall>,
+    pub(crate) ball_markers: std::collections::HashMap<usize, Option<crate::sdk::AttributeCache>>,
     pub(crate) player: Option<CachedPlayer>,
     pub(crate) last_ball_scan: Option<Instant>,
     pub(crate) last_player_scan: Option<Instant>,
+    pub(crate) slashes_fury_ball: usize,
+    pub(crate) slashes_fury_scope: (usize, usize, usize),
+    pub(crate) slashes_fury_reader: Option<super::reader::FuryReader>,
+    pub(crate) slashes_fury_label: Option<usize>,
+    pub(crate) slashes_fury_label_root: Option<usize>,
+    pub(crate) slashes_fury_counter_value: Option<u8>,
+    pub(crate) slashes_fury_scanned_at: Option<Instant>,
+    pub(crate) slashes_fury_terminal_seen: bool,
     pub(crate) signals: Option<SignalCache>,
     pub(crate) aerodynamic: AerodynamicState,
 }
@@ -380,8 +252,15 @@ pub(crate) struct ReadCache {
 pub(crate) struct CooldownCache {
     pub(crate) local_player: usize,
     pub(crate) gradient: Option<usize>,
+    pub(crate) ability_gradient: Option<usize>,
+    pub(crate) ability_key_label: Option<usize>,
+    pub(crate) rescue_supported: bool,
     pub(crate) rescue_allowed: bool,
+    pub(crate) rescue_key: Option<u16>,
     pub(crate) resolved_at: Option<Instant>,
+    pub(crate) component: Option<f32>,
+    pub(crate) ability_component: Option<f32>,
+    pub(crate) ability_name: Option<String>,
 }
 
 #[path = "types_helpers.rs"]

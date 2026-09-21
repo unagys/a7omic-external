@@ -337,6 +337,7 @@ pub struct RankedTrackerPatch {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BallStatsPatch {
+    pub debug_target: Option<bool>,
     pub targeting: Option<bool>,
     pub targeting_color: Option<String>,
     pub speed: Option<bool>,

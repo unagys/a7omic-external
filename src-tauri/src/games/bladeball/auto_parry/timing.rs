@@ -38,6 +38,7 @@ pub struct TimingContext {
     pub clash: bool,
     pub geometry_radius: f32,
     pub ping_ms: Option<f32>,
+    pub humanizer_active: bool,
     pub humanizer_offset_studs: f32,
 }
 
@@ -52,7 +53,7 @@ pub struct TimingEnvelope {
     pub reason: TimingReason,
 }
 
-const __MAX_ACCEPTANCE_LEAD: f32 = 0.180;
+const __MAX_ACCEPTANCE_LEAD: f32 = 0.250;
 const __MAX_PRESSURE_CUSHION: f32 = 0.030;
 
 pub fn evaluate(context: TimingContext) -> TimingEnvelope {
@@ -109,8 +110,11 @@ pub fn evaluate(context: TimingContext) -> TimingEnvelope {
         reason = TimingReason::LagBall;
     }
 
-    let humanizer_offset = finite(context.humanizer_offset_studs).max(0.0);
-    let requested_extra_distance = (1.0 + humanizer_offset).max(0.0);
+    let requested_extra_distance = if context.humanizer_active {
+        1.0 + finite(context.humanizer_offset_studs).max(0.0)
+    } else {
+        0.0
+    };
     let hard_lead = finite(context.hard_lead).clamp(0.0, __MAX_ACCEPTANCE_LEAD);
     let requested_cushion = requested_extra_distance / closing_speed.max(1.0);
     let pressure_cushion = pressure * __MAX_PRESSURE_CUSHION;
@@ -200,6 +204,7 @@ mod tests {
             clash: false,
             geometry_radius: 7.0,
             ping_ms: Some(15.0),
+            humanizer_active: true,
             humanizer_offset_studs: 0.0,
         }
     }
@@ -211,6 +216,19 @@ mod tests {
         assert!((envelope.preferred_lead - (0.050 + 1.0 / 150.0)).abs() < 0.000_1);
         assert!((envelope.preferred_extra_distance - 1.0).abs() < 0.000_1);
         assert_eq!(envelope.reason, TimingReason::Stable);
+    }
+
+    #[test]
+    fn disabled_humanizer_adds_no_distance_cushion() {
+        let envelope = evaluate(TimingContext {
+            humanizer_active: false,
+            humanizer_offset_studs: 20.0,
+            ..context()
+        });
+
+        assert_eq!(envelope.context_cushion, 0.0);
+        assert_eq!(envelope.preferred_extra_distance, 0.0);
+        assert_eq!(envelope.preferred_lead, envelope.hard_lead);
     }
 
     #[test]
@@ -292,6 +310,29 @@ mod tests {
         assert!(uncertain.preferred_lead > stable.preferred_lead);
         assert!(uncertain.preferred_extra_distance > stable.preferred_extra_distance);
         assert_eq!(uncertain.reason, TimingReason::Replication);
+    }
+
+    #[test]
+    fn confirmed_return_moves_candidate64_dispatch_earlier() {
+        let envelope = evaluate(TimingContext {
+            hard_lead: 0.191,
+            closing_speed: 126.0,
+            physical_speed: 126.0,
+            acceleration: 0.0,
+            observation_age_ms: 0.0,
+            replication_interval_ms: 40.0,
+            confidence: 0.4,
+            derived_speed: 126.0,
+            command_speed: 126.0,
+            lag_ball: false,
+            clash: false,
+            geometry_radius: 7.0,
+            ping_ms: Some(50.0),
+            humanizer_active: true,
+            humanizer_offset_studs: 1.34,
+        });
+
+        assert!((0.216..=0.218).contains(&envelope.preferred_lead));
     }
 
     #[test]

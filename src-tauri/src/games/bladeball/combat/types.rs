@@ -17,6 +17,7 @@ pub enum CombatOwner {
     AutoSpam,
     AbilityTriggerbot,
     Triggerbot,
+    KillPreParry,
     AutoParry,
 }
 
@@ -68,6 +69,32 @@ pub struct CombatGuards {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct CombatStateDto {
+    #[serde(default)]
+    pub cursor_target: Option<crate::games::bladeball::__target::CursorTarget>,
+    #[serde(default)]
+    pub cursor_clash_reason: String,
+    #[serde(default)]
+    pub cursor_clash_stage: String,
+    #[serde(default)]
+    pub cursor_pair: Option<String>,
+    #[serde(default)]
+    pub cursor_turn_generation: Option<u64>,
+    #[serde(default)]
+    pub cursor_preparry_sent: bool,
+    #[serde(default)]
+    pub cursor_return_deadline_ms: Option<f32>,
+    #[serde(default)]
+    pub cursor_next_input_ms: Option<f32>,
+    #[serde(default)]
+    pub cursor_last_input_ms: Option<f32>,
+    #[serde(default)]
+    pub cursor_deadline_advanced: bool,
+    #[serde(default)]
+    pub observed_ball_target: Option<String>,
+    #[serde(default)]
+    pub cursor_snapshot_age_ms: Option<u64>,
+    #[serde(default)]
+    pub input: crate::games::bladeball::auto_parry::InputDiagnostics,
     pub owner: CombatOwner,
     pub activity: CombatActivity,
     pub detector_state: String,
@@ -75,6 +102,12 @@ pub struct CombatStateDto {
     pub ability_triggerbot_armed: bool,
     pub auto_spam_armed: bool,
     pub auto_parry_armed: bool,
+    #[serde(default)]
+    pub kill_pre_parry_armed: bool,
+    #[serde(default)]
+    pub kill_pre_parry_reason: String,
+    #[serde(default)]
+    pub kill_pre_parry_victim: Option<String>,
     pub triggerbot_pending_ms: Option<u64>,
     pub ability_triggerbot_pending_ms: Option<u64>,
     pub auto_spam_ball_window: Option<f32>,
@@ -98,6 +131,19 @@ pub struct CombatStateDto {
 impl Default for CombatStateDto {
     fn default() -> Self {
         Self {
+            cursor_target: None,
+            cursor_clash_reason: "inactive".to_string(),
+            cursor_clash_stage: "inactive".to_string(),
+            cursor_pair: None,
+            cursor_turn_generation: None,
+            cursor_preparry_sent: false,
+            cursor_return_deadline_ms: None,
+            cursor_next_input_ms: None,
+            cursor_last_input_ms: None,
+            cursor_deadline_advanced: false,
+            observed_ball_target: None,
+            cursor_snapshot_age_ms: None,
+            input: Default::default(),
             owner: CombatOwner::None,
             activity: CombatActivity::default(),
             detector_state: "idle".to_string(),
@@ -105,6 +151,9 @@ impl Default for CombatStateDto {
             ability_triggerbot_armed: false,
             auto_spam_armed: false,
             auto_parry_armed: false,
+            kill_pre_parry_armed: false,
+            kill_pre_parry_reason: "inactive".to_string(),
+            kill_pre_parry_victim: None,
             triggerbot_pending_ms: None,
             ability_triggerbot_pending_ms: None,
             auto_spam_ball_window: None,

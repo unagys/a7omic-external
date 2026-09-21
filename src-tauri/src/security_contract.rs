@@ -56,16 +56,16 @@ fn privileged_os_calls_stay_behind_core_permits() {
     let input = include_str!("games/bladeball/auto_parry/input.rs");
     let platform = include_str!("games/bladeball/auto_parry/input_platform.rs");
     assert_eq!(platform.matches("unsafe { SendInput(").count(), 1);
-    assert_eq!(platform.matches("send_count(").count(), 4);
+    assert_eq!(platform.matches("send_count(").count(), 3);
     assert!(!input.contains("keybd_event("));
     assert!(!platform.contains("keybd_event("));
     assert!(!input.contains("mouse_event("));
     assert!(!platform.contains("mouse_event("));
     let authorized = section(platform, "fn send_count_authorized(", "fn release_input(");
     assert!(authorized.contains(".run_if_valid(CoreCapability::Input"));
-    assert!(authorized.find(".run_if_valid").unwrap() < authorized.find("send_count(").unwrap());
+    assert!(authorized.find(".run_if_valid").unwrap() < authorized.find("events.send(").unwrap());
 
-    let sink = section(input, "pub trait InputSink", "enum ReleaseCommand");
+    let sink = section(input, "pub trait InputSink", "struct HeldInput");
     assert_eq!(sink.matches("fn send_input(").count(), 1);
     assert!(!sink.contains("fn parry("));
     assert!(!sink.contains("fn parry_external2("));
@@ -87,13 +87,18 @@ fn privileged_os_calls_stay_behind_core_permits() {
     );
     assert_eq!(windows_sink.matches("fn send_input(").count(), 1);
 
-    let held = section(input, "fn dispatch_held_keyboard(", "fn dispatch_pair(");
-    assert!(held.contains("Err(error)"));
-    assert!(held.contains("self.keyboard_pressed.store(false, Ordering::Release)"));
+    let held = section(input, "fn dispatch_held(", "fn dispatch_spam(");
+    assert!(held.contains("if let Some(slot) = slot") && held.contains("slot.is_none()"));
+    assert!(held.contains("self.releases.held.try_lock()"));
+    assert!(
+        held.find("send_count_authorized(").unwrap() < held.find("*slot = Some(HeldInput").unwrap()
+    );
     assert!(held.find("self.permit()").unwrap() < held.find("send_count_authorized(").unwrap());
 
-    let cleanup = section(platform, "fn release_input(", "fn wait_for_release(");
-    assert!(cleanup.contains("send_count(&[input])"));
+    let cleanup = section(platform, "fn release_input(", "#[cfg(test)]");
+    assert!(cleanup.contains("events.send(&[input], sequence)"));
+    let ownership = section(input, "impl HeldInputs", "enum ParryDispatch");
+    assert!(ownership.contains("let Some(held) = slot.as_mut() else { return }"));
 }
 
 #[test]

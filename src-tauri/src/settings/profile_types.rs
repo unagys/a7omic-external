@@ -142,6 +142,7 @@ pub struct RankedTrackerSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BallStatsSettings {
+    pub debug_target: bool,
     pub targeting: bool,
     pub targeting_color: String,
     pub speed: bool,
@@ -159,6 +160,7 @@ pub struct BallStatsSettings {
 impl Default for BallStatsSettings {
     fn default() -> Self {
         Self {
+            debug_target: false,
             targeting: false,
             targeting_color: "#FFFFFF".to_string(),
             speed: false,

@@ -86,6 +86,7 @@ use cadence::*;
 pub use control::RuntimeControl;
 use control::*;
 use gameplay::*;
+pub(crate) use gates::key_down as physical_key_down;
 use gates::*;
 use keys::*;
 use metrics::*;
@@ -96,7 +97,8 @@ use presentation_worker::*;
 use requests::*;
 use run::*;
 use shutdown::*;
-use trace::*;
+use trace::AutoParryTrace;
+pub use trace::AutoParryTraceStatus;
 use window::*;
 use worker_panic::*;
 

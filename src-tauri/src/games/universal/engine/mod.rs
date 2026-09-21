@@ -110,5 +110,5 @@ use resolver::*;
 use target::*;
 use target_lock::*;
 pub use viewport::ViewportAnchorMode;
-use viewport::{ViewportSample, ViewportTracker};
+pub(crate) use viewport::{ViewportSample, ViewportTracker};
 use visibility::*;

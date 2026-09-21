@@ -1,16 +1,16 @@
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::games::bladeball::auto_parry::BallTelemetryDto;
-use crate::process::ProcessIo;
-use crate::sdk::Instance;
 use crate::settings::AutoSpamSettings;
 
-const __COUNTER_DECAY: Duration = Duration::from_millis(500);
-const __BALL_FOLDERS: &[&str] = &["Balls", "TrainingBalls", "Training Balls"];
+const __PASS_WINDOW: Duration = Duration::from_millis(500);
+const __MAX_RECENT_PASSES: usize = 256;
 
 #[derive(Clone, Debug, Default)]
 pub struct SourceSpamDecision {
     pub ready: bool,
+    pub predictive_return: bool,
     pub targeted_ball_counter: i32,
     pub dynamic_distance: Option<f32>,
     pub ping_scale: Option<f32>,
@@ -20,10 +20,9 @@ pub struct SourceSpamDecision {
 #[derive(Default)]
 pub struct SourceSpamState {
     workspace: usize,
-    folders: Vec<usize>,
-    previous_ball_ids: Vec<usize>,
-    targeted_ball_counter: i32,
-    last_counter_decay: Option<Instant>,
+    ball_id: Option<String>,
+    last_generation: Option<u64>,
+    recent_passes: VecDeque<Instant>,
 }
 
 impl SourceSpamState {
@@ -34,7 +33,6 @@ impl SourceSpamState {
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate(
         &mut self,
-        process: &dyn ProcessIo,
         workspace: usize,
         ball: &BallTelemetryDto,
         closest_player_distance: Option<f32>,
@@ -42,8 +40,9 @@ impl SourceSpamState {
         singularity_blocked: bool,
         now: Instant,
     ) -> SourceSpamDecision {
+        self.update_counter(workspace, ball, now);
         let mut decision = SourceSpamDecision {
-            targeted_ball_counter: self.targeted_ball_counter,
+            targeted_ball_counter: self.recent_passes.len() as i32,
             ..Default::default()
         };
         if singularity_blocked {
@@ -54,14 +53,7 @@ impl SourceSpamState {
             decision.reason = "local_inactive";
             return decision;
         }
-        self.update_counter(
-            process,
-            workspace,
-            ball.local_player.as_deref().unwrap_or_default(),
-            now,
-        );
-        decision.targeted_ball_counter = self.targeted_ball_counter;
-        if !ball.real_ball || ball.ball_name.as_deref() != Some("RealBall") {
+        if !ball.real_ball {
             decision.reason = "no_real_ball";
             return decision;
         }
@@ -115,7 +107,7 @@ impl SourceSpamState {
         }
 
         let threshold = settings.spam_threshold.trunc() as i32;
-        if self.targeted_ball_counter < threshold {
+        if decision.targeted_ball_counter < threshold {
             decision.reason = "below_spam_threshold";
             return decision;
         }
@@ -124,14 +116,8 @@ impl SourceSpamState {
         decision
     }
 
-    fn update_counter(
-        &mut self,
-        process: &dyn ProcessIo,
-        workspace: usize,
-        local_name: &str,
-        now: Instant,
-    ) {
-        if workspace == 0 || local_name.is_empty() {
+    fn update_counter(&mut self, workspace: usize, ball: &BallTelemetryDto, now: Instant) {
+        if workspace == 0 || !ball.local_alive {
             self.reset();
             return;
         }
@@ -139,51 +125,36 @@ impl SourceSpamState {
             self.reset();
             self.workspace = workspace;
         }
-        if self.folders.is_empty() {
-            let workspace = Instance::new(process, workspace);
-            self.folders = __BALL_FOLDERS
-                .iter()
-                .filter_map(|name| workspace.find_child(name).ok().flatten())
-                .map(|folder| folder.address)
-                .collect();
-        }
-
-        let balls = self
-            .folders
-            .iter()
-            .flat_map(|folder| {
-                Instance::new(process, *folder)
-                    .children()
-                    .unwrap_or_default()
-            })
-            .collect::<Vec<_>>();
-        let current_ball_ids = balls.iter().map(|ball| ball.address).collect::<Vec<_>>();
-        if current_ball_ids != self.previous_ball_ids {
-            self.targeted_ball_counter = 0;
-        }
-        for ball in balls {
-            let new_ball = !self.previous_ball_ids.contains(&ball.address);
-            let real_ball = ball.name().ok().as_deref() == Some("RealBall");
-            let local_target = ball
-                .attribute_string("target")
-                .ok()
-                .flatten()
-                .is_some_and(|target| target == local_name);
-            if new_ball && real_ball && local_target {
-                self.targeted_ball_counter += 1;
-            }
-        }
-
-        if self
-            .last_counter_decay
-            .is_some_and(|last| now.saturating_duration_since(last) >= __COUNTER_DECAY)
+        while self
+            .recent_passes
+            .front()
+            .is_some_and(|at| now.saturating_duration_since(*at) >= __PASS_WINDOW)
         {
-            self.targeted_ball_counter = self.targeted_ball_counter.saturating_sub(1);
-            self.last_counter_decay = Some(now);
-        } else if self.last_counter_decay.is_none() {
-            self.last_counter_decay = Some(now);
+            self.recent_passes.pop_front();
         }
-        self.previous_ball_ids = current_ball_ids;
+        if !ball.real_ball || !ball.snapshot_consistent {
+            return;
+        }
+        let Some(id) = ball.ball_id.as_deref().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        if self.ball_id.as_deref() != Some(id) {
+            self.ball_id = Some(id.to_string());
+            self.last_generation = None;
+            self.recent_passes.clear();
+        }
+        if !ball.local_target
+            || ball.pass_generation == 0
+            || self.last_generation == Some(ball.pass_generation)
+        {
+            return;
+        }
+        // a returned pass matters even when the ball instance never changes.
+        self.last_generation = Some(ball.pass_generation);
+        if self.recent_passes.len() == __MAX_RECENT_PASSES {
+            self.recent_passes.pop_front();
+        }
+        self.recent_passes.push_back(now);
     }
 }
 
@@ -221,6 +192,10 @@ fn source_speed(ball: &BallTelemetryDto) -> Option<f32> {
     .flatten()
     .find(|value| value.is_finite() && *value >= 0.0)
 }
+
+#[cfg(test)]
+#[path = "tests/__source_counter.rs"]
+mod __source_counter;
 
 #[cfg(test)]
 mod tests {

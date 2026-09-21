@@ -6,6 +6,8 @@ use bytemuck::{Pod, bytes_of};
 use super::*;
 use crate::process::ProcessError;
 
+mod __inward_handoff;
+
 #[derive(Default)]
 pub(super) struct FakeProcess {
     pub(super) bytes: Mutex<HashMap<usize, u8>>,
@@ -36,6 +38,7 @@ pub(super) struct FakeInput {
     pub(super) last_type: Option<ParryType>,
     pub(super) last_key: Option<u16>,
     pub(super) sent: Option<u32>,
+    pub(super) completed_at: Option<Instant>,
 }
 
 impl InputSink for FakeInput {
@@ -67,7 +70,11 @@ impl InputSink for FakeInput {
                     sent: self.sent.unwrap_or(2),
                     started_at_ms: 1,
                     completed_at_ms: 1,
+                    completed_at: self.completed_at,
                     dispatch_ms: 0.1,
+                    permit_us: 0,
+                    ownership_us: 0,
+                    send_us: 0,
                     partial: false,
                 }))
             }
@@ -79,6 +86,14 @@ impl InputSink for FakeInput {
 mod external2_input;
 mod external2_state;
 use external2_state::estimate;
+mod __ack_replay;
+mod __curved_handoff;
+mod __dribble;
+mod __origin_return;
+mod __pretarget_return;
+mod __return_deadline;
+mod __transient_command;
+mod __turn_replay;
 mod generation;
 mod safety;
 mod source_logic;

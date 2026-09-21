@@ -155,6 +155,51 @@ impl PulseAccumulator {
         pulse
     }
 
+    pub(super) fn tick_burst(
+        &mut self,
+        active: bool,
+        rate: u16,
+        now: Instant,
+        max_burst: u32,
+    ) -> u32 {
+        if !active || max_burst == 0 {
+            self.pause();
+            return 0;
+        }
+        if self.rate != rate {
+            self.rate = rate;
+            self.last_tick = Some(now);
+            self.debt_nanos = 0;
+            return 0;
+        }
+        let Some(last_tick) = self.last_tick.replace(now) else {
+            return 0;
+        };
+        let elapsed = now.checked_duration_since(last_tick).unwrap_or_default();
+        let elapsed_nanos = elapsed.as_nanos();
+        if elapsed > Duration::from_millis(25) {
+            let due = elapsed_nanos.saturating_mul(u128::from(rate)) / 1_000_000_000;
+            let pulse = u32::from(due > 0);
+            let dropped = due
+                .saturating_sub(u128::from(pulse))
+                .min(u128::from(u64::MAX)) as u64;
+            self.debt_nanos = 0;
+            self.dropped = self.dropped.saturating_add(dropped);
+            return pulse;
+        }
+        self.debt_nanos = self
+            .debt_nanos
+            .saturating_add(elapsed_nanos.saturating_mul(u128::from(rate)));
+        let due = self.debt_nanos / 1_000_000_000;
+        self.debt_nanos %= 1_000_000_000;
+        let pulses = due.min(u128::from(max_burst)) as u32;
+        let dropped = due
+            .saturating_sub(u128::from(pulses))
+            .min(u128::from(u64::MAX)) as u64;
+        self.dropped = self.dropped.saturating_add(dropped);
+        pulses
+    }
+
     pub(super) fn pause(&mut self) {
         self.rate = 0;
         self.last_tick = None;

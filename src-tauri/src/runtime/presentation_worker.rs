@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,12 +13,14 @@ use windows::Win32::System::Threading::{
 use crate::overlay::OverlayRenderer;
 use crate::shared::frame::RenderFrame;
 
-use super::{RuntimeMetrics, SharedState, emit};
+use super::{RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit, wait_for_next_tick};
+use crate::shared::timer::HighResolutionTimer;
 
 #[derive(Debug)]
 struct QueuedFrame {
     generation: u64,
     frame: RenderFrame,
+    repeat: bool,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +44,10 @@ struct LatestFrameMailbox {
 
 impl LatestFrameMailbox {
     fn publish(&self, frame: RenderFrame) -> u64 {
+        self.replace(frame, true)
+    }
+
+    fn replace(&self, frame: RenderFrame, repeat: bool) -> u64 {
         let mut state = self.inner.state.lock();
         state.generation = state.generation.wrapping_add(1).max(1);
         let generation = state.generation;
@@ -50,7 +56,11 @@ impl LatestFrameMailbox {
         }
         if state
             .frame
-            .replace(QueuedFrame { generation, frame })
+            .replace(QueuedFrame {
+                generation,
+                frame,
+                repeat,
+            })
             .is_some()
         {
             self.inner.dropped.fetch_add(1, Ordering::Relaxed);
@@ -62,12 +72,15 @@ impl LatestFrameMailbox {
 
     fn clear(&self) -> u64 {
         let (width, height) = self.inner.state.lock().last_size;
-        self.publish(RenderFrame {
-            width,
-            height,
-            commands: Vec::new(),
-            exact_scene: None,
-        })
+        self.replace(
+            RenderFrame {
+                width,
+                height,
+                commands: Vec::new(),
+                exact_scene: None,
+            },
+            false,
+        )
     }
 
     fn take(&self) -> Option<QueuedFrame> {
@@ -99,10 +112,19 @@ pub(super) enum PresentationEvent {
     Failed(String),
 }
 
+#[derive(Default)]
+struct PresentationEvents {
+    presented: Option<Instant>,
+    error: Option<String>,
+}
+
 pub(super) struct PresentationWorker {
     mailbox: LatestFrameMailbox,
     running: Arc<AtomicBool>,
-    events: Receiver<PresentationEvent>,
+    events: Arc<Mutex<PresentationEvents>>,
+    interval_ns: Arc<AtomicU64>,
+    missed: Arc<AtomicU64>,
+    visible: AtomicBool,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -134,7 +156,14 @@ impl PresentationWorker {
         let running = Arc::new(AtomicBool::new(true));
         let worker_running = running.clone();
         let (init_sender, init_receiver) = mpsc::sync_channel(1);
-        let (event_sender, events) = mpsc::channel();
+        let events = Arc::new(Mutex::new(PresentationEvents::default()));
+        let worker_events = events.clone();
+        let interval_ns = Arc::new(AtomicU64::new(
+            RuntimeCadence::for_system().render_interval().as_nanos() as u64,
+        ));
+        let worker_interval = interval_ns.clone();
+        let missed = Arc::new(AtomicU64::new(0));
+        let worker_missed = missed.clone();
         let thread = thread::Builder::new()
             .name("fatomic-presentation".to_string())
             .spawn(move || {
@@ -149,22 +178,66 @@ impl PresentationWorker {
                         return;
                     }
                 };
-                loop {
-                    if let Some(queued) = worker_mailbox.wait(&worker_running) {
-                        match renderer.render(&queued.frame) {
-                            Ok(()) => {
-                                let presented_at = Instant::now();
-                                metrics.record_present(queued.generation, presented_at);
-                                let _ =
-                                    event_sender.send(PresentationEvent::Presented(presented_at));
-                            }
-                            Err(error) => {
-                                let _ = event_sender.send(PresentationEvent::Failed(error));
-                            }
+                let timer = HighResolutionTimer::new();
+                let native_pacing = renderer.native_pacing();
+                eprintln!("[overlay] native_frame_pacing={native_pacing}");
+                let mut current: Option<QueuedFrame> = None;
+                let mut deadline = Instant::now();
+                let mut previous = None;
+                while worker_running.load(Ordering::Acquire) {
+                    let interval = Duration::from_nanos(worker_interval.load(Ordering::Acquire));
+                    if current.is_none() {
+                        current = worker_mailbox.wait(&worker_running);
+                        deadline = Instant::now() + interval;
+                        previous = None;
+                    } else if !native_pacing {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            deadline = next_present_deadline(deadline, now, interval);
+                        } else {
+                            wait_for_next_tick(timer.as_ref(), &mut deadline, interval);
                         }
                     }
-                    if !worker_running.load(Ordering::Acquire) && worker_mailbox.take().is_none() {
+                    if let Some(queued) = worker_mailbox.take() {
+                        current = Some(queued);
+                    }
+                    if !worker_running.load(Ordering::Acquire) {
                         break;
+                    }
+                    let Some(queued) = current.as_ref() else {
+                        continue;
+                    };
+                    let render_started = Instant::now();
+                    let rendered = renderer.render(&queued.frame);
+                    let presented_at = Instant::now();
+                    metrics.record_overlay_stages(renderer.timings(), interval);
+                    metrics.record_lane(
+                        RuntimeLane::PresentRender,
+                        presented_at - render_started,
+                        interval,
+                    );
+                    match rendered {
+                        Ok(true) => {
+                            if let Some(previous) = previous {
+                                worker_missed.fetch_add(
+                                    missed_frames(previous, presented_at, interval),
+                                    Ordering::Relaxed,
+                                );
+                            }
+                            previous = Some(presented_at);
+                            metrics.record_present(queued.generation, presented_at, interval);
+                            worker_events.lock().presented = Some(presented_at);
+                        }
+                        Ok(false) => {
+                            worker_missed.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(error) => {
+                            worker_events.lock().error = Some(error);
+                        }
+                    }
+                    if !queued.repeat {
+                        current = None;
+                        metrics.pause_present();
                     }
                 }
             })
@@ -175,6 +248,9 @@ impl PresentationWorker {
                 mailbox,
                 running,
                 events,
+                interval_ns,
+                missed,
+                visible: AtomicBool::new(false),
                 thread: Some(thread),
             }),
             Ok(Err(error)) => {
@@ -209,11 +285,51 @@ impl PresentationWorker {
     }
 
     pub(super) fn poll_event(&self) -> Option<PresentationEvent> {
-        self.events.try_recv().ok()
+        let mut events = self.events.lock();
+        events
+            .error
+            .take()
+            .map(PresentationEvent::Failed)
+            .or_else(|| events.presented.take().map(PresentationEvent::Presented))
     }
 
     pub(super) fn dropped_frames(&self) -> u64 {
+        self.missed.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn coalesced_frames(&self) -> u64 {
         self.mailbox.dropped()
+    }
+
+    pub(super) fn set_cadence(&self, cadence: RuntimeCadence) {
+        self.interval_ns.store(
+            cadence.render_interval().as_nanos() as u64,
+            Ordering::Release,
+        );
+    }
+
+    pub(super) fn set_visible(&self, visible: bool) {
+        if self.visible.swap(visible, Ordering::AcqRel) && !visible {
+            self.mailbox.clear();
+        }
+    }
+}
+
+fn missed_frames(previous: Instant, current: Instant, interval: Duration) -> u64 {
+    (current.saturating_duration_since(previous).as_nanos() / interval.as_nanos().max(1))
+        .saturating_sub(1)
+        .min(u64::MAX as u128) as u64
+}
+
+fn next_present_deadline(deadline: Instant, now: Instant, interval: Duration) -> Instant {
+    let late = now.saturating_duration_since(deadline).as_nanos();
+    let phase = Duration::from_nanos((late % interval.as_nanos().max(1)) as u64);
+    now + interval - phase
+}
+
+pub(super) fn set_presentation_visible(renderer: &Option<PresentationWorker>, visible: bool) {
+    if let Some(renderer) = renderer {
+        renderer.set_visible(visible);
     }
 }
 
@@ -228,48 +344,5 @@ impl Drop for PresentationWorker {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn latest_frame_mailbox_drops_queued_stale_frames() {
-        let mailbox = LatestFrameMailbox::default();
-        mailbox.publish(RenderFrame {
-            width: 800,
-            height: 600,
-            commands: Vec::new(),
-            exact_scene: None,
-        });
-        mailbox.publish(RenderFrame {
-            width: 1_600,
-            height: 900,
-            commands: Vec::new(),
-            exact_scene: None,
-        });
-
-        let frame = mailbox.take().unwrap();
-
-        assert_eq!(frame.generation, 2);
-        assert_eq!(frame.frame.width, 1_600);
-        assert_eq!(mailbox.dropped(), 1);
-        assert!(mailbox.take().is_none());
-    }
-
-    #[test]
-    fn clear_frame_keeps_the_last_surface_size() {
-        let mailbox = LatestFrameMailbox::default();
-        mailbox.publish(RenderFrame {
-            width: 2_560,
-            height: 1_440,
-            commands: Vec::new(),
-            exact_scene: None,
-        });
-        mailbox.take();
-
-        mailbox.clear();
-        let clear = mailbox.take().unwrap();
-
-        assert_eq!((clear.frame.width, clear.frame.height), (2_560, 1_440));
-        assert!(clear.frame.commands.is_empty());
-    }
-}
+#[path = "__presentation_tests.rs"]
+mod tests;

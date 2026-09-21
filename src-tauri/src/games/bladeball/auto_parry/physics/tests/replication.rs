@@ -305,6 +305,7 @@ fn replays_all_local_recordings_through_the_position_predictor() {
                 clash: length(estimate.relative) <= 60.0 && physical_speed >= 180.0,
                 geometry_radius: 8.0,
                 ping_ms: Some(ping),
+                humanizer_active: false,
                 humanizer_offset_studs: 0.0,
             });
             let cushion_ms = (envelope.preferred_lead - envelope.hard_lead) * 1_000.0;

@@ -109,6 +109,37 @@ impl LatencyTracker {
         lag_ball: bool,
         tuning: &AutoParryTuningSettings,
     ) -> f32 {
+        self.required_lead_with_input_floor(
+            now,
+            ping_ms,
+            render_fps,
+            observation_age_ms,
+            lag_ball,
+            __INPUT_HOOK_RESERVE_MS,
+            tuning,
+        )
+    }
+
+    pub(crate) fn turn_guard_lead_with_tuning(
+        &mut self,
+        now: Instant,
+        ping_ms: Option<f32>,
+        render_fps: Option<f32>,
+        tuning: &AutoParryTuningSettings,
+    ) -> f32 {
+        self.required_lead_with_input_floor(now, ping_ms, render_fps, 0.0, false, 1.0, tuning)
+    }
+
+    fn required_lead_with_input_floor(
+        &mut self,
+        now: Instant,
+        ping_ms: Option<f32>,
+        render_fps: Option<f32>,
+        observation_age_ms: f32,
+        lag_ball: bool,
+        input_floor_ms: f32,
+        tuning: &AutoParryTuningSettings,
+    ) -> f32 {
         let current_ping =
             ping_ms.filter(|value| value.is_finite() && (0.0..=1_000.0).contains(value));
         if let Some(ping) = current_ping {
@@ -143,9 +174,14 @@ impl LatencyTracker {
             self.last_frame_sample = Some(now);
         }
         let frame = self.frame.percentile(0.95, 16.67);
+        // SendInput crosses every global low-level hook before the target sees it.
+        let input_ms = self
+            .input
+            .percentile(0.99, input_floor_ms)
+            .max(input_floor_ms);
         let base_lead_ms = self.scheduler.percentile(0.99, 4.0)
             + self.compute.percentile(0.99, 1.0)
-            + self.input.percentile(0.99, 1.0)
+            + input_ms
             + frame
             + __SERVER_ACCEPTANCE_MS
             + ping * 0.5

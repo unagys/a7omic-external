@@ -32,6 +32,16 @@ pub enum AntiPhantomMode {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum DribbleMode {
+    Disabled,
+    #[default]
+    Shadow,
+    HeuristicOnly,
+    ValidatedBinding,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CombatLogicMode {
     #[default]
     Modern,
@@ -99,9 +109,9 @@ impl Default for AutoParryTuningSettings {
     fn default() -> Self {
         Self {
             minimum_lead_ms: 70.0,
-            maximum_lead_ms: 170.0,
+            maximum_lead_ms: 230.0,
             lag_minimum_lead_ms: 105.0,
-            lag_maximum_lead_ms: 180.0,
+            lag_maximum_lead_ms: 250.0,
             fast_lead_start_speed: 150.0,
             fast_lead_base_ms: 90.0,
             fast_lead_per_speed_ms: 0.30,
@@ -167,7 +177,10 @@ pub struct AutoParrySettings {
     pub notify: bool,
     pub parry_type: ParryType,
     pub game_parry_key: u16,
-    pub accuracy: u8,
+    pub kill_pre_parry: bool,
+    pub kill_pre_parry_minimum_speed: f32,
+    #[serde(deserialize_with = "deserialize_accuracy_multiplier")]
+    pub accuracy: f32,
     pub dot_protection: bool,
     pub singularity_check: BoundFeatureSettings,
     pub curve_multiplier: f32,
@@ -191,6 +204,7 @@ pub struct AutoParrySettings {
     pub randomized_curve_multiplier: BoundFeatureSettings,
     pub min_curve_multiplier: f32,
     pub max_curve_multiplier: f32,
+    pub dribble_mode: DribbleMode,
     pub dribble_detection: BoundFeatureSettings,
     pub bounty_detection: BoundFeatureSettings,
     pub aerodynamic_slash_detection: BoundFeatureSettings,
@@ -211,7 +225,9 @@ impl Default for AutoParrySettings {
             notify: true,
             parry_type: ParryType::Keyboard,
             game_parry_key: 70,
-            accuracy: 80,
+            kill_pre_parry: false,
+            kill_pre_parry_minimum_speed: 150.0,
+            accuracy: 0.98,
             dot_protection: true,
             singularity_check: BoundFeatureSettings::default(),
             curve_multiplier: 1.0,
@@ -235,6 +251,7 @@ impl Default for AutoParrySettings {
             randomized_curve_multiplier: BoundFeatureSettings::default(),
             min_curve_multiplier: 0.61,
             max_curve_multiplier: 1.46,
+            dribble_mode: DribbleMode::Shadow,
             dribble_detection: BoundFeatureSettings::default(),
             bounty_detection: BoundFeatureSettings::default(),
             aerodynamic_slash_detection: BoundFeatureSettings::default(),
@@ -246,5 +263,20 @@ impl Default for AutoParrySettings {
             tuning: AutoParryTuningSettings::default(),
         }
     }
+}
+
+pub(crate) fn normalize_accuracy_multiplier(value: f32) -> f32 {
+    if value.is_finite() && value > 2.0 && value <= 100.0 {
+        0.7 + (value - 0.8) * (0.35 / 99.0)
+    } else {
+        value
+    }
+}
+
+fn deserialize_accuracy_multiplier<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    f32::deserialize(deserializer).map(normalize_accuracy_multiplier)
 }
 use super::*;

@@ -1,19 +1,66 @@
 use super::*;
 
+const __MAX_SPAM_BURST: u32 = 4;
+
 pub trait InputSink {
     fn send_input(&mut self, request: InputRequest) -> Result<InputDispatchReceipt, String>;
 
     fn release(&mut self, _parry_type: ParryType, _key: u16) {}
+
+    fn diagnostics(&mut self) -> InputDiagnostics {
+        InputDiagnostics::default()
+    }
 
     fn take_error(&mut self) -> Option<String> {
         None
     }
 }
 
-enum ReleaseCommand {
-    Keyboard { scan: u16, generation: u64 },
-    Mouse { hold: Duration, generation: u64 },
-    Stop,
+#[derive(Clone, Copy)]
+struct HeldInput {
+    scan: u16,
+    sequence: u64,
+    release_at: Option<Instant>,
+}
+
+#[derive(Default)]
+struct HeldInputs {
+    keyboard: Option<HeldInput>,
+    mouse: Option<HeldInput>,
+    stopped: bool,
+}
+
+#[derive(Default)]
+struct InputReleases {
+    held: parking_lot::Mutex<HeldInputs>,
+    ready: parking_lot::Condvar,
+}
+
+impl HeldInputs {
+    fn release(&mut self, keyboard: bool, error: &Mutex<Option<String>>, events: &InputEvents) {
+        let slot = if keyboard {
+            &mut self.keyboard
+        } else {
+            &mut self.mouse
+        };
+        let Some(held) = slot.as_mut() else { return };
+        let input = if keyboard {
+            keyboard_input(held.scan, true)
+        } else {
+            mouse_button_input(true)
+        };
+        if release_input(input, held.sequence, error, events) {
+            *slot = None;
+        } else {
+            // keep ownership after a rejected release, and stop automatic retries.
+            held.release_at = None;
+        }
+    }
+
+    fn release_all(&mut self, error: &Mutex<Option<String>>, events: &InputEvents) {
+        self.release(true, error, events);
+        self.release(false, error, events);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,71 +80,77 @@ fn parry_dispatch(mode: InputMode, parry_type: ParryType) -> ParryDispatch {
 
 pub struct WindowsInput {
     auth: AuthService,
-    release_sender: Sender<ReleaseCommand>,
+    events: InputEvents,
+    releases: Arc<InputReleases>,
     release_worker: Option<JoinHandle<()>>,
-    release_generation: Arc<AtomicU64>,
     release_error: Arc<Mutex<Option<String>>>,
-    pub(crate) keyboard_pressed: Arc<AtomicBool>,
-    pub(crate) mouse_pressed: Arc<AtomicBool>,
     sequence: u64,
-}
-
-impl Default for WindowsInput {
-    fn default() -> Self {
-        Self::with_auth(AuthService::new(AuthControl::default()))
-    }
+    combo_next_keyboard: bool,
 }
 
 impl WindowsInput {
     pub(crate) fn with_auth(auth: AuthService) -> Self {
-        let (release_sender, release_receiver) = mpsc::channel();
-        let release_generation = Arc::new(AtomicU64::new(0));
+        Self::with_events(auth, InputEvents::default())
+    }
+
+    fn with_events(auth: AuthService, events: InputEvents) -> Self {
+        let releases = Arc::new(InputReleases::default());
         let release_error = Arc::new(Mutex::new(None));
-        let worker_generation = release_generation.clone();
+        let worker_releases = releases.clone();
         let worker_error = release_error.clone();
-        let keyboard_pressed = Arc::new(AtomicBool::new(false));
-        let mouse_pressed = Arc::new(AtomicBool::new(false));
-        let worker_keyboard_pressed = keyboard_pressed.clone();
-        let worker_mouse_pressed = mouse_pressed.clone();
+        let worker_events = events.clone();
         let release_worker = thread::Builder::new()
             .name("auto-parry-release".to_string())
             .spawn(move || {
-                let high_resolution_timer = HighResolutionTimer::new();
-                while let Ok(command) = release_receiver.recv() {
-                    match command {
-                        ReleaseCommand::Keyboard { scan, generation } => {
-                            wait_for_release(high_resolution_timer.as_ref());
-                            if worker_generation.load(Ordering::Acquire) == generation {
-                                release_input(keyboard_input(scan, true), &worker_error);
-                                worker_keyboard_pressed.store(false, Ordering::Release);
-                            }
-                        }
-                        ReleaseCommand::Mouse { hold, generation } => {
-                            if let Some(timer) = high_resolution_timer.as_ref() {
-                                timer.wait(hold);
-                            } else {
-                                thread::sleep(hold);
-                            }
-                            if worker_generation.load(Ordering::Acquire) == generation {
-                                release_input(mouse_button_input(true), &worker_error);
-                                worker_mouse_pressed.store(false, Ordering::Release);
-                            }
-                        }
-                        ReleaseCommand::Stop => break,
+                let mut held = worker_releases.held.lock();
+                loop {
+                    if held.stopped {
+                        break;
+                    }
+                    let now = Instant::now();
+                    if held
+                        .keyboard
+                        .and_then(|input| input.release_at)
+                        .is_some_and(|due| due <= now)
+                    {
+                        held.release(true, &worker_error, &worker_events);
+                    }
+                    if held
+                        .mouse
+                        .and_then(|input| input.release_at)
+                        .is_some_and(|due| due <= now)
+                    {
+                        held.release(false, &worker_error, &worker_events);
+                    }
+                    let next = [held.keyboard, held.mouse]
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|input| input.release_at)
+                        .min();
+                    if let Some(next) = next {
+                        worker_releases
+                            .ready
+                            .wait_for(&mut held, next.saturating_duration_since(Instant::now()));
+                    } else {
+                        worker_releases.ready.wait(&mut held);
                     }
                 }
             })
             .ok();
         Self {
             auth,
-            release_sender,
+            events,
+            releases,
             release_worker,
-            release_generation,
             release_error,
-            keyboard_pressed,
-            mouse_pressed,
             sequence: 0,
+            combo_next_keyboard: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn keyboard_held(&self) -> bool {
+        self.releases.held.lock().keyboard.is_some()
     }
 
     fn permit(&self) -> Result<CorePermit, String> {
@@ -108,74 +161,17 @@ impl WindowsInput {
         self.auth.clone()
     }
 
-    fn dispatch_mouse_move(&mut self, x: i32, y: i32) -> Result<(), String> {
-        let input = INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    dx: x,
-                    dy: y,
-                    dwFlags: MOUSEEVENTF_MOVE,
-                    ..Default::default()
-                },
-            },
-        };
-        let permit = self.permit()?;
-        let sent = send_count_authorized(&[input], &permit)?;
-        (sent == 1)
-            .then_some(())
-            .ok_or_else(|| "SendInput transferred 0/1 mouse events".to_string())
-    }
-
-    fn dispatch_mouse_button(&mut self, pressed: bool) -> Result<(), String> {
-        let permit = self.permit()?;
-        let sent = send_count_authorized(&[mouse_button_input(!pressed)], &permit)?;
-        if sent != 1 {
-            return Err(format!(
-                "SendInput transferred {sent}/1 mouse button events"
-            ));
-        }
-        self.mouse_pressed.store(pressed, Ordering::Release);
-        Ok(())
-    }
-
     fn dispatch_timed_click(&mut self, release_ms: u16) -> Result<TimedClickReceipt, String> {
         self.sequence = self.sequence.wrapping_add(1).max(1);
-        if self.mouse_pressed.swap(true, Ordering::AcqRel) {
-            return Ok(TimedClickReceipt {
-                sequence: self.sequence,
-                down_sent: false,
-                release_ms,
-            });
-        }
-        let permit = match self.permit() {
-            Ok(permit) => permit,
-            Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
-                return Err(error);
-            }
-        };
-        let sent = send_count_authorized(&[mouse_button_input(false)], &permit)?;
-        if sent != 1 {
-            self.mouse_pressed.store(false, Ordering::Release);
-            return Err("SendInput transferred 0/1 timed mouse down events".to_string());
-        }
-        let generation = self.release_generation.load(Ordering::Acquire);
-        if self
-            .release_sender
-            .send(ReleaseCommand::Mouse {
-                hold: Duration::from_millis(u64::from(release_ms)),
-                generation,
-            })
-            .is_err()
-        {
-            release_input(mouse_button_input(true), &self.release_error);
-            self.mouse_pressed.store(false, Ordering::Release);
-            return Err("input release worker is unavailable".to_string());
-        }
+        let receipt = self.dispatch_held(
+            None,
+            Duration::from_millis(u64::from(release_ms)),
+            unix_ms(),
+            Instant::now(),
+        )?;
         Ok(TimedClickReceipt {
             sequence: self.sequence,
-            down_sent: true,
+            down_sent: receipt.sent > 0,
             release_ms,
         })
     }
@@ -201,50 +197,7 @@ impl WindowsInput {
         started_at_ms: u64,
         started: Instant,
     ) -> Result<InputReceipt, String> {
-        let scan = scan_code(key)?;
-        let generation = self.release_generation.load(Ordering::Acquire);
-        if self.keyboard_pressed.swap(true, Ordering::AcqRel) {
-            return Ok(InputReceipt {
-                sequence: self.sequence,
-                requested: 1,
-                sent: 0,
-                started_at_ms,
-                completed_at_ms: unix_ms(),
-                dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
-                partial: true,
-            });
-        }
-        let permit = match self.permit() {
-            Ok(permit) => permit,
-            Err(error) => {
-                self.keyboard_pressed.store(false, Ordering::Release);
-                return Err(error);
-            }
-        };
-        let input = keyboard_input(scan, false);
-        let mut sent = send_count_authorized(&[input], &permit)?;
-        if sent == 0 {
-            sent = send_count_authorized(&[input], &permit)?;
-        }
-        if sent == 0 {
-            self.keyboard_pressed.store(false, Ordering::Release);
-            return Err("SendInput transferred 0/1 parry events".to_string());
-        }
-        let release = ReleaseCommand::Keyboard { scan, generation };
-        if self.release_sender.send(release).is_err() {
-            release_input(keyboard_input(scan, true), &self.release_error);
-            self.keyboard_pressed.store(false, Ordering::Release);
-            return Err("input release worker is unavailable".to_string());
-        }
-        Ok(InputReceipt {
-            sequence: self.sequence,
-            requested: 1,
-            sent,
-            started_at_ms,
-            completed_at_ms: unix_ms(),
-            dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
-            partial: false,
-        })
+        self.dispatch_held(Some(scan_code(key)?), __INPUT_HOLD, started_at_ms, started)
     }
 
     fn dispatch_held_mouse(
@@ -252,66 +205,70 @@ impl WindowsInput {
         started_at_ms: u64,
         started: Instant,
     ) -> Result<InputReceipt, String> {
-        let generation = self.release_generation.load(Ordering::Acquire);
-        if self.mouse_pressed.swap(true, Ordering::AcqRel) {
-            return Ok(InputReceipt {
-                sequence: self.sequence,
-                requested: 1,
-                sent: 0,
-                started_at_ms,
-                completed_at_ms: unix_ms(),
-                dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
-                partial: true,
-            });
-        }
-        let permit = match self.permit() {
-            Ok(permit) => permit,
-            Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
-                return Err(error);
-            }
-        };
-        let input = mouse_button_input(false);
-        let mut sent = match send_count_authorized(&[input], &permit) {
-            Ok(sent) => sent,
-            Err(error) => {
-                self.mouse_pressed.store(false, Ordering::Release);
-                return Err(error);
-            }
-        };
-        if sent == 0 {
-            sent = match send_count_authorized(&[input], &permit) {
-                Ok(sent) => sent,
-                Err(error) => {
-                    self.mouse_pressed.store(false, Ordering::Release);
-                    return Err(error);
-                }
-            };
-        }
-        if sent == 0 {
-            self.mouse_pressed.store(false, Ordering::Release);
-            return Err("SendInput transferred 0/1 mouse parry events".to_string());
-        }
-        if self
-            .release_sender
-            .send(ReleaseCommand::Mouse {
-                hold: __INPUT_HOLD,
-                generation,
-            })
-            .is_err()
-        {
-            release_input(mouse_button_input(true), &self.release_error);
-            self.mouse_pressed.store(false, Ordering::Release);
+        self.dispatch_held(None, __INPUT_HOLD, started_at_ms, started)
+    }
+
+    fn dispatch_held(
+        &mut self,
+        scan: Option<u16>,
+        hold: Duration,
+        started_at_ms: u64,
+        started: Instant,
+    ) -> Result<InputReceipt, String> {
+        if self.release_worker.is_none() {
             return Err("input release worker is unavailable".to_string());
         }
+        let permitted = Instant::now();
+        let permit = self.permit()?;
+        let permit_us = permitted.elapsed().as_micros() as u64;
+        let acquired = Instant::now();
+        let mut held = self.releases.held.try_lock();
+        let ownership_us = acquired.elapsed().as_micros() as u64;
+        let slot = held.as_mut().map(|held| {
+            if scan.is_some() {
+                &mut held.keyboard
+            } else {
+                &mut held.mouse
+            }
+        });
+        let mut sent = 0;
+        let mut send_us = 0;
+        if let Some(slot) = slot
+            && slot.is_none()
+        {
+            let input = scan.map_or_else(
+                || mouse_button_input(false),
+                |scan| keyboard_input(scan, false),
+            );
+            let submitted = Instant::now();
+            sent = send_count_authorized(&[input], &permit, &self.events, self.sequence)?;
+            if sent == 0 {
+                sent = send_count_authorized(&[input], &permit, &self.events, self.sequence)?;
+            }
+            if sent == 0 {
+                return Err("SendInput transferred 0/1 parry events".to_string());
+            }
+            send_us = submitted.elapsed().as_micros() as u64;
+            *slot = Some(HeldInput {
+                sequence: self.sequence,
+                scan: scan.unwrap_or_default(),
+                release_at: Some(Instant::now() + hold),
+            });
+        }
+        drop(held);
+        self.releases.ready.notify_one();
         Ok(InputReceipt {
             sequence: self.sequence,
             requested: 1,
             sent,
             started_at_ms,
             completed_at_ms: unix_ms(),
+            completed_at: Some(Instant::now()),
             dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
-            partial: false,
+            permit_us,
+            ownership_us,
+            send_us,
+            partial: sent == 0,
         })
     }
 
@@ -321,8 +278,9 @@ impl WindowsInput {
         parry_type: ParryType,
         key: u16,
         pulses: u32,
+        alternate_devices: bool,
     ) -> Result<SpamReceipt, String> {
-        let pulses = pulses.min(8);
+        let pulses = pulses.min(__MAX_SPAM_BURST);
         if pulses == 0 {
             if mode == InputMode::External2 {
                 self.sequence = self.sequence.wrapping_add(1).max(1);
@@ -338,8 +296,8 @@ impl WindowsInput {
             });
         }
         let started = Instant::now();
-        if mode == InputMode::Normal && parry_type == ParryType::Keyboard {
-            if self.keyboard_pressed.load(Ordering::Acquire) {
+        if !alternate_devices && mode == InputMode::Normal && parry_type == ParryType::Keyboard {
+            if self.releases.held.lock().keyboard.is_some() {
                 return Ok(SpamReceipt {
                     sequence: self.sequence,
                     requested_pulses: pulses,
@@ -362,32 +320,77 @@ impl WindowsInput {
             });
         }
         self.sequence = self.sequence.wrapping_add(1).max(1);
-        let mut completed_pulses = 0;
-        let mut sent_events = 0;
-        let mut emergency_release = false;
-        for _ in 0..pulses {
-            let inputs = input_pair(parry_type, key)?;
-            let permit = self.permit()?;
-            let sent = send_count_authorized(&inputs, &permit)?;
-            sent_events += sent;
-            if sent == 2 {
-                completed_pulses += 1;
-                continue;
-            }
-            if sent == 1 {
-                emergency_release = true;
-                release_input(inputs[1], &self.release_error);
-            }
-            if completed_pulses == 0 && sent == 0 {
-                return Err("SendInput transferred 0/2 spam events".to_string());
-            }
-            break;
+        let mut held = self.releases.held.lock();
+        let keyboard = parry_type == ParryType::Keyboard;
+        let input_busy = if alternate_devices {
+            held.keyboard.is_some() || held.mouse.is_some()
+        } else if keyboard {
+            held.keyboard.is_some()
+        } else {
+            held.mouse.is_some()
+        };
+        if input_busy {
+            return Ok(SpamReceipt {
+                sequence: self.sequence,
+                requested_pulses: pulses,
+                completed_pulses: 0,
+                requested_events: 0,
+                sent_events: 0,
+                dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
+                emergency_release: false,
+            });
+        }
+        let requested_events = pulses.saturating_mul(2);
+        let mut inputs = Vec::with_capacity(requested_events as usize);
+        let combo_starts_keyboard = self.combo_next_keyboard;
+        for pulse in 0..pulses {
+            let pulse_type =
+                spam_pulse_type(parry_type, alternate_devices, combo_starts_keyboard, pulse);
+            inputs.extend_from_slice(&input_pair(pulse_type, key)?);
+        }
+        let permit = self.permit()?;
+        let sent_events = send_count_authorized(&inputs, &permit, &self.events, self.sequence)?
+            .min(requested_events);
+        if sent_events == 0 {
+            return Err(format!(
+                "SendInput transferred 0/{requested_events} spam events"
+            ));
+        }
+        let completed_pulses = sent_events / 2;
+        let emergency_release = !sent_events.is_multiple_of(2);
+        if emergency_release {
+            let incomplete_type = spam_pulse_type(
+                parry_type,
+                alternate_devices,
+                combo_starts_keyboard,
+                completed_pulses,
+            );
+            let incomplete_keyboard = incomplete_type == ParryType::Keyboard;
+            let slot = if incomplete_keyboard {
+                &mut held.keyboard
+            } else {
+                &mut held.mouse
+            };
+            *slot = Some(HeldInput {
+                sequence: self.sequence,
+                scan: if incomplete_keyboard {
+                    scan_code(key)?
+                } else {
+                    0
+                },
+                release_at: None,
+            });
+            held.release(incomplete_keyboard, &self.release_error, &self.events);
+        }
+        drop(held);
+        if alternate_devices && !completed_pulses.is_multiple_of(2) {
+            self.combo_next_keyboard = !self.combo_next_keyboard;
         }
         Ok(SpamReceipt {
             sequence: self.sequence,
             requested_pulses: pulses,
             completed_pulses,
-            requested_events: pulses * 2,
+            requested_events,
             sent_events,
             dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
             emergency_release,
@@ -395,30 +398,25 @@ impl WindowsInput {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn external2_keyboard_uses_a_held_pulse() {
-        assert_eq!(
-            parry_dispatch(InputMode::External2, ParryType::Keyboard),
-            ParryDispatch::HeldKeyboard
-        );
+fn spam_pulse_type(
+    configured: ParryType,
+    alternate_devices: bool,
+    starts_keyboard: bool,
+    pulse: u32,
+) -> ParryType {
+    if !alternate_devices {
+        return configured;
     }
-
-    #[test]
-    fn more_even_primary_mouse_uses_a_held_pulse() {
-        assert_eq!(
-            parry_dispatch(InputMode::Normal, ParryType::Mouse),
-            ParryDispatch::HeldMouse
-        );
-        assert_eq!(
-            parry_dispatch(InputMode::External2, ParryType::Mouse),
-            ParryDispatch::HeldMouse
-        );
+    if starts_keyboard == pulse.is_multiple_of(2) {
+        ParryType::Keyboard
+    } else {
+        ParryType::Mouse
     }
 }
+
+#[cfg(test)]
+#[path = "__input_tests.rs"]
+mod tests;
 
 #[path = "input_platform.rs"]
 mod platform;

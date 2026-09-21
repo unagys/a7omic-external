@@ -1,6 +1,47 @@
 use super::*;
 
 impl CombatEngine {
+    pub(crate) fn prime_fury_handoff(&mut self, ball: &BallTelemetryDto) {
+        if self.slashes_fury.released_handoff() {
+            // the first return belongs to timed parry or clash, not a target-edge click.
+            self.triggerbot
+                .prime(ball.ball_id.as_deref(), ball.local_target);
+            self.ability_triggerbot
+                .prime(ball.ball_id.as_deref(), ball.local_target);
+        }
+    }
+
+    pub(crate) fn start_fury_reader(
+        &mut self,
+        process: crate::process::TargetProcess,
+    ) -> Result<(), String> {
+        self.auto_parry.cache.slashes_fury_reader = Some(
+            crate::games::bladeball::auto_parry::FuryReader::spawn(Box::new(process))?,
+        );
+        Ok(())
+    }
+    pub(crate) fn set_input_guard(
+        &mut self,
+        revision: u64,
+        guard: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    ) {
+        if self
+            .input
+            .revision
+            .is_some_and(|previous| previous != revision)
+        {
+            self.clear_input();
+        }
+        self.input.revision = Some(revision);
+        self.input.guard = Some(guard);
+    }
+
+    pub(crate) fn input_diagnostics(
+        &mut self,
+    ) -> crate::games::bladeball::auto_parry::InputDiagnostics {
+        self.input.diagnostics()
+    }
+
     pub(crate) fn ball_connection(&self) -> BallConnection {
         self.input.connection()
     }
@@ -14,6 +55,11 @@ impl CombatEngine {
         self.clash_until = None;
         self.recent_parries.clear();
         self.source_spam.reset();
+        self.cursor_clash = CursorClash::default();
+        self.kill_pre_parry.reset("input_cleared");
+        self.slashes_fury.reset();
+        self.state.cursor_target = None;
+        self.state.cursor_clash_reason = "inactive".to_string();
         self.ability_triggerbot = TriggerLatch::default();
         self.last_auto_spam_dispatch_generation = None;
         self.anti_phantom_latched = false;
@@ -23,7 +69,10 @@ impl CombatEngine {
     pub fn reset_profile(&mut self) {
         let auth = self.input.auth();
         self.clear_input();
+        self.auto_parry.cache.clear_slashes_fury_counter();
+        let reader = self.auto_parry.cache.slashes_fury_reader.take();
         *self = Self::with_auth(auth);
+        self.auto_parry.cache.slashes_fury_reader = reader;
     }
 
     pub(crate) fn dispatch_single(
@@ -43,6 +92,7 @@ impl CombatEngine {
             })
             .and_then(|receipt| match receipt {
                 InputDispatchReceipt::Parry(receipt) => Ok(receipt),
+                InputDispatchReceipt::Cancelled => Err("input cancelled before send".to_string()),
                 _ => Err("input dispatcher returned the wrong receipt".to_string()),
             });
         match action {
@@ -109,11 +159,12 @@ impl CombatEngine {
         generation: u64,
         now: Instant,
         source_window: Duration,
-    ) -> Option<u64> {
+    ) -> Option<(u64, u32)> {
         if pulses == 0 {
             return None;
         }
         self.input.sync_config(parry_type, key);
+        let alternate_devices = owner == CombatOwner::AutoSpam && self.slashes_fury.charging();
         let action = self
             .input
             .send_input(InputRequest::Spam {
@@ -121,15 +172,22 @@ impl CombatEngine {
                 parry_type,
                 key,
                 pulses,
+                alternate_devices,
             })
             .and_then(|receipt| match receipt {
                 InputDispatchReceipt::Spam(receipt) => Ok(receipt),
+                InputDispatchReceipt::Cancelled => Err("input cancelled before send".to_string()),
                 _ => Err("input dispatcher returned the wrong receipt".to_string()),
             });
         match action {
             Ok(receipt) => {
                 let sequence = receipt.sequence;
                 let completed = receipt.completed_pulses;
+                if alternate_devices {
+                    self.slashes_fury.record_input(
+                        completed + u32::from(!receipt.sent_events.is_multiple_of(2)),
+                    );
+                }
                 let missing = receipt
                     .requested_pulses
                     .saturating_sub(receipt.completed_pulses);
@@ -152,7 +210,7 @@ impl CombatEngine {
                     self.state.last_action_source = Some(owner);
                 }
                 self.state.last_input_result = Some(format_spam(receipt));
-                (completed > 0).then_some(sequence)
+                (completed > 0).then_some((sequence, completed))
             }
             Err(error) => {
                 match owner {
@@ -184,12 +242,16 @@ impl CombatEngine {
         now: Instant,
     ) {
         self.state.owner = owner;
+        self.state.observed_ball_target = ball.target.clone();
         self.state.activity = activity;
         self.state.detector_state = detector_state(ball, self.input.blocked()).to_string();
         self.state.triggerbot_armed = triggerbot_armed;
         self.state.ability_triggerbot_armed = ability_triggerbot_armed;
         self.state.auto_spam_armed = auto_spam_armed;
         self.state.auto_parry_armed = self.auto_parry.has_intent() || ball.pass_phase == "armed";
+        self.state.kill_pre_parry_armed = self.kill_pre_parry.armed();
+        self.state.kill_pre_parry_reason = self.kill_pre_parry.reason().to_string();
+        self.state.kill_pre_parry_victim = self.kill_pre_parry.victim().map(str::to_string);
         self.state.triggerbot_pending_ms = triggerbot_pending_ms;
         self.state.ability_triggerbot_pending_ms = ability_triggerbot_pending_ms;
         self.state.auto_spam_ball_window = auto_spam_ball_window;
@@ -283,6 +345,86 @@ impl CombatEngine {
                 break;
             }
             self.recent_parries.push_back(now);
+        }
+    }
+}
+
+impl CombatEngine {
+    pub(crate) fn with_auth(auth: AuthService) -> Self {
+        Self {
+            input: InputDispatcher::with_auth(auth),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn sync_config(&mut self, settings: &AppSettings, now: Instant) -> bool {
+        if let Some(error) = self.input.begin_tick(now) {
+            self.state.last_input_result = Some(error);
+        }
+        let next_config = CombatConfig::from_settings(settings);
+        let config_changed = self.config.is_some_and(|current| current != next_config);
+        let logic_mode_changed = self
+            .config
+            .is_some_and(|current| current.logic_mode != next_config.logic_mode);
+        if config_changed {
+            self.input.invalidate_config();
+            self.reset_rates();
+            self.auto_parry.cancel_pending();
+            self.kill_pre_parry.reset("config_changed");
+            self.slashes_fury.reset();
+        }
+        if logic_mode_changed {
+            self.clash_rescue = ClashRescue::default();
+            self.clash_until = None;
+            self.recent_parries.clear();
+            self.source_spam.reset();
+            self.cursor_clash = CursorClash::default();
+            self.last_auto_spam_dispatch_generation = None;
+        }
+        self.config = Some(next_config);
+        config_changed
+    }
+}
+
+impl CombatEngine {
+    pub(crate) fn auto_activity(
+        settings: &AppSettings,
+        activity: CombatActivity,
+        guards: CombatGuards,
+        closest_player_distance: Option<f32>,
+        input_allowed: bool,
+    ) -> FeatureActivity {
+        FeatureActivity {
+            auto_parry: activity.auto_parry,
+            humanizer: activity.humanizer,
+            auto_curve: activity.auto_curve
+                && settings.combat_logic_mode != CombatLogicMode::External2,
+            slashes_fury: activity.auto_spam && settings.auto_spam.slashes_fury,
+            external2_mode: settings.combat_logic_mode == CombatLogicMode::External2,
+            randomized_curve_multiplier: guards.auto_parry.randomized_curve_multiplier,
+            cooldown_protection: guards.auto_parry.cooldown_protection,
+            aerodynamic_slash_detection: guards.auto_parry.aerodynamic_slash_detection,
+            anti_phantom: guards.auto_parry.anti_phantom,
+            closest_player_distance: if settings.combat_logic_mode == CombatLogicMode::External2 {
+                None
+            } else {
+                closest_player_distance
+            },
+            scan_special_signals: guards.auto_parry.singularity_check
+                || guards.auto_parry.dribble_detection
+                || guards.auto_parry.bounty_detection
+                || guards.auto_parry.aerodynamic_slash_detection
+                || guards.auto_parry.telekinesis_detection
+                || guards.auto_parry.freeze_detection
+                || guards.auto_parry.martyrdom_detection
+                || guards.auto_parry.anti_phantom
+                || guards.triggerbot.singularity_detection
+                || guards.triggerbot.dribble_detection
+                || guards.ability_triggerbot.singularity_detection
+                || guards.auto_spam.singularity_check
+                || guards.auto_spam.dribble_detection
+                || guards.auto_spam.pulse_detection,
+            input_allowed,
         }
     }
 }

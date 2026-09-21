@@ -95,6 +95,8 @@ impl AutoSpamSettings {
         set(&mut next.mode, patch.mode);
         set(&mut next.notify, patch.notify);
         set(&mut next.rps, patch.rps);
+        set(&mut next.slashes_fury, patch.slashes_fury);
+        set(&mut next.slashes_fury_rps, patch.slashes_fury_rps);
         set(&mut next.parry_type, patch.parry_type);
         set(&mut next.spam_threshold, patch.spam_threshold);
         set(
@@ -111,6 +113,9 @@ impl AutoSpamSettings {
             next.tuning.apply(tuning)?;
         }
         validate_spam("auto spam", next.keybind, next.rps)?;
+        if !(50..=__SLASHES_FURY_MAX_RPS).contains(&next.slashes_fury_rps) {
+            return Err("Slashes of Fury RPS must be between 50 and 500".to_string());
+        }
         validate_float("auto spam threshold", next.spam_threshold, 0.1, 10.0)?;
         validate_float(
             "minimum spam distance speed divisor",

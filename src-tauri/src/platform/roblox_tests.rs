@@ -12,6 +12,7 @@ mod tests {
     #[derive(Default)]
     struct FakeProcess {
         bytes: Mutex<HashMap<usize, u8>>,
+        reads: std::sync::atomic::AtomicUsize,
     }
 
     impl FakeProcess {
@@ -32,6 +33,8 @@ mod tests {
 
     impl ProcessIo for FakeProcess {
         fn read_bytes(&self, address: usize, buffer: &mut [u8]) -> Result<(), ProcessError> {
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let memory = self.bytes.lock().unwrap();
             for (index, byte) in buffer.iter_mut().enumerate() {
                 *byte = *memory.get(&(address + index)).unwrap_or(&0);
@@ -183,5 +186,94 @@ mod tests {
         let instance = Instance::new(&fake, usize::MAX);
 
         assert!(instance.attribute_names().is_err());
+    }
+
+    #[test]
+    fn cached_attributes_validate_ancestry_without_rescanning_every_slot() {
+        let fake = FakeProcess::default();
+        fake.set(0x1000 + __ATTRIBUTE_COMPONENT_MAP, 0x2000_usize);
+        fake.set(0x2000, 0x2100_usize);
+        fake.set(0x2008, 0x2110_usize);
+        fake.set(0x2100, 0x3000_usize);
+        fake.set(0x3010, 0x4000_usize);
+        fake.set(0x4000, 0x5000_usize);
+        fake.set_bytes(0x5008, b"target");
+        fake.set(0x5008 + offsets::misc::STRING_LENGTH, 6_u64);
+        let instance = Instance::new(&fake, 0x1000);
+        let mut cache = None;
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            Some(0x4000)
+        );
+        fake.reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            Some(0x4000)
+        );
+        assert!(fake.reads.load(std::sync::atomic::Ordering::Relaxed) <= 10);
+        // the old slot stays readable after reallocation.
+        fake.set(0x3010, 0x6000_usize);
+        fake.set(0x6000, 0x5000_usize);
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            Some(0x6000)
+        );
+        fake.set_bytes(0x5008, b"others");
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            None
+        );
+        assert!(cache.is_none());
+    }
+
+    #[test]
+    fn cached_attribute_rejects_a_removed_component_and_shortened_vector() {
+        let fake = FakeProcess::default();
+        fake.set(0x1000 + __ATTRIBUTE_COMPONENT_MAP, 0x2000_usize);
+        fake.set(0x2000, 0x2100_usize);
+        fake.set(0x2008, 0x2110_usize);
+        fake.set(0x2100, 0x3000_usize);
+        fake.set(0x3000, 0x4000_usize);
+        fake.set(0x3008, 0x4000 + __ATTRIBUTE_SIZE * 2);
+        fake.set(0x4000 + __ATTRIBUTE_SIZE, 0x5000_usize);
+        fake.set_bytes(0x5008, b"target");
+        fake.set(0x5008 + offsets::misc::STRING_LENGTH, 6_u64);
+        let instance = Instance::new(&fake, 0x1000);
+        let mut cache = None;
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            Some(0x4058)
+        );
+        fake.set(0x3008, 0x4000 + __ATTRIBUTE_SIZE);
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            None
+        );
+        fake.set(0x3008, 0x4000 + __ATTRIBUTE_SIZE * 2);
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            Some(0x4058)
+        );
+        fake.set(0x1000 + __ATTRIBUTE_COMPONENT_MAP, 0_usize);
+        assert_eq!(
+            instance
+                .cached_attribute_address("target", &mut cache)
+                .unwrap(),
+            None
+        );
     }
 }

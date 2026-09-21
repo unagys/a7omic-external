@@ -26,12 +26,11 @@ pub(crate) fn run(
     let mut bounds = WindowBounds::default();
     let mut last_attach = Instant::now() - Duration::from_secs(1);
     let mut last_refresh = Instant::now();
+    let mut last_refresh_error = None;
     let mut last_players = Instant::now();
     let mut last_player_motion = Instant::now();
     let mut last_render = Instant::now();
     let mut last_metrics = Instant::now() - Duration::from_secs(1);
-    let mut last_rendered_at = None;
-    let mut smoothed_fps = None;
     let mut game_focus_armed = false;
     let mut focus_lost_at = None;
     let mut menu_visible = false;
@@ -120,6 +119,7 @@ pub(crate) fn run(
                 &mut emitted_combat_error,
             );
             sync_menu_visibility(menu.as_ref(), &state, true, false, None, &mut menu_visible);
+            set_presentation_visible(&renderer, false);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
             continue;
@@ -130,6 +130,7 @@ pub(crate) fn run(
                 let _ = recorder.stop(Some(active));
                 let _ = app.emit("app://recorder-state", recorder.state());
             }
+            auto_parry_trace.release_input(&mut session, "target_process_lost");
             let cleanup_error =
                 cleanup_profile(&app, &mut session, &mut active_game, &mut renderer);
             let auto_select_game = state.read(|current| {
@@ -152,6 +153,7 @@ pub(crate) fn run(
                 &mut emitted_combat_error,
             );
             sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
+            set_presentation_visible(&renderer, false);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             state.update(|current| {
                 current.connection = if auto_select_game {
@@ -160,6 +162,7 @@ pub(crate) fn run(
                     ConnectionStatus::Stopped
                 };
                 current.target_pid = None;
+                current.target_generation = None;
                 current.target_version = None;
                 current.target_path = None;
                 current.target_identity_verified = false;
@@ -180,24 +183,35 @@ pub(crate) fn run(
         }
         if now.duration_since(last_refresh) >= Duration::from_millis(500) {
             last_refresh = now;
-            if let Err(error) = active.refresh() {
-                state.update(|current| {
-                    current.connection = ConnectionStatus::Error;
-                    current.error = Some(error);
-                });
+            let refresh_started = Instant::now();
+            let refresh_result = active.refresh();
+            let identity = refresh_result.as_ref().ok().map(|_| {
+                let (universe, place) = active.game_identity();
+                (active.addresses.data_model, universe, place)
+            });
+            let changed = state.update(|current| {
+                let identity_changed = publish_game_identity(current, active.process.pid, identity);
+                let status_changed = apply_refresh_result(
+                    current,
+                    active.process.pid,
+                    &mut last_refresh_error,
+                    refresh_result,
+                );
+                identity_changed || status_changed
+            });
+            if changed {
                 emit(&app, &state);
             }
+            auto_parry_trace.record_stage("refresh", refresh_started);
         }
         let Some(next_bounds) = active.process.client_bounds() else {
-            auto_parry_trace.write(
-                "client_bounds_unavailable",
-                "client_bounds_unavailable",
-                now,
-                false,
-            );
             game_focus_armed = false;
             focus_lost_at = None;
             active.clear_combat_input();
+            auto_parry_trace.record_input(
+                active.combat_input_diagnostics(),
+                "client_bounds_unavailable",
+            );
             active.clear_universal_input();
             reset_combat_event(
                 &app,
@@ -206,6 +220,7 @@ pub(crate) fn run(
                 &mut emitted_combat_error,
             );
             sync_menu_visibility(menu.as_ref(), &state, false, false, None, &mut menu_visible);
+            set_presentation_visible(&renderer, false);
             sync_overlay_visibility(overlay.as_ref(), &state, false, &mut overlay_visible);
             thread::sleep(Duration::from_millis(10));
             continue;
@@ -311,8 +326,6 @@ pub(crate) fn run(
             last_player_motion: &mut last_player_motion,
             last_render: &mut last_render,
             last_metrics: &mut last_metrics,
-            last_rendered_at: &mut last_rendered_at,
-            smoothed_fps: &mut smoothed_fps,
             renderer: &mut renderer,
             bounds,
             recorder: &mut recorder,
@@ -368,9 +381,11 @@ pub(crate) fn run(
                 recorder.dropped_samples(),
                 active.roblox_fps,
                 active.ping_ms,
+                &auto_parry_trace,
             );
         }
         let show_overlay = target_focused && game_active;
+        set_presentation_visible(&renderer, show_overlay);
         sync_overlay_visibility(overlay.as_ref(), &state, show_overlay, &mut overlay_visible);
         wait_for_next_tick(
             high_resolution_timer.as_ref(),
@@ -378,6 +393,7 @@ pub(crate) fn run(
             next_tick,
         );
     }
+    auto_parry_trace.release_input(&mut session, "runtime_shutdown");
     shutdown_runtime(ShutdownContext {
         app: &app,
         state: &state,
@@ -393,4 +409,90 @@ pub(crate) fn run(
         menu: menu.as_ref(),
         menu_visible: &mut menu_visible,
     });
+}
+
+fn apply_refresh_result(
+    current: &mut AppStateDto,
+    pid: u32,
+    last_error: &mut Option<String>,
+    result: Result<(), String>,
+) -> bool {
+    match result {
+        Ok(()) => {
+            let recovered = current.target_pid == Some(pid)
+                && current.connection == ConnectionStatus::Error
+                && last_error
+                    .as_deref()
+                    .is_some_and(|error| current.error.as_deref() == Some(error));
+            *last_error = None;
+            if recovered {
+                current.connection = ConnectionStatus::Attached;
+                current.error = None;
+            }
+            recovered
+        }
+        Err(error) => {
+            let changed = current.connection != ConnectionStatus::Error
+                || current.error.as_deref() != Some(error.as_str());
+            current.connection = ConnectionStatus::Error;
+            current.error = Some(error.clone());
+            *last_error = Some(error);
+            changed
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn successful_refresh_clears_its_transient_error() {
+        let mut state = AppStateDto {
+            connection: ConnectionStatus::Attached,
+            target_pid: Some(42),
+            ..Default::default()
+        };
+        let mut last_error = None;
+
+        assert!(apply_refresh_result(
+            &mut state,
+            42,
+            &mut last_error,
+            Err("remote string is invalid".to_string()),
+        ));
+        assert_eq!(state.connection, ConnectionStatus::Error);
+
+        assert!(apply_refresh_result(
+            &mut state,
+            42,
+            &mut last_error,
+            Ok(()),
+        ));
+        assert_eq!(state.connection, ConnectionStatus::Attached);
+        assert_eq!(state.error, None);
+    }
+
+    #[test]
+    fn successful_refresh_preserves_an_unrelated_error() {
+        let mut state = AppStateDto {
+            connection: ConnectionStatus::Error,
+            target_pid: Some(42),
+            error: Some("overlay initialization failed".to_string()),
+            ..Default::default()
+        };
+        let mut last_error = Some("remote string is invalid".to_string());
+
+        assert!(!apply_refresh_result(
+            &mut state,
+            42,
+            &mut last_error,
+            Ok(()),
+        ));
+        assert_eq!(state.connection, ConnectionStatus::Error);
+        assert_eq!(
+            state.error.as_deref(),
+            Some("overlay initialization failed")
+        );
+    }
 }

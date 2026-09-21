@@ -142,7 +142,27 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
         let input_allowed = auth.is_active()
             && target_focused
             && !menu_focused
+            && state.read(|current| !current.menu_open)
             && (!recorder.is_recording() || recording_input);
+        let update_started = Instant::now();
+        let revision = feature_keys.settings_revision.unwrap_or_default();
+        let expected_pid = active.process.pid;
+        let expected_profile = state.read(|current| current.selected_game);
+        let dispatch_state = state.clone();
+        active.set_combat_input_guard(
+            revision,
+            Arc::new(move || {
+                dispatch_state.read(|current| {
+                    current.settings_revision == revision
+                        && current.target_pid == Some(expected_pid)
+                        && current.target_identity_verified
+                        && current.selected_game == expected_profile
+                        && current.profile_status == ProfileStatus::Active
+                        && !current.menu_open
+                })
+            }),
+        );
+        auto_parry_trace.record_settings(revision, &combat_settings);
         match active.update_combat(
             &combat_settings,
             activity,
@@ -168,57 +188,17 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                 };
             }
         }
-        if auto_parry_trace.enabled() {
-            let trace_state = format!(
-                "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}",
-                activity.auto_parry,
-                activity.auto_spam,
-                target_focused,
-                menu_focused,
-                input_allowed,
-                last_telemetry.real_ball,
-                last_telemetry.local_target,
-                last_telemetry.local_alive,
-                last_telemetry.decision,
-                last_telemetry.pass_generation,
-                last_telemetry.action_sequence,
-                last_combat.owner,
-                last_combat.last_input_result,
-            );
-            let trace_details = format!(
-                "auto_parry active={} auto_spam_active={} focus={} menu={} input={} real_ball={} target={} alive={} decision={} would_fire={} distance={:?} speed={:?} tti_ms={:?} hard_lead_ms={:?} preferred_lead_ms={:?} cushion_ms={:?} timing_pressure={:?} timing_reason={} extra_distance={:?} generation={} phase={} sequence={:?} receipt={:?} combat_owner={:?} combat_source={:?} combat_receipt={:?} auto_spam_rps={:.1} auto_spam_armed={} closest_player={:?}",
-                activity.auto_parry,
-                activity.auto_spam,
-                target_focused,
-                menu_focused,
-                input_allowed,
-                last_telemetry.real_ball,
-                last_telemetry.local_target,
-                last_telemetry.local_alive,
-                last_telemetry.decision,
-                last_telemetry.would_fire,
-                last_telemetry.distance,
-                last_telemetry.derived_speed,
-                last_telemetry.conservative_tti_ms,
-                last_telemetry.required_lead_ms,
-                last_telemetry.preferred_lead_ms,
-                last_telemetry.context_cushion_ms,
-                last_telemetry.timing_pressure,
-                last_telemetry.timing_reason,
-                last_telemetry.preferred_extra_distance,
-                last_telemetry.pass_generation,
-                last_telemetry.pass_phase,
-                last_telemetry.action_sequence,
-                last_telemetry.last_input_result,
-                last_combat.owner,
-                last_combat.last_action_source,
-                last_combat.last_input_result,
-                last_combat.auto_spam_actual_rps,
-                last_combat.auto_spam_armed,
-                last_combat.closest_player_distance,
-            );
-            auto_parry_trace.write(&trace_state, &trace_details, now, false);
-        }
+        last_combat.input = active.combat_input_diagnostics();
+        auto_parry_trace.record_combat(
+            update_started,
+            active.process.pid,
+            feature_keys.settings_revision.unwrap_or_default(),
+            target_focused,
+            menu_focused,
+            input_allowed,
+            last_telemetry,
+            last_combat,
+        );
     }
     if !capabilities.combat {
         *last_telemetry = BallTelemetryDto::default();

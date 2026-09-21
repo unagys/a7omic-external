@@ -120,9 +120,11 @@ pub(super) fn classify_death(
         "targeted_ball_reached_player"
     };
     let explanation = format!(
-        "Heuristic classification from the final alive sample: decision={}, acknowledgement={}, retry_count={}, target_local={}, distance={:?}, derived_speed={:?}, reported_speed={:?}, closing_speed={:?}, tti_ms={:?}, required_lead_ms={:?}, preferred_lead_ms={:?}, context_cushion_ms={:?}, timing_pressure={:?}, timing_reason={}, stationary_fallback={}, phase={}, generation={}, action_sequence={:?}, input_result={:?}, last_parry_ms_ago={:?}.",
+        "Heuristic classification from the final alive sample: decision={}, acknowledgement={}, acknowledgement_reason={}, acknowledgement_latency_ms={:?}, retry_count={}, target_local={}, distance={:?}, derived_speed={:?}, reported_speed={:?}, closing_speed={:?}, tti_ms={:?}, required_lead_ms={:?}, preferred_lead_ms={:?}, context_cushion_ms={:?}, timing_pressure={:?}, timing_reason={}, stationary_fallback={}, phase={}, generation={}, action_sequence={:?}, input_result={:?}, last_parry_ms_ago={:?}.",
         ball.decision,
         ball.input_ack_state,
+        ball.input_ack_reason,
+        ball.input_ack_latency_ms,
         ball.input_retry_count,
         ball.local_target,
         ball.distance,
