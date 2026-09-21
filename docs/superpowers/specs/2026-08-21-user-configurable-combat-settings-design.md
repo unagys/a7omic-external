@@ -187,7 +187,7 @@ Every feature supports:
 
 Applying a preset updates only the selected feature. Existing saved values are never replaced during migration. A per-feature reset requires confirmation and restores only that feature.
 
-The Rust `AppSettings` object is authoritative. React renders returned values and sends partial patches through the existing settings command. Successful patches are validated, persisted under the existing Fatomic settings file, and returned to the UI. Invalid patches change nothing.
+The Rust `AppSettings` object is authoritative. React renders returned values and sends partial patches through the existing settings command. Successful patches are validated, persisted under the existing A7OMIC settings file, and returned to the UI. Invalid patches change nothing.
 
 ## Validation
 

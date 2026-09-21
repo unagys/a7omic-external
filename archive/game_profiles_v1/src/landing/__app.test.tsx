@@ -134,7 +134,7 @@ describe("app", () => {
 
     render(<__App />);
 
-    expect(screen.getByRole("heading", { name: "Atomic" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "A7OMIC" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Get started" })).toBeInTheDocument();
     expect(document.querySelector("[data-login-page]")).toHaveClass("bg-transparent");
     expect(document.querySelector("[data-login-card]")).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe("app", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toHaveClass("h-7", "text-[12px]");
     expect(screen.getByRole("switch", { name: "Staff Detector" })).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("combobox", { name: "Appearance" })).not.toBeInTheDocument();
-    expect(screen.getByText("Copyright © 2026 Atomic LancarJaya")).toBeInTheDocument();
+    expect(screen.getByText("Copyright © 2026 A7OMIC LancarJaya")).toBeInTheDocument();
     expect(screen.getByText("Made with love by 7Kim")).toBeInTheDocument();
     expect(screen.queryByText("Authorized test target")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Game Selector" }));
@@ -340,7 +340,7 @@ describe("app", () => {
     await waitFor(() => expect(__listeners.has("app://auth-state")).toBe(true));
     __listeners.get("app://auth-state")?.({ payload: auth_state("expired") });
 
-    expect(await screen.findByRole("heading", { name: "Atomic" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A7OMIC" })).toBeInTheDocument();
     expect(document.querySelector("[data-login-page]")).toBeInTheDocument();
     expect(screen.queryByLabelText("Workspace canvas")).not.toBeInTheDocument();
 
@@ -836,7 +836,7 @@ describe("app", () => {
     expect(within(top_bar).queryByRole("button", { name: "Toggle maximize" })).not.toBeInTheDocument();
     expect(within(top_bar).queryByRole("button", { name: "Send feedback" })).not.toBeInTheDocument();
 
-    const brand_mark = screen.getByText("Atomic").previousElementSibling;
+    const brand_mark = screen.getByText("A7OMIC").previousElementSibling;
     const sidebar    = screen.getByRole("navigation", { name: "Feature sections" }).closest("aside");
 
     expect(brand_mark).not.toHaveClass("border");

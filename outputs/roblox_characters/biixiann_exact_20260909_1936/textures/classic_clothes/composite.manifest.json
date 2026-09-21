@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "source": "exact local classic templates mapped through the installed Roblox R15 compositor meshes",
+  "shirt": {
+    "file": "payload.png",
+    "sha256": "9cd0dd398dc91fe72909dfb692d1b981884d8837b48e8f7f8a2b2fff15a05357"
+  },
+  "pants": {
+    "file": "payload.png",
+    "sha256": "3c5dd2914658bcea61b04d5016a6e7962b13ce2f7a0ab5bf86e626811a48f4b7"
+  },
+  "compositor_meshes": [
+    {
+      "file": "R15CompositTorsoBase.mesh",
+      "sha256": "d2f0a5051c3ed995c943856f50a6c03617886c33f7adfe25d5e642df4b9b9754"
+    },
+    {
+      "file": "R15CompositLeftArmBase.mesh",
+      "sha256": "7461a4b26713a88e9ab7ef25a7b7f562d32941656e2f70479537d02874bb2cdc"
+    },
+    {
+      "file": "R15CompositRightArmBase.mesh",
+      "sha256": "7f9c5d05f775f17e045aa932104c14db76637878b9d7180229f9bd9c659a4743"
+    }
+  ],
+  "textures": {
+    "torso_shirt": "torso_shirt.png",
+    "left_shirt": "left_shirt.png",
+    "left_pants": "left_pants.png",
+    "right_shirt": "right_shirt.png",
+    "right_pants": "right_pants.png"
+  }
+}

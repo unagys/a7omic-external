@@ -2,13 +2,13 @@
 
 ## Objective
 
-Move the recovered Blade Ball behavior from `roblox_external(2).exe` into Fatomic without replacing the existing modern combat engine. The migration covers combat, overlays, player modifications, FastFlag lifecycle handling, ranked tracking, settings persistence, runtime telemetry, and the React control surface.
+Move the recovered Blade Ball behavior from `roblox_external(2).exe` into A7OMIC without replacing the existing modern combat engine. The migration covers combat, overlays, player modifications, FastFlag lifecycle handling, ranked tracking, settings persistence, runtime telemetry, and the React control surface.
 
 The result must remain understandable without the original executable. Every recovered rule is represented by named settings, typed state, a focused backend module, and a visible frontend status. Version-dependent behavior must fail closed instead of reporting a guessed success.
 
 ## Runtime boundary
 
-Fatomic remains a separate Windows process. It does not inject a DLL, run Luau, call Roblox remotes, or subscribe to in-game signals. It reads the target process, sends native focused-window input for combat, and uses explicit process writes only for player modifications and exact-version FastFlags.
+A7OMIC remains a separate Windows process. It does not inject a DLL, run Luau, call Roblox remotes, or subscribe to in-game signals. It reads the target process, sends native focused-window input for combat, and uses explicit process writes only for player modifications and exact-version FastFlags.
 
 This migration does not change Streamproof ownership or the external overlay pipeline. Existing ESP continues to use `player_cache`; Ability ESP extends the cached player record instead of creating a second player scanner.
 
@@ -18,17 +18,17 @@ The current `version-ce0bcd0fbd484804` target was attached during a later author
 
 | Feature | Settings | Backend | Runtime event | Frontend |
 | --- | --- | --- | --- | --- |
-| Combat mode | `combat_logic_mode` | `features/combat` and `features/combat/source_parity.rs` | `app://combat-state` | External 2 Logic |
-| Auto Parry | `auto_parry` | existing `features/auto_parry` through the shared combat arbiter | `app://ball-state`, `app://combat-state` | Autoparry |
+| Combat mode | `combat_logic_mode` | `src-tauri/src/games/universal/engine/combat.rs` | `app://combat-state` | External 2 Logic |
+| Auto Parry | `auto_parry` | retired Blade Ball implementation through the shared combat arbiter | `app://ball-state`, `app://combat-state` | Autoparry |
 | Auto Spam | `auto_spam` | modern scheduler or recovered source decision, selected by combat mode | `app://combat-state` | Auto Spam |
 | Manual Spam | `manual_spam` | recovered immediate, cached-period scheduler | `app://combat-state` | Manual Spam |
 | Triggerbot | `triggerbot` | per-ball reaction latch | `app://combat-state` | Triggerbot |
 | Ability Triggerbot | `ability_triggerbot` | independent per-ball reaction latch with fixed keyboard Q output | `app://combat-state` | Ability Triggerbot |
 | Ball Stats | `ball_stats` | existing external overlay with mode-specific formatting | `app://ball-state` | Ball Stats |
-| Ability ESP | `esp` | `player_cache` plus `features/ability_esp` | rendered overlay frame | ESP |
-| Player mods | `player_mods` | `features/player_mods` | `app://player-mods-state` | Player Mods |
-| FastFlags | `fastflags` | `features/fastflags` and bundled JSON assets | `app://fastflags-state` | FastFlags |
-| Ranked tracker | `ranked_tracker` | `features/ranked_tracker` | `app://ranked-tracker-state` | Ranked Tracker |
+| Ability ESP | `esp` | `src-tauri/src/runtime/session/player_cache.rs` plus `src-tauri/src/games/bladeball/ability_esp.rs` | rendered overlay frame | ESP |
+| Player mods | `player_mods` | `src-tauri/src/services/player_mods.rs` | `app://player-mods-state` | Player Mods |
+| FastFlags | `fastflags` | `src-tauri/src/services/fastflags.rs` and bundled JSON assets | `app://fastflags-state` | FastFlags |
+| Ranked tracker | `ranked_tracker` | retired tracker implementation | `app://ranked-tracker-state` | Ranked Tracker |
 
 ## Settings and persistence
 
@@ -59,7 +59,7 @@ Auto Parry
 Auto Spam
 ```
 
-An inactive or ineligible higher-priority feature does not block a ready lower-priority feature. Input is still gated by exact target identity, a consistent snapshot, a live local character, Roblox foreground ownership, and a closed Fatomic menu.
+An inactive or ineligible higher-priority feature does not block a ready lower-priority feature. Input is still gated by exact target identity, a consistent snapshot, a live local character, Roblox foreground ownership, and a closed A7OMIC menu.
 
 The arbiter keeps a 100 ms input failure backoff and explicit release handling. A successful `SendInput` call is telemetry for local dispatch only; it is not represented as server acceptance.
 
@@ -140,7 +140,7 @@ The overlay remains top-left, GPU-rendered, and part of the existing Streamproof
 
 ## Ability ESP
 
-`player_cache` now records both an equipped ability attribute and the first equipped Character `Tool`. The default Combined layout preserves Fatomic's existing single centered line.
+`player_cache` now records both an equipped ability attribute and the first equipped Character `Tool`. The default Combined layout preserves A7OMIC's existing single centered line.
 
 External 2 layout draws independent centered lines above the character:
 
@@ -262,30 +262,28 @@ The FastFlags panel starts locked until runtime explicitly reports `live_support
 Backend entry points:
 
 - `src-tauri/src/settings.rs`: persisted settings, patch DTOs, validation;
-- `src-tauri/src/process.rs`: read and write process capabilities;
+- `src-tauri/src/platform/process.rs`: read and write process capabilities;
 - `src-tauri/build.rs`: generated current offsets;
-- `src-tauri/src/features/combat/mod.rs`: arbiter, schedulers, reaction latches, telemetry;
-- `src-tauri/src/features/combat/source_parity.rs`: recovered Auto Spam counter and distance logic;
-- `src-tauri/src/features/player_cache/mod.rs`: shared player and equipped-tool cache;
-- `src-tauri/src/features/ability_esp/mod.rs`: Combined and External 2 labels;
-- `src-tauri/src/features/esp/mod.rs`: Streamproof overlay and Ball Stats formatting;
-- `src-tauri/src/features/player_mods/mod.rs`: write and restoration behavior;
-- `src-tauri/src/features/fastflags/mod.rs`: asset parsing, exact-version direct-RVA writes, read-back verification, rollback, and fail-closed fallback;
-- `src-tauri/src/features/ranked_tracker/mod.rs`: place state machine and webhook worker;
-- `src-tauri/src/features/mod.rs`: per-session feature ownership and snapshots;
+- `src-tauri/src/games/universal/engine/combat.rs`: arbiter, schedulers, reaction latches, telemetry;
+- `src-tauri/src/games/universal/engine/combat/combat_math.rs`: recovered Auto Spam counter and distance logic;
+- `src-tauri/src/runtime/session/player_cache.rs`: shared player and equipped-tool cache;
+- `src-tauri/src/games/bladeball/ability_esp.rs`: Combined and External 2 labels;
+- `src-tauri/src/games/esp.rs`: Streamproof overlay and Ball Stats formatting;
+- `src-tauri/src/services/player_mods.rs`: write and restoration behavior;
+- `src-tauri/src/services/fastflags.rs`: asset parsing, exact-version direct-RVA writes, read-back verification, rollback, and fail-closed fallback;
+- retired ranked tracker implementation;
+- `src-tauri/src/services/hub.rs`: per-session feature ownership and snapshots;
 - `src-tauri/src/runtime.rs`: focus gates, cadence, events, and shutdown restoration.
 
 Frontend entry points:
 
-- `src/lib/__types.ts`: settings, patches, and runtime DTOs;
-- `src/lib/__api.ts`: commands and event listeners;
-- `src/lib/__navigation.ts`: panel registration;
-- `src/landing/__app.tsx`: defaults, state merge, and panel composition;
-- `src/landing/__source_parity_panel.tsx`;
-- `src/landing/__ability_triggerbot_panel.tsx`;
-- `src/landing/__player_mods_panel.tsx`;
-- `src/landing/__fastflags_panel.tsx`;
-- `src/landing/__ranked_tracker_panel.tsx`.
+- `v2_ui_beta/src/lib/__universal.ts`: settings and runtime DTOs;
+- `v2_ui_beta/src/lib/__bridge.ts`: commands and event listeners;
+- `v2_ui_beta/src/lib/__navigation.ts`: panel registration;
+- `v2_ui_beta/src/landing/__app.tsx`: defaults, state merge, and panel composition;
+- `v2_ui_beta/src/landing/__universal_combat.tsx`;
+- `v2_ui_beta/src/landing/__universal_visuals.tsx`;
+- `v2_ui_beta/src/landing/__violence_district.tsx`.
 
 ## Offline verification contract
 

@@ -33,7 +33,7 @@ impl RecorderWriter {
         let dropped_samples = Arc::new(AtomicU64::new(0));
         let worker_bytes = bytes_written.clone();
         let thread = thread::Builder::new()
-            .name("fatomic-recorder-writer".to_string())
+            .name("a7omic-recorder-writer".to_string())
             .spawn(move || {
                 if let Err(error) = writer_loop(receiver, telemetry, deaths, &worker_bytes) {
                     let _ = error_sender.try_send(error);
@@ -203,8 +203,8 @@ mod tests {
     #[test]
     fn bounded_writer_serializes_rows_off_the_caller() {
         let stamp = format!("{}-{}", std::process::id(), unix_ms());
-        let telemetry = std::env::temp_dir().join(format!("fatomic-{stamp}-telemetry.jsonl"));
-        let deaths = std::env::temp_dir().join(format!("fatomic-{stamp}-deaths.jsonl"));
+        let telemetry = std::env::temp_dir().join(format!("a7omic-{stamp}-telemetry.jsonl"));
+        let deaths = std::env::temp_dir().join(format!("a7omic-{stamp}-deaths.jsonl"));
         let _cleanup = Cleanup([telemetry.clone(), deaths.clone()]);
         let mut writer = RecorderWriter::start(
             File::create(&telemetry).unwrap(),

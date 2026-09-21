@@ -104,9 +104,13 @@ try {
         $sha256.Dispose()
     }
     $actualHash = [Convert]::ToBase64String($hash).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    add_check 'encrypted_core' ($actualHash -ceq [string]$manifest.core_cipher_sha256_b64url) 'bundled ciphertext hash matches the release manifest'
+    add_check 'encrypted_core' ($actualHash -ceq [string]$manifest.cipher_hash) 'bundled ciphertext hash matches the release manifest'
     add_check 'core_is_ciphertext' (-not ($core.Length -ge 4 -and $core[0] -eq 0 -and $core[1] -eq 97 -and $core[2] -eq 115 -and $core[3] -eq 109)) 'bundled core is not plaintext WebAssembly'
-    $archiveValid = $manifest.build_id -ceq $BuildId -and
+    $archiveValid = $manifest.schema -ceq 'a7mc-release/1' -and
+        $manifest.script_id -ceq $ScriptId -and
+        $manifest.build_id -ceq $BuildId -and
+        $manifest.algorithm -ceq 'aes-256-gcm' -and
+        $manifest.ciphertext_size -eq $core.Length -and
         (Split-Path -Leaf (Split-Path -Parent $manifestPath)) -ceq $BuildId -and
         -not (Get-ChildItem -LiteralPath (Split-Path -Parent $manifestPath) -File | Where-Object { $_.Name -match '\.(next|tmp)$' })
     add_check 'immutable_release' $archiveValid 'current encrypted core and manifest match the immutable BuildId archive'
@@ -117,7 +121,7 @@ try {
 }
 
 $secretPath = if ($manifest -and $manifest.build_id) {
-    Join-Path $env:LOCALAPPDATA "Fatomic\release-secrets\$($manifest.build_id).dek.dpapi"
+    Join-Path $env:LOCALAPPDATA "A7OMIC\release-secrets\$($manifest.build_id).dek.dpapi"
 } else {
     ''
 }
@@ -214,24 +218,33 @@ try {
     $backendReceipt = Get-Content -Raw -LiteralPath $backendReceiptPath | ConvertFrom-Json
     $backendReceiptFields = @($backendReceipt.PSObject.Properties.Name)
     $expectedBackendReceiptFields = @(
-        'version',
+        'schema',
         'status',
         'release_id',
+        'request_id',
         'script_id',
         'build_id',
-        'core_cipher_sha256_b64url',
-        'core_plain_sha256_b64url'
+        'cipher_hash',
+        'plain_hash',
+        'kek_kid',
+        'current_kid',
+        'next_kid'
     )
     $backendReceiptShape = $backendReceiptFields.Count -eq $expectedBackendReceiptFields.Count -and
-        @($expectedBackendReceiptFields | Where-Object { $_ -notin $backendReceiptFields }).Count -eq 0
+        @($expectedBackendReceiptFields | Where-Object { $_ -cnotin $backendReceiptFields }).Count -eq 0
     $backendStaged = $backendReceiptShape -and $scriptValid -and
-        $backendReceipt.version -eq 1 -and
-        [string]$backendReceipt.status -ceq 'staged' -and
+        [string]$backendReceipt.schema -ceq 'a7mc-release-import/1' -and
+        (@('allow', 'already_staged') -ccontains ([string]$backendReceipt.status)) -and
         [string]$backendReceipt.script_id -ceq $ScriptId -and
         [string]$backendReceipt.build_id -ceq $BuildId -and
-        [string]$backendReceipt.core_cipher_sha256_b64url -ceq [string]$manifest.core_cipher_sha256_b64url -and
-        [string]$backendReceipt.core_plain_sha256_b64url -ceq [string]$manifest.core_plain_sha256_b64url -and
-        [string]$backendReceipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        [string]$backendReceipt.cipher_hash -ceq [string]$manifest.cipher_hash -and
+        [string]$backendReceipt.plain_hash -ceq [string]$manifest.plain_hash -and
+        [string]$backendReceipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
+        [string]$backendReceipt.request_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
+        [string]$backendReceipt.kek_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$backendReceipt.current_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$backendReceipt.next_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$backendReceipt.current_kid -cne [string]$backendReceipt.next_kid
     add_check 'backend_release_staged' $backendStaged 'fixed importer receipt binds the dedicated script and exact immutable release metadata'
 } catch {
     add_check 'backend_release_staged' $false 'matching staged backend release receipt is missing or invalid'

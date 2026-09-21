@@ -17,7 +17,7 @@ Before a Windows production build:
 ## Build and provenance
 
 1. Choose a never-before-used BuildId.
-2. Pack once with `scripts/__pack_a7mc_core.ps1`. Reusing a BuildId is intentionally rejected.
+2. Pack once with `scripts/__pack_a7mc_core.ps1 -BuildId <build-id> -ScriptId <dedicated-script-uuid>`. The generated public manifest must use the backend-owned `a7mc-release/1` schema and bind the exact dedicated script. Reusing a BuildId is intentionally rejected.
 3. Review and commit every release input, including the versioned encrypted core bundle. Create the signed tag `a7mc/<build-id>` on that commit and pass the approved full GPG or OpenSSH `SHA256:` signer fingerprint to the release build. Build only from that exact clean tag; a merely valid signature from an unapproved key is rejected.
 4. Run `scripts/__check_a7mc_production.ps1` with the dedicated script UUID, current and next server SPKIs, and trusted Windows code-signing certificate.
 5. Run `scripts/__build_a7mc_release.ps1` with the same identities and an HTTPS timestamp service. The build bypasses command shims, requires the real Bun binary to have a valid trusted Authenticode signature and timestamp, uses only the exact pinned x64 Rust toolchain directory, and records the tool hashes in signed provenance. It temporarily moves the developer `node_modules` aside, installs every frontend dependency from the frozen lock into a clean directory with scripts disabled, builds from a unique Cargo target, then restores the original developer dependencies even when a gate fails. A stale `.a7mc-node-modules-*` recovery directory is a hard stop, never an input to a release.

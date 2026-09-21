@@ -15,6 +15,7 @@ src-tauri/gen/
 /x64/
 /v2_ui_beta/.qa/
 /v2_ui_beta/qa/
+/.vite/
 /visualizations/
 /implementation-*.png
 /qa-*.png
@@ -27,3 +28,4 @@ src-tauri/gen/
 .env
 .env.*
 !.env.example
+.foglamp/

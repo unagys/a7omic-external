@@ -7,12 +7,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::device::{DeviceIdentity, DeviceKeys};
 
-const __WRAP_KDF_DOMAIN: &[u8] = b"A7MC-WRAP-KDF-V1";
-const __WRAP_AAD_DOMAIN: &[u8] = b"A7MC-WRAP-AAD-V1";
-const __CORE_BIND_KDF_DOMAIN: &[u8] = b"A7MC-CORE-BIND-KDF-V1";
-const __CORE_BIND_SALT_DOMAIN: &[u8] = b"lua-aegis/a7mc/core-bind/v1";
-const __WRAP_MAGIC: &[u8; 4] = b"A7W1";
-const __WRAP_PLAINTEXT_BYTES: usize = 84;
+const __wrap_kdf_domain: &[u8] = b"A7MC-WRAP-KDF-V1";
+const __wrap_aad_domain: &[u8] = b"A7MC-WRAP-AAD-V1";
+const __core_bind_kdf_domain: &[u8] = b"A7MC-CORE-BIND-KDF-V1";
+const __core_bind_salt_domain: &[u8] = b"lua-aegis/a7mc/core-bind/v1";
+const __wrap_magic: &[u8; 4] = b"A7W1";
+const __wrap_plaintext_bytes: usize = 84;
 
 pub struct WrapContext<'a> {
     pub session_id: Uuid,
@@ -73,7 +73,7 @@ fn decrypt_wrap(
     context: &WrapContext<'_>,
     envelope: &WrappedEnvelope<'_>,
 ) -> Result<UnwrappedKeys, String> {
-    if envelope.ciphertext.len() != __WRAP_PLAINTEXT_BYTES {
+    if envelope.ciphertext.len() != __wrap_plaintext_bytes {
         return Err("wrapped key payload length is invalid".to_string());
     }
     let info = wrap_info(context)?;
@@ -126,7 +126,7 @@ pub fn derive_core_bind_key(
         return Err("core binding build id is invalid".to_string());
     }
     let mut info = Vec::with_capacity(180 + context.build_id.len());
-    push_lp(&mut info, __CORE_BIND_KDF_DOMAIN)?;
+    push_lp(&mut info, __core_bind_kdf_domain)?;
     push_lp(&mut info, context.session_id.as_bytes())?;
     push_lp(&mut info, context.device_id.as_bytes())?;
     push_lp(&mut info, context.release_id.as_bytes())?;
@@ -134,7 +134,7 @@ pub fn derive_core_bind_key(
     push_lp(&mut info, &context.generation.to_be_bytes())?;
     push_lp(&mut info, &context.cipher_hash)?;
     push_lp(&mut info, &context.plain_hash)?;
-    let salt = Sha256::digest(__CORE_BIND_SALT_DOMAIN);
+    let salt = Sha256::digest(__core_bind_salt_domain);
     let hkdf = Hkdf::<Sha256>::new(Some(&salt), session_secret);
     let mut key = Zeroizing::new([0u8; 32]);
     hkdf.expand(&info, key.as_mut())
@@ -143,7 +143,7 @@ pub fn derive_core_bind_key(
 }
 
 fn parse_wrap(raw: &[u8], expected_generation: u64) -> Result<UnwrappedKeys, String> {
-    if raw.len() != __WRAP_PLAINTEXT_BYTES || &raw[..4] != __WRAP_MAGIC {
+    if raw.len() != __wrap_plaintext_bytes || &raw[..4] != __wrap_magic {
         return Err("wrapped key plaintext is invalid".to_string());
     }
     let generation = u64::from_be_bytes(raw[68..76].try_into().unwrap());
@@ -161,7 +161,7 @@ fn parse_wrap(raw: &[u8], expected_generation: u64) -> Result<UnwrappedKeys, Str
 
 fn wrap_info(context: &WrapContext<'_>) -> Result<Vec<u8>, String> {
     let mut output = Vec::with_capacity(160);
-    push_lp(&mut output, __WRAP_KDF_DOMAIN)?;
+    push_lp(&mut output, __wrap_kdf_domain)?;
     push_lp(&mut output, context.session_id.as_bytes())?;
     push_lp(&mut output, context.device_id.as_bytes())?;
     push_lp(&mut output, &context.generation.to_be_bytes())?;
@@ -175,7 +175,7 @@ fn wrap_aad(context: &WrapContext<'_>) -> Result<Vec<u8>, String> {
         return Err("wrapped key build id is invalid".to_string());
     }
     let mut output = Vec::with_capacity(200 + context.build_id.len());
-    push_lp(&mut output, __WRAP_AAD_DOMAIN)?;
+    push_lp(&mut output, __wrap_aad_domain)?;
     push_lp(&mut output, context.session_id.as_bytes())?;
     push_lp(&mut output, context.device_id.as_bytes())?;
     push_lp(&mut output, context.build_id.as_bytes())?;
@@ -239,8 +239,8 @@ mod tests {
 
     #[test]
     fn parses_only_exact_bound_wrap_plaintext() {
-        let mut raw = [0u8; __WRAP_PLAINTEXT_BYTES];
-        raw[..4].copy_from_slice(__WRAP_MAGIC);
+        let mut raw = [0u8; __wrap_plaintext_bytes];
+        raw[..4].copy_from_slice(__wrap_magic);
         raw[4..36].copy_from_slice(&[4; 32]);
         raw[36..68].copy_from_slice(&[5; 32]);
         raw[68..76].copy_from_slice(&7u64.to_be_bytes());

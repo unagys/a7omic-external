@@ -136,7 +136,7 @@ function new_http_client {
   )
   $client = [System.Net.Http.HttpClient]::new($handler, $true)
   $client.Timeout = [TimeSpan]::FromMinutes(2)
-  [void]$client.DefaultRequestHeaders.UserAgent.ParseAdd('fatomic-a7mc-release/1')
+  [void]$client.DefaultRequestHeaders.UserAgent.ParseAdd('a7omic-a7mc-release/1')
 
   return $client
 }

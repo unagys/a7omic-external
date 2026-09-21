@@ -14,13 +14,13 @@ use uuid::{Variant, Version};
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use zeroize::Zeroize;
 
-const __HOST: &str = "ext.luaegis.net";
-const __METHOD: &str = "POST";
-const __TRANSCRIPT_DOMAIN: &[u8] = b"A7MC-AUTH-TRANSCRIPT-V1";
-const __HKDF_SALT_DOMAIN: &[u8] = b"lua-aegis/a7mc-desktop/1";
-const __MAX_RAW_FRAME: usize = 384 * 1024;
-const __MAX_AUTH_BODY: usize = 16 * 1024;
-const __MAX_UPDATE_BODY: usize = 256 * 1024;
+const __host: &str = "ext.luaegis.net";
+const __method: &str = "POST";
+const __transcript_domain: &[u8] = b"A7MC-AUTH-TRANSCRIPT-V1";
+const __hkdf_salt_domain: &[u8] = b"lua-aegis/a7mc-desktop/1";
+const __max_raw_frame: usize = 384 * 1024;
+const __max_auth_body: usize = 16 * 1024;
+const __max_update_body: usize = 256 * 1024;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -187,7 +187,7 @@ impl Frame {
     }
 
     pub fn parse(raw: &[u8]) -> Result<Self, String> {
-        if raw.len() > __MAX_RAW_FRAME {
+        if raw.len() > __max_raw_frame {
             return Err("protocol frame is too large".to_string());
         }
         let value: Value = serde_json::from_slice(raw)
@@ -284,7 +284,7 @@ impl Frame {
         ]);
         let raw = serde_json::to_vec(&fields)
             .map_err(|_| "protocol frame serialization failed".to_string())?;
-        if raw.len() > __MAX_RAW_FRAME {
+        if raw.len() > __max_raw_frame {
             return Err("protocol frame is too large".to_string());
         }
         Ok(raw)
@@ -293,10 +293,10 @@ impl Frame {
     pub fn transcript(&self) -> Result<Vec<u8>, String> {
         let path = self.operation.path(self.session_id)?;
         let mut output = Vec::with_capacity(512 + self.body.len());
-        push_lp(&mut output, __TRANSCRIPT_DOMAIN)?;
+        push_lp(&mut output, __transcript_domain)?;
         push_lp(&mut output, &1u16.to_be_bytes())?;
-        push_lp(&mut output, __HOST.as_bytes())?;
-        push_lp(&mut output, __METHOD.as_bytes())?;
+        push_lp(&mut output, __host.as_bytes())?;
+        push_lp(&mut output, __method.as_bytes())?;
         push_lp(&mut output, path.as_bytes())?;
         push_lp(&mut output, self.operation.text().as_bytes())?;
         push_lp(&mut output, self.direction.text().as_bytes())?;
@@ -401,11 +401,11 @@ impl Frame {
 
 fn body_limit(operation: Operation) -> usize {
     match operation {
-        Operation::Init | Operation::Start | Operation::Refresh => __MAX_AUTH_BODY,
+        Operation::Init | Operation::Start | Operation::Refresh => __max_auth_body,
         Operation::UpdateResolve
         | Operation::UpdateTicket
         | Operation::UpdateDownload
-        | Operation::UpdateTelemetry => __MAX_UPDATE_BODY,
+        | Operation::UpdateTelemetry => __max_update_body,
     }
 }
 

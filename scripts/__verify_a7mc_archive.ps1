@@ -270,20 +270,47 @@ try {
             [Array]::Clear($coreDigest, 0, $coreDigest.Length)
         }
     }
-    if ([string]$manifest.build_id -cne [string]$evidence.build_id -or
-        [string]$manifest.core_cipher_sha256_b64url -cne $coreB64 -or
-        [string]$manifest.core_cipher_sha256_b64url -cne [string]$evidence.core.cipher_sha256_b64url -or
-        [string]$manifest.core_plain_sha256_b64url -cne [string]$evidence.core.plain_sha256_b64url) {
+    if ([string]$manifest.schema -cne 'a7mc-release/1' -or
+        [string]$manifest.script_id -cne [string]$evidence.script_id -or
+        [string]$manifest.build_id -cne [string]$evidence.build_id -or
+        [string]$manifest.algorithm -cne 'aes-256-gcm' -or
+        [long]$manifest.ciphertext_size -ne (Get-Item -LiteralPath (Join-Path $archive 'core.bin')).Length -or
+        [string]$manifest.cipher_hash -cne $coreB64 -or
+        [string]$manifest.cipher_hash -cne [string]$evidence.core.cipher_sha256_b64url -or
+        [string]$manifest.plain_hash -cne [string]$evidence.core.plain_sha256_b64url) {
         throw 'archive core manifest and provenance do not match'
     }
     $backendReceipt = Get-Content -Raw -LiteralPath (Join-Path $archive 'backend_registration.json') | ConvertFrom-Json
-    if ($evidence.backend_registration -cne 'staged' -or
-        [string]$backendReceipt.status -cne 'staged' -or
+    $backendReceiptFields = @($backendReceipt.PSObject.Properties.Name)
+    $expectedBackendReceiptFields = @(
+        'schema',
+        'status',
+        'release_id',
+        'request_id',
+        'script_id',
+        'build_id',
+        'cipher_hash',
+        'plain_hash',
+        'kek_kid',
+        'current_kid',
+        'next_kid'
+    )
+    $backendReceiptShape = $backendReceiptFields.Count -eq $expectedBackendReceiptFields.Count -and
+        @($expectedBackendReceiptFields | Where-Object { $_ -cnotin $backendReceiptFields }).Count -eq 0
+    if (-not $backendReceiptShape -or
+        $evidence.backend_registration -cne 'staged' -or
+        [string]$backendReceipt.schema -cne 'a7mc-release-import/1' -or
+        -not (@('allow', 'already_staged') -ccontains [string]$backendReceipt.status) -or
         [string]$backendReceipt.release_id -cne [string]$evidence.backend_release_id -or
         [string]$backendReceipt.script_id -cne [string]$evidence.script_id -or
         [string]$backendReceipt.build_id -cne [string]$evidence.build_id -or
-        [string]$backendReceipt.core_cipher_sha256_b64url -cne [string]$manifest.core_cipher_sha256_b64url -or
-        [string]$backendReceipt.core_plain_sha256_b64url -cne [string]$manifest.core_plain_sha256_b64url) {
+        [string]$backendReceipt.cipher_hash -cne [string]$manifest.cipher_hash -or
+        [string]$backendReceipt.plain_hash -cne [string]$manifest.plain_hash -or
+        [string]$backendReceipt.request_id -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -or
+        [string]$backendReceipt.kek_kid -notmatch '^[A-Za-z0-9_-]{43}$' -or
+        [string]$backendReceipt.current_kid -notmatch '^[A-Za-z0-9_-]{43}$' -or
+        [string]$backendReceipt.next_kid -notmatch '^[A-Za-z0-9_-]{43}$' -or
+        [string]$backendReceipt.current_kid -ceq [string]$backendReceipt.next_kid) {
         throw 'archive backend registration receipt does not match the release'
     }
 

@@ -13,6 +13,18 @@ use sha2::{Digest, Sha256};
 use wasmi::{Engine as WasmEngine, Linker, Module, Store};
 use zeroize::{Zeroize, Zeroizing};
 
+struct ManifestFields<'a> {
+    script_id: &'a str,
+    build_id: &'a str,
+    client_version: &'a Version,
+    min_client_version: &'a Version,
+    ciphertext_size: usize,
+    nonce: &'a [u8; 12],
+    tag: &'a [u8],
+    cipher_hash: &'a [u8; 32],
+    plain_hash: &'a [u8; 32],
+}
+
 fn main() -> Result<(), String> {
     let arguments = env::args().collect::<Vec<_>>();
     if arguments.get(1).map(String::as_str) == Some("verify") {
@@ -26,21 +38,22 @@ fn main() -> Result<(), String> {
             .map_err(|_| "release manifest could not be read".to_string())?;
         return verify_release(&key, &ciphertext, &manifest);
     }
-    if arguments.len() != 6 {
+    if arguments.len() != 7 {
         return Err(
-            "usage: a7mc_pack <core.wat> <output-directory> <build-id> <client-version> <min-client-version>"
+            "usage: a7mc_pack <core.wat> <output-directory> <build-id> <script-id> <client-version> <min-client-version>"
                 .to_string(),
         );
     }
     let source_path = PathBuf::from(&arguments[1]);
     let output_directory = PathBuf::from(&arguments[2]);
     let build_id = validate_build_id(&arguments[3])?;
-    let client_version = Version::parse(&arguments[4])
+    let script_id = validate_script_id(&arguments[4])?;
+    let client_version = Version::parse(&arguments[5])
         .map_err(|_| "client version must be canonical semver".to_string())?;
-    let min_client_version = Version::parse(&arguments[5])
+    let min_client_version = Version::parse(&arguments[6])
         .map_err(|_| "minimum client version must be canonical semver".to_string())?;
-    if client_version.to_string() != arguments[4]
-        || min_client_version.to_string() != arguments[5]
+    if client_version.to_string() != arguments[5]
+        || min_client_version.to_string() != arguments[6]
         || min_client_version > client_version
     {
         return Err("release versions are not canonical or compatible".to_string());
@@ -69,39 +82,35 @@ fn main() -> Result<(), String> {
         .map_err(|_| "release output directory could not be created".to_string())?;
     fs::write(output_directory.join("core.bin"), &ciphertext)
         .map_err(|_| "encrypted release core could not be written".to_string())?;
-    let manifest = encode_manifest(
+    let manifest = encode_manifest(ManifestFields {
+        script_id,
         build_id,
-        &client_version,
-        &min_client_version,
-        &nonce,
-        tag.as_slice(),
-        &cipher_hash,
-        &plain_hash,
-    )?;
+        client_version: &client_version,
+        min_client_version: &min_client_version,
+        ciphertext_size: ciphertext.len(),
+        nonce: &nonce,
+        tag: tag.as_slice(),
+        cipher_hash: &cipher_hash,
+        plain_hash: &plain_hash,
+    })?;
     fs::write(output_directory.join("release_manifest.json"), manifest)
         .map_err(|_| "release manifest could not be written".to_string())?;
     Ok(())
 }
 
-fn encode_manifest(
-    build_id: &str,
-    client_version: &Version,
-    min_client_version: &Version,
-    nonce: &[u8; 12],
-    tag: &[u8],
-    cipher_hash: &[u8; 32],
-    plain_hash: &[u8; 32],
-) -> Result<Vec<u8>, String> {
+fn encode_manifest(fields: ManifestFields<'_>) -> Result<Vec<u8>, String> {
     let manifest = json!({
-        "version": 1,
-        "build_id": build_id,
-        "client_version": client_version.to_string(),
-        "min_client_version": min_client_version.to_string(),
-        "core_alg": "aes-256-gcm",
-        "core_nonce_b64url": URL_SAFE_NO_PAD.encode(nonce),
-        "core_tag_b64url": URL_SAFE_NO_PAD.encode(tag),
-        "core_cipher_sha256_b64url": URL_SAFE_NO_PAD.encode(cipher_hash),
-        "core_plain_sha256_b64url": URL_SAFE_NO_PAD.encode(plain_hash),
+        "schema": "a7mc-release/1",
+        "script_id": fields.script_id,
+        "build_id": fields.build_id,
+        "algorithm": "aes-256-gcm",
+        "client_version": fields.client_version.to_string(),
+        "min_client_version": fields.min_client_version.to_string(),
+        "ciphertext_size": fields.ciphertext_size,
+        "cipher_hash": URL_SAFE_NO_PAD.encode(fields.cipher_hash),
+        "plain_hash": URL_SAFE_NO_PAD.encode(fields.plain_hash),
+        "core_nonce": URL_SAFE_NO_PAD.encode(fields.nonce),
+        "core_tag": URL_SAFE_NO_PAD.encode(fields.tag),
     });
     serde_json::to_vec_pretty(&manifest).map_err(|_| "manifest encoding failed".to_string())
 }
@@ -113,15 +122,17 @@ fn verify_release(key: &[u8; 32], ciphertext: &[u8], manifest_bytes: &[u8]) -> R
         .as_object()
         .ok_or_else(|| "release manifest must be an object".to_string())?;
     let expected_fields = [
-        "version",
+        "schema",
+        "script_id",
         "build_id",
+        "algorithm",
         "client_version",
         "min_client_version",
-        "core_alg",
-        "core_nonce_b64url",
-        "core_tag_b64url",
-        "core_cipher_sha256_b64url",
-        "core_plain_sha256_b64url",
+        "ciphertext_size",
+        "cipher_hash",
+        "plain_hash",
+        "core_nonce",
+        "core_tag",
     ];
     if object.len() != expected_fields.len()
         || expected_fields
@@ -130,11 +141,13 @@ fn verify_release(key: &[u8; 32], ciphertext: &[u8], manifest_bytes: &[u8]) -> R
     {
         return Err("release manifest fields are invalid".to_string());
     }
-    if object.get("version").and_then(Value::as_u64) != Some(1)
-        || object.get("core_alg").and_then(Value::as_str) != Some("aes-256-gcm")
+    if object.get("schema").and_then(Value::as_str) != Some("a7mc-release/1")
+        || object.get("algorithm").and_then(Value::as_str) != Some("aes-256-gcm")
     {
         return Err("release manifest version or algorithm is invalid".to_string());
     }
+    let script_id = manifest_string(object, "script_id")?;
+    validate_script_id(script_id)?;
     let build_id = manifest_string(object, "build_id")?;
     validate_build_id(build_id)?;
     let client_text = manifest_string(object, "client_version")?;
@@ -147,29 +160,35 @@ fn verify_release(key: &[u8; 32], ciphertext: &[u8], manifest_bytes: &[u8]) -> R
     {
         return Err("release versions are not canonical or compatible".to_string());
     }
-    let nonce = decode_manifest_bytes(object, "core_nonce_b64url", 12)?;
-    let tag = decode_manifest_bytes(object, "core_tag_b64url", 16)?;
-    let expected_cipher_hash = decode_manifest_bytes(object, "core_cipher_sha256_b64url", 32)?;
-    let expected_plain_hash = decode_manifest_bytes(object, "core_plain_sha256_b64url", 32)?;
+    if object.get("ciphertext_size").and_then(Value::as_u64) != u64::try_from(ciphertext.len()).ok()
+    {
+        return Err("release manifest ciphertext size is invalid".to_string());
+    }
+    let nonce = decode_manifest_bytes(object, "core_nonce", 12)?;
+    let tag = decode_manifest_bytes(object, "core_tag", 16)?;
+    let expected_cipher_hash = decode_manifest_bytes(object, "cipher_hash", 32)?;
+    let expected_plain_hash = decode_manifest_bytes(object, "plain_hash", 32)?;
     let actual_cipher_hash: [u8; 32] = Sha256::digest(ciphertext).into();
     if actual_cipher_hash.as_slice() != expected_cipher_hash.as_slice() {
         return Err("encrypted release core hash does not match the manifest".to_string());
     }
-    let canonical = encode_manifest(
+    let canonical = encode_manifest(ManifestFields {
+        script_id,
         build_id,
-        &client,
-        &minimum,
-        nonce
+        client_version: &client,
+        min_client_version: &minimum,
+        ciphertext_size: ciphertext.len(),
+        nonce: nonce
             .as_slice()
             .try_into()
             .map_err(|_| "release nonce is invalid".to_string())?,
-        &tag,
-        &actual_cipher_hash,
-        expected_plain_hash
+        tag: &tag,
+        cipher_hash: &actual_cipher_hash,
+        plain_hash: expected_plain_hash
             .as_slice()
             .try_into()
             .map_err(|_| "release plaintext hash is invalid".to_string())?,
-    )?;
+    })?;
     if canonical != manifest_bytes {
         return Err("release manifest is not canonical".to_string());
     }
@@ -413,6 +432,24 @@ fn validate_build_id(value: &str) -> Result<&str, String> {
         .ok_or_else(|| "build id is invalid".to_string())
 }
 
+fn validate_script_id(value: &str) -> Result<&str, String> {
+    let bytes = value.as_bytes();
+    let valid = bytes.len() == 36
+        && [8, 13, 18, 23]
+            .into_iter()
+            .all(|index| bytes[index] == b'-')
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            matches!(index, 8 | 13 | 18 | 23)
+                || byte.is_ascii_digit()
+                || matches!(byte, b'a'..=b'f')
+        })
+        && matches!(bytes[14], b'1'..=b'5')
+        && matches!(bytes[19], b'8' | b'9' | b'a' | b'b');
+    valid
+        .then_some(value)
+        .ok_or_else(|| "script id is invalid".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,15 +496,19 @@ mod tests {
             .encrypt_in_place_detached(Nonce::from_slice(&nonce), b"", &mut ciphertext)
             .unwrap();
         let cipher_hash: [u8; 32] = Sha256::digest(&ciphertext).into();
-        let manifest = encode_manifest(
-            "verify-test-1",
-            &Version::parse("1.0.0").unwrap(),
-            &Version::parse("1.0.0").unwrap(),
-            &nonce,
-            &tag,
-            &cipher_hash,
-            &plain_hash,
-        )
+        let client_version = Version::parse("1.0.0").unwrap();
+        let min_client_version = Version::parse("1.0.0").unwrap();
+        let manifest = encode_manifest(ManifestFields {
+            script_id: "0940dc87-6c8d-45a8-870e-effa718ca93a",
+            build_id: "verify-test-1",
+            client_version: &client_version,
+            min_client_version: &min_client_version,
+            ciphertext_size: ciphertext.len(),
+            nonce: &nonce,
+            tag: &tag,
+            cipher_hash: &cipher_hash,
+            plain_hash: &plain_hash,
+        })
         .unwrap();
 
         assert!(verify_release(&key, &ciphertext, &manifest).is_ok());

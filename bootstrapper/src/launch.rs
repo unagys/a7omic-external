@@ -30,9 +30,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
-const __READY_PREFIX: &[u8; 26] = b"A7OMIC_BOOTSTRAP_READY_V1\0";
-const __READY_BYTES: usize = 42;
-const __HEALTH_TIMEOUT_MS: u32 = 20_000;
+const __ready_prefix: &[u8; 26] = b"A7OMIC_BOOTSTRAP_READY_V1\0";
+const __ready_bytes: usize = 42;
+const __health_timeout_ms: u32 = 20_000;
 
 pub fn harden_dll_search() -> Result<(), String> {
     use windows::Win32::System::LibraryLoader::{
@@ -46,7 +46,7 @@ pub fn harden_dll_search() -> Result<(), String> {
 }
 
 pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
-    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("Fatomic.exe")
+    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("A7OMIC.exe")
     {
         return Err("launch executable path is invalid".to_string());
     }
@@ -65,8 +65,8 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             0,
-            __READY_BYTES as u32,
-            __HEALTH_TIMEOUT_MS,
+            __ready_bytes as u32,
+            __health_timeout_ms,
             Some(&security.attributes),
         ))?
     };
@@ -99,7 +99,7 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             &startup,
             &mut process,
         )
-        .map_err(|error| format!("Fatomic launch failed: {error}"))?;
+        .map_err(|error| format!("A7OMIC launch failed: {error}"))?;
     }
     let process_handle = OwnedHandle::new(process.hProcess)?;
     let _thread_handle = OwnedHandle::new(process.hThread)?;
@@ -115,11 +115,11 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             return Err("health pipe client does not match the launched PID".to_string());
         }
         let frame = read_ready(&pipe, &process_handle)?;
-        let mut expected = [0u8; __READY_BYTES];
-        expected[..__READY_PREFIX.len()].copy_from_slice(__READY_PREFIX);
-        expected[__READY_PREFIX.len()..].copy_from_slice(release_id.as_bytes());
+        let mut expected = [0u8; __ready_bytes];
+        expected[..__ready_prefix.len()].copy_from_slice(__ready_prefix);
+        expected[__ready_prefix.len()..].copy_from_slice(release_id.as_bytes());
         if frame != expected {
-            return Err("Fatomic health frame does not match the signed release".to_string());
+            return Err("A7OMIC health frame does not match the signed release".to_string());
         }
         Ok(())
     })();
@@ -153,11 +153,11 @@ fn connect(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn read_ready(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<[u8; __READY_BYTES], String> {
+fn read_ready(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<[u8; __ready_bytes], String> {
     let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
         .map_err(|error| format!("health event creation failed: {error}"))?;
     let event = OwnedHandle::new(event)?;
-    let mut frame = [0u8; __READY_BYTES];
+    let mut frame = [0u8; __ready_bytes];
     let mut overlapped = OVERLAPPED {
         hEvent: event.0,
         ..Default::default()
@@ -192,12 +192,12 @@ fn wait_io(
     label: &str,
 ) -> Result<u32, String> {
     let result =
-        unsafe { WaitForMultipleObjects(&[event.0, process.0], false, __HEALTH_TIMEOUT_MS) };
+        unsafe { WaitForMultipleObjects(&[event.0, process.0], false, __health_timeout_ms) };
     if result == WAIT_TIMEOUT {
         return Err(format!("{label} timed out"));
     }
     if result != WAIT_OBJECT_0 {
-        return Err(format!("Fatomic exited before {label}"));
+        return Err(format!("A7OMIC exited before {label}"));
     }
     let mut transferred = 0u32;
     unsafe {

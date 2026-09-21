@@ -1,0 +1,14 @@
+[package]
+name = "a7omic-luau-decompiler"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "a7omic_luau_decompiler"
+path = "src/lib.rs"
+
+[dependencies]
+luau-core = { git = "https://github.com/PumbaaDev/luau-decompiler.git", rev = "914a109d5a0049d4285c5fa7a9e79b82e747d213" }
+luau-lifter = { path = "vendor/tovek/luau-lifter" }
+mlua = { version = "=0.12.1", features = ["luau"] }

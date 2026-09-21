@@ -8,8 +8,8 @@ use zeroize::Zeroize;
 
 use crate::protocol::ServerPins;
 
-const __LEASE_DOMAIN: &[u8] = b"A7MC-LEASE-V1";
-const __LEASE_V2_DOMAIN: &[u8] = b"A7MC-LEASE-V2";
+const __lease_domain: &[u8] = b"A7MC-LEASE-V1";
+const __lease_v2_domain: &[u8] = b"A7MC-LEASE-V2";
 
 pub struct ReleaseIdentity<'a> {
     pub script_id: Uuid,

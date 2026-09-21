@@ -1,39 +1,21 @@
 {
-  "name": "fatomic",
+  "name": "a7omic",
   "private": true,
   "version": "1.0.0",
   "packageManager": "bun@1.3.14",
-  "type": "module",
   "scripts": {
     "app:build": "tauri build",
     "app:dev": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_a7mc.ps1",
-    "atom": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_atom.ps1",
     "release:e2e": "pwsh.exe -NoLogo -NoProfile -File scripts/__run_a7mc_update_e2e.ps1 -Mode full",
-    "dev": "vite",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
-  },
-  "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@tauri-apps/api": "^2.8.0",
-    "motion": "^12.23.12",
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1",
-    "tailwind-merge": "^3.6.0"
+    "dev": "bun run --cwd v2_ui_beta dev",
+    "test": "bun run --cwd v2_ui_beta test",
+    "typecheck": "bun run --cwd v2_ui_beta typecheck",
+    "build": "bun run --cwd v2_ui_beta build"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@tauri-apps/cli": "^2.11.4",
-    "@testing-library/jest-dom": "^6.6.4",
-    "@testing-library/react": "^16.3.0",
-    "@types/react": "^19.1.10",
-    "@types/react-dom": "^19.1.7",
-    "@vitejs/plugin-react": "^5.0.2",
-    "jsdom": "^26.1.0",
-    "tailwindcss": "^4.3.3",
-    "typescript": "^5.9.2",
-    "vite": "^7.1.3",
-    "vitest": "^3.2.4"
+    "@tauri-apps/cli": "^2.11.4"
+  },
+  "dependencies": {
+    "foglamp": "^0.10.1"
   }
 }

@@ -207,7 +207,7 @@ public:
 
         windowHandle = CreateWindowExW(
             initialExStyle,
-            windowClass.lpszClassName, L"Fatomic Menu",
+            windowClass.lpszClassName, L"A7OMIC Menu",
             windowStyle, initialX, initialY, initialWidth, initialHeight,
             nullptr, nullptr, windowClass.hInstance, nullptr
         );

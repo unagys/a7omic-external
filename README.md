@@ -1,6 +1,6 @@
-# Fatomic
+# A7OMIC
 
-Fatomic is a Windows x64 control panel for an authorized Roblox test target. Fishstrap may launch the target; attachment is based on the `RobloxPlayerBeta.exe` process, an HWND owned by the same PID, and the expected client build. The launcher folder is not part of the trust decision.
+A7OMIC is a Windows x64 control panel for an authorized Roblox test target. Fishstrap may launch the target; attachment is based on the `RobloxPlayerBeta.exe` process, an HWND owned by the same PID, and the expected client build. The launcher folder is not part of the trust decision.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ The legacy C++/ImGui project is archived at `archive/external_cpp`. It remains a
 Feature code is grouped by ownership:
 
 ```text
-v2_ui_beta/src/                  primary React/TypeScript control panel
+v2_ui_beta/src/                  only active React/TypeScript control panel
   components/                    reusable UI
   landing/                       page composition
   lib/                           shared data, types, and helpers
@@ -24,12 +24,11 @@ v2_ui_beta/src/                  primary React/TypeScript control panel
 src-tauri/src/                   native application
   app/                           Tauri commands and window ownership
   games/
-    bladeball/                   active Blade Ball profile
-    hypershoot/                  active Hypershoot profile
-    universal/                   shared Universal profile
-    violence_district/           active Violence District profile
+    universal/                   shared combat, targeting, and rendering
+    violence_district/           Violence District mechanics and presentation
+    bladeball/                   Auto Parry and Ability ESP extensions
     registry.rs                  profile discovery and selection seam
-    runtime.rs                   shared profile runtime seam
+    game_runtime.services.rs     shared profile runtime seam
   runtime/session/               attach, sampling, overlay, and input runtime
   settings/                      persisted settings and apply paths
   services/                      cross-domain application services
@@ -49,10 +48,12 @@ archive/legacy_features/         retired feature implementations
 archive/external_cpp/            retired C++/ImGui parity reference
 ```
 
-The primary frontend is `v2_ui_beta`; the root `src` frontend remains only during the current migration and must not receive new product work. Archived directories are excluded from production builds and cannot be imported by active modules. Game profiles own profile-specific reads and behavior, while `games/runtime.rs` and `games/registry.rs` are the stable seams used by the shared runtime.
+The active profiles are Universal and Violence District. Blade Ball Auto Parry and Ability ESP extend Universal; Ability ESP uses the same V2 player snapshot, projection, and presentation path. Start with the [Rust source map](docs/__rust_structure.md) to find a feature's owning module.
+
+The only active frontend is `v2_ui_beta`. UI V1 is preserved under `archive/ui_v1`; retired Blade Ball and Violence District V1 implementations are preserved under `archive/game_profiles_v1`. Archived directories are excluded from development and release builds and cannot be imported by active modules. `games/game_runtime.services.rs` and `games/registry.rs` remain the stable seams used by the shared runtime.
 ## Offsets
 
-The build uses the vendored [`bimoraa/a7omic` offset snapshot](https://github.com/bimoraa/a7omic/blob/main/__offsets.json) at `src-tauri/offsets/__offsets.json`. `build.rs` validates the required keys and generates only the Rust constants used by Fatomic. The application performs no runtime network request.
+The build uses the vendored [`bimoraa/a7omic` offset snapshot](https://github.com/bimoraa/a7omic/blob/main/__offsets.json) at `src-tauri/offsets/__offsets.json`. `build.rs` validates the required keys and generates only the Rust constants used by A7OMIC. The application performs no runtime network request.
 
 Refresh the snapshot manually after reviewing the upstream Roblox build version:
 
@@ -90,12 +91,14 @@ cargo test --manifest-path src-tauri/Cargo.toml attaches_live_target_and_resolve
 
 The Windows client uses only `POST https://ext.luaegis.net/api/v9/auth/init`, the existing versioned start path, and `POST /api/v9/heartbeat`. It does not fall back to another Lua Aegis host, follow redirects, use query-string credentials, or provide an offline grace period.
 
-AK1 remains the outer wire encoding. Canonical request and response frames add direction-separated HMAC keys, pinned Ed25519 server signatures, strict sequence and nonce checks, a device proof from a non-exportable TPM P-256 signing key, and a separate TPM P-256 wrapping key. A signed lease lasts at most 90 seconds and is refreshed every 30 seconds. Input, process-memory writes, application state, settings, configs, and recorder state fail closed when the lease expires.
+AK1 remains the outer wire encoding. Canonical request and response frames add direction-separated HMAC keys, pinned Ed25519 server signatures, strict sequence and nonce checks, a device proof from a non-exportable TPM P-256 signing key, and a separate TPM P-256 wrapping key. A signed lease lasts at most 90 seconds and is refreshed every 30 seconds. Input, process-memory writes, application state, settings, and configs fail closed when the lease expires.
 
 The sensitive authorization core is bundled as AES-256-GCM ciphertext. A successful device-bound start response wraps its release DEK and session secret. The client verifies the ciphertext hash before decryption, verifies the plaintext hash after decryption, derives a domain-separated core-binding key from the session secret and signed release identity, loads the WebAssembly core without imports, verifies exact key-dependent binding and authorization receipts, and clears its bound secret state when the session runtime is dropped. The raw transport secret is never passed into the core, and the plaintext remains only in process memory. The release DEK is generated and stored outside the repository under Windows DPAPI protection:
 
 ```powershell
-pwsh -File scripts/__pack_a7mc_core.ps1 -BuildId <build-id>
+pwsh -File scripts/__pack_a7mc_core.ps1 `
+  -BuildId <build-id> `
+  -ScriptId <dedicated-script-uuid>
 ```
 
 After the fixed backend importer is provisioned, stage the exact release without exposing the raw DEK to a PowerShell pipeline:
