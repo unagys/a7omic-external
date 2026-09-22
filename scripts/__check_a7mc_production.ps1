@@ -15,6 +15,11 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$CertificateThumbprint = $env:A7MC_WINDOWS_SIGNING_THUMBPRINT,
 
+    [ValidateSet('free', 'trusted_publisher')]
+    [string]$AuthenticodePolicy = 'free',
+
+    [switch]$ReadOnly,
+
     [Parameter(Mandatory = $false)]
     [switch]$SkipLiveOrigin
 )
@@ -49,6 +54,11 @@ $toolchainBin = Join-Path $env:USERPROFILE ".rustup\toolchains\$($Matches[1])-x8
 $cargo = Join-Path $toolchainBin 'cargo.exe'
 $rustc = Join-Path $toolchainBin 'rustc.exe'
 $rustdoc = Join-Path $toolchainBin 'rustdoc.exe'
+$clientTarget = if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+    Join-Path $repo 'src-tauri\target'
+} else {
+    $env:CARGO_TARGET_DIR
+}
 $previousRustc = $env:RUSTC
 $previousRustdoc = $env:RUSTDOC
 $env:RUSTC = $rustc
@@ -94,6 +104,46 @@ function decode_b64url {
 
 }
 
+function get_publisher_check {
+
+    param(
+        [ValidateSet('free', 'trusted_publisher')]
+        [string]$Policy,
+        [string]$Thumbprint
+    )
+
+    if ($Policy -ceq 'free') {
+        return [ordered]@{
+            name = 'unsigned_release_policy'
+            passed = [string]::IsNullOrWhiteSpace($Thumbprint)
+            detail = 'intentional unsigned release; no Authenticode identity may be configured; artifact verification is separate'
+        }
+    }
+    try {
+        $normalized = $Thumbprint.Replace(' ', '').ToUpperInvariant()
+        if ($normalized -cnotmatch '^[0-9A-F]{40}$') {
+            throw 'thumbprint is invalid'
+        }
+        $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$normalized" -ErrorAction Stop
+        $valid = $certificate.HasPrivateKey -and
+            $certificate.NotAfter.ToUniversalTime() -gt [DateTime]::UtcNow.AddDays(1) -and
+            ($certificate.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.3') -and
+            $certificate.Subject -ne $certificate.Issuer
+        return [ordered]@{
+            name = 'code_signing'
+            passed = $valid
+            detail = 'trusted publisher mode requires a non-self-signed Windows code-signing identity'
+        }
+    } catch {
+        return [ordered]@{
+            name = 'code_signing'
+            passed = $false
+            detail = 'trusted Windows code-signing identity is missing or invalid'
+        }
+    }
+
+}
+
 try {
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
     $core = [IO.File]::ReadAllBytes($corePath)
@@ -129,6 +179,11 @@ $protected = $null
 $releaseKey = $null
 $entropy = [Text.Encoding]::UTF8.GetBytes('lua-aegis/a7mc-release-dek/v1')
 try {
+    if ($ReadOnly) {
+        add_check 'release_dek' $false 'read-only preflight did not open the DPAPI release DEK'
+        add_check 'release_dek_core_binding' $false 'read-only preflight did not build or run the core verifier'
+        throw 'native core verification was explicitly skipped'
+    }
     if (-not $secretPath -or -not (Test-Path -LiteralPath $secretPath -PathType Leaf)) {
         throw 'release key is missing'
     }
@@ -291,40 +346,32 @@ try {
     }
 }
 
-$thumbprint = if ($CertificateThumbprint) { $CertificateThumbprint.Replace(' ', '').ToUpperInvariant() } else { '' }
-try {
-    if ($thumbprint -notmatch '^[0-9A-F]{40}$') {
-        throw 'thumbprint is invalid'
-    }
-    $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint" -ErrorAction Stop
-    $codeSigning = $certificate.HasPrivateKey -and
-        $certificate.NotAfter.ToUniversalTime() -gt [DateTime]::UtcNow.AddDays(1) -and
-        ($certificate.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.3') -and
-        $certificate.Subject -ne $certificate.Issuer
-    add_check 'code_signing' $codeSigning 'trusted non-self-signed Windows code-signing identity is available'
-} catch {
-    add_check 'code_signing' $false 'trusted Windows code-signing identity is missing or invalid'
-}
+$publisher = get_publisher_check -Policy $AuthenticodePolicy -Thumbprint $CertificateThumbprint
+add_check $publisher.name $publisher.passed $publisher.detail
 
 try {
+    if ($ReadOnly) {
+        throw 'read-only preflight skipped native TPM tests'
+    }
     if (-not (Test-Path -LiteralPath $cargo -PathType Leaf) -or
         -not (Test-Path -LiteralPath $rustc -PathType Leaf) -or
         -not (Test-Path -LiteralPath $rustdoc -PathType Leaf)) {
         throw 'the exact pinned Rust x64 toolchain is missing or incomplete'
     }
-    $providerOutput = & $cargo test --quiet --locked --manifest-path (Join-Path $repo 'src-tauri\Cargo.toml') --lib security::device::device_tests::tests::platform_provider_reports_hardware -- --ignored --exact 2>&1 | Out-String
+    $providerOutput = & $cargo test --quiet --locked --manifest-path (Join-Path $repo 'crates\a7mc_client\Cargo.toml') --target-dir $clientTarget --lib device::tests::platform_provider_reports_hardware -- --ignored --exact 2>&1 | Out-String
     $providerExitCode = $LASTEXITCODE
     if ($providerExitCode -ne 0 -or $providerOutput -notmatch 'test result: ok\. 1 passed;') {
         throw 'platform provider test failed'
     }
-    $deviceOutput = & $cargo test --quiet --locked --manifest-path (Join-Path $repo 'src-tauri\Cargo.toml') --lib security::device::device_tests::tests::persisted_device_keys_sign_and_derive -- --ignored --exact 2>&1 | Out-String
+    $deviceOutput = & $cargo test --quiet --locked --manifest-path (Join-Path $repo 'crates\a7mc_client\Cargo.toml') --target-dir $clientTarget --lib device::tests::persisted_device_keys_sign_and_derive -- --ignored --exact 2>&1 | Out-String
     $deviceExitCode = $LASTEXITCODE
     if ($deviceExitCode -ne 0 -or $deviceOutput -notmatch 'test result: ok\. 1 passed;') {
         throw 'device key test failed'
     }
     add_check 'tpm_device_keys' $true 'Microsoft Platform Crypto Provider keys are hardware-backed, persistent, and non-exportable'
 } catch {
-    add_check 'tpm_device_keys' $false 'hardware-backed CNG device key verification failed'
+    $detail = if ($ReadOnly) { 'read-only preflight did not run native TPM tests' } else { 'hardware-backed CNG device key verification failed' }
+    add_check 'tpm_device_keys' $false $detail
 }
 
 try {
@@ -380,6 +427,8 @@ if ($null -eq $previousRustdoc) {
 
 [ordered]@{
     ready = -not $failed
+    authenticode_policy = $AuthenticodePolicy
+    read_only = [bool]$ReadOnly
     build_id = if ($manifest) { [string]$manifest.build_id } else { $null }
     checks = $checks
 } | ConvertTo-Json -Depth 5

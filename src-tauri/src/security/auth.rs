@@ -218,6 +218,33 @@ impl AuthControl {
         self.temporary_failure_at(failure_code.into(), monotonic_ms());
     }
 
+    pub(crate) fn refresh_failed(&self, epoch: u64, code: &str, retryable: bool) -> bool {
+        let mut state = self.inner.write();
+        if state.epoch != epoch || state.dto.status != AuthStatus::Active {
+            return false;
+        }
+        let live = state.is_live_at(monotonic_ms());
+        if live && retryable {
+            state.dto.failure_code = Some(code.to_string());
+            state.dto.retryable = true;
+            return true;
+        }
+        state.epoch = state.epoch.wrapping_add(1);
+        state.deadline_ms = None;
+        state.server_time_watermark_s = None;
+        state.lease_sequence = None;
+        state.dto = AuthStateDto {
+            status: if live {
+                AuthStatus::Denied
+            } else {
+                AuthStatus::Expired
+            },
+            failure_code: Some(if live { code } else { "lease_expired" }.to_string()),
+            ..Default::default()
+        };
+        true
+    }
+
     fn temporary_failure_at(&self, failure_code: String, now_ms: u64) {
         let mut state = self.inner.write();
         #[cfg(debug_assertions)]

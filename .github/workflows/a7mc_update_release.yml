@@ -23,6 +23,8 @@ on:
       - scripts/__build_a7mc_update.ps1
       - scripts/__qualify_a7mc_update.ps1
       - scripts/__check_a7mc_update_payload.ps1
+      - scripts/__check_a7mc_production.ps1
+      - scripts/__test_a7mc_publisher.ps1
       - scripts/__run_a7mc_update_e2e.ps1
       - scripts/__test_a7mc_update_e2e.ps1
       - scripts/__a7mc_update_e2e.md
@@ -84,6 +86,8 @@ jobs:
             'scripts/__build_a7mc_update.ps1',
             'scripts/__qualify_a7mc_update.ps1',
             'scripts/__check_a7mc_update_payload.ps1',
+            'scripts/__check_a7mc_production.ps1',
+            'scripts/__test_a7mc_publisher.ps1',
             'scripts/__run_a7mc_update_e2e.ps1',
             'scripts/__test_a7mc_update_e2e.ps1',
             'scripts/__prepare_a7mc_core_release.ps1',
@@ -115,6 +119,10 @@ jobs:
       - name: Run the credential-free update contract E2E
         shell: pwsh
         run: ./scripts/__test_a7mc_update_e2e.ps1
+
+      - name: Verify unsigned publisher policy
+        shell: pwsh
+        run: ./scripts/__test_a7mc_publisher.ps1
 
       - name: Scan tracked credentials and derive immutable release identity
         id: release
