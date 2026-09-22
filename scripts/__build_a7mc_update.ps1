@@ -72,6 +72,30 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function assert_publisher_options {
+
+  param(
+    [ValidateSet('free', 'trusted_publisher')]
+    [string]$Policy,
+    [string]$Thumbprint,
+    [string]$Timestamp
+  )
+
+  if ($Policy -ceq 'free') {
+    if (-not [string]::IsNullOrWhiteSpace($Thumbprint) -or -not [string]::IsNullOrWhiteSpace($Timestamp)) {
+      throw 'unsigned publisher mode cannot accept a certificate or timestamp URL'
+    }
+    return
+  }
+  if ($Thumbprint -cnotmatch '^[0-9A-F]{40}$') {
+    throw 'trusted publisher mode requires a 40-character signer thumbprint'
+  }
+  if ($Timestamp -cnotmatch '^https://\S+$') {
+    throw 'trusted publisher mode requires an HTTPS timestamp URL'
+  }
+
+}
+
 function get_sha256 {
   param(
     [Parameter(Mandatory = $true)]
@@ -477,15 +501,9 @@ else {
   $CertificateThumbprint.Replace(' ', '').ToUpperInvariant()
 }
 
+assert_publisher_options -Policy $AuthenticodePolicy -Thumbprint $thumbprint -Timestamp $TimestampUrl
+
 if ($AuthenticodePolicy -ceq 'trusted_publisher') {
-  if ($thumbprint -cnotmatch '^[0-9A-F]{40}$') {
-    throw 'trusted publisher mode requires a 40-character signer thumbprint'
-  }
-
-  if ($TimestampUrl -cnotmatch '^https://\S+$') {
-    throw 'trusted publisher mode requires an HTTPS timestamp URL'
-  }
-
   $certificate = Get-Item -LiteralPath "Cert:/CurrentUser/My/$thumbprint" -ErrorAction Stop
 
   if (-not $certificate.HasPrivateKey) {

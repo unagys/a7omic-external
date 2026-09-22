@@ -152,6 +152,7 @@ impl Drop for ActiveSession {
     }
 }
 
+#[derive(Debug)]
 enum FlowError {
     Terminal(String),
     Retry(String),

@@ -2,6 +2,8 @@
 
 This runbook is the release boundary for the Windows external client. No step may be replaced by a fixture, a debug build, or a key from a Lua loader project.
 
+Windows releases intentionally use `AuthenticodePolicy=free`. The app and bootstrapper are unsigned. A trusted Authenticode certificate or timestamp service is not required. Server Ed25519 signatures, signed update manifests, HMAC, TPM device keys, request binding, integrity hashes, and lease expiry remain mandatory.
+
 ## Required backend state
 
 Before a Windows production build:
@@ -16,17 +18,16 @@ Before a Windows production build:
 
 ## Build and provenance
 
-1. Choose a never-before-used BuildId.
-2. Pack once with `scripts/__pack_a7mc_core.ps1 -BuildId <build-id> -ScriptId <dedicated-script-uuid>`. The generated public manifest must use the backend-owned `a7mc-release/1` schema and bind the exact dedicated script. Reusing a BuildId is intentionally rejected.
-3. Review and commit every release input, including the versioned encrypted core bundle. Create the signed tag `a7mc/<build-id>` on that commit and pass the approved full GPG or OpenSSH `SHA256:` signer fingerprint to the release build. Build only from that exact clean tag; a merely valid signature from an unapproved key is rejected.
-4. Run `scripts/__check_a7mc_production.ps1` with the dedicated script UUID, current and next server SPKIs, and trusted Windows code-signing certificate.
-5. Run `scripts/__build_a7mc_release.ps1` with the same identities and an HTTPS timestamp service. The build bypasses command shims, requires the real Bun binary to have a valid trusted Authenticode signature and timestamp, uses only the exact pinned x64 Rust toolchain directory, and records the tool hashes in signed provenance. It temporarily moves the developer `node_modules` aside, installs every frontend dependency from the frozen lock into a clean directory with scripts disabled, builds from a unique Cargo target, then restores the original developer dependencies even when a gate fails. A stale `.a7mc-node-modules-*` recovery directory is a hard stop, never an input to a release.
-6. Keep the complete `artifacts/a7mc/<BuildId>` directory. It contains the exact signed app, signed installer, encrypted core, manifest, DPAPI-protected release DEK, dependency locks and inventories, provenance JSON, detached CMS signature, and RFC 3161 timestamp response. The DPAPI copy is recovery material for the same Windows user profile, not portable escrow.
-7. Re-run `scripts/__verify_a7mc_archive.ps1` with the trusted signer thumbprint before any install or rollback. It verifies the CMS chain, trusted timestamp, server pins, every archived hash, both Authenticode signatures, and the exact flat archive inventory.
-8. Keep the separate backend deployment receipt containing the backend release ID, script UUID, BuildId, manifest hash, current and next server KIDs, activation time, and operator audit ID. Do not modify the signed build provenance.
-9. Before deleting the build profile, escrow the release DEK to an offline recovery public key through an approved secret-management workflow. Never store a plaintext or password-only encrypted DEK backup.
+1. Read `MEMORY_MANAGEMENT.md`, verify output ownership, and keep at least 30 GiB free on the system and output volumes plus operation headroom before building or running native tests.
+2. Use the existing tracked encrypted core whose runtime release is active and eligible on the backend. Creating a new core is a separate operation governed by `scripts/__a7mc_core_ceremony.md`. Its `scripts/__pack_a7mc_core.ps1 -BuildId <build-id> -ScriptId <dedicated-script-uuid>` output must use the backend-owned `a7mc-release/1` manifest schema and bind the exact dedicated script. Routine app publication must not open a DEK or register a runtime auth release.
+3. Use `.github/workflows/a7mc_update_release.yml` and its protected-main qualification, reservation, build, payload check, and publication stages. New app release identities come from this workflow. Never invent release UUIDs or reuse a build ID.
+4. `scripts/__build_a7mc_update.ps1 -AuthenticodePolicy free` is the active build entrypoint. Supply its required reserved release identities, runtime auth release, source SHA, server pins, update-root pins, and payload directory. It compiles purpose-bound auth v3 and clears Authenticode signing configuration in free mode. Do not pass a Windows certificate or timestamp URL.
+5. Run `scripts/__test_a7mc_publisher.ps1` and the relevant Rust and frontend checks. Run `scripts/__check_a7mc_update_payload.ps1 -AuthenticodePolicy free` with the exact workflow identities. The executable status must be `NotSigned`, the publisher SPKI must be empty, and the exact payload hashes and inventory must pass. A broken signature is not an unsigned artifact.
+6. Preserve the generated build submission, payload-check result, backend deployment receipt, and cryptographically verified update manifest with the immutable payload. Label the Windows binaries **unsigned**. Do not report Authenticode or timestamp validation as passed.
+7. `scripts/__check_a7mc_production.ps1 -AuthenticodePolicy free -ReadOnly` provides diagnostics without compiling, opening a DPAPI release DEK, or creating TPM device keys. Skipped checks remain false and `ready` remains false. Its legacy core-staging receipt is not proof that an active runtime release is eligible for an app update. The active workflow and backend resolve that independently.
+8. Without `-ReadOnly`, the legacy core preflight can build the packer and execute native TPM tests. Use it only within the separately authorized core ceremony after storage and process checks. Its default publisher policy is unsigned. `trusted_publisher` remains an explicit compatibility mode requiring a valid certificate.
 
-Production publication may use only an installer present in the immutable artifact archive and covered by its provenance signature.
+`scripts/__build_a7mc_release.ps1` and `scripts/__verify_a7mc_archive.ps1` belong to the legacy signed CMS/NSIS archive flow. The builder still supplies auth v2, which the current production build rejects. Do not use or weaken that historical verifier to publish a new unsigned app. The active v3 updater flow already supports unsigned Windows binaries while retaining signed manifests and exact payload hashes.
 
 ## Test credential
 
@@ -35,18 +36,18 @@ Issue the test credential only after the dedicated project and release are stage
 1. In the Lua Aegis Discord panel, verify the selected project is the dedicated A7MC project and it contains only the dedicated script.
 2. Run `/whitelist user:<test account> expire_day:1 user_note:a7mc production e2e`.
 3. Retrieve the generated 32-character key through the existing private panel flow. Never copy it into source, logs, command arguments, environment variables, screenshots, or chat.
-4. Enter it only into the installed signed client login UI on the clean test machine.
+4. Enter it only into the installed release client login UI on the clean test machine.
 
 ## Clean-machine acceptance
 
 Use a disposable supported Windows x64 machine with a real TPM and no development toolchain:
 
-1. Verify the NSIS installer and installed executable Authenticode signer and timestamp.
-2. Verify the installed encrypted core hash matches the signed provenance and manifest.
+1. Verify that the delivered bootstrapper and app are unsigned and their exact hashes match the authenticated release manifest and payload evidence.
+2. Verify the installed encrypted core hash matches the authenticated release manifest.
 3. Confirm the client creates two persistent, non-exportable P-256 keys in Microsoft Platform Crypto Provider.
 4. Complete init, start, and at least two refreshes against `ext.luaegis.net`.
 5. Confirm the signed lease, device ID, release ID, BuildId, core hashes, generation, and sequence remain consistent.
-6. Restart the client and prove a fresh online init is required.
+6. Drop a committed refresh response and prove the retry has byte-identical encrypted wire and request hash, advances the lease once, and retains the first request's monotonic deadline anchor. Restart the client and prove a fresh online init is required.
 7. Suspend past lease expiry and prove privileged runtime state is cleared before use resumes.
 8. Cut the network and prove the gate survives only until the current signed lease expires, then clears the session, core, and privileged dispatch.
 9. Exercise freeze, ban, expiry, device revoke, release revoke, outdated client, wrong KID, replay, sequence conflict, ciphertext/tag/hash tamper, and server unavailability. Every terminal result must stop immediately; retryable failures may continue only inside the existing lease.
@@ -60,10 +61,10 @@ Store only redacted status codes, request IDs, timestamps, KIDs, public IDs, has
 1. Activate the release for one owner-controlled device first.
 2. Observe init/start/refresh error rates, Redis and database latency, replay counters, lease expiry behavior, and external-runtime resource use for at least 30 minutes.
 3. Expand only after the canary and the agreed load gate pass.
-4. Keep the previous signed installer, immutable encrypted core, manifest, provenance, backend receipt, and public pins available for rollback.
-5. Rollback means stopping new issuance for the bad release, revoking its active sessions, reactivating the previous server release row, restoring its compatible minimum client version, and redistributing only its archived signed installer. Never reuse a revoked BuildId or DEK.
+4. Keep the previous verified unsigned payload, immutable encrypted core, authenticated manifest, provenance, backend receipt, and public pins available for rollback.
+5. Rollback means stopping new issuance for the bad release, revoking its active sessions, reactivating the previous server release row, restoring its compatible minimum client version, and redistributing only its previously verified payload. Never reuse a revoked BuildId or DEK.
 6. If the current signing key is compromised, revoke it, activate the already-pinned next key, revoke affected sessions, and require the minimum client build that contains the next key. Old binaries without the replacement pin remain intentionally unusable.
 
 ## Go or no-go
 
-Production is a go only when the production preflight returns `ready: true`, the immutable signed artifact archive exists, the backend deployment receipt is complete, clean-machine acceptance passes, and rollback has been rehearsed. Any missing item is a no-go.
+Production is a go only when the active workflow qualification and unsigned payload checks pass, the authenticated immutable release manifest and backend deployment receipt are complete, clean-machine acceptance passes on those exact binaries, and rollback has been rehearsed. Source changes, unit tests, read-only preflight, and configured unsigned policy do not establish installed or live acceptance. A missing Windows Authenticode certificate is not a blocker for this release policy.
