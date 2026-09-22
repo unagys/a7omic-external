@@ -23,7 +23,7 @@ concurrency:
 jobs:
   auth:
     name: Windows auth regression tests
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 45
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
