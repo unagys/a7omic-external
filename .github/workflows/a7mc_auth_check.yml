@@ -36,13 +36,17 @@ jobs:
         run: |
           $roots = @($env:SystemRoot, $env:GITHUB_WORKSPACE, $env:TEMP, $env:USERPROFILE) |
             ForEach-Object { [IO.Path]::GetPathRoot($_) } | Sort-Object -Unique
+          $constrained = @()
           foreach ($root in $roots) {
             $drive = [IO.DriveInfo]::new($root)
             $free = [math]::Round($drive.AvailableFreeSpace / 1GB, 2)
             "$root free space: $free GiB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
             if ($drive.AvailableFreeSpace -lt 40GB) {
-              throw 'Runner lacks the 30 GiB floor plus 10 GiB verification headroom; no build started.'
+              $constrained += $root
             }
+          }
+          if ($constrained.Count) {
+            throw "Runner lacks the 30 GiB floor plus 10 GiB verification headroom on $($constrained -join ', '); no build started."
           }
 
       - name: Check out the PR merge revision
