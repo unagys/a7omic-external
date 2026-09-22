@@ -133,15 +133,19 @@ impl EngineSession {
         self.ping_ms =
             read_metric(&self.process, self.addresses.ping_item).and_then(normalize_ping_ms);
         self.ping_sampled_at = self.ping_ms.map(|_| sampled_at);
-        self.roblox_fps = read_value::<u32>(
-            &self.process,
-            self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
-        )
-        .ok()
-        .and_then(|counter| {
-            self.fps_tracker
-                .update(self.addresses.render_engine, counter, sampled_at)
-        });
+        self.roblox_fps = (offsets::visual_engine::FRAME_COUNTER != 0)
+            .then(|| {
+                read_value::<u32>(
+                    &self.process,
+                    self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
+                )
+                .ok()
+            })
+            .flatten()
+            .and_then(|counter| {
+                self.fps_tracker
+                    .update(self.addresses.render_engine, counter, sampled_at)
+            });
     }
 
     pub fn reset_profile_state(&mut self) {

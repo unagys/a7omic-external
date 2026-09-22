@@ -37,18 +37,58 @@ $current_fastflag_data = if ($null -ne $current_fastflag_source) {
 } else {
     $null
 }
+
+function convert_offset_json {
+
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Content
+    )
+
+    Add-Type -AssemblyName System.Web.Extensions
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    $root = $serializer.DeserializeObject($Content)
+    $pending = New-Object 'System.Collections.Generic.Stack[object]'
+    $pending.Push($root)
+
+    while ($pending.Count -gt 0) {
+        $token = $pending.Pop()
+        if ($token -is [System.Collections.IDictionary]) {
+            $seen = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+            foreach ($key in @($token.Keys)) {
+                $previous = $null
+                if ($seen.TryGetValue($key, [ref]$previous)) {
+                    if ($serializer.Serialize($token[$previous]) -ne $serializer.Serialize($token[$key])) {
+                        throw "The downloaded offsets contain conflicting keys $previous and $key."
+                    }
+                    [void]$token.Remove($key)
+                } else {
+                    $seen.Add($key, $key)
+                    $pending.Push($token[$key])
+                }
+            }
+        } elseif ($token -is [array]) {
+            foreach ($item in $token) {
+                $pending.Push($item)
+            }
+        }
+    }
+
+    return ($serializer.Serialize($root) | ConvertFrom-Json)
+}
 $metadata     = Invoke-RestMethod -UseBasicParsing -Uri $metadata_url -TimeoutSec 30
 $metadata_version = [string]$metadata.version
 $source_url   = "https://www.rbxoffsets.com/api/v1/windows/offsets/$metadata_version/json"
 $response     = Invoke-WebRequest -UseBasicParsing -Uri $source_url -TimeoutSec 30
-$data         = $response.Content | ConvertFrom-Json
+$data         = convert_offset_json $response.Content
 $upstream_response = Invoke-WebRequest -UseBasicParsing -Uri $upstream_url -TimeoutSec 30
 $upstream_data = $upstream_response.Content | ConvertFrom-Json
 $fastflag_response = Invoke-WebRequest -UseBasicParsing -Uri $fastflag_url -TimeoutSec 30
 $fastflag_data = $fastflag_response.Content | ConvertFrom-Json
 $client       = Invoke-RestMethod -UseBasicParsing -Uri $client_url -TimeoutSec 30
 
-if (-not $data."Roblox Version" -or -not $data.Offsets) {
+if ($data -isnot [pscustomobject] -or -not $data."Roblox Version" -or -not $data.Offsets) {
     throw "The downloaded offsets file has an invalid schema."
 }
 if (-not $upstream_data."Roblox Version" -or -not $upstream_data.Offsets) {
@@ -142,10 +182,10 @@ if ($null -eq $data.Offsets.VisualEngine.FrameCounter) {
         $frame_counter = $current_data.Offsets.VisualEngine.FrameCounter
     }
     if ($null -eq $frame_counter) {
-        throw "The downloaded offsets are missing VisualEngine.FrameCounter. Supply a live-verified value."
+        $frame_counter = 0
     }
-    if ([long]$frame_counter -le 0 -or [long]$frame_counter -gt 0xffff) {
-        throw "VisualEngine.FrameCounter must be a positive 16-bit offset."
+    if ([long]$frame_counter -lt 0 -or [long]$frame_counter -gt 0xffff) {
+        throw "VisualEngine.FrameCounter must be a 16-bit offset."
     }
     $data.Offsets.VisualEngine | Add-Member -NotePropertyName "FrameCounter" -NotePropertyValue $frame_counter
 }
@@ -181,29 +221,22 @@ foreach ($alias in $legacy_offset_aliases) {
     }
 }
 
-$missing_offset_keys = @()
-if ($null -ne $current_data) {
+if ($null -ne $current_data -and $current_data."Roblox Version" -eq $data."Roblox Version") {
     foreach ($group in $current_data.Offsets.PSObject.Properties) {
         $incoming_group = $data.Offsets.PSObject.Properties[$group.Name]
-        if ($null -eq $incoming_group -and $current_data."Roblox Version" -eq $data."Roblox Version") {
+        if ($null -eq $incoming_group) {
             $data.Offsets | Add-Member -NotePropertyName $group.Name -NotePropertyValue $group.Value
             continue
         }
         foreach ($key in $group.Value.PSObject.Properties) {
             if (
                 $null -ne $incoming_group -and
-                $null -eq $incoming_group.Value.PSObject.Properties[$key.Name] -and
-                $current_data."Roblox Version" -eq $data."Roblox Version"
+                $null -eq $incoming_group.Value.PSObject.Properties[$key.Name]
             ) {
                 $incoming_group.Value | Add-Member -NotePropertyName $key.Name -NotePropertyValue $key.Value
-            } elseif ($null -eq $incoming_group -or $null -eq $incoming_group.Value.PSObject.Properties[$key.Name]) {
-                $missing_offset_keys += "$($group.Name).$($key.Name)"
             }
         }
     }
-}
-if ($missing_offset_keys.Count -ne 0) {
-    throw "The new Roblox build is missing required vendored offsets: $($missing_offset_keys -join ', ')."
 }
 
 if ($null -ne $current_data -and $current_data."Roblox Version" -eq $data."Roblox Version") {
