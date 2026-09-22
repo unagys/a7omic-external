@@ -36,12 +36,24 @@ function invoke_check {
     $start.WorkingDirectory = $script:repo
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
     foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
     Write-Output "Running $Command $($Arguments -join ' ')"
     $child = [Diagnostics.Process]::Start($start)
+    $stdout = $child.StandardOutput.ReadToEndAsync()
+    $stderr = $child.StandardError.ReadToEndAsync()
     try {
         while (-not $child.WaitForExit(1000)) { assert_space -ReserveGiB 2 }
+        $output = $stdout.GetAwaiter().GetResult()
+        $diagnostics = $stderr.GetAwaiter().GetResult()
+        if ($output) { Write-Output $output.TrimEnd() }
+        if ($diagnostics) { Write-Output $diagnostics.TrimEnd() }
         if ($child.ExitCode -ne 0) { throw "$Command failed with exit code $($child.ExitCode)" }
+        if ($Command -ceq 'cargo.exe' -and $Arguments[0] -ceq 'test' -and
+            $output -notmatch '(?m)^test result: ok\. [1-9][0-9]* passed; 0 failed;') {
+            throw 'Cargo did not report a nonempty passing test suite'
+        }
         assert_space -ReserveGiB 2
     } catch {
         if (-not $child.HasExited) {
@@ -62,13 +74,14 @@ if ($toolchain -notmatch '(?m)^channel\s*=\s*"(\d+\.\d+\.\d+)"\s*$') {
 $version = $Matches[1]
 invoke_check 'rustup.exe' @('toolchain', 'install', $version, '--profile', 'minimal', '--component', 'rustfmt')
 invoke_check 'pwsh.exe' @('-NoLogo', '-NoProfile', '-File', 'scripts/__test_a7mc_publisher.ps1')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--lib')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', 'release_manifest')
 invoke_check 'bun.exe' @('install', '--frozen-lockfile', '--ignore-scripts')
 invoke_check 'bun.exe' @('install', '--cwd', 'v2_ui_beta', '--frozen-lockfile', '--ignore-scripts')
 invoke_check 'bun.exe' @('run', 'build')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security::auth_service::auth_refresh::tests::')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security::auth::auth_tests::')
-invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--lib')
-invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', 'release_manifest')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security_contract::production_release_inputs_and_outputs_stay_immutable', '--', '--exact')
 
 @'
 Auth regression verification completed on the PR merge revision.

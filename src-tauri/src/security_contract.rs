@@ -488,5 +488,5 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     ));
     assert!(runbook.contains("Clean-machine acceptance"));
     assert!(runbook.contains("Canary and rollback"));
-    assert!(runbook.contains("Any missing item is a no-go"));
+    assert!(runbook.contains("clean-machine acceptance passes on those exact binaries"));
 }
