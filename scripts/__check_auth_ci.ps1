@@ -76,6 +76,7 @@ invoke_check 'rustup.exe' @('toolchain', 'install', $version, '--profile', 'mini
 invoke_check 'pwsh.exe' @('-NoLogo', '-NoProfile', '-File', 'scripts/__test_a7mc_publisher.ps1')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--lib')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', 'release_manifest')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', '__auth_lease')
 invoke_check 'bun.exe' @('install', '--frozen-lockfile', '--ignore-scripts')
 invoke_check 'bun.exe' @('install', '--cwd', 'v2_ui_beta', '--frozen-lockfile', '--ignore-scripts')
 invoke_check 'bun.exe' @('run', 'build')
