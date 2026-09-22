@@ -1,6 +1,12 @@
 name: a7mc-update-release
 
 on:
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Prior protected-main commit for an automated offset merge
+        required: true
+        type: string
   push:
     branches:
       - main
@@ -123,7 +129,7 @@ jobs:
           $release_params = @{
             RepositoryRoot = $env:GITHUB_WORKSPACE
             Repository     = '${{ github.repository }}'
-            BaseSha        = '${{ github.event.before }}'
+            BaseSha        = '${{ inputs.base_sha || github.event.before }}'
             CommitSha      = '${{ github.sha }}'
             Ref            = '${{ github.ref }}'
             RunId          = '${{ github.run_id }}'
