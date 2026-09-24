@@ -7,18 +7,18 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
 
-const __CLIENT: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
-const __DOWNLOAD: &str = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/consumer/";
+const __client: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+const __download: &str = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/consumer/";
 
 pub fn is_present() -> Result<bool, String> {
     for (root, path) in [
         (
             HKEY_LOCAL_MACHINE,
-            format!("SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{__CLIENT}"),
+            format!("SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{__client}"),
         ),
         (
             HKEY_CURRENT_USER,
-            format!("Software\\Microsoft\\EdgeUpdate\\Clients\\{__CLIENT}"),
+            format!("Software\\Microsoft\\EdgeUpdate\\Clients\\{__client}"),
         ),
     ] {
         if let Some(version) = read_version(root, &path)?
@@ -32,7 +32,7 @@ pub fn is_present() -> Result<bool, String> {
 
 pub fn open_download() -> Result<(), String> {
     let verb = wide("open");
-    let url = wide(__DOWNLOAD);
+    let url = wide(__download);
     let result = unsafe {
         ShellExecuteW(
             None,

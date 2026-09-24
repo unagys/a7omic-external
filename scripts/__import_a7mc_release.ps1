@@ -25,7 +25,7 @@ $manifestPath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\release
 $corePath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\core.bin"
 $packerManifest = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
 $packerExe = Join-Path $repo 'tools\a7mc_pack\target\release\a7mc_pack.exe'
-$secretRoot = Join-Path $env:LOCALAPPDATA 'Fatomic\release-secrets'
+$secretRoot = Join-Path $env:LOCALAPPDATA 'A7OMIC\release-secrets'
 $secretPath = Join-Path $secretRoot "$BuildId.dek.dpapi"
 $receiptPath = Join-Path $repo "artifacts\a7mc\$BuildId.backend_registration.json"
 $remoteImporter = '/opt/lua-aegis-ext/bin/a7mc-import-release'
@@ -202,7 +202,11 @@ try {
     }
     $manifestText = [Text.UTF8Encoding]::new($false, $true).GetString($manifestBytes)
     $manifest = $manifestText | ConvertFrom-Json
-    if ($manifest.build_id -cne $BuildId -or $manifest.core_alg -cne 'aes-256-gcm') {
+    if ($manifest.schema -cne 'a7mc-release/1' -or
+        $manifest.script_id -cne $ScriptId -or
+        $manifest.build_id -cne $BuildId -or
+        $manifest.algorithm -cne 'aes-256-gcm' -or
+        $manifest.ciphertext_size -ne $coreBytes.Length) {
         throw 'release manifest identity is invalid'
     }
     & $cargo build --quiet --locked --release --manifest-path $packerManifest --bin a7mc_pack
@@ -258,24 +262,33 @@ try {
     $receipt = $remoteOutput | ConvertFrom-Json
     $receiptFields = @($receipt.PSObject.Properties.Name)
     $expectedReceiptFields = @(
-        'version',
+        'schema',
         'status',
         'release_id',
+        'request_id',
         'script_id',
         'build_id',
-        'core_cipher_sha256_b64url',
-        'core_plain_sha256_b64url'
+        'cipher_hash',
+        'plain_hash',
+        'kek_kid',
+        'current_kid',
+        'next_kid'
     )
     $receiptShapeValid = $receiptFields.Count -eq $expectedReceiptFields.Count -and
-        @($expectedReceiptFields | Where-Object { $_ -notin $receiptFields }).Count -eq 0
+        @($expectedReceiptFields | Where-Object { $_ -cnotin $receiptFields }).Count -eq 0
     $receiptValid = $receiptShapeValid -and
-        $receipt.version -eq 1 -and
-        $receipt.status -ceq 'staged' -and
+        $receipt.schema -ceq 'a7mc-release-import/1' -and
+        (@('allow', 'already_staged') -ccontains ([string]$receipt.status)) -and
         [string]$receipt.script_id -ceq $ScriptId -and
         [string]$receipt.build_id -ceq $BuildId -and
-        [string]$receipt.core_cipher_sha256_b64url -ceq [string]$manifest.core_cipher_sha256_b64url -and
-        [string]$receipt.core_plain_sha256_b64url -ceq [string]$manifest.core_plain_sha256_b64url -and
-        [string]$receipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        [string]$receipt.cipher_hash -ceq [string]$manifest.cipher_hash -and
+        [string]$receipt.plain_hash -ceq [string]$manifest.plain_hash -and
+        [string]$receipt.release_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
+        [string]$receipt.request_id -match '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
+        [string]$receipt.kek_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$receipt.current_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$receipt.next_kid -match '^[A-Za-z0-9_-]{43}$' -and
+        [string]$receipt.current_kid -cne [string]$receipt.next_kid
     if (-not $receiptValid) {
         throw 'backend release receipt is invalid or does not match the local release'
     }

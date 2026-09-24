@@ -797,7 +797,7 @@ function __ControlPanel({ on_sign_out }: __control_panel_props) {
 
         <div className={__styles.__breadcrumb} data-tauri-drag-region>
           <span className={__styles.__brand_mark}><img alt="" aria-hidden="true" draggable={false} src={__logo} /></span>
-          <strong>Atomic</strong>
+          <strong>A7OMIC</strong>
           <span className="mx-1 h-[22px] w-px bg-white/[0.09]" />
           <span>{selected_game === "universal" ? "Universal" : selected_game === "blade_ball" ? "Blade Ball" : selected_game === "violence_district" ? "Violence District" : "Profiles"}</span>
           <__Icon class_name="size-3" name="chevron_right" />

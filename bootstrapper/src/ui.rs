@@ -48,26 +48,26 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 use windows_numerics::Vector2;
 
-const __WIDTH: i32 = 600;
-const __HEIGHT: i32 = 320;
-const __WM_UPDATE: u32 = WM_APP + 41;
-const __EDIT_ID: usize = 1001;
-const __BUTTON_ID: usize = 1;
-const __CLOSE_ID: usize = 2;
-const __BUTTON: RECT = RECT {
+const __width: i32 = 600;
+const __height: i32 = 320;
+const __wm_update: u32 = WM_APP + 41;
+const __edit_id: usize = 1001;
+const __button_id: usize = 1;
+const __close_id: usize = 2;
+const __button: RECT = RECT {
     left: 400,
     top: 238,
     right: 540,
     bottom: 278,
 };
-const __CLOSE: RECT = RECT {
+const __close: RECT = RECT {
     left: 548,
     top: 20,
     right: 580,
     bottom: 52,
 };
-const __LOGO_PATH: &str = "M0 0H601.726V190.091H371.241C385.598 297.281 497.462 370.572 601.726 362.581V552.672C418.499 564.324 234.708 436.611 192.165 259.052C183.263 231.7 171.615 193.048 137.236 190.091H0V0Z";
-const __DISCORD_PATH: &str = "M19.6361 5.02282C18.1907 4.35757 16.6648 3.88563 15.0973 3.61903C14.8828 4.00449 14.6888 4.40107 14.5159 4.80712C12.8463 4.5542 11.1484 4.5542 9.47881 4.80712C9.30587 4.40111 9.1118 4.00453 8.8974 3.61903C7.32897 3.88788 5.80205 4.36095 4.35518 5.0263C1.48276 9.29853 0.70409 13.4647 1.09342 17.5716C2.77558 18.821 4.6584 19.7713 6.66003 20.3809C7.11074 19.7716 7.50956 19.1251 7.85226 18.4483C7.20135 18.204 6.57311 17.9024 5.9748 17.5473C6.13227 17.4325 6.28627 17.3142 6.43508 17.1994C8.17601 18.0224 10.0761 18.4491 12 18.4491C13.9238 18.4491 15.8239 18.0224 17.5648 17.1994C17.7154 17.3229 17.8694 17.4412 18.0251 17.5473C17.4257 17.903 16.7963 18.2051 16.1442 18.4501C16.4865 19.1265 16.8853 19.7724 17.3364 20.3809C19.3398 19.7737 21.224 18.8239 22.9065 17.5734C23.3633 12.8106 22.1261 8.68274 19.6361 5.02282ZM8.34541 15.0459C7.26047 15.0459 6.36414 14.0561 6.36414 12.8384C6.36414 11.6208 7.22932 10.6223 8.34195 10.6223C9.45458 10.6223 10.344 11.6208 10.325 12.8384C10.3059 14.0561 9.45112 15.0459 8.34541 15.0459ZM15.6545 15.0459C14.5678 15.0459 13.675 14.0561 13.675 12.8384C13.675 11.6208 14.5401 10.6223 15.6545 10.6223C16.7689 10.6223 17.6514 11.6208 17.6323 12.8384C17.6133 14.0561 16.7602 15.0459 15.6545 15.0459Z";
+const __logo_path: &str = "M0 0H601.726V190.091H371.241C385.598 297.281 497.462 370.572 601.726 362.581V552.672C418.499 564.324 234.708 436.611 192.165 259.052C183.263 231.7 171.615 193.048 137.236 190.091H0V0Z";
+const __discord_path: &str = "M19.6361 5.02282C18.1907 4.35757 16.6648 3.88563 15.0973 3.61903C14.8828 4.00449 14.6888 4.40107 14.5159 4.80712C12.8463 4.5542 11.1484 4.5542 9.47881 4.80712C9.30587 4.40111 9.1118 4.00453 8.8974 3.61903C7.32897 3.88788 5.80205 4.36095 4.35518 5.0263C1.48276 9.29853 0.70409 13.4647 1.09342 17.5716C2.77558 18.821 4.6584 19.7713 6.66003 20.3809C7.11074 19.7716 7.50956 19.1251 7.85226 18.4483C7.20135 18.204 6.57311 17.9024 5.9748 17.5473C6.13227 17.4325 6.28627 17.3142 6.43508 17.1994C8.17601 18.0224 10.0761 18.4491 12 18.4491C13.9238 18.4491 15.8239 18.0224 17.5648 17.1994C17.7154 17.3229 17.8694 17.4412 18.0251 17.5473C17.4257 17.903 16.7963 18.2051 16.1442 18.4501C16.4865 19.1265 16.8853 19.7724 17.3364 20.3809C19.3398 19.7737 21.224 18.8239 22.9065 17.5734C23.3633 12.8106 22.1261 8.68274 19.6361 5.02282ZM8.34541 15.0459C7.26047 15.0459 6.36414 14.0561 6.36414 12.8384C6.36414 11.6208 7.22932 10.6223 8.34195 10.6223C9.45458 10.6223 10.344 11.6208 10.325 12.8384C10.3059 14.0561 9.45112 15.0459 8.34541 15.0459ZM15.6545 15.0459C14.5678 15.0459 13.675 14.0561 13.675 12.8384C13.675 11.6208 14.5401 10.6223 15.6545 10.6223C16.7689 10.6223 17.6514 11.6208 17.6323 12.8384C17.6133 14.0561 16.7602 15.0459 15.6545 15.0459Z";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiMode {
@@ -119,7 +119,7 @@ impl UiHandle {
         let hwnd = HWND(self.hwnd.load(Ordering::Acquire) as *mut _);
         if !hwnd.0.is_null() {
             unsafe {
-                let _ = PostMessageW(Some(hwnd), __WM_UPDATE, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(Some(hwnd), __wm_update, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -191,7 +191,7 @@ pub fn run(worker: impl FnOnce(UiHandle) + Send + 'static) -> Result<i32, String
     }
 
     let snapshot = Arc::new(Mutex::new(UiUpdate::busy(
-        "Starting A7omic",
+        "Starting A7OMIC",
         "Preparing the secure updater…",
     )));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
@@ -211,12 +211,12 @@ pub fn run(worker: impl FnOnce(UiHandle) + Send + 'static) -> Result<i32, String
         CreateWindowExW(
             WS_EX_APPWINDOW,
             class_name,
-            w!("A7omic"),
+            w!("A7OMIC"),
             WS_POPUP | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            scale(__WIDTH, dpi),
-            scale(__HEIGHT, dpi),
+            scale(__width, dpi),
+            scale(__height, dpi),
             None,
             None,
             Some(instance.into()),
@@ -304,7 +304,7 @@ unsafe extern "system" fn window_proc(
                     scale(38, dpi),
                     Some(hwnd),
                     Some(windows::Win32::UI::WindowsAndMessaging::HMENU(
-                        __EDIT_ID as *mut _,
+                        __edit_id as *mut _,
                     )),
                     None,
                     None,
@@ -317,13 +317,13 @@ unsafe extern "system" fn window_proc(
                     w!("BUTTON"),
                     w!("Continue"),
                     WINDOW_STYLE((WS_CHILD | WS_TABSTOP).0 | BS_DEFPUSHBUTTON as u32),
-                    scale(__BUTTON.left, dpi),
-                    scale(__BUTTON.top, dpi),
-                    scale(__BUTTON.right - __BUTTON.left, dpi),
-                    scale(__BUTTON.bottom - __BUTTON.top, dpi),
+                    scale(__button.left, dpi),
+                    scale(__button.top, dpi),
+                    scale(__button.right - __button.left, dpi),
+                    scale(__button.bottom - __button.top, dpi),
                     Some(hwnd),
                     Some(windows::Win32::UI::WindowsAndMessaging::HMENU(
-                        __BUTTON_ID as *mut _,
+                        __button_id as *mut _,
                     )),
                     None,
                     None,
@@ -336,13 +336,13 @@ unsafe extern "system" fn window_proc(
                     w!("BUTTON"),
                     w!("×"),
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    scale(__CLOSE.left, dpi),
-                    scale(__CLOSE.top, dpi),
-                    scale(__CLOSE.right - __CLOSE.left, dpi),
-                    scale(__CLOSE.bottom - __CLOSE.top, dpi),
+                    scale(__close.left, dpi),
+                    scale(__close.top, dpi),
+                    scale(__close.right - __close.left, dpi),
+                    scale(__close.bottom - __close.top, dpi),
                     Some(hwnd),
                     Some(windows::Win32::UI::WindowsAndMessaging::HMENU(
-                        __CLOSE_ID as *mut _,
+                        __close_id as *mut _,
                     )),
                     None,
                     None,
@@ -364,7 +364,7 @@ unsafe extern "system" fn window_proc(
             state.renderer = Renderer::new(hwnd).ok();
             LRESULT(0)
         }
-        __WM_UPDATE => {
+        __wm_update => {
             let mode = state
                 .snapshot
                 .lock()
@@ -450,11 +450,11 @@ unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             let id = wparam.0 & 0xffff;
             let notification = (wparam.0 >> 16) as u32;
-            if notification == BN_CLICKED && id == __CLOSE_ID {
+            if notification == BN_CLICKED && id == __close_id {
                 unsafe {
                     let _ = DestroyWindow(hwnd);
                 }
-            } else if notification == BN_CLICKED && id == __BUTTON_ID {
+            } else if notification == BN_CLICKED && id == __button_id {
                 submit(state);
             }
             LRESULT(0)
@@ -514,19 +514,19 @@ fn layout_controls(state: &WindowState, dpi: u32) {
         let _ = SetWindowPos(
             state.button,
             None,
-            scale(__BUTTON.left, dpi),
-            scale(__BUTTON.top, dpi),
-            scale(__BUTTON.right - __BUTTON.left, dpi),
-            scale(__BUTTON.bottom - __BUTTON.top, dpi),
+            scale(__button.left, dpi),
+            scale(__button.top, dpi),
+            scale(__button.right - __button.left, dpi),
+            scale(__button.bottom - __button.top, dpi),
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         let _ = SetWindowPos(
             state.close,
             None,
-            scale(__CLOSE.left, dpi),
-            scale(__CLOSE.top, dpi),
-            scale(__CLOSE.right - __CLOSE.left, dpi),
-            scale(__CLOSE.bottom - __CLOSE.top, dpi),
+            scale(__close.left, dpi),
+            scale(__close.top, dpi),
+            scale(__close.right - __close.left, dpi),
+            scale(__close.bottom - __close.top, dpi),
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
     }
@@ -561,8 +561,8 @@ impl Renderer {
         let hwnd_properties = D2D1_HWND_RENDER_TARGET_PROPERTIES {
             hwnd,
             pixelSize: D2D_SIZE_U {
-                width: scale(__WIDTH, dpi) as u32,
-                height: scale(__HEIGHT, dpi) as u32,
+                width: scale(__width, dpi) as u32,
+                height: scale(__height, dpi) as u32,
             },
             presentOptions: D2D1_PRESENT_OPTIONS_NONE,
         };
@@ -579,8 +579,8 @@ impl Renderer {
         let title_format = format(&dwrite, 18.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
         let status_format = format(&dwrite, 30.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
         let detail_format = format(&dwrite, 13.0, DWRITE_FONT_WEIGHT_MEDIUM)?;
-        let logo = svg_geometry(&factory, __LOGO_PATH, 0.039_88, 0.039_88, 24.0, 22.0)?;
-        let discord = svg_geometry(&factory, __DISCORD_PATH, 1.0, 1.0, 506.0, 22.0)?;
+        let logo = svg_geometry(&factory, __logo_path, 0.039_88, 0.039_88, 24.0, 22.0)?;
+        let discord = svg_geometry(&factory, __discord_path, 1.0, 1.0, 506.0, 22.0)?;
         unsafe {
             title_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
             status_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
@@ -622,7 +622,7 @@ impl Renderer {
             self.target.FillGeometry(&self.logo, &self.text, None);
             draw_text(
                 &self.target,
-                "A7omic",
+                "A7OMIC",
                 &self.title_format,
                 rect(58.0, 22.0, 180.0, 50.0),
                 &self.text,

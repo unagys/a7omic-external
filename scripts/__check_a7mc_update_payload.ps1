@@ -368,19 +368,19 @@ if (
 }
 
 $allowed_names = @(
-  'Fatomic.exe',
+  'A7OMIC.exe',
   'core.bin',
   'A7omicBootstrapper.exe'
 )
 $required_names = @(
-  'Fatomic.exe',
+  'A7OMIC.exe',
   'core.bin'
 )
 $forbidden_name_pattern = '(?i)(\.map$|\.pdb$|\.rs$|\.wat$|\.tsx?$|\.jsx?$|\.ps1$|\.zip$|\.7z$|\.tar$|\.gz$|dek|receipt|provenance|evidence|archive|source)'
 $entries = @(Get-ChildItem -LiteralPath $payload_root -Force)
 
 if ($entries.Count -lt 2 -or $entries.Count -gt 3) {
-  throw 'payload must contain exactly Fatomic.exe, core.bin, and optionally A7omicBootstrapper.exe'
+  throw 'payload must contain exactly A7OMIC.exe, core.bin, and optionally A7omicBootstrapper.exe'
 }
 
 $files_by_name = [System.Collections.Generic.Dictionary[string, System.IO.FileInfo]]::new(
@@ -419,11 +419,11 @@ foreach ($required_name in $required_names) {
   }
 }
 
-$app_file  = $files_by_name['Fatomic.exe']
+$app_file  = $files_by_name['A7OMIC.exe']
 $core_file = $files_by_name['core.bin']
 
 if ($app_file.Length -le 0 -or $app_file.Length -gt 268435456) {
-  throw 'Fatomic.exe must be between 1 byte and 256 MiB'
+  throw 'A7OMIC.exe must be between 1 byte and 256 MiB'
 }
 
 if ($core_file.Length -lt 32 -or $core_file.Length -gt 1048576) {
@@ -464,7 +464,7 @@ foreach ($name in $allowed_names) {
   assert_no_leak_marker -File $file
 
   $role = switch ($name) {
-    'Fatomic.exe' { 'app' }
+    'A7OMIC.exe' { 'app' }
     'core.bin' { 'encrypted_core' }
     'A7omicBootstrapper.exe' { 'bootstrapper' }
     default { throw "unknown payload role: $name" }

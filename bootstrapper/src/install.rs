@@ -6,16 +6,16 @@ use a7mc_client::release::{
     ArtifactRole, DelegatedManifest, DeploymentFallback, ReleaseArtifact, StoredReleaseEvidence,
     VerifiedBootstrapperPlan, VerifiedReleasePlan,
 };
-use a7mc_client::update::UpdatePlanWire;
+use a7mc_client::client_update::UpdatePlanWire;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::{Uuid, Variant, Version};
 
-const __STATE_FILE: &str = "state.v1.bin";
-const __STATE_MAGIC: &[u8; 14] = b"A7MC_STATE_V1\0";
-const __MAX_STATE_BYTES: u64 = 1024 * 1024;
-const __MAX_MANIFEST_BYTES: usize = 64 * 1024;
-const __MAX_SIGNED_CONTROL_BYTES: usize = 16 * 1024;
+const __state_file: &str = "state.v1.bin";
+const __state_magic: &[u8; 14] = b"A7MC_STATE_V1\0";
+const __max_state_bytes: u64 = 1024 * 1024;
+const __max_manifest_bytes: usize = 64 * 1024;
+const __max_signed_control_bytes: usize = 16 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedInstallEvidence {
@@ -279,7 +279,7 @@ pub struct InstallStore {
 impl InstallStore {
     pub fn for_current_user() -> Result<Self, InstallError> {
         let local = local_app_data()?;
-        Self::new(local.join("Fatomic"), local.join("Fatomic").join("update"))
+        Self::new(local.join("A7OMIC"), local.join("A7OMIC").join("update"))
     }
 
     pub fn new(
@@ -494,7 +494,7 @@ impl InstallStore {
     }
 
     pub fn inspect(&self) -> Result<InstalledState, InstallError> {
-        let path = self.state_root.join(__STATE_FILE);
+        let path = self.state_root.join(__state_file);
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -503,7 +503,7 @@ impl InstallStore {
             Err(error) => return Err(InstallError::Io(error)),
         };
         reject_file_metadata(&metadata)?;
-        if metadata.len() == 0 || metadata.len() > __MAX_STATE_BYTES {
+        if metadata.len() == 0 || metadata.len() > __max_state_bytes {
             return Err(InstallError::State);
         }
         let mut file = open_existing_nofollow(&path)?;
@@ -534,7 +534,7 @@ impl InstallStore {
     }
 
     pub fn executable_path(&self, pointer: &ReleasePointer) -> Result<PathBuf, InstallError> {
-        let path = self.version_directory(pointer)?.join("Fatomic.exe");
+        let path = self.version_directory(pointer)?.join("A7OMIC.exe");
         let metadata = fs::symlink_metadata(&path).map_err(InstallError::Io)?;
         reject_file_metadata(&metadata)?;
         if !metadata.is_file() {
@@ -564,7 +564,7 @@ impl InstallStore {
             return Err(InstallError::State);
         }
         let version = self.version_directory(pointer)?;
-        let executable = version.join("Fatomic.exe");
+        let executable = version.join("A7OMIC.exe");
         verify_file(
             &executable,
             plan.artifacts()[0].size(),
@@ -755,7 +755,7 @@ impl InstallStore {
 
     fn write_state(&self, state: &InstalledState) -> Result<(), InstallError> {
         let raw = state_document(state)?;
-        write_atomic(&self.state_root.join(__STATE_FILE), &raw)
+        write_atomic(&self.state_root.join(__state_file), &raw)
     }
 
     fn prune_versions(&self, state: &InstalledState) -> Result<(), InstallError> {
@@ -930,7 +930,7 @@ fn verify_file(path: &Path, size: u64, expected: &[u8; 32]) -> Result<(), Instal
 
 fn state_document(state: &InstalledState) -> Result<Vec<u8>, InstallError> {
     let mut raw = Vec::with_capacity(1024);
-    raw.extend_from_slice(__STATE_MAGIC);
+    raw.extend_from_slice(__state_magic);
     raw.extend_from_slice(&state.highest_seen_deployment_sequence.to_be_bytes());
     raw.extend_from_slice(
         &state
@@ -953,7 +953,7 @@ fn state_document(state: &InstalledState) -> Result<Vec<u8>, InstallError> {
     ] {
         encode_bootstrapper_pointer(&mut raw, pointer)?;
     }
-    if raw.len().saturating_add(32) > __MAX_STATE_BYTES as usize {
+    if raw.len().saturating_add(32) > __max_state_bytes as usize {
         return Err(InstallError::State);
     }
     let checksum: [u8; 32] = Sha256::digest(&raw).into();
@@ -962,7 +962,7 @@ fn state_document(state: &InstalledState) -> Result<Vec<u8>, InstallError> {
 }
 
 fn parse_state(raw: &[u8]) -> Result<InstalledState, InstallError> {
-    if raw.len() < __STATE_MAGIC.len() + 16 + 5 + 32 || raw.len() as u64 > __MAX_STATE_BYTES {
+    if raw.len() < __state_magic.len() + 16 + 5 + 32 || raw.len() as u64 > __max_state_bytes {
         return Err(InstallError::State);
     }
     let (document, checksum) = raw.split_at(raw.len() - 32);
@@ -971,7 +971,7 @@ fn parse_state(raw: &[u8]) -> Result<InstalledState, InstallError> {
         return Err(InstallError::State);
     }
     let mut cursor = StateCursor::new(document);
-    if cursor.take(__STATE_MAGIC.len())? != __STATE_MAGIC {
+    if cursor.take(__state_magic.len())? != __state_magic {
         return Err(InstallError::State);
     }
     let state = InstalledState {
@@ -1106,11 +1106,11 @@ fn decode_bootstrapper_pointer(
 
 fn validate_evidence(evidence: &SignedInstallEvidence) -> Result<(), InstallError> {
     if evidence.update_lease_raw.is_empty()
-        || evidence.update_lease_raw.len() > __MAX_SIGNED_CONTROL_BYTES
+        || evidence.update_lease_raw.len() > __max_signed_control_bytes
         || evidence.manifest_raw.is_empty()
-        || evidence.manifest_raw.len() > __MAX_MANIFEST_BYTES
+        || evidence.manifest_raw.len() > __max_manifest_bytes
         || evidence.delegation_raw.is_empty()
-        || evidence.delegation_raw.len() > __MAX_SIGNED_CONTROL_BYTES
+        || evidence.delegation_raw.len() > __max_signed_control_bytes
         || !valid_kid(&evidence.update_lease_kid)
         || !valid_kid(&evidence.manifest_leaf_kid)
         || !valid_kid(&evidence.delegation_root_kid)
@@ -1152,19 +1152,19 @@ fn encode_blob(output: &mut Vec<u8>, value: &[u8]) -> Result<(), InstallError> {
 }
 
 fn decode_evidence(cursor: &mut StateCursor<'_>) -> Result<SignedInstallEvidence, InstallError> {
-    let update_lease_raw = decode_blob(cursor, __MAX_SIGNED_CONTROL_BYTES)?;
+    let update_lease_raw = decode_blob(cursor, __max_signed_control_bytes)?;
     let update_lease_kid = decode_kid(cursor)?;
     let update_lease_signature = cursor
         .take(64)?
         .try_into()
         .map_err(|_| InstallError::State)?;
-    let manifest_raw = decode_blob(cursor, __MAX_MANIFEST_BYTES)?;
+    let manifest_raw = decode_blob(cursor, __max_manifest_bytes)?;
     let manifest_leaf_kid = decode_kid(cursor)?;
     let manifest_signature = cursor
         .take(64)?
         .try_into()
         .map_err(|_| InstallError::State)?;
-    let delegation_raw = decode_blob(cursor, __MAX_SIGNED_CONTROL_BYTES)?;
+    let delegation_raw = decode_blob(cursor, __max_signed_control_bytes)?;
     let delegation_root_kid = decode_kid(cursor)?;
     let delegation_root_signature = cursor
         .take(64)?

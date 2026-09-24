@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const __NOW: u64 = 1_787_700_100;
-const __DEPLOYMENT_ID: &str = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-const __RELEASE_ID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const __SESSION_ID: &str = "11111111-1111-4111-8111-111111111111";
-const __DEVICE_ID: &str = "22222222-2222-4222-8222-222222222222";
-const __APP_ARTIFACT_ID: &str = "be970fac-2014-5ba4-9476-7ca4afb16c2a";
-const __CORE_ARTIFACT_ID: &str = "64505dd3-047e-5485-9e86-1e73e938fb6b";
-const __BOOTSTRAPPER_ARTIFACT_ID: &str = "d2e99584-0d6d-5580-879a-93179ac4cb3b";
+const __now: u64 = 1_787_700_100;
+const __deployment_id: &str = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const __release_id: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const __session_id: &str = "11111111-1111-4111-8111-111111111111";
+const __device_id: &str = "22222222-2222-4222-8222-222222222222";
+const __app_artifact_id: &str = "be970fac-2014-5ba4-9476-7ca4afb16c2a";
+const __core_artifact_id: &str = "64505dd3-047e-5485-9e86-1e73e938fb6b";
+const __bootstrapper_artifact_id: &str = "d2e99584-0d6d-5580-879a-93179ac4cb3b";
 
 struct Fixture {
     roots: RootSet,
@@ -85,7 +85,7 @@ fn fixture() -> Fixture {
     let manifest = serde_json::to_vec(&json!([
         1,
         "a7mc-update-manifest/2",
-        __RELEASE_ID,
+        __release_id,
         "stable",
         "windows",
         "x86_64",
@@ -101,14 +101,14 @@ fn fixture() -> Fixture {
         "1787700000",
         [
             [
-                __APP_ARTIFACT_ID,
+                __app_artifact_id,
                 "app_exe",
                 "20941312",
                 "ERERERERERERERERERERERERERERERERERERERERERE",
                 ""
             ],
             [
-                __CORE_ARTIFACT_ID,
+                __core_artifact_id,
                 "app_core",
                 "399",
                 "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM",
@@ -123,12 +123,12 @@ fn fixture() -> Fixture {
         1,
         "a7mc-update-lease/2",
         "33333333-3333-4333-8333-333333333333",
-        __SESSION_ID,
-        __DEVICE_ID,
+        __session_id,
+        __device_id,
         "7",
-        __DEPLOYMENT_ID,
+        __deployment_id,
         "42",
-        __RELEASE_ID,
+        __release_id,
         manifest_sha,
         "",
         "",
@@ -157,7 +157,7 @@ fn fixture() -> Fixture {
 }
 
 fn verify(fixture: &Fixture) -> Result<a7mc_client::release::VerifiedReleasePlan, VerifyError> {
-    verify_at(fixture, __NOW)
+    verify_at(fixture, __now)
 }
 
 fn verify_at(
@@ -165,8 +165,8 @@ fn verify_at(
     now_s: u64,
 ) -> Result<a7mc_client::release::VerifiedReleasePlan, VerifyError> {
     let lease_policy = LeasePolicy::new(
-        Uuid::parse_str(__SESSION_ID).unwrap(),
-        Uuid::parse_str(__DEVICE_ID).unwrap(),
+        Uuid::parse_str(__session_id).unwrap(),
+        Uuid::parse_str(__device_id).unwrap(),
         7,
         41,
         now_s,
@@ -219,7 +219,7 @@ fn bootstrap_fixture() -> Fixture {
     fixture.manifest = serde_json::to_vec(&json!([
         1,
         "a7mc-bootstrapper-manifest/1",
-        __RELEASE_ID,
+        __release_id,
         "stable",
         "windows",
         "x86_64",
@@ -231,7 +231,7 @@ fn bootstrap_fixture() -> Fixture {
         "free",
         "1787700000",
         [
-            __BOOTSTRAPPER_ARTIFACT_ID,
+            __bootstrapper_artifact_id,
             "bootstrapper_exe",
             "4194304",
             "ERERERERERERERERERERERERERERERERERERERERERE",
@@ -254,11 +254,11 @@ fn verify_bootstrap(
 ) -> Result<a7mc_client::release::VerifiedBootstrapperPlan, VerifyError> {
     let lease_policy = LeasePolicy::new_for(
         DeploymentPurpose::Bootstrapper,
-        Uuid::parse_str(__SESSION_ID).unwrap(),
-        Uuid::parse_str(__DEVICE_ID).unwrap(),
+        Uuid::parse_str(__session_id).unwrap(),
+        Uuid::parse_str(__device_id).unwrap(),
         7,
         41,
-        __NOW,
+        __now,
     )
     .unwrap();
     let deployment = verify_update_lease(
@@ -276,7 +276,7 @@ fn verify_bootstrap(
         &fixture.certificate_root_kid,
         &fixture.certificate_signature,
     );
-    let policy = ReleasePolicy::new("1.0.0", __NOW)?;
+    let policy = ReleasePolicy::new("1.0.0", __now)?;
     verify_bootstrapper_manifest(&signed, &fixture.roots, &deployment, &policy)
 }
 
@@ -299,8 +299,8 @@ fn signed_manifest_becomes_an_installable_release_plan() {
     let plan = verify(&fixture).unwrap();
 
     assert_eq!(plan.deployment_sequence(), 42);
-    assert_eq!(plan.deployment_id().to_string(), __DEPLOYMENT_ID);
-    assert_eq!(plan.release_id().to_string(), __RELEASE_ID);
+    assert_eq!(plan.deployment_id().to_string(), __deployment_id);
+    assert_eq!(plan.release_id().to_string(), __release_id);
     assert_eq!(
         plan.app_build_id(),
         "a7mc-app-0123456789abcdef0123456789abcdef01234567-9001"
@@ -310,16 +310,16 @@ fn signed_manifest_becomes_an_installable_release_plan() {
     assert_eq!(plan.artifacts().len(), 2);
     assert_eq!(
         plan.artifacts()[0].artifact_id().to_string(),
-        __APP_ARTIFACT_ID
+        __app_artifact_id
     );
     assert_eq!(
         plan.artifacts()[1].artifact_id().to_string(),
-        __CORE_ARTIFACT_ID
+        __core_artifact_id
     );
     assert!(plan.artifacts()[0].signer_spki_sha256().is_none());
     assert_eq!(
         plan.artifacts()[0].relative_path().to_string_lossy(),
-        "Fatomic.exe"
+        "A7OMIC.exe"
     );
     assert_eq!(
         plan.artifacts()[1].relative_path().to_string_lossy(),
@@ -329,11 +329,11 @@ fn signed_manifest_becomes_an_installable_release_plan() {
 
 #[test]
 fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
-    let release_id = Uuid::parse_str(__RELEASE_ID).unwrap();
+    let release_id = Uuid::parse_str(__release_id).unwrap();
     let plan = verify(&fixture()).unwrap();
     for (kind, expected, artifact) in [
-        ("app_exe", __APP_ARTIFACT_ID, &plan.artifacts()[0]),
-        ("app_core", __CORE_ARTIFACT_ID, &plan.artifacts()[1]),
+        ("app_exe", __app_artifact_id, &plan.artifacts()[0]),
+        ("app_core", __core_artifact_id, &plan.artifacts()[1]),
     ] {
         assert_eq!(
             Uuid::new_v5(&release_id, kind.as_bytes()).to_string(),
@@ -357,11 +357,11 @@ fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
     let bootstrap = verify_bootstrap(&bootstrap_fixture()).unwrap();
     assert_eq!(
         Uuid::new_v5(&release_id, b"bootstrapper_exe").to_string(),
-        __BOOTSTRAPPER_ARTIFACT_ID
+        __bootstrapper_artifact_id
     );
     assert_eq!(
         bootstrap.artifact().artifact_id().to_string(),
-        __BOOTSTRAPPER_ARTIFACT_ID
+        __bootstrapper_artifact_id
     );
     let bootstrap_id = bootstrap.artifact().artifact_id();
     let lease_id = Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap();
@@ -374,7 +374,7 @@ fn arbitrary_or_v4_artifact_ids_stay_invalid() {
     let mut fixture = fixture();
     let mut manifest: Value = serde_json::from_slice(&fixture.manifest).unwrap();
     manifest[16][0][0] = Value::from(
-        Uuid::new_v5(&Uuid::parse_str(__RELEASE_ID).unwrap(), b"other_kind").to_string(),
+        Uuid::new_v5(&Uuid::parse_str(__release_id).unwrap(), b"other_kind").to_string(),
     );
     resign_manifest(&mut fixture, manifest);
     assert_eq!(
@@ -399,8 +399,8 @@ fn arbitrary_or_v4_artifact_ids_stay_invalid() {
     );
     assert_eq!(
         ticket_request(
-            Uuid::parse_str(__APP_ARTIFACT_ID).unwrap(),
-            Uuid::parse_str(__APP_ARTIFACT_ID).unwrap(),
+            Uuid::parse_str(__app_artifact_id).unwrap(),
+            Uuid::parse_str(__app_artifact_id).unwrap(),
             0,
             &[0; 32],
         )
@@ -530,7 +530,7 @@ fn expired_delegation_is_rejected_even_with_valid_signatures() {
 fn expiry_is_exclusive_for_lease_and_delegation() {
     let mut lease_fixture = fixture();
     let mut lease: Value = serde_json::from_slice(&lease_fixture.lease).unwrap();
-    lease.as_array_mut().unwrap()[16] = Value::from(__NOW.to_string());
+    lease.as_array_mut().unwrap()[16] = Value::from(__now.to_string());
     lease_fixture.lease = serde_json::to_vec(&lease).unwrap();
     lease_fixture.lease_signature =
         sign_lease(&SigningKey::from_bytes(&[9; 32]), &lease_fixture.lease);
@@ -542,7 +542,7 @@ fn expiry_is_exclusive_for_lease_and_delegation() {
 
     let mut cert_fixture = fixture();
     let mut certificate: Value = serde_json::from_slice(&cert_fixture.certificate).unwrap();
-    certificate.as_array_mut().unwrap()[13] = Value::from(__NOW.to_string());
+    certificate.as_array_mut().unwrap()[13] = Value::from(__now.to_string());
     cert_fixture.certificate = serde_json::to_vec(&certificate).unwrap();
     cert_fixture.certificate_signature = SigningKey::from_bytes(&[7; 32])
         .sign(&cert_fixture.certificate)
@@ -577,7 +577,7 @@ fn signed_bootstrapper_manifest_becomes_a_self_update_plan() {
     let plan = verify_bootstrap(&fixture).unwrap();
 
     assert_eq!(plan.deployment_sequence(), 42);
-    assert_eq!(plan.release_id().to_string(), __RELEASE_ID);
+    assert_eq!(plan.release_id().to_string(), __release_id);
     assert_eq!(
         plan.build_id(),
         "a7mc-bootstrapper-0123456789abcdef0123456789abcdef01234567-9001"
@@ -585,7 +585,7 @@ fn signed_bootstrapper_manifest_becomes_a_self_update_plan() {
     assert_eq!(plan.artifact().size(), 4 * 1024 * 1024);
     assert_eq!(
         plan.artifact().artifact_id().to_string(),
-        __BOOTSTRAPPER_ARTIFACT_ID
+        __bootstrapper_artifact_id
     );
     assert!(plan.artifact().signer_spki_sha256().is_none());
 }
@@ -642,7 +642,7 @@ fn bootstrapper_lease_and_artifact_limits_are_enforced() {
 #[test]
 fn stored_release_evidence_is_still_bound_to_the_current_device_generation() {
     let fixture = fixture();
-    let device = Uuid::parse_str(__DEVICE_ID).unwrap();
+    let device = Uuid::parse_str(__device_id).unwrap();
 
     let plan = verify_stored_app_release(
         &stored(&fixture),

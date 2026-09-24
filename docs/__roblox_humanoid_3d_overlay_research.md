@@ -85,7 +85,7 @@ If full scene depth is out of scope, sample multiple rays from the camera to poi
 
 The current repository is structurally a 2D overlay:
 
-- `PlayerSnapshot` stores part centers and sizes but no per-part rotation, primitive type, mesh content ID, `MeshSize`, accessory list, bones, or skin weights (`src-tauri/src/services/players/types.rs`).
+- `PlayerSnapshot` stores part centers and sizes but no per-part rotation, primitive type, mesh content ID, `MeshSize`, accessory list, bones, or skin weights (`src-tauri/src/services/players/player_types.rs`).
 - `occlusion_glow.rs` converts each part to a screen-space min/max pair and emits `FilledRect` commands.
 - `DrawCommand` contains text and 2D primitives only (`src-tauri/src/shared/frame.rs`).
 - `OverlayRenderer` tessellates those commands through egui, clears a transparent color surface, and explicitly uses `depth_stencil_attachment: None` (`src-tauri/src/platform/overlay.rs`).

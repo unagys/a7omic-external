@@ -29,3 +29,6 @@ zeroize = "=1.9.0"
 
 [dev-dependencies]
 ed25519-dalek = { version = "=2.2.0", features = ["pkcs8"] }
+
+[lints.rust]
+non_upper_case_globals = "allow"

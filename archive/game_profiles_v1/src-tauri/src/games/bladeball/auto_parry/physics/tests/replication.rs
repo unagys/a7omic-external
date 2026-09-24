@@ -168,7 +168,7 @@ fn replays_all_local_recordings_through_the_position_predictor() {
     let root = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .expect("LOCALAPPDATA should exist")
-        .join("Fatomic")
+        .join("A7OMIC")
         .join("diagnostics")
         .join("recordings");
     let mut sessions = 0_u64;

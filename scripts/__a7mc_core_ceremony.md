@@ -26,4 +26,4 @@ Before core promotion can be automated, Luaegis must expose a reviewed core-only
 
 ## Legacy entrypoint
 
-Do not use `__build_a7mc_release.ps1` for a new Fatomic app release. It mixes core staging, app packaging, and provenance in one trust domain and still supplies auth body v2. Production build support requires explicit purpose-bound v3, so that path stops before producing a valid new app release. The updater workflow does not invoke it.
+Do not use `__build_a7mc_release.ps1` for a new A7OMIC app release. It mixes core staging, app packaging, and provenance in one trust domain and still supplies auth body v2. Production build support requires explicit purpose-bound v3, so that path stops before producing a valid new app release. The updater workflow does not invoke it.

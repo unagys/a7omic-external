@@ -6,7 +6,7 @@ Everything written to the repository must be in English, including source code, 
 
 ## Project layout
 
-This repository contains the Fatomic Windows application, its active V2 control panel, native runtime, release tools, and explicitly archived reference code:
+This repository contains the A7OMIC Windows application, its active V2 control panel, native runtime, release tools, and explicitly archived reference code:
 
 ```text
 v2_ui_beta/       active React/TypeScript control panel
@@ -19,7 +19,7 @@ docs/             maintained documentation
 archive/          retired code and reference snapshots only
 ```
 
-* Treat `v2_ui_beta` as the primary frontend until its planned final rename is performed in one atomic path migration.
+* Treat `v2_ui_beta` as the only active frontend. Root UI V1 is archived under `archive/ui_v1` and must never be imported or built.
 * Keep reusable UI in `v2_ui_beta/src/components`, page composition in `v2_ui_beta/src/landing`, and shared data or helpers in `v2_ui_beta/src/lib`.
 * Keep game-specific Rust behavior under `src-tauri/src/games/<profile>` and shared runtime behavior under `src-tauri/src/runtime` or `src-tauri/src/shared`.
 * Do not add new active source roots at the repository top level. Retired implementations belong in `archive`, never beside production modules.
@@ -28,9 +28,14 @@ archive/          retired code and reference snapshots only
 ## Naming
 
 * Use lowercase `snake_case` for folders and source filenames.
+* Consolidated Rust domain files may use `<domain>.services.rs`, `<domain>.static.rs`, and `<domain>.tests.rs`. Use `#[path]` to preserve their logical module names.
+* Game folders must use one complete `.services.rs` owner per feature or engine concern. Keep private helpers and focused tests inside that owner instead of creating a file for each function, reader, worker, or test case.
+* Keep game entry files as short ownership maps. Use `#[path]` for one logical module per owner and root-level `include!` only when one physical feature owner must preserve several existing sibling module names.
 * Prefix feature and component source files with two underscores, for example `__hero.tsx` and `__navigation.ts`.
 * Prefix exported React components with `__` and keep the remainder PascalCase, for example `__NorthstarHero`.
 * Use module-level `__double_underscore` prefixes for constants.
+* Name project-owned Rust constants and statics in lowercase `__snake_case`. Preserve external library identifiers and upstream trait contracts.
+* Keep cohesive services together instead of creating files for individual types, events, or short helpers. Extract shared behavior when real callers reuse it, and keep implementation details private.
 * All function names must be lowercase.
 * Prefer lowercase `snake_case` for functions, for example `load_config`, `get_user`, `handle_click`, and `__render_dock`.
 * Never use PascalCase or camelCase for regular function names.
@@ -77,163 +82,12 @@ Rule of thumb: if a function name looks like it was generated to make simple cod
 * Skip filler, slurs, and jokes that make the code harder to maintain. Mild profanity is fine when it fits naturally.
 * Do not use separator-style comments.
 
-## Comment style (unfiltered dev mode)
-
-### Core rule
-
-Comments can sound like a developer running on fumes.
-
-Keep them short, honest, and human.
-
-Explain why, not what.
-
-### Never
-
-* Do not explain obvious code.
-* Do not write tutorial comments.
-* Do not sound like ChatGPT.
-* Do not over-document.
-* Do not write corporate comments.
-* Never use verbose `/** @description ... @param ... @returns ... */` blocks. Leave a short lowercase comment instead.
-
-Bad:
-
-```ts
-// calculate the total price.
-```
-
-```ts
-// loop through the array.
-```
-
-```ts
-// return the result.
-```
-
-### Personality
-
-Comments may contain:
-
-* sarcasm
-* frustration
-* jokes
-* mild profanity
-* self-notes
-* "future me" messages
-
-Understandable is enough. Do not polish the life out of it.
-
-Examples:
-
-```ts
-// fuck this API
-
-// why the hell does this work
-
-// don't touch this shit
-
-// future me, good luck
-
-// this is cursed
-
-// somehow this fixes it
-
-// no idea why this works
-
-// blame safari
-
-// windows being windows
-
-// thanks apple
-
-// thanks chrome
-
-// backend moment
-
-// legacy garbage
-
-// cursed but stable
-
-// ugly as fuck
-
-// this ain't pretty
-
-// not worth rewriting
-
-// todo: unfuck this
-
-// fixme: race condition from hell
-
-// hack: third-party bullshit
-
-// yes... this is intentional
-
-// trust me bro
-
-// please don't optimize this
-
-// if you remove this, everything dies
-
-// one more edge case...
-
-// another edge case...
-
-// this api lies
-
-// don't ask
-
-// ask backend
-
-// ask god
-
-// welcome to hell
-
-// survived another refactor
-
-// todo: kill this later
-
-// temporary... probably forever
-
-// tech debt++
-```
-
-### Optional slang
-
-Use sparingly:
-
-```ts
-// bruh
-
-// bro...
-
-// lmao
-
-// tf?
-
-// wtf
-
-// ffs
-
-// yikes
-
-// rip
-
-// gg
-
-// welp
-```
-
-### Avoid
-
-Do not force profanity into every comment. Use it only when it feels natural.
-
-A codebase with one funny comment every few hundred lines feels human. A codebase where every comment says "fuck" feels generated.
-
-### Final rule
-
-If the code is obvious, write no comment.
-
-If the code is confusing, write the comment you would leave for your future self at 2 AM.
+## Comment style
+
+* Explain non-obvious reasons and invariants, not obvious operations.
+* Keep comments short, lowercase, blunt, and English-only.
+* Mild profanity is optional; never force jokes, slurs, or filler.
+* Avoid tutorial blocks and verbose JSDoc. Keep required safety invariants precise.
 
 Use this shape for style constants:
 
@@ -260,9 +114,10 @@ This contract applies to every visible surface: native overlays, ESP, game profi
 * Apply input and visible state changes on the next eligible display frame. Long-running work must never block that frame; publish the latest completed state and replace stale pending work.
 * Drive React/WebView animation through `motion/react` and the browser animation frame clock. Do not throttle visible animation with `setTimeout`, `setInterval`, polling cadence, or CSS transitions.
 * Keep presentation running at full display cadence even when source data updates more slowly. Re-present the latest valid snapshot instead of lowering render frequency or waiting for fresh data.
-* Use one shared player projection and presentation contract across profiles. Profile code supplies profile-specific data and labels. Blade Ball keeps only its username and ability pills while using the same projection, player snapshot, and presentation path as Universal.
+* Use one shared player projection and presentation contract. Blade Ball Ability ESP must reuse Universal's player snapshot, projection, and full-refresh presentation path; any future game-specific extension must do the same.
 * Sample motion for every tracked player as one latest-state generation. Round-robin player sampling is invalid because it divides per-player update rate by player count.
 * Keep process scans, motion reads, asset discovery, avatar pose reads, mesh parsing, and other blocking work off the control and presentation hot paths. Use bounded latest-only workers and replace stale requests or frames instead of queueing them.
+* Run the following live cadence validation when changing rendering, motion sampling, scheduling, or the control-to-presentation pipeline, or when claiming smoothness. Documentation-only changes do not require gameplay validation.
 * A build or configured target rate is not smoothness evidence. Validate a focused, attached, active profile against the highest detected display for at least 10 seconds and record `refresh_hz`, `present_fps`, present p50/p95, render p95, control p95, maintenance p95, snapshot age, and dropped-frame delta.
 * The live cadence gate is red when rounded `present_fps` is below rounded `refresh_hz`, present p50 exceeds the frame budget by more than `1us`, present p95 exceeds `1.10x` the frame budget, any hot-path p95 exceeds the frame budget, or dropped frames increase during the validation window. A lower target requires the user's explicit approval.
 
@@ -301,6 +156,16 @@ Use Serena when semantic understanding is useful, including:
 Use normal local Codex tools for simple file reads, grep-style search, edits, Cargo commands, and Git operations.
 
 Do not invoke Serena unnecessarily for trivial operations.
+
+### Terminal output efficiency
+
+Use the installed `rtk` CLI for routine, noisy command output when its deterministic filter preserves the evidence needed for the task, such as `rtk git status`, `rtk git log`, `rtk cargo check`, `rtk cargo build`, `rtk cargo clippy`, and `rtk cargo test`.
+
+Treat RTK as an output view, not a source-of-truth layer. Do not use filtered reads, summaries, or search modes as a substitute for raw source when reasoning depends on surrounding code, ownership, lifetimes, unsafe code, concurrency, synchronization, macros, traits, generics, call sites, IPC, serialization, security, or architecture. Use Serena for semantic retrieval, then raw local reads and searches for whatever context is needed.
+
+For Rust warnings, errors, or uncertain results, retrieve the complete raw diagnostic through RTK's printed recovery path or rerun the native Cargo command. Never infer a fix from a compact diagnostic alone. Preserve exit status and relevant stderr, and use native commands for machine-readable, structured, or interactive output. For Bun commands, use the repository's native `bun.cmd` invocation unless RTK explicitly supports the exact command.
+
+Save tokens by avoiding irrelevant information, never by making necessary evidence inaccessible. Expand context whenever uncertainty exists.
 
 ### Rust libraries / crates
 

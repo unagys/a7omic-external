@@ -423,9 +423,9 @@ $runner_temp    = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP)
 $runner_prefix  = $runner_temp.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $target_root    = Join-Path $runner_temp "a7mc-app-target-$AppBuildId"
 $bootstrap_target_root = Join-Path $runner_temp "a7mc-bootstrap-target-$BootstrapperBuildId"
-$app_path       = Join-Path $target_root 'release/fatomic.exe'
+$app_path       = Join-Path $target_root 'release/a7omic.exe'
 $bootstrapper_path = Join-Path $bootstrap_target_root 'release/A7omicBootstrapper.exe'
-$tauri_config   = Join-Path $repo_root 'src-tauri/tauri_v2.conf.json'
+$tauri_config   = Join-Path $repo_root 'src-tauri/tauri.conf.json'
 
 if (-not (Test-Path -LiteralPath $tauri_config -PathType Leaf)) {
   throw 'production V2 Tauri configuration is missing'
@@ -628,7 +628,7 @@ try {
   & bun run app:build -- --config $tauri_config --no-bundle --ci -- --locked
 
   if ($LASTEXITCODE -ne 0) {
-    throw 'Fatomic update build failed'
+    throw 'A7OMIC update build failed'
   }
 
   if ($IncludeBootstrapper) {
@@ -698,7 +698,7 @@ try {
     & cargo @bootstrap_args
 
     if ($LASTEXITCODE -ne 0) {
-      throw 'A7omic bootstrapper build failed'
+      throw 'A7OMIC bootstrapper build failed'
     }
   }
 }
@@ -711,14 +711,14 @@ finally {
 }
 
 if (-not (Test-Path -LiteralPath $app_path -PathType Leaf)) {
-  throw 'Fatomic update build did not produce fatomic.exe'
+  throw 'A7OMIC update build did not produce a7omic.exe'
 }
 
 foreach ($embedded in @(
-  [ordered]@{ value = $ReleaseId; context = 'Fatomic canonical client release UUID' },
-  [ordered]@{ value = $RuntimeAuthReleaseId; context = 'Fatomic runtime auth release UUID' },
-  [ordered]@{ value = $AppBuildId; context = 'Fatomic client build ID' },
-  [ordered]@{ value = $RuntimeAuthBuildId; context = 'Fatomic runtime auth build ID' }
+  [ordered]@{ value = $ReleaseId; context = 'A7OMIC canonical client release UUID' },
+  [ordered]@{ value = $RuntimeAuthReleaseId; context = 'A7OMIC runtime auth release UUID' },
+  [ordered]@{ value = $AppBuildId; context = 'A7OMIC client build ID' },
+  [ordered]@{ value = $RuntimeAuthBuildId; context = 'A7OMIC runtime auth build ID' }
 )) {
   $embedded_params = @{
     Path     = $app_path
@@ -801,7 +801,7 @@ try {
   $copy_plan = @(
     [ordered]@{
       source      = $app_path
-      destination = Join-Path $staging_path 'Fatomic.exe'
+      destination = Join-Path $staging_path 'A7OMIC.exe'
     },
     [ordered]@{
       source      = $core_path

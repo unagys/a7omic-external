@@ -1,0 +1,33 @@
+[package]
+name = "luau-lifter"
+version = "0.9.0-beta"
+edition = "2024"
+authors = ["Tovek contributors"]
+autobins = false
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+num_enum = "0.5.6"
+nom = "7.1.0"
+nom-leb128 = "0.2.0"
+anyhow = { version = "1.0.53", features = ["backtrace"] }
+cfg = { path = "../cfg" }
+ast = { path = "../ast" }
+rustc-hash = "1.1.0"
+either = "1.6.1"
+petgraph = { git = "https://github.com/jujhar16/petgraph.git", branch = "ensure_len_resize_with" }
+restructure = { path = "../restructure" }
+lazy_static = "1.4.0"
+itertools = "0.10.5"
+indexmap = "1.9.1"
+by_address = "1.1.0"
+rayon = "1.5.3"
+triomphe = "0.1.8"
+parking_lot = "0.12.1"
+base64 = "0.22.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+panic-handled = []

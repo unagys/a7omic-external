@@ -3,6 +3,10 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]{1,96}$')]
     [string]$BuildId,
 
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')]
+    [string]$ScriptId,
+
     [Parameter(Mandatory = $false)]
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$ClientVersion = '1.0.0',
@@ -23,7 +27,7 @@ $releaseRoot = Join-Path $output 'releases'
 $releasePath = Join-Path $releaseRoot $BuildId
 $stagingPath = Join-Path $output ".staging-$BuildId-$([Guid]::NewGuid().ToString('N'))"
 $tool = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
-$secretRoot = Join-Path $env:LOCALAPPDATA 'Fatomic\release-secrets'
+$secretRoot = Join-Path $env:LOCALAPPDATA 'A7OMIC\release-secrets'
 $secretPath = Join-Path $secretRoot "$BuildId.dek.dpapi"
 $lockPath = Join-Path $secretRoot "$BuildId.pack.lock"
 $entropy = [Text.Encoding]::UTF8.GetBytes('lua-aegis/a7mc-release-dek/v1')
@@ -73,7 +77,7 @@ try {
     $start.FileName = $packerExe
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
-    foreach ($argument in @($source, $stagingPath, $BuildId, $ClientVersion, $MinClientVersion)) {
+    foreach ($argument in @($source, $stagingPath, $BuildId, $ScriptId, $ClientVersion, $MinClientVersion)) {
         $start.ArgumentList.Add($argument)
     }
     $process = [Diagnostics.Process]::Start($start)
@@ -98,8 +102,12 @@ try {
         throw 'A7MC core packer did not produce a complete release pair'
     }
     $manifest = Get-Content -Raw -LiteralPath $stagedManifest | ConvertFrom-Json
-    if ($manifest.build_id -cne $BuildId) {
-        throw 'staged A7MC release manifest has the wrong BuildId'
+    if ($manifest.schema -cne 'a7mc-release/1' -or
+        $manifest.script_id -cne $ScriptId -or
+        $manifest.build_id -cne $BuildId -or
+        $manifest.algorithm -cne 'aes-256-gcm' -or
+        $manifest.ciphertext_size -ne (Get-Item -LiteralPath $stagedCore).Length) {
+        throw 'staged A7MC release manifest identity is invalid'
     }
     $protected = [Security.Cryptography.ProtectedData]::Protect(
         $key,

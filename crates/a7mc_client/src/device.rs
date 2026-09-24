@@ -16,15 +16,15 @@ use windows::Win32::Security::Cryptography::{
 use windows::core::{HSTRING, PCWSTR};
 use zeroize::Zeroize;
 
-const __SIGN_KEY_NAME: &str = "A7MC.Device.Sign.P256.v1";
-const __WRAP_KEY_NAME: &str = "A7MC.Device.Wrap.P256.v1";
-const __HARDWARE_ID_DOMAIN: &[u8] = b"A7MC-TPM-EK-ID-V1\0";
-const __EK_KIND_RSA: u8 = 1;
-const __EK_KIND_ECC: u8 = 2;
-const __MAX_EK_PUBLIC_BYTES: usize = 4_096;
-const __P256_BYTES: usize = 32;
-const __ECC_BLOB_BYTES: usize = 8 + (__P256_BYTES * 2);
-const __P256_SPKI_PREFIX: [u8; 26] = [
+const __sign_key_name: &str = "A7MC.Device.Sign.P256.v1";
+const __wrap_key_name: &str = "A7MC.Device.Wrap.P256.v1";
+const __hardware_id_domain: &[u8] = b"A7MC-TPM-EK-ID-V1\0";
+const __ek_kind_rsa: u8 = 1;
+const __ek_kind_ecc: u8 = 2;
+const __max_ek_public_bytes: usize = 4_096;
+const __p256_bytes: usize = 32;
+const __ecc_blob_bytes: usize = 8 + (__p256_bytes * 2);
+const __p256_spki_prefix: [u8; 26] = [
     0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
     0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ];
@@ -83,13 +83,13 @@ impl TpmDeviceIdentity {
         let hardware_id = load_hardware_id(provider.0)?;
         let sign = open_or_create_key(
             provider.0,
-            __SIGN_KEY_NAME,
+            __sign_key_name,
             NCRYPT_ECDSA_P256_ALGORITHM,
             BCRYPT_ECDSA_PUBLIC_P256_MAGIC,
         )?;
         let wrap = open_or_create_key(
             provider.0,
-            __WRAP_KEY_NAME,
+            __wrap_key_name,
             NCRYPT_ECDH_P256_ALGORITHM,
             BCRYPT_ECDH_PUBLIC_P256_MAGIC,
         )?;
@@ -278,11 +278,11 @@ fn require_private_export_blocked(key: NCRYPT_KEY_HANDLE) -> Result<(), String> 
 
 fn load_hardware_id(provider: NCRYPT_PROV_HANDLE) -> Result<[u8; 32], String> {
     if let Some(public) = get_optional_bytes(provider.into(), NCRYPT_PCP_EKPUB_PROPERTY)? {
-        return hash_ek_public(__EK_KIND_RSA, public);
+        return hash_ek_public(__ek_kind_rsa, public);
     }
     let public = get_optional_bytes(provider.into(), NCRYPT_PCP_ECC_EKPUB_PROPERTY)?
         .ok_or_else(|| "TPM endorsement key is unavailable".to_string())?;
-    hash_ek_public(__EK_KIND_ECC, public)
+    hash_ek_public(__ek_kind_ecc, public)
 }
 
 fn hash_ek_public(kind: u8, mut public: Vec<u8>) -> Result<[u8; 32], String> {
@@ -292,14 +292,14 @@ fn hash_ek_public(kind: u8, mut public: Vec<u8>) -> Result<[u8; 32], String> {
 }
 
 fn hardware_id_from_ek(kind: u8, public: &[u8]) -> Result<[u8; 32], String> {
-    if !matches!(kind, __EK_KIND_RSA | __EK_KIND_ECC)
+    if !matches!(kind, __ek_kind_rsa | __ek_kind_ecc)
         || public.is_empty()
-        || public.len() > __MAX_EK_PUBLIC_BYTES
+        || public.len() > __max_ek_public_bytes
     {
         return Err("TPM endorsement public key is invalid".to_string());
     }
     let mut digest = Sha256::new();
-    digest.update(__HARDWARE_ID_DOMAIN);
+    digest.update(__hardware_id_domain);
     digest.update([kind]);
     digest.update((public.len() as u32).to_be_bytes());
     digest.update(public);
@@ -316,7 +316,7 @@ fn get_optional_bytes(handle: NCRYPT_HANDLE, property: PCWSTR) -> Result<Option<
         }
         return Err(format!("TPM property size read failed: {error}"));
     }
-    if size == 0 || size as usize > __MAX_EK_PUBLIC_BYTES {
+    if size == 0 || size as usize > __max_ek_public_bytes {
         return Err("TPM property size is invalid".to_string());
     }
     let mut output = vec![0u8; size as usize];
@@ -379,7 +379,7 @@ fn export_public_blob(key: NCRYPT_KEY_HANDLE) -> Result<Vec<u8>, String> {
         )
         .map_err(|error| format!("TPM public key size failed: {error}"))?;
     }
-    if size as usize != __ECC_BLOB_BYTES {
+    if size as usize != __ecc_blob_bytes {
         return Err("TPM public key size is invalid".to_string());
     }
     let mut output = vec![0u8; size as usize];
@@ -407,12 +407,12 @@ fn export_spki(key: NCRYPT_KEY_HANDLE, expected_magic: u32) -> Result<Vec<u8>, S
 }
 
 fn validate_blob(blob: &[u8], expected_magic: u32) -> Result<(), String> {
-    if blob.len() != __ECC_BLOB_BYTES {
+    if blob.len() != __ecc_blob_bytes {
         return Err("P-256 public blob length is invalid".to_string());
     }
     let magic = u32::from_le_bytes(blob[0..4].try_into().unwrap());
     let width = u32::from_le_bytes(blob[4..8].try_into().unwrap());
-    if magic != expected_magic || width != __P256_BYTES as u32 {
+    if magic != expected_magic || width != __p256_bytes as u32 {
         return Err("P-256 public blob header is invalid".to_string());
     }
     let mut sec1 = [0u8; 65];
@@ -424,8 +424,8 @@ fn validate_blob(blob: &[u8], expected_magic: u32) -> Result<(), String> {
 
 fn blob_to_spki(blob: &[u8], expected_magic: u32) -> Result<Vec<u8>, String> {
     validate_blob(blob, expected_magic)?;
-    let mut output = Vec::with_capacity(__P256_SPKI_PREFIX.len() + 65);
-    output.extend_from_slice(&__P256_SPKI_PREFIX);
+    let mut output = Vec::with_capacity(__p256_spki_prefix.len() + 65);
+    output.extend_from_slice(&__p256_spki_prefix);
     output.push(4);
     output.extend_from_slice(&blob[8..]);
     Ok(output)
@@ -437,9 +437,9 @@ fn sec1_to_blob(sec1: &[u8], magic: u32) -> Result<Vec<u8>, String> {
     }
     PublicKey::from_sec1_bytes(sec1)
         .map_err(|_| "server P-256 public point is invalid".to_string())?;
-    let mut output = Vec::with_capacity(__ECC_BLOB_BYTES);
+    let mut output = Vec::with_capacity(__ecc_blob_bytes);
     output.extend_from_slice(&magic.to_le_bytes());
-    output.extend_from_slice(&(__P256_BYTES as u32).to_le_bytes());
+    output.extend_from_slice(&(__p256_bytes as u32).to_le_bytes());
     output.extend_from_slice(&sec1[1..]);
     Ok(output)
 }
@@ -472,8 +472,8 @@ mod tests {
         let blob = sec1_to_blob(&sec1, BCRYPT_ECDSA_PUBLIC_P256_MAGIC).unwrap();
         let spki = blob_to_spki(&blob, BCRYPT_ECDSA_PUBLIC_P256_MAGIC).unwrap();
 
-        assert_eq!(&spki[..__P256_SPKI_PREFIX.len()], &__P256_SPKI_PREFIX);
-        assert_eq!(&spki[__P256_SPKI_PREFIX.len()..], sec1);
+        assert_eq!(&spki[..__p256_spki_prefix.len()], &__p256_spki_prefix);
+        assert_eq!(&spki[__p256_spki_prefix.len()..], sec1);
     }
 
     #[test]
@@ -514,7 +514,7 @@ mod tests {
     fn hardware_id_keeps_the_existing_domain_contract() {
         let public = b"fixture-tpm-endorsement-public-key";
         assert_eq!(
-            hardware_id_from_ek(__EK_KIND_RSA, public).unwrap(),
+            hardware_id_from_ek(__ek_kind_rsa, public).unwrap(),
             [
                 0x76, 0x31, 0xe6, 0x3e, 0x7b, 0xbc, 0x96, 0xf3, 0x1d, 0x8c, 0x15, 0xd3, 0x0d, 0x28,
                 0x0a, 0x86, 0x93, 0xe4, 0x1f, 0x88, 0xac, 0x60, 0xa1, 0x49, 0x4e, 0xec, 0x3e, 0x77,
@@ -526,15 +526,15 @@ mod tests {
     #[test]
     fn hardware_id_is_bound_to_ek_kind_and_public_key() {
         let public = b"fixture-tpm-endorsement-public-key";
-        let first = hardware_id_from_ek(__EK_KIND_RSA, public).unwrap();
+        let first = hardware_id_from_ek(__ek_kind_rsa, public).unwrap();
 
-        assert_eq!(first, hardware_id_from_ek(__EK_KIND_RSA, public).unwrap());
-        assert_ne!(first, hardware_id_from_ek(__EK_KIND_ECC, public).unwrap());
+        assert_eq!(first, hardware_id_from_ek(__ek_kind_rsa, public).unwrap());
+        assert_ne!(first, hardware_id_from_ek(__ek_kind_ecc, public).unwrap());
         assert_ne!(
             first,
-            hardware_id_from_ek(__EK_KIND_RSA, b"another-ek").unwrap()
+            hardware_id_from_ek(__ek_kind_rsa, b"another-ek").unwrap()
         );
-        assert!(hardware_id_from_ek(__EK_KIND_RSA, &[]).is_err());
+        assert!(hardware_id_from_ek(__ek_kind_rsa, &[]).is_err());
     }
 
     #[test]
