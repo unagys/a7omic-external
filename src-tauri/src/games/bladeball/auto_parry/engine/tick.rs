@@ -55,6 +55,7 @@ impl AutoParryEngine {
                 ..Default::default()
             },
             ping_ms,
+            closest_player_distance: activity.closest_player_distance,
             local_player: player.as_ref().map(|value| value.name.clone()),
             local_alive: player.as_ref().is_some_and(|value| value.alive),
             block_cooldown_known: self.block_cooldown_known,
@@ -127,6 +128,7 @@ impl AutoParryEngine {
         telemetry.from = ball.from.clone();
         telemetry.real_ball = true;
         telemetry.position = Some(ball.position);
+        telemetry.ball_radius = Some(ball.radius);
         telemetry.velocity = Some(ball.reported_velocity);
         telemetry.reported_velocity_valid = ball.reported_velocity_valid;
         telemetry.command_velocity = ball.command_velocity;
@@ -362,24 +364,32 @@ impl AutoParryEngine {
             && closing(current_relative, source_velocity) > 5.0;
         let curve_observation = CurveObservation {
             ball: ball.address,
-            velocity: source_velocity,
-            distance: current_distance,
-            ball_position: ball.position,
-            player_position,
-            ping_ms: ping_ms.unwrap_or_default(),
+            target: &ball.target,
+            relative: observed_relative,
+            velocity: estimate
+                .filter(|estimate| estimate.distinct_segments > 0)
+                .map(|estimate| {
+                    if estimate.reported_trusted {
+                        estimate.raw_velocity.unwrap_or(estimate.latest_velocity)
+                    } else {
+                        estimate.latest_velocity
+                    }
+                })
+                .or_else(|| {
+                    ball.reported_velocity_valid.then_some(sub(
+                        ball.reported_velocity,
+                        estimate
+                            .map(|estimate| estimate.player_velocity)
+                            .unwrap_or_default(),
+                    ))
+                }),
+            radius: fallback_geometry(player.fallback_radius, ball.radius, 0.25).bounding_radius(),
+            coherent: ball.snapshot_consistent,
             now,
         };
-        let source_curve = if activity.external2_mode {
-            self.source_curve.observe_external2(
-                curve_observation,
-                &ball.target,
-                settings.dot_protection,
-            )
-        } else {
-            self.source_curve.observe(curve_observation)
-        };
-        let humanizer_offset = if activity.humanizer && estimate.is_some() {
-            humanizer_offset(self.humanizer_distance)
+        let source_curve = self.source_curve.observe(curve_observation);
+        let humanizer_distance = if activity.humanizer && estimate.is_some() {
+            self.humanizer_distance
         } else {
             0.0
         };
@@ -393,19 +403,33 @@ impl AutoParryEngine {
         } else {
             source_logic::parry_distance(source_speed, ping_ms, settings.accuracy)
         };
-        let source_trigger_distance = humanized_trigger_distance(source_distance, humanizer_offset);
+        let source_trigger_distance =
+            humanized_trigger_distance(source_distance, humanizer_distance);
+        telemetry.humanizer_offset_studs = activity.humanizer.then_some(humanizer_distance);
         let source_distance_ready = telemetry.local_target
             && current_distance <= source_trigger_distance
             && (!activity.external2_mode || source_inbound);
-        let source_ready =
-            source_distance_ready && (!activity.external2_mode || !source_curve.rejected);
+        let source_ready = source_distance_ready;
         telemetry.curve_multiplier = activity
             .external2_mode
             .then_some(source_distance_multiplier);
         telemetry.accuracy_chance = self.accuracy_chance;
-        telemetry.humanizer_offset_studs = activity.humanizer.then_some(humanizer_offset);
-        telemetry.approach_dot = Some(source_curve.dot);
+        // spam and legacy ball stats consume the reported-source dot.
+        telemetry.approach_dot = Some(if source_speed >= 0.001 {
+            dot(
+                normalized(sub(player_position, ball.position)),
+                normalized(source_velocity),
+            )
+            .clamp(-1.0, 1.0)
+        } else {
+            0.0
+        });
         telemetry.curve_score = Some(source_curve.score);
+        telemetry.curve_dot = Some(source_curve.dot);
+        telemetry.curve_detected = source_curve.curved;
+        telemetry.curve_rejected = source_curve.rejected;
+        telemetry.curve_turn_rate = Some(source_curve.turn_rate);
+        telemetry.curve_sample_age_ms = Some(source_curve.sample_age_ms);
         let reported_speed = length(ball.reported_velocity);
         let command_speed = ball.command_velocity.map(length).unwrap_or_default();
         let clash_distance =
@@ -430,7 +454,6 @@ impl AutoParryEngine {
                 render_fps,
                 contact_ready,
                 source_curve,
-                source_distance_ready,
                 source_ready,
                 source_trigger_distance,
                 observation_age_ms,
@@ -454,7 +477,6 @@ impl AutoParryEngine {
             render_fps,
             contact_ready,
             source_curve,
-            source_distance_ready,
             source_ready,
             source_inbound,
             source_trigger_distance,

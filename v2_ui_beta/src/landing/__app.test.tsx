@@ -323,6 +323,27 @@ describe("v2 application shell", () => {
 
   afterEach(cleanup);
 
+  it("shows a confirmed native panic stop without requiring a cleanup DTO", async () => {
+
+    const stopped = backend_state();
+
+    stopped.connection = "stopped";
+    stopped.profile_status = "idle";
+    stopped.selected_game = null;
+    stopped.panic_stopped = true;
+    delete stopped.cleanup_receipt;
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? stopped : undefined);
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    const status = await screen.findByLabelText("Runtime cleanup");
+
+    expect(within(status).getByText("Panic stop")).toBeTruthy();
+    expect(within(status).getByText("Features stopped. Select a profile to resume.")).toBeTruthy();
+    expect(within(status).queryByText("Stopping active features…")).toBeNull();
+
+  });
+
   beforeEach(() => {
 
     vi.resetModules();

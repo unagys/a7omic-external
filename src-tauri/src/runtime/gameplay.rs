@@ -188,7 +188,9 @@ pub(super) fn update_gameplay(context: GameplayContext<'_>) -> GameplayFrame {
                 };
             }
         }
-        last_combat.input = active.combat_input_diagnostics();
+        let input = active.combat_input_diagnostics();
+        active.observe_parry_visualizer(&input);
+        last_combat.input = input;
         auto_parry_trace.record_combat(
             update_started,
             active.process.pid,

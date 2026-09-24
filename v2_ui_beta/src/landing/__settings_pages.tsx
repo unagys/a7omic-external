@@ -13,7 +13,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import __player_fallback from "../assets/__player_fallback.jpg";
 import {
   __SettingsButton as __Button,
   __SettingsKeybind as __Keybind,
@@ -30,8 +29,9 @@ import {
   __SettingsRow as __Row,
 } from "../components/__settings_frame";
 import { __CentralIcon } from "../components/__central_icon";
+import { __FflagsStatus } from "../components/__fflags_status";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
-import { sign_out as sign_out_auth } from "../lib/__auth";
+import { get_auth_state, listen_auth_state, sign_out as sign_out_auth, type auth_state } from "../lib/__auth";
 import type {
   app_state,
   application_settings,
@@ -63,7 +63,9 @@ export type settings_page_id =
 
 type settings_pages_props = {
 
+  config_locked?: boolean;
   flush_slider: () => Promise<void>;
+  on_config_loaded?: ((state: app_state) => void) | undefined;
   on_hotkey_change?: ((id: string, keybind: number) => void) | undefined;
   on_notify: (notification?: a7omic_notification) => void;
   page: settings_page_id;
@@ -74,29 +76,37 @@ type settings_pages_props = {
 
 };
 
-type auth_state = {
-
-  build_id: string | null;
-  device_id: string | null;
-  expires_at_s: string | null;
-  failure_code: string | null;
-  generation: string | null;
-  release_id: string | null;
-  retryable: boolean;
-  session_id: string | null;
-  status: "active" | "authenticating" | "denied" | "expired" | "signed_out" | "unavailable";
-
-};
-
 type profile_state = {
 
-  active_since_s: string | null;
+  account_created_at_s: string | null;
+  profile_available: boolean;
+  session_since_s: string | null;
+  identity_available: boolean;
+  license_expires_at_s: string | null;
+  license_available: boolean;
   discord_avatar_url?: string | null;
   discord_display_name?: string | null;
   discord_id?: string | null;
   discord_username: string | null;
   license_key: string | null;
   streak_days?: number | null;
+
+};
+
+const __dev_profile: profile_state = {
+
+  account_created_at_s: null,
+  profile_available: false,
+  session_since_s: null,
+  identity_available: true,
+  license_expires_at_s: null,
+  license_available: false,
+  discord_avatar_url: null,
+  discord_display_name: "L",
+  discord_id: "1118453649727823974",
+  discord_username: "shangenbao",
+  license_key: null,
+  streak_days: null,
 
 };
 
@@ -213,12 +223,13 @@ function error_text(error: unknown) {
 
 }
 
-function format_profile_date(value: string | null) {
+function format_profile_date(value: string | null | undefined) {
 
   if (!value) return "Unavailable";
   const seconds = Number(value);
+  const date    = new Date(seconds * 1_000);
 
-  if (!Number.isFinite(seconds)) return "Unavailable";
+  if (!Number.isSafeInteger(seconds) || !Number.isFinite(date.getTime())) return "Unavailable";
   return new Intl.DateTimeFormat("en", {
 
     day: "numeric",
@@ -227,13 +238,30 @@ function format_profile_date(value: string | null) {
     month: "short",
     year: "numeric",
 
-  }).format(new Date(seconds * 1_000));
+  }).format(date);
+
+}
+
+function profile_auth_key(value: auth_state | null) {
+
+  if (!value || value.status !== "active" || !value.session_id) return null;
+
+  return [value.session_id, value.generation, value.expires_at_s, value.build_id, value.release_id].join(":");
+
+}
+
+function is_dev_profile(value: auth_state | null) {
+
+  return import.meta.env.DEV
+    && value?.status === "active"
+    && value.build_id === "a7mc-dev-bypass"
+    && value.release_id === "00000000-0000-4000-8000-00000000d003";
 
 }
 
 function format_profile_status(value: auth_state["status"] | null | undefined) {
 
-  if (!value) return get_runtime_mode() === "template" ? "Active" : "Unavailable";
+  if (!value) return "Unavailable";
   return value
     .split("_")
     .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
@@ -777,26 +805,33 @@ function use_auth_state() {
 
     build_id: "preview",
     device_id: null,
-    expires_at_s: String(Math.floor(Date.now() / 1_000) + 30 * 86_400),
+    expires_at_s: null,
     failure_code: null,
     generation: null,
     release_id: null,
     retryable: false,
     session_id: null,
-    status: "active",
+    status: "unavailable",
 
   } : null);
   const [error, set_error] = useState<string | null>(null);
+  const request                    = useRef(0);
 
   const load = useCallback(async () => {
 
+    const current = ++request.current;
+
     try {
 
-      set_state(await invoke_backend<auth_state>("get_auth_state"));
+      const next = await get_auth_state();
+
+      if (current !== request.current) return;
+      set_state(next);
       set_error(null);
 
     } catch (error) {
 
+      if (current !== request.current) return;
       set_error(error_text(error));
 
     }
@@ -806,7 +841,34 @@ function use_auth_state() {
   useEffect(() => {
 
     if (get_runtime_mode() === "template") return;
+    let active = true;
+    let unlisten: UnlistenFn | null = null;
+
+    function accept(next: auth_state) {
+
+      if (!active) return;
+
+      request.current += 1;
+      set_state(next);
+      set_error(null);
+
+    }
+
+    void listen_auth_state(accept).then((stop) => {
+
+      if (active) unlisten = stop;
+      else stop();
+
+    });
     void load();
+
+    return () => {
+
+      active = false;
+      request.current += 1;
+      unlisten?.();
+
+    };
 
   }, [load]);
 
@@ -814,44 +876,87 @@ function use_auth_state() {
 
 }
 
-function use_profile_state() {
+function use_profile_state(hidden: boolean, auth: auth_state | null) {
 
   const [state, set_state] = useState<profile_state | null>(() => get_runtime_mode() === "template" ? {
 
-    active_since_s: String(Math.floor(Date.now() / 1_000) - 86_400),
+    account_created_at_s: null,
+    profile_available: false,
+    session_since_s: null,
+    identity_available: false,
+    license_expires_at_s: null,
+    license_available: false,
     discord_avatar_url: null,
-    discord_display_name: "Discord User",
-    discord_id: "123456789012345678",
-    discord_username: "xxxx",
-    license_key: "0123456789ABCDEF0123456789ABCDEF",
-    streak_days: 7,
+    discord_display_name: null,
+    discord_id: null,
+    discord_username: null,
+    license_key: null,
+    streak_days: null,
 
   } : null);
   const [error, set_error] = useState<string | null>(null);
+  const [loaded_key, set_loaded_key] = useState<string | null>(null);
+  const auth_key                = profile_auth_key(auth);
+  const request                 = useRef(0);
+  const active                  = auth_key !== null;
+  const dev_profile             = is_dev_profile(auth);
 
   const load = useCallback(async () => {
 
+    const current = ++request.current;
+    if (hidden || !active || !auth_key) {
+
+      set_state(null);
+      set_loaded_key(null);
+      set_error(null);
+      return;
+
+    }
     try {
 
-      set_state(await invoke_backend<profile_state>("get_profile_state"));
+      const next = await invoke_backend<profile_state>("get_profile_state");
+
+      if (dev_profile && next.discord_id && next.discord_id !== __dev_profile.discord_id) {
+
+        throw new Error("The backend returned a different Discord account.");
+
+      }
+
+      if (current !== request.current) return;
+      set_state(dev_profile ? next.profile_available && next.discord_id === __dev_profile.discord_id ? {
+
+        ...next,
+        discord_display_name: next.discord_display_name || __dev_profile.discord_display_name || null,
+        discord_username: next.discord_username || __dev_profile.discord_username,
+
+      } : __dev_profile : next);
+      set_loaded_key(auth_key);
       set_error(null);
 
     } catch (error) {
 
+      if (current !== request.current) return;
+      set_state(null);
+      set_loaded_key(auth_key);
       set_error(error_text(error));
 
     }
 
-  }, []);
+  }, [active, auth_key, dev_profile, hidden]);
 
   useEffect(() => {
 
     if (get_runtime_mode() === "template") return;
     void load();
+    return () => {
+
+      request.current += 1;
+
+    };
 
   }, [load]);
 
-  return { error, load, state };
+  return { error: active && !hidden && loaded_key === auth_key ? error : null, load, state: active && !hidden && loaded_key === auth_key ? state : null };
 
 }
 
@@ -918,13 +1023,15 @@ function use_runtime_performance() {
 
 }
 
-function use_fastflag_values(revision: number, custom_values: Record<string, unknown>, excluded_flags: readonly string[]) {
+function use_fastflag_values(revision: number, profile: app_state["selected_game"], custom_values: Record<string, unknown>, excluded_flags: readonly string[]) {
 
   const [values, set_values] = useState<Record<string, unknown>>(() => get_runtime_mode() === "template" ? __template_fastflags : {});
   const [error, set_error]    = useState<string | null>(null);
+  const request_generation   = useRef(0);
 
   const load = useCallback(async () => {
 
+    const request = ++request_generation.current;
     if (get_runtime_mode() === "template") {
 
       const next = { ...__template_fastflags, ...custom_values };
@@ -947,12 +1054,13 @@ function use_fastflag_values(revision: number, custom_values: Record<string, unk
 
       for (const name of excluded_flags) delete next[name];
 
+      if (request !== request_generation.current) return;
       set_values(next);
       set_error(null);
 
     } catch (error) {
 
-      set_error(error_text(error));
+      if (request === request_generation.current) set_error(error_text(error));
 
     }
 
@@ -962,14 +1070,16 @@ function use_fastflag_values(revision: number, custom_values: Record<string, unk
 
     void load();
 
-  }, [load, revision]);
+    return () => { request_generation.current += 1; };
+
+  }, [load, revision, profile]);
 
   return { error, load, values };
 
 }
 
 /**begin settings pages */
-export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
+export function __SettingsPages({ config_locked = false, flush_slider, on_config_loaded, on_hotkey_change, on_notify, page, queue_slider, retry, snapshot, update }: settings_pages_props) {
 
   if (snapshot.loading) return <__Notice description="Reading the authoritative application state." on_close={() => undefined} title="Loading settings" />;
   if (!snapshot.state) return <__Notice description={snapshot.error ?? "The application state is unavailable."} on_close={() => void retry()} title="Settings unavailable" tone="warning" />;
@@ -977,13 +1087,13 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
   const props = { flush_slider, on_hotkey_change, queue_slider, state: snapshot.state, update };
   let content;
 
-  if (page === "profile") content = <__ProfilePage />;
+  if (page === "profile") content = <__ProfilePage security={snapshot.state.settings.application.security} />;
   else if (page === "preferences") content = <__PreferencesOverview application={snapshot.state.settings.application} />;
   else if (page === "preferences_interface") content = <__InterfacePage {...props} />;
   else if (page === "overlay") content = <__UniversalOverlay snapshot={snapshot} update={update} />;
   else if (page === "preferences_behavior") content = <__BehaviorPage {...props} />;
   else if (page === "preferences_keybinds") content = <__KeybindsPage {...props} />;
-  else if (page === "configuration") content = <__ConfigurationPage on_notify={on_notify} />;
+  else if (page === "configuration") content = <__ConfigurationPage locked={config_locked} on_loaded={on_config_loaded} on_notify={on_notify} />;
   else if (page === "security") content = <__SecurityPage {...props} />;
   else if (page === "performance") content = <__PerformanceOverview />;
   else if (page === "performance_alerts") content = <__PerformanceAlertsPage {...props} />;
@@ -1005,29 +1115,50 @@ export function __SettingsPages({ flush_slider, on_hotkey_change, on_notify, pag
 
 }
 
-function __ProfilePage() {
+function __ProfilePage({ security }: { security: application_settings["security"] }) {
 
   const __reduced_motion               = Boolean(useReducedMotion());
+  const hidden                         = security.streamer_mode || security.hide_account_details;
   const auth                           = use_auth_state();
-  const profile                        = use_profile_state();
+  const dev_profile                    = is_dev_profile(auth.state);
+  const profile                        = use_profile_state(hidden, auth.state);
   const [avatar_failed, set_avatar_failed] = useState(false);
+  const avatar_url_ref                 = useRef<string | null>(null);
   const [confirm_open, set_confirm_open] = useState(false);
   const [key_visible, set_key_visible] = useState(false);
-  const display_name                   = profile.state?.discord_display_name?.trim() || profile.state?.discord_username?.trim() || "Discord User";
-  const username                       = profile.state?.discord_username?.trim() || "Unavailable";
-  const avatar_url                     = profile.state?.discord_avatar_url?.trim() || null;
-  const key                            = profile.state?.license_key ?? null;
+  const profile_available              = profile.state?.profile_available === true;
+  const identity_available             = !hidden && profile.state?.identity_available === true;
+  const display_name                   = hidden ? "Private account" : identity_available ? profile.state?.discord_display_name?.trim() || profile.state?.discord_username?.trim() || "A7OMIC Account" : "A7OMIC Account";
+  const username                       = hidden ? "Account details hidden" : identity_available && profile.state?.discord_username?.trim() ? `@${profile.state.discord_username.trim()}` : !profile_available ? "Profile unavailable" : "Discord not linked";
+  const avatar_url                     = identity_available ? profile.state?.discord_avatar_url?.trim() || null : null;
+  const key                            = hidden ? null : profile.state?.license_key ?? null;
   const key_label                      = key ? (key_visible ? key : "•".repeat(Math.min(key.length, 18))) : "Unavailable";
   const __details                      = [
 
-    { icon: "people-id-card", label: "Discord ID", value: profile.state?.discord_id?.trim() || "Unavailable" },
-    { icon: "calendar-clock", label: "Active Since", value: format_profile_date(profile.state?.active_since_s ?? null) },
-    { icon: "hourglass", label: "Expires", value: format_profile_date(auth.state?.expires_at_s ?? null) },
-    { icon: "fire-1", label: "Streak", value: format_streak(profile.state?.streak_days) },
-    { icon: "shield-check", label: "Status", value: format_profile_status(auth.state?.status) },
+    { icon: "people-id-card", label: "Discord ID", value: hidden ? "Hidden" : identity_available ? profile.state?.discord_id?.trim() || "Unavailable" : !profile_available ? "Unavailable" : "Not linked" },
+    { icon: "calendar-clock", label: "Session since", value: hidden ? "Hidden" : format_profile_date(profile.state?.session_since_s ?? null) },
+    { icon: "hourglass", label: "Session expires", value: hidden ? "Hidden" : dev_profile ? "No lease in bypass" : format_profile_date(auth.state?.expires_at_s ?? null) },
+    { icon: "hourglass", label: "License expires", value: hidden ? "Hidden" : !profile_available ? "Unavailable" : profile.state?.license_expires_at_s === null ? "Lifetime" : format_profile_date(profile.state?.license_expires_at_s) },
+    { icon: "calendar-clock", label: "Account created", value: hidden ? "Hidden" : !profile_available ? "Unavailable" : format_profile_date(profile.state?.account_created_at_s) },
+    { icon: "fire-1", label: "Streak", value: hidden ? "Hidden" : format_streak(profile.state?.streak_days) },
+    { icon: "shield-check", label: "Status", value: dev_profile ? "Development bypass" : format_profile_status(auth.state?.status) },
 
   ] as const;
   const __modal_root                    = document.querySelector<HTMLElement>('[data-v2-frame="settings-sections"]') ?? document.body;
+
+  useEffect(() => {
+
+    if (key_visible) set_key_visible(false);
+
+  }, [hidden, profile.state?.license_key]);
+
+  useEffect(() => {
+
+    if (avatar_url_ref.current === avatar_url) return;
+    avatar_url_ref.current = avatar_url;
+    set_avatar_failed(false);
+
+  }, [avatar_url]);
 
   async function sign_out() {
 
@@ -1043,7 +1174,7 @@ function __ProfilePage() {
       {profile.error ? <__Notice description={profile.error} on_close={() => void profile.load()} title="Profile state unavailable" tone="warning" /> : null}
       <motion.section
         animate={{ opacity: 1, y: 0 }}
-        aria-label="Discord profile"
+        aria-label="Account profile"
         className="flex h-full w-full flex-col"
         initial={{ opacity: 0, y: __reduced_motion ? 0 : 8 }}
         transition={{ duration: __reduced_motion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -1057,13 +1188,18 @@ function __ProfilePage() {
 
               ) : (
 
-                <img alt={`${display_name} default avatar`} className="size-full object-cover object-[center_34%]" src={__player_fallback} />
+                <span aria-label={`${display_name} default avatar`} className="grid size-full place-items-center text-settings-text-tertiary" role="img">
+                  <__CentralIcon class_name="size-10" icon_name="user" tint />
+                </span>
 
               )}
             </div>
           </div>
           <p className="mt-[10px] mb-0 max-w-full truncate text-[24px] leading-[30px] font-medium tracking-[-0.035em] text-settings-text-primary">{display_name}</p>
-          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-settings-text-secondary">{username === "Unavailable" ? username : `@${username}`}</p>
+          <p className="mt-0.5 mb-0 max-w-full truncate text-[13px] leading-[17px] font-normal text-settings-text-secondary">{username}</p>
+          {!hidden && dev_profile ? <p className="mt-2 max-w-[360px] text-center text-[12px] text-settings-text-secondary">{profile_available ? "Development bypass. Account data loaded from the backend." : "Development bypass. Waiting for account data from the backend."}</p> : null}
+          {!hidden && !dev_profile && !profile_available ? <p className="mt-2 max-w-[360px] text-center text-[12px] text-settings-text-secondary">Verified profile metadata is unavailable. Session expiry is not your license expiry.</p> : null}
+          {!hidden && profile_available && !identity_available ? <p className="mt-2 max-w-[360px] text-center text-[12px] text-settings-text-secondary">Discord identity is not linked. Session expiry is not your license expiry.</p> : null}
         </div>
 
         <div className="mt-[12px] grid gap-[2px]" data-profile-fields>
@@ -1326,9 +1462,17 @@ function __SecurityPage({ state, update }: application_page_props) {
 
     <div className="flex flex-col gap-6">
       {private_error ? <__Notice description={private_error} on_close={() => set_private_error(null)} title="Private data could not be cleared" tone="warning" /> : null}
-      <__SettingsGroup description="Requested state and native affinity are shown separately per surface." label="Capture protection">
+      <__SettingsGroup description="Native overlay and notification protection is reported separately. The V2 control panel stays visible to capture." label="Capture protection">
         <__Card>
           <__Row description="Requests native capture affinity for supported surfaces" label="Streamproof"><__Toggle checked={value.stream_proof} label="Streamproof" on_change={(stream_proof) => set({ stream_proof })} /></__Row>
+          {(["menu", "overlay", "notifications"] as const).map((surface) => {
+
+            const status = state.streamproof?.[surface];
+            const text = !status ? "Waiting for native status" : status.error ?? (status.applied ? (status.requested ? "Capture protection applied" : "Capture protection off") : "Not applied");
+
+            return <__Row key={surface} label={`${surface.charAt(0).toUpperCase()}${surface.slice(1)} capture`}><span className="max-w-72 text-right text-[13px] text-settings-text-secondary">{text}</span></__Row>;
+
+          })}
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup description="Stealth mode only hides the diagnostic console. It does not hide process identity or traffic." label="Stealth">
@@ -1342,8 +1486,8 @@ function __SecurityPage({ state, update }: application_page_props) {
           <__Row label="Hide account details"><__Toggle checked={value.hide_account_details} label="Hide account details" on_change={(hide_account_details) => set({ hide_account_details })} /></__Row>
           <__Row label="Hide player identity"><__Toggle checked={value.hide_player_identity} label="Hide player identity" on_change={(hide_player_identity) => set({ hide_player_identity })} /></__Row>
           <__Row label="Hide server details"><__Toggle checked={value.hide_server_details} label="Hide server details" on_change={(hide_server_details) => set({ hide_server_details })} /></__Row>
-          <__Row label="Clipboard protection"><__Toggle checked={value.clipboard_protection} label="Clipboard protection" on_change={(clipboard_protection) => set({ clipboard_protection })} /></__Row>
-          <__Row label="Redact diagnostics"><__Toggle checked={value.redact_diagnostics} label="Redact diagnostics" on_change={(redact_diagnostics) => set({ redact_diagnostics })} /></__Row>
+          <__Row description="Block copying player identity and debug information" label="Clipboard protection"><__Toggle checked={value.clipboard_protection} label="Clipboard protection" on_change={(clipboard_protection) => set({ clipboard_protection })} /></__Row>
+          <__Row description="Remove names, IDs, addresses and paths from copied debug information" label="Redact diagnostics"><__Toggle checked={value.redact_diagnostics} label="Redact diagnostics" on_change={(redact_diagnostics) => set({ redact_diagnostics })} /></__Row>
           <__Row description="Sensitive previews remain disabled while streamer mode is active" label="Sensitive notification previews"><__Toggle checked={value.sensitive_notification_previews} label="Sensitive notification previews" on_change={(sensitive_notification_previews) => set({ sensitive_notification_previews })} /></__Row>
         </__Card>
       </__SettingsGroup>
@@ -1484,8 +1628,31 @@ function __PerformanceRuntimePage() {
 
 function __ClientPage({ state, update }: application_page_props) {
 
+  const [rescanning, set_rescanning] = useState(false);
+  const [error, set_error] = useState<string | null>(null);
   const value = state.settings.application.client;
   const set = (patch: Partial<typeof value>) => void update({ application: { client: patch } });
+
+  async function rescan() {
+
+    if (rescanning) return;
+    set_rescanning(true);
+    set_error(null);
+    try {
+
+      await invoke_backend("rescan_game");
+
+    } catch (error) {
+
+      set_error(error_text(error));
+
+    } finally {
+
+      set_rescanning(false);
+
+    }
+
+  }
 
   return (
 
@@ -1494,8 +1661,9 @@ function __ClientPage({ state, update }: application_page_props) {
         <__Card>
           <__Row label="Auto-detect Roblox"><__Toggle checked={value.auto_detect} label="Auto-detect Roblox" on_change={(auto_detect) => set({ auto_detect })} /></__Row>
           <__Row label="Watch Roblox process"><__Toggle checked={value.watch_process} label="Watch Roblox process" on_change={(watch_process) => set({ watch_process })} /></__Row>
-          <__Row description="Ask the backend watcher to rescan without restarting Roblox" label="Rescan"><__Button icon={RiRefreshLine} label="Rescan" on_click={() => void invoke_backend("rescan_game")} /></__Row>
+          <__Row description="Ask the backend watcher to rescan without restarting Roblox" label="Rescan"><__Button disabled={rescanning || get_runtime_mode() === "template"} icon={RiRefreshLine} label={rescanning ? "Rescanning" : "Rescan"} on_click={() => void rescan()} /></__Row>
         </__Card>
+        {error ? <__Notice description={error} on_close={() => set_error(null)} title="Rescan failed" tone="warning" /> : null}
       </__SettingsGroup>
     </div>
 
@@ -1543,7 +1711,7 @@ function __FflagsPage({ on_notify, state, update }: { on_notify: (notification?:
   const [import_open, set_import_open]     = useState(false);
   const [selected_flags, set_selected_flags] = useState<ReadonlySet<string>>(() => new Set());
   const fastflag_settings                   = state.settings.universal.fastflags;
-  const resolved                            = use_fastflag_values(state.settings_revision, fastflag_settings.custom_values, fastflag_settings.excluded_flags);
+  const resolved                            = use_fastflag_values(state.settings_revision, state.selected_game, fastflag_settings.custom_values, fastflag_settings.excluded_flags);
   const flags                               = resolved.values;
   const entries                             = useMemo(() => Object.entries(flags).sort(([left], [right]) => left.localeCompare(right)), [flags]);
   const selected_entries                    = useMemo(() => entries.filter(([name]) => selected_flags.has(name)), [entries, selected_flags]);
@@ -1663,6 +1831,7 @@ function __FflagsPage({ on_notify, state, update }: { on_notify: (notification?:
 
     <div className="flex flex-col gap-6">
       {resolved.error ? <__Notice description={resolved.error} on_close={() => void resolved.load()} title="FFlags could not be resolved" tone="warning" /> : null}
+      <__FflagsStatus state={state} />
       <__SettingsGroup
         action={(
 
@@ -1795,10 +1964,11 @@ function __NotificationsPage({ on_notify, state, update }: application_page_prop
 
 }
 
-function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_notification) => void }) {
+function __ConfigurationPage({ locked, on_loaded, on_notify }: { locked: boolean; on_loaded?: ((state: app_state) => void) | undefined; on_notify: (notification?: a7omic_notification) => void }) {
 
   const [entries, set_entries] = useState<config_entry[]>([]);
   const [error, set_error]     = useState<string | null>(null);
+  const [loading, set_loading] = useState(false);
 
   const load = useCallback(async () => {
 
@@ -1836,6 +2006,8 @@ function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_
 
   async function load_config(entry: config_entry) {
 
+    if (locked || loading) return;
+    set_loading(true);
     try {
 
       let affected = scope_label(entry);
@@ -1847,12 +2019,18 @@ function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_
 
       }
       if (!window.confirm(`Load ${entry.name}? Affected scopes: ${affected}.`)) return;
-      await invoke_backend("load_config", config_args(entry));
+      const next = await invoke_backend<app_state>("load_config", config_args(entry));
+
+      on_loaded?.(next);
       await load();
 
     } catch (error) {
 
       set_error(error_text(error));
+
+    } finally {
+
+      set_loading(false);
 
     }
 
@@ -1861,7 +2039,7 @@ function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_
   return (
 
     <div className="flex flex-col gap-6">
-      <__SettingsGroup label="Saved configurations">
+      <__SettingsGroup description={locked ? "Save or undo your pending changes before loading a configuration." : "Load a saved configuration into this session."} label="Saved configurations">
         <div className="overflow-hidden rounded-2xl bg-settings-secondary pl-3">
           <table aria-label="Saved configurations" className="w-full table-fixed border-collapse text-left">
             <thead className="sr-only">
@@ -1878,7 +2056,7 @@ function __ConfigurationPage({ on_notify }: { on_notify: (notification?: a7omic_
                   <td className="sr-only">{scope_label(entry)}</td>
                   <td className="w-[22%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{new Date(entry.modified_at_ms).toLocaleDateString()}</td>
                   <td className="w-[14%] truncate py-2.5 pr-3 text-[13px] leading-[18px] text-settings-text-secondary">{format_bytes(entry.size)}</td>
-                  <td className="w-[16%] py-2.5 pr-2.5 text-right"><__Button label="Load" on_click={() => void load_config(entry)} /></td>
+                  <td className="w-[16%] py-2.5 pr-2.5 text-right"><__Button disabled={locked || loading} label="Load" on_click={() => void load_config(entry)} /></td>
                 </tr>
 
               )) : <tr><td className="py-7 pr-3 text-center text-[13px] text-settings-text-secondary" colSpan={5}>No saved configs yet.</td></tr>}

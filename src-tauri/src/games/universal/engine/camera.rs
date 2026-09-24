@@ -19,11 +19,11 @@ pub(super) fn aim_camera(
     }
     let position: Vec3 = camera
         .process
-        .read(camera.address + offsets::camera::POSITION)
+        .read(camera.address + offsets::camera::position())
         .map_err(string_error)?;
     let current: Mat3 = camera
         .process
-        .read(camera.address + offsets::camera::ROTATION)
+        .read(camera.address + offsets::camera::rotation())
         .map_err(string_error)?;
     let desired = look_at_rotation(position, target)
         .ok_or_else(|| "camera target direction is invalid".to_string())?;
@@ -42,7 +42,7 @@ pub(super) fn aim_camera(
     let rotation = matrix_from_quaternion(slerp(current, desired, blend));
     camera
         .process
-        .write(camera.address + offsets::camera::ROTATION, &rotation)
+        .write(camera.address + offsets::camera::rotation(), &rotation)
         .map_err(string_error)
 }
 

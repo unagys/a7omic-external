@@ -1,4 +1,25 @@
 #[test]
+fn configured_maximum_distance_caps_both_spam_windows() {
+    let mut settings = AppSettings::default();
+    settings.auto_spam.min_spam_distance = 33.0;
+    settings.auto_spam.max_spam_distance = 30.0;
+    settings.auto_spam.spam_threshold = 1.5;
+    let mut ball = BallTelemetryDto {
+        stable_speed: Some(1000.0),
+        distance: Some(30.0),
+        ..Default::default()
+    };
+    let windows = auto_spam_windows(&ball, &settings);
+    assert_eq!(windows, Some((30.0, 30.0)));
+    assert!(auto_spam_distance_ready(&ball, Some(30.0), windows));
+    assert!(!auto_spam_distance_ready(&ball, Some(30.01), windows));
+    ball.distance = Some(30.01);
+    assert!(!auto_spam_distance_ready(&ball, Some(10.0), windows));
+    settings.auto_spam.max_spam_distance = 0.0;
+    assert_eq!(auto_spam_windows(&ball, &settings), Some((0.0, 0.0)));
+}
+
+#[test]
 fn close_class_spam_rejects_target_other_gap() {
     let settings = AppSettings::default();
     let ball = BallTelemetryDto {
@@ -201,7 +222,7 @@ fn high_speed_cooldown_return_waits_instead_of_wasting_a_parry() {
     };
     let windows = auto_spam_windows(&ball, &settings);
 
-    assert_eq!(windows, Some((105.0, 70.0)));
+    assert_eq!(windows, Some((70.0, 70.0)));
     assert!(source_auto_spam_ready(&ball, Some(38.47), windows, 2));
     assert!(!auto_spam_can_own(true, true, &ball));
     let mut decision = SourceSpamDecision::default();
@@ -1175,7 +1196,11 @@ fn cursor_preparry_fires_once_before_the_target_edge_then_keeps_cadence() {
         local_target: true,
         ..base.clone()
     };
-    assert!(!engine.cursor_spam(&mut local, &settings, now).ready);
+    assert!(
+        !engine
+            .cursor_spam(&mut local, Some(8.0), &settings, now)
+            .ready
+    );
 
     let mut outbound = BallTelemetryDto {
         target: Some("opponent".into()),
@@ -1197,7 +1222,12 @@ fn cursor_preparry_fires_once_before_the_target_edge_then_keeps_cadence() {
     };
     assert!(
         !engine
-            .cursor_spam(&mut outbound, &settings, now + Duration::from_millis(5))
+            .cursor_spam(
+                &mut outbound,
+                Some(8.0),
+                &settings,
+                now + Duration::from_millis(5)
+            )
             .ready
     );
 
@@ -1216,7 +1246,12 @@ fn cursor_preparry_fires_once_before_the_target_edge_then_keeps_cadence() {
         required_lead_ms: Some(36.0),
         ..outbound
     };
-    let decision = engine.cursor_spam(&mut predicted, &settings, now + Duration::from_millis(6));
+    let decision = engine.cursor_spam(
+        &mut predicted,
+        Some(8.0),
+        &settings,
+        now + Duration::from_millis(6),
+    );
     assert!(decision.ready);
     assert!(decision.predictive_return);
     assert_eq!(decision.reason, "cursor_preparry");
@@ -1233,6 +1268,18 @@ fn cursor_preparry_fires_once_before_the_target_edge_then_keeps_cadence() {
     assert_eq!(calls.lock().unwrap().external2_spam.len(), 1);
     assert!(engine.cursor_clash.turn_handled(&predicted));
     assert_eq!(engine.auto_parry.fired_generation, Some(4));
+    assert!(engine.auto_parry.hold_predictive_return(
+        false,
+        None,
+        now + Duration::from_micros(6_500),
+    ));
+    assert!(
+        engine
+            .auto_parry
+            .hold_predictive_return(true, None, now + Duration::from_millis(7),)
+    );
+    assert_eq!(engine.auto_parry.pass_generation, 4);
+    assert_eq!(engine.auto_parry.fired_generation, Some(4));
 
     let mut target_edge = BallTelemetryDto {
         target: Some("local".into()),
@@ -1241,7 +1288,12 @@ fn cursor_preparry_fires_once_before_the_target_edge_then_keeps_cadence() {
     };
     assert!(
         engine
-            .cursor_spam(&mut target_edge, &settings, now + Duration::from_millis(7))
+            .cursor_spam(
+                &mut target_edge,
+                Some(8.0),
+                &settings,
+                now + Duration::from_millis(7)
+            )
             .ready
     );
     engine.dispatch_cps_spam(
@@ -1479,6 +1531,118 @@ fn a_previous_pass_spam_input_cannot_delay_a_new_pass_parry() {
     );
 
     assert_ne!(result.decision, "spam_handoff_wait");
+}
+
+#[test]
+fn unsent_spam_retries_without_spending_its_rate_slot() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine {
+        input: InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: calls.clone(),
+            }),
+            now,
+        ),
+        ..Default::default()
+    };
+    let mut settings = AppSettings::default();
+    settings.auto_spam.rps = 100;
+    let activity = FeatureActivity {
+        input_allowed: true,
+        external2_mode: true,
+        ..Default::default()
+    };
+    let ball = BallTelemetryDto {
+        real_ball: true,
+        local_alive: true,
+        local_target: true,
+        snapshot_consistent: true,
+        ..Default::default()
+    };
+    for (ms, busy, attempts) in [
+        (0, true, 1),
+        (1, false, 2),
+        (2, false, 2),
+        (10, false, 2),
+        (11, true, 3),
+        (12, false, 4),
+        (13, false, 4),
+        (20, false, 4),
+        (21, false, 5),
+    ] {
+        calls.lock().unwrap().partial_events = busy.then_some(0);
+        engine.dispatch_cps_spam(
+            ball.clone(),
+            &settings,
+            activity,
+            now + Duration::from_millis(ms),
+            __SOURCE_PARRY_WINDOW,
+        );
+        assert_eq!(
+            calls.lock().unwrap().external2_spam.len(),
+            attempts,
+            "at {ms} ms"
+        );
+    }
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .external2_spam
+            .iter()
+            .all(|count| *count == 1)
+    );
+}
+
+#[test]
+fn refine_normal_spam_retries_an_unsent_pulse_on_the_next_update() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls {
+        partial_events: Some(0),
+        ..Default::default()
+    }));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    let mut settings = AppSettings::default();
+    settings.auto_spam.rps = 100;
+    engine.auto_spam.tick(true, 100, now);
+    let ball = BallTelemetryDto {
+        real_ball: true,
+        local_alive: true,
+        local_target: true,
+        snapshot_consistent: true,
+        ..Default::default()
+    };
+    let activity = FeatureActivity {
+        input_allowed: true,
+        ..Default::default()
+    };
+    for (elapsed, busy, attempts) in [(10, true, 1), (11, false, 2), (12, false, 2)] {
+        calls.lock().unwrap().partial_events = busy.then_some(0);
+        engine.dispatch_owner(
+            ball.clone(),
+            CombatOwner::AutoSpam,
+            None,
+            false,
+            false,
+            __SOURCE_PARRY_WINDOW,
+            &settings,
+            activity,
+            Some(4.0),
+            now + Duration::from_millis(elapsed),
+        );
+        assert_eq!(
+            calls.lock().unwrap().spam.len(),
+            attempts,
+            "at {elapsed} ms"
+        );
+    }
 }
 
 #[test]

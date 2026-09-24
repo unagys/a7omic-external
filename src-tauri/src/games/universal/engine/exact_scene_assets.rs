@@ -124,7 +124,7 @@ fn discover_cache_root(
 ) -> Option<(usize, usize)> {
     let node = content_node(process, character, id)?;
     let record = process
-        .read::<usize>(node + offsets::mesh_content_provider::TO_MESH_DATA)
+        .read::<usize>(node + offsets::mesh_content_provider::to_mesh_data())
         .ok()?;
     let mut pointers = [0_usize; 96];
     process

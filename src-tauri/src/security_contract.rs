@@ -436,15 +436,8 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     assert!(preflight.contains("rust-toolchain.toml must pin an exact Rust version"));
     assert!(preflight.contains("$verifyStart.FileName = $packerExe"));
     assert!(!preflight.contains("$verifyStart.FileName = $cargo"));
-    assert!(
-        preflight
-            .contains("security::device::device_tests::tests::platform_provider_reports_hardware")
-    );
-    assert!(
-        preflight.contains(
-            "security::device::device_tests::tests::persisted_device_keys_sign_and_derive"
-        )
-    );
+    assert!(preflight.contains("device::tests::platform_provider_reports_hardware"));
+    assert!(preflight.contains("device::tests::persisted_device_keys_sign_and_derive"));
     assert!(preflight.contains("test result: ok\\. 1 passed;"));
 
     let attributes = include_str!("../../.gitattributes");
@@ -495,5 +488,5 @@ fn production_release_inputs_and_outputs_stay_immutable() {
     ));
     assert!(runbook.contains("Clean-machine acceptance"));
     assert!(runbook.contains("Canary and rollback"));
-    assert!(runbook.contains("Any missing item is a no-go"));
+    assert!(runbook.contains("clean-machine acceptance passes on those exact binaries"));
 }

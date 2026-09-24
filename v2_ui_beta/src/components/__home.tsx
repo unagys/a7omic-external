@@ -8,6 +8,7 @@ import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
 import { get_icon } from "../lib/__icon_services";
 import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { shallow_equal, use_settings } from "../lib/__use_settings";
+import { select_security } from "../lib/__privacy";
 import { __Button } from "./__button";
 import { __Icon } from "./__icon";
 import { __SettingsToggle } from "./__settings_controls";
@@ -289,7 +290,7 @@ function player_mods_from_state(value: app_state | null | undefined): player_mod
     camera_fov_enabled: mods.camera_fov.binding.enabled,
     fly_enabled: mods.fly.binding.enabled,
     fly_speed: mods.fly.value,
-    freecam_enabled: value?.settings.universal.utilities?.freecam.binding.enabled ?? false,
+    freecam_enabled: value?.settings.universal.utilities?.freecam?.binding?.enabled ?? false,
     jump_power: mods.jump_power.value,
     jump_power_enabled: mods.jump_power.binding.enabled,
     noclip_enabled: mods.noclip.enabled,
@@ -418,9 +419,19 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
   const __target_generation                              = useRef<string | null | undefined>(undefined);
   const __shared_player_mods                             = useRef("");
   const __settings_mods                                  = use_settings(store, select_home, shallow_equal);
+  const __security                                       = use_settings(store, select_security);
+  const __hide_players                                   = Boolean(__security?.streamer_mode || __security?.hide_player_identity);
+  const __hide_server                                    = Boolean(__security?.streamer_mode || __security?.hide_server_details);
+  const __visible_state                                  = state ? {
+
+    ...state,
+    ...(__hide_players ? { player: null, player_roster: { ...__loading_player_roster, status: "unavailable" as const, error: "Player identities are hidden by your privacy settings." } } : {}),
+    ...(__hide_server ? { game_name: "Hidden", thumbnail_url: null, server_capacity: null, player_count: null } : {}),
+
+  } : null;
   const __reduced_motion                                 = useReducedMotion();
   const __motion                                         = __reduced_motion ? { duration: 0 } : __enter;
-  const __game                                           = state?.game_name ?? "Roblox";
+  const __game                                           = __visible_state?.game_name ?? "Roblox";
   const __ping                                           = ping ?? state?.ping_ms ?? null;
   const __roblox_version                                 = state?.roblox_version ?? "Waiting for Roblox";
 
@@ -818,12 +829,13 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         <motion.div className="absolute bottom-[86px] left-6 flex w-[760px] flex-col gap-[64px]" variants={__home_stack}>
           <__Greeting
             date={clock}
-            days_left={state?.subscription_days_left ?? null}
-            discord_name={state?.discord_name ?? state?.player?.display_name ?? (has_backend() ? "User" : "Discord User")}
+            days_left={__security?.streamer_mode || __security?.hide_account_details ? null : state?.subscription_days_left ?? null}
+            discord_name={__hide_players || __security?.hide_account_details ? "User" : state?.discord_name ?? state?.player?.display_name ?? "User"}
           />
           <__PlayerPanel
             active={active}
-            control_error={control_error}
+            key={__hide_players ? "private" : "visible"}
+            control_error={__hide_players ? "" : control_error}
             elapsed={format_elapsed(clock.getTime() - __session_started.current)}
             on_commit={patch_mods}
             on_refresh={refresh_home}
@@ -833,13 +845,12 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
             on_value={set_mods}
             ping={__ping}
             player_action_failed={player_action_failed}
-            player_action_message={player_action_message}
-            state={state}
+            player_action_message={__hide_players ? "" : player_action_message}
+            state={__visible_state}
             transition={__motion}
           />
         </motion.div>
       </div>
-      {/* archived for now
       <motion.section
         animate={{ filter: "blur(0px)", opacity: 1, x: 0 }}
         aria-label="Current game"
@@ -847,13 +858,13 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         initial={{ filter: "blur(4px)", opacity: 0, x: 12 }}
         transition={{ ...__motion, delay: __reduced_motion ? 0 : 0.1 }}
       >
-        {state?.thumbnail_url ? (
+        {__visible_state?.thumbnail_url ? (
 
           <img
             alt=""
             aria-hidden="true"
             className="absolute inset-y-0 right-0 h-full w-[190px] object-cover opacity-85 [mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.12)_16%,rgba(0,0,0,0.72)_44%,#000_70%)] [-webkit-mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.12)_16%,rgba(0,0,0,0.72)_44%,#000_70%)]"
-            src={state.thumbnail_url}
+            src={__visible_state.thumbnail_url}
           />
 
         ) : (
@@ -883,7 +894,6 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
           onClick={run_game}
         />
       </motion.section>
-      */}
     </>
 
   );

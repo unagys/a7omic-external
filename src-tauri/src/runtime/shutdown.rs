@@ -98,6 +98,7 @@ pub(super) fn shutdown_runtime(context: ShutdownContext<'_>) {
     sync_menu_visibility(menu, state, false, false, None, menu_visible);
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
+        current.panic_stopped = false;
         current.target_pid = None;
         current.target_generation = None;
         current.target_version = None;

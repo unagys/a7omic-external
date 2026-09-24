@@ -34,12 +34,12 @@ fn resolves_direct_visual_engine_chain_until_services() {
         bytes: Mutex::new(HashMap::new()),
     };
     let base = 0x100;
-    fake.set(base + offsets::fake_data_model::POINTER, 0x200usize);
+    fake.set(base + offsets::fake_data_model::pointer(), 0x200usize);
     fake.set(
-        0x200 + offsets::fake_data_model::REAL_DATA_MODEL,
+        0x200 + offsets::fake_data_model::real_data_model(),
         0x400usize,
     );
-    fake.set(base + offsets::visual_engine::POINTER, 0x800usize);
+    fake.set(base + offsets::visual_engine::pointer(), 0x800usize);
 
     let result = resolve_addresses(&fake, base);
     assert!(result.is_err());
@@ -51,15 +51,15 @@ fn reads_stats_item_metric_value() {
         bytes: Mutex::new(HashMap::new()),
     };
     let item = 0x1000;
-    fake.set(item + offsets::stats_item::VALUE, 42.5_f64);
+    fake.set(item + offsets::stats_item::value(), 42.5_f64);
 
     assert_eq!(read_metric(&fake, item), Some(42.5));
     assert_eq!(read_metric(&fake, 0), None);
 
-    fake.set(item + offsets::stats_item::VALUE, 15_u64);
+    fake.set(item + offsets::stats_item::value(), 15_u64);
     assert_eq!(read_metric(&fake, item), Some(15.0));
 
-    fake.set(item + offsets::stats_item::VALUE, 239.75_f32);
+    fake.set(item + offsets::stats_item::value(), 239.75_f32);
     assert_eq!(read_metric(&fake, item), Some(239.75));
 }
 

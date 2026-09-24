@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "__input_wait.rs"]
+mod __input_wait;
+use __input_wait::InputWait;
+
 const __MAX_SPAM_BURST: u32 = 4;
 
 pub trait InputSink {
@@ -30,10 +34,18 @@ struct HeldInputs {
     stopped: bool,
 }
 
-#[derive(Default)]
 struct InputReleases {
     held: parking_lot::Mutex<HeldInputs>,
-    ready: parking_lot::Condvar,
+    ready: Result<InputWait, String>,
+}
+
+impl Default for InputReleases {
+    fn default() -> Self {
+        Self {
+            held: parking_lot::Mutex::default(),
+            ready: InputWait::new(),
+        }
+    }
 }
 
 impl HeldInputs {
@@ -95,15 +107,29 @@ impl WindowsInput {
 
     fn with_events(auth: AuthService, events: InputEvents) -> Self {
         let releases = Arc::new(InputReleases::default());
-        let release_error = Arc::new(Mutex::new(None));
+        let release_error = Arc::new(Mutex::new(releases.ready.as_ref().err().cloned()));
         let worker_releases = releases.clone();
         let worker_error = release_error.clone();
         let worker_events = events.clone();
         let release_worker = thread::Builder::new()
             .name("auto-parry-release".to_string())
             .spawn(move || {
-                let mut held = worker_releases.held.lock();
+                let Ok(ready) = &worker_releases.ready else {
+                    return;
+                };
+                let mut next = None;
                 loop {
+                    // an idle worker must not steal the first input's lock.
+                    let waited = ready.wait(next);
+                    let mut held = worker_releases.held.lock();
+                    if let Err(error) = waited {
+                        held.release_all(&worker_error, &worker_events);
+                        held.stopped = true;
+                        if let Ok(mut stored) = worker_error.lock() {
+                            *stored = Some(error);
+                        }
+                        break;
+                    }
                     if held.stopped {
                         break;
                     }
@@ -122,18 +148,11 @@ impl WindowsInput {
                     {
                         held.release(false, &worker_error, &worker_events);
                     }
-                    let next = [held.keyboard, held.mouse]
+                    next = [held.keyboard, held.mouse]
                         .into_iter()
                         .flatten()
                         .filter_map(|input| input.release_at)
                         .min();
-                    if let Some(next) = next {
-                        worker_releases
-                            .ready
-                            .wait_for(&mut held, next.saturating_duration_since(Instant::now()));
-                    } else {
-                        worker_releases.ready.wait(&mut held);
-                    }
                 }
             })
             .ok();
@@ -146,6 +165,24 @@ impl WindowsInput {
             sequence: 0,
             combo_next_keyboard: false,
         }
+    }
+
+    fn wake_releases(&self) -> Result<(), String> {
+        let result = self
+            .releases
+            .ready
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(InputWait::notify_one);
+        if let Err(error) = &result {
+            let mut held = self.releases.held.lock();
+            held.release_all(&self.release_error, &self.events);
+            held.stopped = true;
+            if let Ok(mut stored) = self.release_error.lock() {
+                *stored = Some(error.clone());
+            }
+        }
+        result
     }
 
     #[cfg(test)]
@@ -174,6 +211,42 @@ impl WindowsInput {
             down_sent: receipt.sent > 0,
             release_ms,
         })
+    }
+
+    fn dispatch_press(
+        &mut self,
+        press: InputPress,
+        parry_type: ParryType,
+        key: u16,
+    ) -> Result<InputReceipt, String> {
+        if press == InputPress::NoHold {
+            let started_at_ms = unix_ms();
+            let receipt = self.dispatch_spam(InputMode::External2, parry_type, key, 1, false)?;
+            return Ok(InputReceipt {
+                sequence: receipt.sequence,
+                requested: receipt.requested_events,
+                sent: receipt.sent_events,
+                started_at_ms,
+                completed_at_ms: unix_ms(),
+                completed_at: Some(Instant::now()),
+                dispatch_ms: receipt.dispatch_ms,
+                permit_us: 0,
+                ownership_us: 0,
+                send_us: 0,
+                partial: receipt.sent_events < receipt.requested_events
+                    || receipt.emergency_release,
+            });
+        }
+        let InputPress::Hold(duration) = press else {
+            unreachable!()
+        };
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        let scan = if parry_type == ParryType::Keyboard {
+            Some(scan_code(key)?)
+        } else {
+            None
+        };
+        self.dispatch_held(scan, duration, unix_ms(), Instant::now())
     }
 
     fn dispatch_parry(
@@ -215,7 +288,12 @@ impl WindowsInput {
         started_at_ms: u64,
         started: Instant,
     ) -> Result<InputReceipt, String> {
-        if self.release_worker.is_none() {
+        self.releases.ready.as_ref().map_err(Clone::clone)?;
+        if self
+            .release_worker
+            .as_ref()
+            .is_none_or(JoinHandle::is_finished)
+        {
             return Err("input release worker is unavailable".to_string());
         }
         let permitted = Instant::now();
@@ -223,6 +301,9 @@ impl WindowsInput {
         let permit_us = permitted.elapsed().as_micros() as u64;
         let acquired = Instant::now();
         let mut held = self.releases.held.try_lock();
+        if held.as_ref().is_some_and(|held| held.stopped) {
+            return Err("input release worker has stopped".to_string());
+        }
         let ownership_us = acquired.elapsed().as_micros() as u64;
         let slot = held.as_mut().map(|held| {
             if scan.is_some() {
@@ -256,7 +337,9 @@ impl WindowsInput {
             });
         }
         drop(held);
-        self.releases.ready.notify_one();
+        if sent > 0 {
+            self.wake_releases()?;
+        }
         Ok(InputReceipt {
             sequence: self.sequence,
             requested: 1,
@@ -269,6 +352,34 @@ impl WindowsInput {
             ownership_us,
             send_us,
             partial: sent == 0,
+        })
+    }
+
+    fn dispatch_spam_hold(
+        &mut self,
+        parry_type: ParryType,
+        key: u16,
+        pulses: u32,
+        hold: Duration,
+    ) -> Result<SpamReceipt, String> {
+        if pulses == 0 {
+            return self.dispatch_spam(InputMode::External2, parry_type, key, 0, false);
+        }
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        let scan = if parry_type == ParryType::Keyboard {
+            Some(scan_code(key)?)
+        } else {
+            None
+        };
+        let receipt = self.dispatch_held(scan, hold, unix_ms(), Instant::now())?;
+        Ok(SpamReceipt {
+            sequence: receipt.sequence,
+            requested_pulses: pulses,
+            completed_pulses: u32::from(receipt.sent > 0),
+            requested_events: 1,
+            sent_events: receipt.sent,
+            dispatch_ms: receipt.dispatch_ms,
+            emergency_release: false,
         })
     }
 
@@ -320,7 +431,17 @@ impl WindowsInput {
             });
         }
         self.sequence = self.sequence.wrapping_add(1).max(1);
-        let mut held = self.releases.held.lock();
+        let Some(mut held) = self.releases.held.try_lock() else {
+            return Ok(SpamReceipt {
+                sequence: self.sequence,
+                requested_pulses: pulses,
+                completed_pulses: 0,
+                requested_events: 0,
+                sent_events: 0,
+                dispatch_ms: started.elapsed().as_secs_f32() * 1_000.0,
+                emergency_release: false,
+            });
+        };
         let keyboard = parry_type == ParryType::Keyboard;
         let input_busy = if alternate_devices {
             held.keyboard.is_some() || held.mouse.is_some()

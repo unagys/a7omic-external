@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __App, __default_streamproof, __get_test_settings } from "./__app";
-import { __DesignPlayground } from "./__design_playground";
-import { __WorkspaceDebugPanel } from "./__workspace_debug_panel";
+import { __DesignPlayground } from "./debug/__design_playground";
+import { __WorkspaceDebugPanel } from "./debug/__workspace_debug_panel";
 
 const { __invoke, __listeners, __start_dragging } = vi.hoisted(() => ({
   __invoke: vi.fn(),

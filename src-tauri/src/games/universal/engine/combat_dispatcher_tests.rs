@@ -234,14 +234,14 @@ mod tests {
         let mut backend = FakeBackend::default();
         let primitive_address = 1_000usize;
         let primitive_pointer = frame.players[0].part_addresses["Head"]
-            .checked_add(offsets::base_part::PRIMITIVE)
+            .checked_add(offsets::base_part::primitive())
             .unwrap();
         let position_address = primitive_address
-            .checked_add(offsets::primitive::POSITION)
+            .checked_add(offsets::primitive::position())
             .unwrap();
         let rotation_address = frame
             .camera_address
-            .checked_add(offsets::camera::ROTATION)
+            .checked_add(offsets::camera::rotation())
             .unwrap();
         let original = Vec3 {
             x: 1.0,

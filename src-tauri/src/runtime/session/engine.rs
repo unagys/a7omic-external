@@ -25,6 +25,7 @@ pub(crate) struct EngineSession {
     pub(super) combat: CombatEngine,
     pub(super) cursor_viewport: crate::games::universal::engine::ViewportTracker,
     pub(super) target_outline: crate::games::bladeball::__target_outline::OutlineWorker,
+    pub(super) parry_visualizer: crate::games::bladeball::__parry_visualizer::ParryVisualizer,
     pub(super) bladeball_debug_target: bool,
     player_mods: PlayerModsEngine,
     fastflags: FastFlagEngine,
@@ -45,12 +46,12 @@ impl EngineSession {
         let data_model = self.process_session.addresses.data_model;
         let universe_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::GAME_ID)
+            .read::<u64>(data_model + offsets::data_model::game_id())
             .ok()
             .filter(|value| *value != 0);
         let place_id = self
             .process
-            .read::<u64>(data_model + offsets::data_model::PLACE_ID)
+            .read::<u64>(data_model + offsets::data_model::place_id())
             .ok()
             .filter(|value| *value != 0);
         (universe_id, place_id)
@@ -94,6 +95,7 @@ impl EngineSession {
             combat,
             cursor_viewport: Default::default(),
             target_outline: Default::default(),
+            parry_visualizer: Default::default(),
             bladeball_debug_target: false,
             player_mods: PlayerModsEngine::default(),
             fastflags,
@@ -135,7 +137,7 @@ impl EngineSession {
         self.ping_sampled_at = self.ping_ms.map(|_| sampled_at);
         self.roblox_fps = read_value::<u32>(
             &self.process,
-            self.addresses.render_engine + offsets::visual_engine::FRAME_COUNTER,
+            self.addresses.render_engine + offsets::visual_engine::frame_counter(),
         )
         .ok()
         .and_then(|counter| {
@@ -149,6 +151,7 @@ impl EngineSession {
         self.clear_universal_input();
         self.combat.reset_profile();
         self.target_outline.clear();
+        self.parry_visualizer.clear();
         self.bladeball_debug_target = false;
         self.cursor_viewport = Default::default();
         self.universal.reset_profile();
@@ -211,11 +214,11 @@ impl EngineSession {
             .unwrap_or_else(|_| RankedSnapshot {
                 universe_id: self
                     .process
-                    .read(self.addresses.data_model + offsets::data_model::GAME_ID)
+                    .read(self.addresses.data_model + offsets::data_model::game_id())
                     .unwrap_or_default(),
                 place_id: self
                     .process
-                    .read(self.addresses.data_model + offsets::data_model::PLACE_ID)
+                    .read(self.addresses.data_model + offsets::data_model::place_id())
                     .unwrap_or_default(),
                 ..Default::default()
             });
@@ -226,21 +229,21 @@ impl EngineSession {
         let data_model = self.addresses.data_model;
         let universe_id = self
             .process
-            .read(data_model + offsets::data_model::GAME_ID)
+            .read(data_model + offsets::data_model::game_id())
             .map_err(string_error)?;
         let place_id = self
             .process
-            .read(data_model + offsets::data_model::PLACE_ID)
+            .read(data_model + offsets::data_model::place_id())
             .map_err(string_error)?;
         let game_loaded = self
             .process
-            .read::<u8>(data_model + offsets::data_model::GAME_LOADED)
+            .read::<u8>(data_model + offsets::data_model::game_loaded())
             .map(|value| value != 0)
             .unwrap_or(false);
         let local = Instance::new(&self.process, self.addresses.local_player);
         let display_name = read_string(
             &self.process,
-            self.addresses.local_player + offsets::player::DISPLAY_NAME,
+            self.addresses.local_player + offsets::player::display_name(),
         )
         .ok()
         .filter(|name| !name.trim().is_empty())

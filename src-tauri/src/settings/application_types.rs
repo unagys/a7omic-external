@@ -3,6 +3,9 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct InterfaceSettings {
+    pub theme: String,
+    pub menu_opacity: u8,
+    pub always_on_top: bool,
     pub scale: f32,
     pub motion: bool,
     pub background_dimming: bool,
@@ -15,6 +18,9 @@ pub struct InterfaceSettings {
 impl Default for InterfaceSettings {
     fn default() -> Self {
         Self {
+            theme: "dark".to_string(),
+            menu_opacity: 100,
+            always_on_top: true,
             scale: 1.0,
             motion: true,
             background_dimming: true,
@@ -65,6 +71,9 @@ pub struct KeybindSettings {
     pub menu_keybind: u16,
     pub menu_key_mode: FeatureMode,
     pub menu_key_notify: bool,
+    pub panic_key_enabled: bool,
+    pub panic_keybind: u16,
+    pub panic_key_notify: bool,
     pub allow_while_typing: bool,
     pub global_shortcuts: bool,
 }
@@ -82,6 +91,9 @@ impl Default for KeybindSettings {
             menu_keybind: 45,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
+            panic_key_enabled: true,
+            panic_keybind: 123,
+            panic_key_notify: true,
             allow_while_typing: false,
             global_shortcuts: true,
         }
@@ -273,6 +285,9 @@ impl ApplicationSettings {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
+    pub theme: Option<String>,
+    pub menu_opacity: Option<u8>,
+    pub always_on_top: Option<bool>,
     pub scale: Option<f32>,
     pub motion: Option<bool>,
     pub background_dimming: Option<bool>,
@@ -305,6 +320,9 @@ pub struct KeybindsPatch {
     pub menu_keybind: Option<u16>,
     pub menu_key_mode: Option<FeatureMode>,
     pub menu_key_notify: Option<bool>,
+    pub panic_key_enabled: Option<bool>,
+    pub panic_keybind: Option<u16>,
+    pub panic_key_notify: Option<bool>,
     pub allow_while_typing: Option<bool>,
     pub global_shortcuts: Option<bool>,
 }

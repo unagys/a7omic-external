@@ -114,6 +114,7 @@ struct RuntimeStart {
     lease_kid: String,
     lease_sig: [u8; 64],
     server_time_s: u64,
+    profile: Option<crate::protocol_body::AccountProfile>,
 }
 
 impl SessionLease {
@@ -152,6 +153,7 @@ impl Drop for ActiveSession {
     }
 }
 
+#[derive(Debug)]
 enum FlowError {
     Terminal(String),
     Retry(String),
@@ -169,12 +171,18 @@ fn validate_login_license(license: &str) -> Result<(), FlowError> {
         .map_err(|_| FlowError::Terminal("AUTH_DENIED".to_string()))
 }
 
+fn matches_license(expected: &[u8; 32], license: &str) -> bool {
+    let hash = Sha256::digest(license.as_bytes());
+    expected.as_slice() == &hash[..]
+}
+
 #[derive(Clone)]
 pub(crate) struct AuthFlow {
     auth: AuthControl,
     auth_lock: Arc<Mutex<()>>,
     clock: AuthClock,
     session: Arc<Mutex<Option<ActiveSession>>>,
+    license_hash: Arc<Mutex<Option<Zeroizing<[u8; 32]>>>>,
     worker_generation: Arc<AtomicU64>,
 }
 

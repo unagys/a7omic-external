@@ -54,19 +54,17 @@ impl LatestFrameMailbox {
         if frame.width > 0 && frame.height > 0 {
             state.last_size = (frame.width, frame.height);
         }
-        if state
-            .frame
-            .replace(QueuedFrame {
-                generation,
-                frame,
-                repeat,
-            })
-            .is_some()
-        {
+        let previous = state.frame.replace(QueuedFrame {
+            generation,
+            frame,
+            repeat,
+        });
+        if previous.is_some() {
             self.inner.dropped.fetch_add(1, Ordering::Relaxed);
         }
         drop(state);
         self.inner.ready.notify_one();
+        drop(previous);
         generation
     }
 

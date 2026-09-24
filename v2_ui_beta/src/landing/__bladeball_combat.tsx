@@ -275,8 +275,9 @@ function __BladeBallAutoParry({ disabled, settings, save }: {
               <__Keybind disabled={disabled || settings.parry_type !== "keyboard"} label="Game parry key" on_change={(game_parry_key) => save({ game_parry_key })} value={settings.game_parry_key} />
             </__BindingControls>
           </__Row>
-          <__Row label="Parry Accuracy Multiplier"><__Slider disabled={disabled} fixed_decimals={3} label="Parry accuracy multiplier" max={2} min={0} on_change={(accuracy) => save({ accuracy }, true)} step={0.001} suffix="" value={parry_accuracy_multiplier(settings.accuracy)} /></__Row>
+          <__Row description="0 uses automatic timing. Higher custom values parry later, down to the 40 ms timing limit." label="Parry Accuracy Multiplier"><__Slider disabled={disabled} fixed_decimals={3} label="Parry accuracy multiplier" max={2} min={0} on_change={(accuracy) => save({ accuracy }, true)} step={0.001} suffix="" value={parry_accuracy_multiplier(settings.accuracy)} /></__Row>
           <__Row description="Reject unsafe directional changes before dispatching the parry" label="Dot Protection"><__Toggle checked={settings.dot_protection} disabled={disabled} label="Dot protection enabled" on_change={(dot_protection) => save({ dot_protection })} /></__Row>
+          <__Row description="Anticipate a fast return from the ball's nearby target. A predicted return can be wrong." label="Preparry"><__Toggle checked={settings.preparry_enabled} disabled={disabled} label="Preparry enabled" on_change={(preparry_enabled) => save({ preparry_enabled })} /></__Row>
           <__Row label="Kill Pre Parry"><__Toggle checked={settings.kill_pre_parry} disabled={disabled} label="Kill Pre Parry enabled" on_change={(kill_pre_parry) => save({ kill_pre_parry })} /></__Row>
           {settings.kill_pre_parry && <__Row label="Minimum Speed"><__Slider disabled={disabled} label="Kill Pre Parry minimum speed" max={5000} min={0} on_change={(kill_pre_parry_minimum_speed) => save({ kill_pre_parry_minimum_speed }, true)} step={1} suffix="" value={settings.kill_pre_parry_minimum_speed} /></__Row>}
         </__Card>

@@ -177,6 +177,7 @@ pub struct AutoParrySettings {
     pub notify: bool,
     pub parry_type: ParryType,
     pub game_parry_key: u16,
+    pub preparry_enabled: bool,
     pub kill_pre_parry: bool,
     pub kill_pre_parry_minimum_speed: f32,
     #[serde(deserialize_with = "deserialize_accuracy_multiplier")]
@@ -225,6 +226,7 @@ impl Default for AutoParrySettings {
             notify: true,
             parry_type: ParryType::Keyboard,
             game_parry_key: 70,
+            preparry_enabled: false,
             kill_pre_parry: false,
             kill_pre_parry_minimum_speed: 150.0,
             accuracy: 0.98,

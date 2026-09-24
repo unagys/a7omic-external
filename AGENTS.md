@@ -272,6 +272,15 @@ This contract applies to every visible surface: native overlays, ESP, game profi
 * Keep reusable components independent from page-specific copy and data; pass page-specific values through props.
 * Run `bun.cmd run typecheck` and `bun.cmd run build` from the affected frontend package after source changes.
 
+## Development storage management
+
+* Read and follow [MEMORY_MANAGEMENT.md](MEMORY_MANAGEMENT.md) before development builds, dependency installation, native validation, or other disk-heavy work. It governs disk storage, not agent conversation memory.
+* Measure current free space on the system drive and every volume receiving development output. Keep at least 30 GiB free, plus headroom for the planned operation.
+* Below the development floor, pause new disk-heavy work and recover space within the cleanup policy. Continue useful lightweight work when possible.
+* Below 10 GiB free or after a disk-full error, enter the mandatory PC-wide recovery workflow in that document. Inspect all local fixed volumes and clean verified disposable, inactive caches and generated output without repeatedly asking for permission within that scope.
+* This standing cleanup authorization does not include personal files, source, dirty worktrees, active output, Codex data, installed applications, or Windows configuration changes. Ask only for a concrete action outside the authorized scope.
+* Verify reclaimed space and report remaining blockers before resuming builds. These are agent instructions, not proof that launch scripts enforce storage limits.
+
 ## Research and Tool Routing
 
 For this Rust + Windows project:

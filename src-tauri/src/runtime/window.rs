@@ -10,64 +10,44 @@ pub(crate) fn toggle_menu(
     allowed: bool,
     key: &mut MenuKey,
 ) -> Option<bool> {
-    let (enabled, keybind, mode, notify) = state.read(|current| {
+    let (settings, open) = state.read(|current| {
         (
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_enabled,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_keybind,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_mode,
-            current
-                .settings
-                .application
-                .preferences
-                .keybinds
-                .menu_key_notify,
+            current.settings.application.preferences.keybinds.clone(),
+            current.menu_open,
         )
     });
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = false;
-    }
-    let down = enabled && keybind != 0 && key_down(keybind);
-    let pressed = down && !key.down;
-    key.down = down;
-    if !allowed || !enabled {
-        return None;
-    }
-    let open = match mode {
-        FeatureMode::Toggle if pressed => state.update(|current| {
-            current.menu_open = !current.menu_open;
-            current.menu_open
-        }),
-        FeatureMode::Hold => {
-            let changed = state.update(|current| {
-                let changed = current.menu_open != down;
-                current.menu_open = down;
-                changed
+    let captured = crate::app::shortcut_capture::input_captured() && is_app_focused();
+    let allowed = allowed && !captured;
+    if key.poll_panic(&settings, allowed, key_down) {
+        let app = app.clone();
+        let state = state.clone();
+        let notify = settings.panic_key_notify;
+        let was_active = state.read(|current| {
+            current.connection == ConnectionStatus::Attached || current.selected_game.is_some()
+        });
+        let _ = std::thread::Builder::new()
+            .name("fatomic-panic-stop".to_string())
+            .spawn(move || {
+                if app.state::<AuthControl>().require_active().is_err() {
+                    return;
+                }
+                if app.state::<RuntimeControl>().eject_game().is_ok() {
+                    crate::app::commands::confirm_panic_stop(&app, &state, was_active);
+                    if notify {
+                        emit_feature_notice(
+                            &app,
+                            &state,
+                            FeatureNoticeDto { label: "Panic stop".to_string(), enabled: false },
+                        );
+                    }
+                }
             });
-            if !changed {
-                return None;
-            }
-            down
-        }
-        FeatureMode::Toggle => return None,
-    };
+    }
+    let open = key.poll(&settings, open, allowed, key_down)?;
+
+    state.update(|current| current.menu_open = open);
     emit(app, state);
-    if notify {
+    if settings.menu_key_notify {
         emit_feature_notice(
             app,
             state,
@@ -78,6 +58,52 @@ pub(crate) fn toggle_menu(
         );
     }
     Some(open)
+}
+
+impl MenuKey {
+    fn poll(
+        &mut self,
+        settings: &crate::settings::KeybindSettings,
+        open: bool,
+        allowed: bool,
+        read_key: impl FnOnce(u16) -> bool,
+    ) -> Option<bool> {
+        if self.keybind != settings.menu_keybind {
+            self.keybind = settings.menu_keybind;
+            self.down = false;
+        }
+        let enabled = settings.global_shortcuts && settings.menu_key_enabled && self.keybind != 0;
+        let down = enabled && read_key(self.keybind);
+        let pressed = down && !self.down;
+
+        self.down = down;
+        if !allowed || !enabled {
+            return None;
+        }
+        match settings.menu_key_mode {
+            FeatureMode::Toggle => pressed.then_some(!open),
+            FeatureMode::Hold => (open != down).then_some(down),
+        }
+    }
+
+    fn poll_panic(
+        &mut self,
+        settings: &crate::settings::KeybindSettings,
+        allowed: bool,
+        read_key: impl FnOnce(u16) -> bool,
+    ) -> bool {
+
+        if self.panic_keybind != settings.panic_keybind {
+            self.panic_keybind = settings.panic_keybind;
+            self.panic_down = false;
+        }
+        let enabled = settings.global_shortcuts && settings.panic_key_enabled && self.panic_keybind != 0;
+        let down = enabled && read_key(self.panic_keybind);
+        let pressed = down && !self.panic_down;
+        self.panic_down = down;
+        allowed && pressed
+
+    }
 }
 
 pub(crate) fn is_app_focused() -> bool {
@@ -276,8 +302,9 @@ pub(crate) fn record_runtime_result(
         Ok(()) => {
             let changed = state.update(|current| {
                 let changed =
-                    current.connection != ConnectionStatus::Attached || current.error.is_some();
+                    current.connection != ConnectionStatus::Attached || current.error.is_some() || current.panic_stopped;
                 current.connection = ConnectionStatus::Attached;
+                current.panic_stopped = false;
                 current.error = None;
                 changed
             });
@@ -306,6 +333,115 @@ pub(crate) fn emit(app: &AppHandle, state: &SharedState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::KeybindSettings;
+
+    #[test]
+    fn menu_hotkey_uses_the_selected_key_and_toggles_once_per_press() {
+        let mut key = MenuKey::default();
+        let mut settings = KeybindSettings {
+            menu_keybind: 0x76,
+            ..Default::default()
+        };
+        let mut open = false;
+
+        for (down, expected) in [
+            (true, Some(true)),
+            (true, None),
+            (false, None),
+            (true, Some(false)),
+        ] {
+            let next = key.poll(&settings, open, true, |keybind| {
+                assert_eq!(keybind, 0x76);
+                down
+            });
+
+            assert_eq!(next, expected);
+            if let Some(next) = next {
+                open = next;
+            }
+        }
+        settings.menu_keybind = 6;
+        assert_eq!(
+            key.poll(&settings, open, true, |keybind| keybind == 6),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn menu_hotkey_hold_closes_on_release() {
+        let mut key = MenuKey::default();
+        let settings = KeybindSettings {
+            menu_key_mode: FeatureMode::Hold,
+            ..Default::default()
+        };
+
+        assert_eq!(key.poll(&settings, false, true, |_| true), Some(true));
+        assert_eq!(key.poll(&settings, true, true, |_| true), None);
+        assert_eq!(key.poll(&settings, true, true, |_| false), Some(false));
+    }
+
+    #[test]
+    fn disabled_or_unbound_menu_hotkeys_do_not_read_input() {
+        let mut key = MenuKey::default();
+        let mut settings = KeybindSettings {
+            menu_key_enabled: false,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            key.poll(&settings, true, true, |_| panic!("disabled input read")),
+            None
+        );
+        settings.menu_key_enabled = true;
+        settings.menu_keybind = 0;
+        settings.menu_key_mode = FeatureMode::Hold;
+        assert_eq!(
+            key.poll(&settings, true, true, |_| panic!("unbound input read")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_press_outside_the_menu_focus_gate_is_not_replayed() {
+        let mut key = MenuKey::default();
+        let settings = KeybindSettings::default();
+
+        assert_eq!(key.poll(&settings, false, false, |_| true), None);
+        assert_eq!(key.poll(&settings, false, true, |_| true), None);
+        assert_eq!(key.poll(&settings, false, true, |_| false), None);
+        assert_eq!(key.poll(&settings, false, true, |_| true), Some(true));
+    }
+
+    #[test]
+    fn panic_key_fires_once_per_press_and_does_not_replay_captured_input() {
+
+        let mut key = MenuKey::default();
+        let settings = crate::settings::KeybindSettings::default();
+
+        assert!(!key.poll_panic(&settings, false, |keybind| {
+            assert_eq!(keybind, 123);
+            true
+        }));
+        assert!(!key.poll_panic(&settings, true, |_| true));
+        assert!(!key.poll_panic(&settings, true, |_| false));
+        assert!(key.poll_panic(&settings, true, |_| true));
+        assert!(!key.poll_panic(&settings, true, |_| true));
+
+    }
+
+    #[test]
+    fn global_shortcuts_disable_menu_and_panic_input() {
+
+        let mut key = MenuKey::default();
+        let settings = crate::settings::KeybindSettings {
+            global_shortcuts: false,
+            ..Default::default()
+        };
+
+        assert_eq!(key.poll(&settings, false, true, |_| panic!("menu read")), None);
+        assert!(!key.poll_panic(&settings, true, |_| panic!("panic read")));
+
+    }
 
     #[test]
     fn v2_window_does_not_compete_for_the_menu_key() {

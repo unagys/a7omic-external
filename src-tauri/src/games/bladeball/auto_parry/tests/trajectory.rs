@@ -72,7 +72,7 @@ fn zoomies_toi_requires_an_inbound_intersection() {
 }
 
 #[test]
-fn physical_turn_guard_keeps_real_contact_and_stale_velocity_recovery() {
+fn physical_turn_guard_keeps_contact_without_inventing_a_moderate_return() {
     let mut motion = estimate(
         Vec3 {
             x: 35.0,
@@ -105,27 +105,43 @@ fn physical_turn_guard_keeps_real_contact_and_stale_velocity_recovery() {
         snapshot_consistent: true,
     };
     let geometry = CollisionGeometry::sphere(6.0);
-    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     ball.command_velocity.as_mut().unwrap().x = -200.0;
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     ball.command_velocity.as_mut().unwrap().y = 400.0;
-    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     ball.command_velocity.as_mut().unwrap().y = 0.0;
     ball.command_velocity.as_mut().unwrap().x = -35.0;
     motion.observed_ball_velocity.x = -35.0;
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(!waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     motion.observed_ball_velocity.x = 35.0;
     motion.player_velocity.x = 100.0;
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     motion.player_velocity.x = 0.0;
     motion.relative.x = 5.0;
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(!waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     motion.relative.x = 12.0;
     ball.command_velocity.as_mut().unwrap().x = 35.0;
-    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
     motion.observed_ball_velocity.x = -100.0;
     ball.reported_velocity.x = -100.0;
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.1));
+    assert!(!waiting_for_physical_turn(
+        &ball, motion, geometry, 0.1, false
+    ));
 }
 
 #[test]
@@ -174,8 +190,12 @@ fn aligned_fast_physical_return_beats_stale_outbound_command() {
         snapshot_consistent: true,
     };
 
-    assert!(!waiting_for_physical_turn(&ball, motion, geometry, 0.107));
-    assert!(waiting_for_physical_turn(&ball, motion, geometry, 0.040));
+    assert!(!waiting_for_physical_turn(
+        &ball, motion, geometry, 0.107, false
+    ));
+    assert!(!waiting_for_physical_turn(
+        &ball, motion, geometry, 0.040, false
+    ));
 }
 
 #[test]

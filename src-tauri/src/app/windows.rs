@@ -9,7 +9,6 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::System::Console::GetConsoleWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_INSERT};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
     SWP_NOZORDER, SetWindowPos, ShowWindow,
@@ -24,9 +23,9 @@ use super::v2_window_native::{
 pub(crate) use super::v2_window_state::{V2DockState, V2HitRegion};
 use super::v2_window_state::{
     V2WindowMode, can_toggle_v2_shell, compact_bounds, current_visibility, next_cursor_ignore,
-    next_v2_shell_state, requested_v2_shell_state, should_close_v2_shell, should_show_v2_window,
-    should_sync_bounds, should_sync_visibility, should_topmost_v2_window, target_surface_bounds,
-    update_v2_focus_gate, work_area_bounds,
+    requested_v2_shell_state, should_close_v2_shell, should_show_v2_window, should_sync_bounds,
+    should_sync_visibility, should_topmost_v2_window, target_surface_bounds, update_v2_focus_gate,
+    work_area_bounds,
 };
 
 const __V2_DOCK_TITLE: &str = "Atomic External";
@@ -39,6 +38,7 @@ pub(crate) fn is_v2_dock(window: &WebviewWindow) -> bool {
 pub(crate) fn sync_v2_window(
     window: &WebviewWindow,
     dock_state: &V2DockState,
+    state: &SharedState,
     mode: &str,
     logical_width: f64,
     logical_height: f64,
@@ -60,14 +60,17 @@ pub(crate) fn sync_v2_window(
         .map_err(|error| error.to_string())?;
     let requested_width = logical_width.ceil().min(i32::MAX as f64) as i32;
     let requested_height = logical_height.ceil().min(i32::MAX as f64) as i32;
-    let (x, y, width, height) = compact_bounds(&info, requested_width, requested_height);
+    let (x, y, width, height) = compact_bounds(&info, mode, requested_width, requested_height);
 
     dock_state.set_compact(mode);
     window
         .set_closable(!login_locked)
         .map_err(|error| error.to_string())?;
+    let preferred_topmost = state.read(|current| {
+        current.settings.application.preferences.interface.always_on_top
+    });
     window
-        .set_always_on_top(login_locked)
+        .set_always_on_top(login_locked || (dock_state.boot_complete.load(Ordering::Acquire) && preferred_topmost))
         .map_err(|error| error.to_string())?;
 
     place_v2(window, x, y, width, height).map_err(|error| error.to_string())
@@ -128,7 +131,8 @@ pub(crate) fn start_v2_dock_visibility(
             let mut last_target = None;
             let mut placed_bounds = None;
             let mut shell_open = state.read(|current| current.menu_open);
-            let mut insert_was_down = false;
+            let mut menu_key = crate::runtime::MenuKey::default();
+            let mut applied_topmost = None;
 
             while !state.is_cancelled() {
                 let now = Instant::now();
@@ -149,19 +153,21 @@ pub(crate) fn start_v2_dock_visibility(
                     &mut focus_lost_at,
                 );
 
-                let (capture_ready, menu_open) = state.read(|current| {
-                    (
-                        !current.streamproof.menu.requested && current.streamproof.menu.applied,
-                        current.menu_open,
-                    )
+                let capture_ready = state.read(|current| {
+                    !current.streamproof.menu.requested && current.streamproof.menu.applied
                 });
-                let insert_state = unsafe { GetAsyncKeyState(VK_INSERT.0 as i32) as u16 };
-                let insert_down = insert_state & 0x8000 != 0;
-                let insert_pressed = insert_state & 0x0001 != 0;
                 let compact = dock_state.is_compact();
                 let login_locked = dock_state.locks_login_window();
                 let boot_complete = dock_state.boot_complete.load(Ordering::Acquire);
-                let topmost = should_topmost_v2_window(login_locked, boot_complete);
+                let preferred_topmost = state.read(|current| {
+                    current.settings.application.preferences.interface.always_on_top
+                });
+                let topmost = should_topmost_v2_window(login_locked, boot_complete)
+                    && (login_locked || preferred_topmost);
+                let toggle_allowed = can_toggle_v2_shell(compact, focus_allowed, capture_ready);
+
+                crate::runtime::toggle_menu(window.app_handle(), &state, toggle_allowed, &mut menu_key);
+                let menu_open = state.read(|current| current.menu_open);
 
                 if shell_open
                     && (!menu_open || should_close_v2_shell(compact, shell_open, focus_allowed))
@@ -183,25 +189,9 @@ pub(crate) fn start_v2_dock_visibility(
                         release_cursor();
                     }
                 }
-                let toggle_allowed = can_toggle_v2_shell(compact, focus_allowed, capture_ready);
-
-                if let Some(next_open) = next_v2_shell_state(
-                    shell_open,
-                    insert_down,
-                    insert_pressed,
-                    toggle_allowed,
-                    &mut insert_was_down,
-                ) && set_v2_shell(&window, next_open).is_ok()
-                {
-                    shell_open = next_open;
-                    state.update(|current| current.menu_open = next_open);
-                    if next_open {
-                        release_cursor();
-                    }
-                }
                 let should_show =
                     should_show_v2_window(compact, shell_open, focus_allowed, capture_ready);
-                let next_bounds = if should_show {
+                let next_bounds = if should_show && !compact {
                     target.or(last_target).and_then(|target| v2_target_bounds(target).ok())
                 } else {
                     None
@@ -250,6 +240,9 @@ pub(crate) fn start_v2_dock_visibility(
                     };
 
                     if result.is_ok() {
+                        if visibility_changed || !should_show {
+                            applied_topmost = Some(if should_show { topmost } else { false });
+                        }
                         if let Some(bounds) = next_bounds {
                             placed_bounds = Some(bounds);
                         }
@@ -260,6 +253,12 @@ pub(crate) fn start_v2_dock_visibility(
                             }
                         }
                     }
+                }
+
+                if should_show && applied_topmost != Some(topmost)
+                    && window.set_always_on_top(topmost).is_ok()
+                {
+                    applied_topmost = Some(topmost);
                 }
 
                 if should_show {
@@ -318,7 +317,10 @@ fn drop_v2_window(window: &WebviewWindow, state: &V2DockState) -> tauri::Result<
     place_v2(window, x, y, width, height)?;
     window.set_closable(true)?;
     state.set_docked();
-    window.set_always_on_top(true)?;
+    let preferred_topmost = window.app_handle().state::<SharedState>().read(|current| {
+        current.settings.application.preferences.interface.always_on_top
+    });
+    window.set_always_on_top(preferred_topmost)?;
     window.eval(
         "window.__A7MC_V2_DOCKED__ = true; window.dispatchEvent(new Event('a7mc:v2-docked'));",
     )

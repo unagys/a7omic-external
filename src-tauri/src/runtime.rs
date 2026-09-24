@@ -83,6 +83,7 @@ mod worker_panic;
 use attachment::*;
 use ball_events::*;
 use cadence::*;
+pub(crate) use control::MenuKey;
 pub use control::RuntimeControl;
 use control::*;
 use gameplay::*;
@@ -99,6 +100,7 @@ use run::*;
 use shutdown::*;
 use trace::AutoParryTrace;
 pub use trace::AutoParryTraceStatus;
+pub(crate) use window::toggle_menu;
 use window::*;
 use worker_panic::*;
 

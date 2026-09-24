@@ -15,6 +15,7 @@ fn zero_transfer_enters_bounded_backoff() {
     assert!(
         dispatcher
             .send_input(InputRequest::Parry {
+                press: InputPress::NoHold,
                 mode: InputMode::Normal,
                 parry_type: ParryType::Keyboard,
                 key: 70,
@@ -38,6 +39,59 @@ fn zero_transfer_enters_bounded_backoff() {
 }
 
 #[test]
+fn zero_send_receipt_never_commits_a_single_action() {
+    let calls = Arc::new(Mutex::new(FakeCalls {
+        single_sent: Some(0),
+        ..Default::default()
+    }));
+    let now = Instant::now();
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+
+    assert!(matches!(
+        engine.dispatch_single(CombatOwner::Triggerbot, ParryType::Keyboard, 70, false,),
+        SingleDispatchOutcome::Busy
+    ));
+    assert_eq!(calls.lock().unwrap().single, 1);
+    assert_eq!(engine.state.last_action_source, None);
+    assert_eq!(engine.state.last_input_result.as_deref(), Some("sent 0/1"));
+}
+
+#[test]
+fn cancelled_and_rejected_single_actions_have_distinct_outcomes() {
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let now = Instant::now();
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    engine.input.guard = Some(Arc::new(|| false));
+
+    assert!(matches!(
+        engine.dispatch_single(CombatOwner::Triggerbot, ParryType::Keyboard, 70, false,),
+        SingleDispatchOutcome::Cancelled
+    ));
+    assert_eq!(calls.lock().unwrap().single, 0);
+
+    engine.input.guard = None;
+    calls.lock().unwrap().fail = true;
+    assert!(matches!(
+        engine.dispatch_single(CombatOwner::Triggerbot, ParryType::Keyboard, 70, false,),
+        SingleDispatchOutcome::Rejected(error)
+            if error == "SendInput transferred 0/1 parry events"
+    ));
+    assert_eq!(calls.lock().unwrap().single, 1);
+}
+
+#[test]
 fn external2_input_uses_the_typed_dispatch_path() {
     let calls = Arc::new(Mutex::new(FakeCalls::default()));
     let now = Instant::now();
@@ -50,6 +104,7 @@ fn external2_input_uses_the_typed_dispatch_path() {
 
     dispatcher
         .send_input(InputRequest::Parry {
+            press: InputPress::NoHold,
             mode: InputMode::External2,
             parry_type: ParryType::Keyboard,
             key: 70,
@@ -62,6 +117,7 @@ fn external2_input_uses_the_typed_dispatch_path() {
             key: 70,
             pulses: 3,
             alternate_devices: false,
+            press: InputPress::NoHold,
         })
         .unwrap();
 
@@ -253,6 +309,7 @@ fn close_fast_pass_confirms_clash_without_a_one_tick_physics_flag() {
     ));
 }
 use super::*;
+
 #[test]
 fn a_revision_change_between_input_requests_cancels_the_remaining_action() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -272,6 +329,7 @@ fn a_revision_change_between_input_requests_cancels_the_remaining_action() {
         .unwrap();
     current.store(false, Ordering::Release);
     let result = dispatcher.send_input(InputRequest::Parry {
+        press: InputPress::NoHold,
         mode: InputMode::External2,
         parry_type: ParryType::Keyboard,
         key: 70,

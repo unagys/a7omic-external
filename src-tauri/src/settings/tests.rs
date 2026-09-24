@@ -7,6 +7,7 @@ mod tests {
     #[test]
     fn dribble_shadow_is_backward_compatible_and_protection_is_opt_in() {
         let old: AutoParrySettings = serde_json::from_str("{}").unwrap();
+        assert!(!old.preparry_enabled);
         assert_eq!(old.dribble_mode, DribbleMode::Shadow);
 
         let mut settings = AppSettings::default();
@@ -77,6 +78,25 @@ mod tests {
             })
             .unwrap();
         assert!(settings.ball_stats.debug_target);
+        assert!(!settings.esp.enabled);
+    }
+
+    #[test]
+    fn parry_visualizer_is_opt_in_and_independent_from_esp() {
+        let old: BallStatsSettings = serde_json::from_str("{}").unwrap();
+        assert!(!old.parry_visualizer);
+        let mut settings = AppSettings::default();
+        settings.esp.enabled = false;
+        settings
+            .apply(SettingsPatch {
+                ball_stats: Some(BallStatsPatch {
+                    parry_visualizer: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(settings.ball_stats.parry_visualizer);
         assert!(!settings.esp.enabled);
     }
 
@@ -382,6 +402,7 @@ mod tests {
             .apply(SettingsPatch {
                 auto_parry: Some(AutoParryPatch {
                     enabled: Some(true),
+                    preparry_enabled: Some(true),
                     kill_pre_parry: Some(true),
                     kill_pre_parry_minimum_speed: Some(325.0),
                     humanizer_enabled: Some(true),
@@ -396,6 +417,10 @@ mod tests {
             .unwrap();
 
         assert!(settings.auto_parry.enabled);
+        assert!(settings.auto_parry.preparry_enabled);
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: AppSettings = serde_json::from_str(&saved).unwrap();
+        assert!(restored.auto_parry.preparry_enabled);
         assert!(settings.auto_parry.kill_pre_parry);
         assert_eq!(settings.auto_parry.kill_pre_parry_minimum_speed, 325.0);
         assert!(settings.auto_parry.humanizer_enabled);
@@ -602,6 +627,30 @@ mod tests {
         assert_eq!(settings.universal.esp.visible_color, "#202122");
         assert_eq!(settings.universal.esp.text_color, "#FFFFFF");
         assert_eq!(settings.universal.esp.not_visible_color, "#F8F8F8");
+    }
+
+    #[test]
+    fn universal_utilities_patch_preserves_other_flags() {
+        let mut settings = AppSettings::default();
+        settings.universal.utilities.music_player_enabled = true;
+        settings
+            .apply(SettingsPatch {
+                universal: Some(UniversalPatch {
+                    utilities: Some(UniversalUtilitiesPatch {
+                        target_hud_enabled: Some(true),
+                        damage_reticles_enabled: Some(true),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert!(settings.universal.utilities.target_hud_enabled);
+        assert!(settings.universal.utilities.damage_reticles_enabled);
+        assert!(settings.universal.utilities.music_player_enabled);
+        assert!(!settings.universal.utilities.array_list_enabled);
     }
 
     #[test]

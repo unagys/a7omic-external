@@ -4,6 +4,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::auth_clock::monotonic_ms;
+use crate::protocol_body::AccountProfile;
 
 const __MAX_LEASE_TTL_S: u64 = 90;
 #[cfg(debug_assertions)]
@@ -62,7 +63,9 @@ enum LeaseTransition {
 #[derive(Default)]
 struct AuthState {
     dto: AuthStateDto,
+    profile: Option<AccountProfile>,
     deadline_ms: Option<u64>,
+    session_since_s: Option<u64>,
     epoch: u64,
     server_time_watermark_s: Option<u64>,
     lease_sequence: Option<u64>,
@@ -86,6 +89,8 @@ impl AuthState {
     fn keep_dev_active(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.deadline_ms = None;
+        self.session_since_s = None;
+        self.profile = None;
         self.server_time_watermark_s = None;
         self.lease_sequence = None;
         self.dto = AuthStateDto {
@@ -156,6 +161,23 @@ impl AuthControl {
             .ok_or_else(|| "authentication is required".to_string())
     }
 
+    pub(crate) fn session_since_s(&self) -> Option<u64> {
+
+        let state = self.inner.read();
+        state.is_live_at(monotonic_ms()).then_some(state.session_since_s).flatten()
+
+    }
+
+    pub(crate) fn profile_for_epoch(&self, epoch: u64) -> Result<Option<AccountProfile>, String> {
+
+        let state = self.inner.read();
+        if state.epoch != epoch || !state.is_live_at(monotonic_ms()) {
+            return Err("authentication is required".to_string());
+        }
+        Ok(state.profile.clone())
+
+    }
+
     pub(crate) fn permit(&self) -> Option<AuthPermit> {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
@@ -173,6 +195,8 @@ impl AuthControl {
         }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -188,12 +212,31 @@ impl AuthControl {
         attempt_epoch: u64,
         deadline_anchor_ms: u64,
     ) -> Result<u64, String> {
-        self.activate_at(
+        self.activate_with_profile_at(
             lease,
             monotonic_ms(),
             deadline_anchor_ms,
             LeaseTransition::Initial { attempt_epoch },
+            None,
         )
+    }
+
+    pub(crate) fn activate_initial_with_profile(
+        &self,
+        lease: VerifiedLease,
+        attempt_epoch: u64,
+        deadline_anchor_ms: u64,
+        profile: Option<AccountProfile>,
+    ) -> Result<u64, String> {
+
+        self.activate_with_profile_at(
+            lease,
+            monotonic_ms(),
+            deadline_anchor_ms,
+            LeaseTransition::Initial { attempt_epoch },
+            profile,
+        )
+
     }
 
     pub(crate) fn refresh(
@@ -202,12 +245,31 @@ impl AuthControl {
         active_epoch: u64,
         deadline_anchor_ms: u64,
     ) -> Result<u64, String> {
-        self.activate_at(
+        self.activate_with_profile_at(
             lease,
             monotonic_ms(),
             deadline_anchor_ms,
             LeaseTransition::Refresh { active_epoch },
+            None,
         )
+    }
+
+    pub(crate) fn refresh_with_profile(
+        &self,
+        lease: VerifiedLease,
+        active_epoch: u64,
+        deadline_anchor_ms: u64,
+        profile: Option<AccountProfile>,
+    ) -> Result<u64, String> {
+
+        self.activate_with_profile_at(
+            lease,
+            monotonic_ms(),
+            deadline_anchor_ms,
+            LeaseTransition::Refresh { active_epoch },
+            profile,
+        )
+
     }
 
     pub fn deny(&self, failure_code: impl Into<String>) {
@@ -216,6 +278,35 @@ impl AuthControl {
 
     pub fn temporary_failure(&self, failure_code: impl Into<String>) {
         self.temporary_failure_at(failure_code.into(), monotonic_ms());
+    }
+
+    pub(crate) fn refresh_failed(&self, epoch: u64, code: &str, retryable: bool) -> bool {
+        let mut state = self.inner.write();
+        if state.epoch != epoch || state.dto.status != AuthStatus::Active {
+            return false;
+        }
+        let live = state.is_live_at(monotonic_ms());
+        if live && retryable {
+            state.dto.failure_code = Some(code.to_string());
+            state.dto.retryable = true;
+            return true;
+        }
+        state.epoch = state.epoch.wrapping_add(1);
+        state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
+        state.server_time_watermark_s = None;
+        state.lease_sequence = None;
+        state.dto = AuthStateDto {
+            status: if live {
+                AuthStatus::Denied
+            } else {
+                AuthStatus::Expired
+            },
+            failure_code: Some(if live { code } else { "lease_expired" }.to_string()),
+            ..Default::default()
+        };
+        true
     }
 
     fn temporary_failure_at(&self, failure_code: String, now_ms: u64) {
@@ -231,6 +322,8 @@ impl AuthControl {
         }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -251,6 +344,17 @@ impl AuthControl {
         now_ms: u64,
         deadline_anchor_ms: u64,
         transition: LeaseTransition,
+    ) -> Result<u64, String> {
+        self.activate_with_profile_at(lease, now_ms, deadline_anchor_ms, transition, None)
+    }
+
+    fn activate_with_profile_at(
+        &self,
+        lease: VerifiedLease,
+        now_ms: u64,
+        deadline_anchor_ms: u64,
+        transition: LeaseTransition,
+        profile: Option<AccountProfile>,
     ) -> Result<u64, String> {
         if lease.not_before_s > lease.server_time_s {
             return Err("lease is not active yet".to_string());
@@ -315,8 +419,12 @@ impl AuthControl {
         }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = Some(deadline_ms);
+        if matches!(transition, LeaseTransition::Initial { .. }) {
+            state.session_since_s = Some(lease.issued_at_s);
+        }
         state.server_time_watermark_s = Some(lease.server_time_s);
         state.lease_sequence = Some(lease.sequence);
+        state.profile = profile;
         state.dto = AuthStateDto {
             status: AuthStatus::Active,
             session_id: Some(lease.session_id.to_string()),
@@ -340,6 +448,8 @@ impl AuthControl {
         }
         state.epoch = state.epoch.wrapping_add(1);
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -367,6 +477,8 @@ impl AuthControl {
         if state.dto.status == AuthStatus::Active && !state.is_live_at(now_ms) {
             state.epoch = state.epoch.wrapping_add(1);
             state.deadline_ms = None;
+            state.session_since_s = None;
+            state.profile = None;
             state.server_time_watermark_s = None;
             state.lease_sequence = None;
             state.dto = AuthStateDto {

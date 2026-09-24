@@ -46,6 +46,12 @@ pub enum InputMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum InputPress {
+    NoHold,
+    Hold(Duration),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InputRequest {
     MoveMouse {
         x: i32,
@@ -61,6 +67,7 @@ pub enum InputRequest {
         mode: InputMode,
         parry_type: ParryType,
         key: u16,
+        press: InputPress,
     },
     Spam {
         mode: InputMode,
@@ -68,6 +75,7 @@ pub enum InputRequest {
         key: u16,
         pulses: u32,
         alternate_devices: bool,
+        press: InputPress,
     },
 }
 

@@ -79,6 +79,8 @@ pub struct UniversalFastFlagSettings {
     pub low_quality_value: i32,
     pub display_roblox_fps: bool,
     pub fps_ping_boost_streamable: bool,
+    pub custom_values: serde_json::Map<String, serde_json::Value>,
+    pub excluded_flags: Vec<String>,
 }
 
 impl Default for UniversalFastFlagSettings {
@@ -96,6 +98,8 @@ impl Default for UniversalFastFlagSettings {
             low_quality_value: 44,
             display_roblox_fps: false,
             fps_ping_boost_streamable: false,
+            custom_values: serde_json::Map::new(),
+            excluded_flags: Vec::new(),
         }
     }
 }
@@ -116,6 +120,8 @@ impl UniversalFastFlagSettings {
             low_quality_value: self.low_quality_value,
             display_roblox_fps: self.display_roblox_fps,
             fps_ping_boost_streamable: self.fps_ping_boost_streamable,
+            custom_values: self.custom_values.clone(),
+            excluded_flags: self.excluded_flags.clone(),
         }
     }
 }
@@ -130,6 +136,17 @@ pub struct UniversalSettings {
     pub esp: UniversalEspSettings,
     pub player_mods: UniversalPlayerModsSettings,
     pub fastflags: UniversalFastFlagSettings,
+    pub utilities: UniversalUtilitiesSettings,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UniversalUtilitiesSettings {
+    pub array_list_enabled: bool,
+    pub damage_reticles_enabled: bool,
+    pub lag_notifier_enabled: bool,
+    pub music_player_enabled: bool,
+    pub target_hud_enabled: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -143,6 +160,7 @@ pub struct RankedTrackerSettings {
 #[serde(default)]
 pub struct BallStatsSettings {
     pub debug_target: bool,
+    pub parry_visualizer: bool,
     pub targeting: bool,
     pub targeting_color: String,
     pub speed: bool,
@@ -161,6 +179,7 @@ impl Default for BallStatsSettings {
     fn default() -> Self {
         Self {
             debug_target: false,
+            parry_visualizer: false,
             targeting: false,
             targeting_color: "#FFFFFF".to_string(),
             speed: false,

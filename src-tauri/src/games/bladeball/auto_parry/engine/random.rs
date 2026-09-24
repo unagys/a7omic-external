@@ -21,22 +21,6 @@ impl AutoParryEngine {
         )
     }
 
-    pub(crate) fn random_triangular(&mut self, minimum: f32, maximum: f32) -> f32 {
-        let low = minimum.min(maximum);
-        let high = minimum.max(maximum);
-        if (high - low).abs() <= f32::EPSILON {
-            return low;
-        }
-        let mode = 0.0_f32.clamp(low, high);
-        let sample = self.random_unit();
-        let split = (mode - low) / (high - low);
-        if sample < split {
-            low + (sample * (high - low) * (mode - low)).sqrt()
-        } else {
-            high - ((1.0 - sample) * (high - low) * (high - mode)).sqrt()
-        }
-    }
-
     pub(crate) fn random_unit(&mut self) -> f32 {
         let value = self.next_random() >> 40;
         value as f32 / ((1_u64 << 24) - 1) as f32

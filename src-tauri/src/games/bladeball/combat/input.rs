@@ -203,13 +203,25 @@ pub struct CombatEngine {
     pub(super) recent_parries: VecDeque<Instant>,
     pub(super) source_spam: SourceSpamState,
     pub(super) cursor_clash: CursorClash,
+    pub(super) rally: RallyTracker,
+    pub(super) action_ledger: ActionLedger,
     pub(super) kill_pre_parry: KillPreParry,
+    pub(super) preparry: Preparry,
     pub(super) slashes_fury: SlashesFurySpam,
     pub(super) last_auto_spam_dispatch_generation: Option<u64>,
     pub(super) anti_phantom_latched: bool,
+    pub(super) anti_phantom_pending_generation: Option<u64>,
     pub(super) operational: bool,
     pub(super) state: CombatStateDto,
     pub(super) config: Option<CombatConfig>,
     pub(super) rng_state: u64,
+}
+
+#[derive(Debug)]
+pub(crate) enum SingleDispatchOutcome {
+    Submitted(InputReceipt),
+    Busy,
+    Cancelled,
+    Rejected(String),
 }
 use super::*;

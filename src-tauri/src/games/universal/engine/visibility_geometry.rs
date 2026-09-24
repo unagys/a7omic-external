@@ -47,7 +47,7 @@ impl VisibilityObb {
 }
 
 pub(super) fn instance_primitive(process: &TargetProcess, address: usize) -> Option<usize> {
-    let address = address.checked_add(offsets::base_part::PRIMITIVE)?;
+    let address = address.checked_add(offsets::base_part::primitive())?;
     process
         .read::<usize>(address)
         .ok()
@@ -60,7 +60,7 @@ pub(super) fn read_obb(
     primitive: usize,
 ) -> Option<VisibilityObb> {
     let flags = process
-        .read::<u32>(field_address(primitive, offsets::primitive::FLAGS)?)
+        .read::<u32>(field_address(primitive, offsets::primitive::flags())?)
         .ok()?;
     if flags & __CAN_QUERY == 0 {
         return None;
@@ -70,13 +70,13 @@ pub(super) fn read_obb(
         primitive,
         anchored: flags & __ANCHORED != 0,
         position: process
-            .read(field_address(primitive, offsets::primitive::POSITION)?)
+            .read(field_address(primitive, offsets::primitive::position())?)
             .ok()?,
         rotation: process
-            .read(field_address(primitive, offsets::primitive::ROTATION)?)
+            .read(field_address(primitive, offsets::primitive::rotation())?)
             .ok()?,
         size: process
-            .read(field_address(primitive, offsets::primitive::SIZE)?)
+            .read(field_address(primitive, offsets::primitive::size())?)
             .ok()?,
     })
 }

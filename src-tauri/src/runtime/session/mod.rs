@@ -59,7 +59,12 @@ impl GameFrameHost for EngineSession {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-        self.build_universal_frame(&settings.universal, bounds)
+        self.build_universal_frame(
+            &settings.universal,
+            bounds,
+            settings.application.security.streamer_mode
+                || settings.application.security.hide_player_identity,
+        )
     }
 
     fn build_violence_district_frame(
@@ -67,7 +72,12 @@ impl GameFrameHost for EngineSession {
         settings: &AppSettings,
         bounds: WindowBounds,
     ) -> Result<RenderFrame, String> {
-        self.build_violence_district_frame(&settings.violence_district, bounds)
+        self.build_violence_district_frame(
+            &settings.violence_district,
+            bounds,
+            settings.application.security.streamer_mode
+                || settings.application.security.hide_player_identity,
+        )
     }
 }
 

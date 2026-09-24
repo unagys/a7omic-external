@@ -18,8 +18,7 @@ pub(super) struct SparseTickContext<'a> {
     pub(super) ping_ms: Option<f32>,
     pub(super) render_fps: Option<f32>,
     pub(super) contact_ready: bool,
-    pub(super) source_curve: source_logic::CurveResult,
-    pub(super) source_distance_ready: bool,
+    pub(super) source_curve: CurveResult,
     pub(super) source_ready: bool,
     pub(super) source_trigger_distance: f32,
     pub(super) observation_age_ms: f32,
@@ -51,7 +50,6 @@ impl AutoParryEngine {
             render_fps,
             contact_ready,
             source_curve,
-            source_distance_ready,
             source_ready,
             source_trigger_distance,
             observation_age_ms,
@@ -132,13 +130,19 @@ impl AutoParryEngine {
             ping_ms,
             humanizer_active: activity.humanizer,
             humanizer_offset_studs: if activity.humanizer {
-                humanizer_offset(self.humanizer_distance)
+                self.humanizer_distance
             } else {
                 0.0
             },
         });
         let _stationary_contact_radius = timing.stationary_contact_radius;
         apply_timing(&mut telemetry, timing);
+        let parry_deadline = if activity.external2_mode {
+            accuracy_deadline(timing, settings.accuracy)
+        } else {
+            normal_deadline(timing)
+        };
+        telemetry.send_deadline_ms = Some(parry_deadline * 1_000.0);
         let hard_ready =
             contact_ready || conservative_tti.is_some_and(|time| time <= required_lead);
         let accuracy_ready = activity.external2_mode
@@ -152,16 +156,23 @@ impl AutoParryEngine {
                 contact_ready,
             )
         } else {
-            source_ready
+            humanizer_source_ready(
+                source_ready,
+                activity.humanizer,
+                conservative_tti.is_some(),
+                hard_ready
+                    || (activity.humanizer
+                        && conservative_tti.is_some_and(|time| {
+                            time.is_finite() && time >= 0.0 && time <= parry_deadline
+                        })),
+            )
         };
         telemetry.trigger_distance = Some(source_trigger_distance);
         telemetry.hard_trigger_distance = telemetry.trigger_distance;
         telemetry.conservative_tti_ms = conservative_tti.map(|time| time * 1_000.0);
         telemetry.time_to_impact_ms = telemetry.conservative_tti_ms;
         telemetry.closing_speed = Some(effective_closing);
-        telemetry.humanizer_offset_studs = activity
-            .humanizer
-            .then(|| humanizer_offset(self.humanizer_distance));
+        telemetry.humanizer_offset_studs = activity.humanizer.then_some(self.humanizer_distance);
         if conservative_tti.is_some() {
             telemetry.geometry_mode = if source_tti
                 .is_some_and(|source| command_tti.is_none_or(|command| source <= command))
@@ -191,15 +202,17 @@ impl AutoParryEngine {
         );
         telemetry.pass_phase = self.pass_phase.as_str().to_string();
         telemetry.target_state = effective_target_state(telemetry.local_target, self.pass_phase);
-        let curve_hold = if activity.external2_mode {
-            hold_external2_curve(
-                source_curve.rejected,
-                source_distance_ready,
-                external2_deadline_ready,
-            )
-        } else {
-            hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
-        };
+        let observed_relative = sub(ball.position, player.position.unwrap_or_default());
+        let physical_tti = source_curve.velocity.and_then(|velocity| {
+            command_geometry.ray_toi(observed_relative, velocity, required_lead)
+        });
+        let curve_hold = source_curve.hold(
+            settings.dot_protection,
+            command_geometry.contains(observed_relative),
+            physical_tti,
+            required_lead,
+        );
+        telemetry.curve_override = settings.dot_protection && source_curve.rejected && !curve_hold;
         if curve_hold {
             telemetry.decision = "curve_hold".to_string();
             return Ok(telemetry);
@@ -231,10 +244,14 @@ impl AutoParryEngine {
             }
             return Ok(self.queue_intent(telemetry));
         }
-        telemetry.decision = if activity.external2_mode && source_ready {
+        telemetry.decision = if !activity.external2_mode
+            && source_ready
+            && conservative_tti.is_some()
+            && !hard_ready
+        {
+            "before_parry_window"
+        } else if activity.external2_mode && source_ready {
             "source_wait_timing"
-        } else if !activity.external2_mode && settings.dot_protection && source_curve.curved {
-            "curve_hold"
         } else {
             "source_tracking"
         }

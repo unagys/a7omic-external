@@ -1,10 +1,10 @@
 use super::*;
 
 pub(super) fn find_offset(name: &str) -> Option<usize> {
-    offsets::fastflags::FLAGS
+    offsets::fastflags::flags()
         .binary_search_by_key(&name, |(flag, _)| *flag)
         .ok()
-        .map(|index| offsets::fastflags::FLAGS[index].1)
+        .map(|index| offsets::fastflags::flags()[index].1)
 }
 
 pub(super) fn flag_name(name: &str) -> &str {
@@ -19,9 +19,15 @@ pub(super) fn flag_bytes(value: &Value) -> Result<[u8; 4], String> {
         return Ok(u32::from(value).to_le_bytes());
     }
     if let Some(value) = value.as_i64() {
-        return Ok((value as i32).to_le_bytes());
+        if value < i32::MIN as i64 || value > u32::MAX as i64 {
+            return Err("FastFlag integer must fit 32 bits".to_string());
+        }
+        return Ok((value as u32).to_le_bytes());
     }
     if let Some(value) = value.as_u64() {
+        if value > u32::MAX as u64 {
+            return Err("FastFlag integer must fit 32 bits".to_string());
+        }
         return Ok((value as u32).to_le_bytes());
     }
     Err("only boolean and integer live FastFlags are supported".to_string())

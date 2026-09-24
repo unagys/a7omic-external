@@ -27,6 +27,8 @@ pub struct FastFlagStateDto {
     pub presets: Vec<FastFlagPresetStateDto>,
     pub actions: Vec<FastFlagActionDto>,
     pub last_error: Option<String>,
+    pub custom_applied: bool,
+    pub custom_error: Option<String>,
     pub updated_at_ms: u64,
 }
 
@@ -81,20 +83,20 @@ pub(super) struct OffsetPort {
 
 impl OffsetPort {
     pub(super) fn new(process: &TargetProcess) -> Result<Self, String> {
-        if process.version != offsets::fastflags::CLIENT_VERSION {
+        if process.version != offsets::fastflags::client_version() {
             return Err(format!(
                 "FastFlag offsets target {}, attached target is {}",
-                offsets::fastflags::CLIENT_VERSION,
+                offsets::fastflags::client_version(),
                 process.version
             ));
         }
         if !process.can_write() {
             return Err("target process does not grant FastFlag write access".to_string());
         }
-        if offsets::fastflags::FLAGS.is_empty() {
+        if offsets::fastflags::flags().is_empty() {
             return Err("FastFlag offset table is empty".to_string());
         }
-        if offsets::fastflags::FLAGS
+        if offsets::fastflags::flags()
             .iter()
             .any(|(_, offset)| offset.saturating_add(4) > process.module_size)
         {
@@ -102,7 +104,7 @@ impl OffsetPort {
         }
 
         let list = process
-            .read::<usize>(process.module_base + offsets::fastflags::LIST_POINTER)
+            .read::<usize>(process.module_base + offsets::fastflags::list_pointer())
             .map_err(|error| format!("FastFlag list probe failed: {error}"))?;
         if list == 0 {
             return Err("FastFlag list probe returned a null pointer".to_string());
@@ -159,7 +161,7 @@ impl FastFlagPort for OffsetPort {
     fn apply(
         &mut self,
         process: &dyn ProcessMemory,
-        _preset: FastFlagPreset,
+        preset: FastFlagPreset,
         values: &Value,
     ) -> Result<(), String> {
         let values = values
@@ -217,6 +219,12 @@ impl FastFlagPort for OffsetPort {
             applied += 1;
         }
 
+        if preset == FastFlagPreset::Custom && !missing.is_empty() {
+            failures.push(format!(
+                "FastFlag offsets are missing for {}",
+                missing.join(", ")
+            ));
+        }
         if applied == 0 {
             failures.push(if missing.is_empty() {
                 "FastFlag preset did not contain writable values".to_string()

@@ -56,12 +56,12 @@ impl RuntimeEngine {
         now: Instant,
     ) -> ViolenceDistrictStateDto {
         let place_id = process
-            .read::<u64>(data_model + offsets::data_model::PLACE_ID)
+            .read::<u64>(data_model + offsets::data_model::place_id())
             .unwrap_or_default();
         let universe_id = process
-            .read::<u64>(data_model + offsets::data_model::GAME_ID)
+            .read::<u64>(data_model + offsets::data_model::game_id())
             .unwrap_or_default();
-        let offset_compatible = process.version == offsets::CLIENT_VERSION;
+        let offset_compatible = process.version == offsets::active_version();
         let compatible_game = place_id == PLACE_ID && universe_id == UNIVERSE_ID;
         self.reader.refresh_map(process, workspace, now);
         self.reader.refresh_motion(process, now);
@@ -126,7 +126,7 @@ impl RuntimeEngine {
             unavailable_reason: if !offset_compatible {
                 Some(format!(
                     "offset build mismatch: expected {}, got {}",
-                    offsets::CLIENT_VERSION,
+                    offsets::active_version(),
                     process.version
                 ))
             } else if !compatible_game {

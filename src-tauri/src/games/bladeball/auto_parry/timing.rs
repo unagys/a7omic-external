@@ -45,16 +45,20 @@ pub struct TimingContext {
 #[derive(Clone, Copy, Debug)]
 pub struct TimingEnvelope {
     pub hard_lead: f32,
+    pub fast_safety_lead: f32,
     pub preferred_lead: f32,
     pub context_cushion: f32,
+    pub humanizer_cushion: f32,
     pub pressure: f32,
     pub preferred_extra_distance: f32,
     pub stationary_contact_radius: f32,
     pub reason: TimingReason,
 }
 
-const __MAX_ACCEPTANCE_LEAD: f32 = 0.250;
+const __MAX_ACCEPTANCE_LEAD: f32 = 0.280;
 const __MAX_PRESSURE_CUSHION: f32 = 0.030;
+const __HUMANIZER_ANTICIPATION: f32 = 0.120;
+const __MIN_HUMANIZER_ANTICIPATION: f32 = 0.040;
 
 pub fn evaluate(context: TimingContext) -> TimingEnvelope {
     let closing_speed = finite(context.closing_speed).max(0.0);
@@ -111,22 +115,32 @@ pub fn evaluate(context: TimingContext) -> TimingEnvelope {
     }
 
     let requested_extra_distance = if context.humanizer_active {
-        1.0 + finite(context.humanizer_offset_studs).max(0.0)
+        (closing_speed * __HUMANIZER_ANTICIPATION + finite(context.humanizer_offset_studs))
+            .max(closing_speed * __MIN_HUMANIZER_ANTICIPATION)
     } else {
         0.0
     };
     let hard_lead = finite(context.hard_lead).clamp(0.0, __MAX_ACCEPTANCE_LEAD);
-    let requested_cushion = requested_extra_distance / closing_speed.max(1.0);
+    let raw_cushion = requested_extra_distance / closing_speed.max(1.0);
+    let requested_cushion = raw_cushion.min((__MAX_ACCEPTANCE_LEAD - hard_lead).max(0.0));
     let pressure_cushion = pressure * __MAX_PRESSURE_CUSHION;
+    // pressure narrows the variation without erasing every small offset.
+    let retained_cushion = requested_cushion * (1.0 - pressure * 0.5);
+    let humanizer_cushion = (requested_cushion - pressure_cushion)
+        .max(retained_cushion)
+        .min((__MAX_ACCEPTANCE_LEAD - hard_lead - pressure_cushion).max(0.0));
+    let fast_safety_lead = fast_safety_lead(hard_lead, physical_speed);
     let preferred_lead =
-        (hard_lead + requested_cushion + pressure_cushion).min(__MAX_ACCEPTANCE_LEAD);
+        (hard_lead + humanizer_cushion + pressure_cushion).min(__MAX_ACCEPTANCE_LEAD);
     let context_cushion = (preferred_lead - hard_lead).max(0.0);
     let preferred_extra_distance = context_cushion * closing_speed;
 
     TimingEnvelope {
         hard_lead,
+        fast_safety_lead,
         preferred_lead,
         context_cushion,
+        humanizer_cushion,
         pressure,
         preferred_extra_distance,
         stationary_contact_radius: stationary_contact_radius(
@@ -136,6 +150,81 @@ pub fn evaluate(context: TimingContext) -> TimingEnvelope {
         ),
         reason,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeInterval {
+    pub low_ms: f32,
+    pub high_ms: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendWindowState {
+    BeforeOpen,
+    Open,
+    WindowEmpty,
+    DeadlineMissed,
+    Invalid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SendWindow {
+    pub earliest_ms: Option<f32>,
+    pub latest_ms: Option<f32>,
+    pub state: SendWindowState,
+}
+
+pub fn solve_send_window(
+    impact: TimeInterval,
+    input_delay: TimeInterval,
+    minimum_acceptance_ms: f32,
+    now_ms: f32,
+) -> SendWindow {
+    if !interval_valid(impact)
+        || !interval_valid(input_delay)
+        || !minimum_acceptance_ms.is_finite()
+        || minimum_acceptance_ms < 0.0
+        || !now_ms.is_finite()
+        || now_ms < 0.0
+    {
+        return SendWindow {
+            earliest_ms: None,
+            latest_ms: None,
+            state: SendWindowState::Invalid,
+        };
+    }
+    let earliest = (impact.high_ms - input_delay.low_ms - minimum_acceptance_ms).max(0.0);
+    let latest = impact.low_ms - input_delay.high_ms;
+    let state = if latest < 0.0 || now_ms > latest {
+        SendWindowState::DeadlineMissed
+    } else if earliest > latest {
+        SendWindowState::WindowEmpty
+    } else if now_ms < earliest {
+        SendWindowState::BeforeOpen
+    } else {
+        SendWindowState::Open
+    };
+    SendWindow {
+        earliest_ms: Some(earliest),
+        latest_ms: Some(latest),
+        state,
+    }
+}
+
+fn interval_valid(interval: TimeInterval) -> bool {
+    interval.low_ms.is_finite()
+        && interval.high_ms.is_finite()
+        && interval.low_ms >= 0.0
+        && interval.high_ms >= interval.low_ms
+}
+
+pub fn fast_safety_lead(hard_lead: f32, physical_speed: f32) -> f32 {
+    let hard_lead = finite(hard_lead).clamp(0.0, __MAX_ACCEPTANCE_LEAD);
+    let speed_pressure = smoothstep(250.0, 550.0, finite(physical_speed).max(0.0));
+    if speed_pressure <= f32::EPSILON {
+        return 0.0;
+    }
+    (hard_lead + speed_pressure * __MAX_PRESSURE_CUSHION).min(__MAX_ACCEPTANCE_LEAD)
 }
 
 pub fn stationary_contact_radius(
@@ -210,12 +299,90 @@ mod tests {
     }
 
     #[test]
-    fn stable_motion_uses_balanced_minimum() {
+    fn stable_motion_uses_the_humanizer_anticipation_window() {
         let envelope = evaluate(context());
-        assert!((envelope.context_cushion - (1.0 / 150.0)).abs() < 0.000_1);
-        assert!((envelope.preferred_lead - (0.050 + 1.0 / 150.0)).abs() < 0.000_1);
-        assert!((envelope.preferred_extra_distance - 1.0).abs() < 0.000_1);
+        assert!((envelope.context_cushion - __HUMANIZER_ANTICIPATION).abs() < 0.000_1);
+        assert!((envelope.preferred_lead - 0.170).abs() < 0.000_1);
+        assert!((envelope.preferred_extra_distance - 18.0).abs() < 0.000_1);
         assert_eq!(envelope.reason, TimingReason::Stable);
+    }
+
+    #[test]
+    fn synthetic_two_sided_window_matches_the_plan_reference() {
+        let window = solve_send_window(
+            TimeInterval {
+                low_ms: 110.0,
+                high_ms: 130.0,
+            },
+            TimeInterval {
+                low_ms: 20.0,
+                high_ms: 30.0,
+            },
+            80.0,
+            30.0,
+        );
+
+        assert_eq!(window.earliest_ms, Some(30.0));
+        assert_eq!(window.latest_ms, Some(80.0));
+        assert_eq!(window.state, SendWindowState::Open);
+    }
+
+    #[test]
+    fn an_impossible_window_is_not_clamped_into_a_fake_action() {
+        let window = solve_send_window(
+            TimeInterval {
+                low_ms: 40.0,
+                high_ms: 100.0,
+            },
+            TimeInterval {
+                low_ms: 5.0,
+                high_ms: 30.0,
+            },
+            10.0,
+            0.0,
+        );
+
+        assert_eq!(window.earliest_ms, Some(85.0));
+        assert_eq!(window.latest_ms, Some(10.0));
+        assert_eq!(window.state, SendWindowState::WindowEmpty);
+    }
+
+    #[test]
+    fn a_passed_latest_time_is_a_deadline_miss() {
+        let window = solve_send_window(
+            TimeInterval {
+                low_ms: 110.0,
+                high_ms: 130.0,
+            },
+            TimeInterval {
+                low_ms: 20.0,
+                high_ms: 30.0,
+            },
+            80.0,
+            81.0,
+        );
+
+        assert_eq!(window.state, SendWindowState::DeadlineMissed);
+    }
+
+    #[test]
+    fn invalid_ranges_remain_explicit() {
+        let window = solve_send_window(
+            TimeInterval {
+                low_ms: 10.0,
+                high_ms: 5.0,
+            },
+            TimeInterval {
+                low_ms: 0.0,
+                high_ms: 1.0,
+            },
+            1.0,
+            0.0,
+        );
+
+        assert_eq!(window.state, SendWindowState::Invalid);
+        assert_eq!(window.earliest_ms, None);
+        assert_eq!(window.latest_ms, None);
     }
 
     #[test]
@@ -229,6 +396,135 @@ mod tests {
         assert_eq!(envelope.context_cushion, 0.0);
         assert_eq!(envelope.preferred_extra_distance, 0.0);
         assert_eq!(envelope.preferred_lead, envelope.hard_lead);
+        assert_eq!(envelope.humanizer_cushion, 0.0);
+    }
+
+    #[test]
+    fn refine_humanizer_variation_shrinks_when_motion_is_under_pressure() {
+        let stable = evaluate(TimingContext {
+            humanizer_offset_studs: 2.0,
+            ..context()
+        });
+        for pressure in [
+            TimingContext {
+                clash: true,
+                ..context()
+            },
+            TimingContext {
+                lag_ball: true,
+                ..context()
+            },
+            TimingContext {
+                observation_age_ms: 100.0,
+                ..context()
+            },
+            TimingContext {
+                acceleration: 2_000.0,
+                ..context()
+            },
+        ] {
+            let result = evaluate(TimingContext {
+                humanizer_offset_studs: 2.0,
+                ..pressure
+            });
+            assert!(stable.humanizer_cushion > 0.0);
+            assert!(result.humanizer_cushion < stable.humanizer_cushion);
+            assert_eq!(result.hard_lead, stable.hard_lead);
+            assert!(result.preferred_lead >= result.hard_lead);
+        }
+    }
+
+    #[test]
+    fn humanizer_anticipation_stays_visible_across_moderate_and_fast_returns() {
+        for speed in [150.0, 300.0, 600.0] {
+            let context = TimingContext {
+                hard_lead: 0.070,
+                closing_speed: speed,
+                physical_speed: speed,
+                observation_age_ms: 100.0,
+                humanizer_active: false,
+                ..context()
+            };
+            let plain = evaluate(context);
+            let human = evaluate(TimingContext {
+                humanizer_active: true,
+                humanizer_offset_studs: 2.0,
+                ..context
+            });
+            assert!(
+                human.preferred_lead >= plain.preferred_lead + 0.030,
+                "speed={speed}: {human:?}"
+            );
+            assert_eq!(human.hard_lead, plain.hard_lead);
+            assert!(human.preferred_lead <= __MAX_ACCEPTANCE_LEAD);
+        }
+    }
+
+    #[test]
+    fn enabled_humanizer_keeps_a_timing_difference_under_replication_pressure() {
+        let context = TimingContext {
+            observation_age_ms: 100.0,
+            replication_interval_ms: 80.0,
+            confidence: 0.0,
+            humanizer_active: false,
+            ..context()
+        };
+        let disabled = evaluate(context);
+        let enabled = evaluate(TimingContext {
+            humanizer_active: true,
+            humanizer_offset_studs: 2.0,
+            ..context
+        });
+        assert!(enabled.preferred_lead >= disabled.preferred_lead + 0.005);
+        assert!(enabled.humanizer_cushion > 0.0);
+        assert_eq!(enabled.hard_lead, disabled.hard_lead);
+        assert!(enabled.preferred_lead <= __MAX_ACCEPTANCE_LEAD);
+        let capped = evaluate(TimingContext {
+            hard_lead: 0.270,
+            humanizer_active: true,
+            humanizer_offset_studs: 20.0,
+            ..context
+        });
+        assert_eq!(capped.preferred_lead, __MAX_ACCEPTANCE_LEAD);
+        assert_eq!(capped.humanizer_cushion, 0.0);
+        assert_eq!(capped.hard_lead, 0.270);
+    }
+
+    #[test]
+    fn refine_large_humanizer_distance_uses_the_available_early_window() {
+        let context = TimingContext {
+            hard_lead: 0.070,
+            closing_speed: 50.0,
+            physical_speed: 50.0,
+            acceleration: 0.0,
+            observation_age_ms: 1.0,
+            replication_interval_ms: 8.0,
+            confidence: 1.0,
+            derived_speed: 50.0,
+            command_speed: 50.0,
+            lag_ball: false,
+            clash: false,
+            geometry_radius: 5.0,
+            ping_ms: Some(10.0),
+            humanizer_active: true,
+            humanizer_offset_studs: 20.0,
+        };
+        let early = evaluate(context);
+        let small = evaluate(TimingContext {
+            humanizer_offset_studs: 2.0,
+            ..context
+        });
+        assert!(early.humanizer_cushion >= 0.100);
+        assert!(early.preferred_lead >= small.preferred_lead + 0.040);
+        assert!(early.preferred_lead <= __MAX_ACCEPTANCE_LEAD);
+        assert_eq!(early.hard_lead, context.hard_lead);
+        let pressed = evaluate(TimingContext {
+            clash: true,
+            ..context
+        });
+        assert!(pressed.humanizer_cushion > 0.0);
+        assert!(pressed.humanizer_cushion < early.humanizer_cushion);
+        assert!(pressed.preferred_lead <= __MAX_ACCEPTANCE_LEAD);
     }
 
     #[test]
@@ -242,10 +538,19 @@ mod tests {
             clash: true,
             ..context()
         });
+        let plain_clash = evaluate(TimingContext {
+            clash: true,
+            humanizer_active: false,
+            ..context()
+        });
         assert_eq!(fast.pressure, 1.0);
         assert_eq!(clash.pressure, 1.0);
         assert!(fast.preferred_extra_distance > 15.0);
-        assert!(clash.preferred_extra_distance > 5.0);
+        assert!(clash.preferred_lead > plain_clash.preferred_lead);
+        assert!(
+            (plain_clash.preferred_lead - plain_clash.hard_lead - __MAX_PRESSURE_CUSHION).abs()
+                < 0.000_1
+        );
         assert!(fast.preferred_lead > fast.hard_lead);
         assert!(clash.preferred_lead > clash.hard_lead);
         assert_eq!(fast.reason, TimingReason::Fast);
@@ -265,12 +570,13 @@ mod tests {
 
         assert_eq!(stable.hard_lead, 0.050);
         assert_eq!(fast.hard_lead, stable.hard_lead);
-        assert!(fast.preferred_lead > stable.preferred_lead);
+        assert!(fast.fast_safety_lead > fast.hard_lead);
+        assert!(fast.preferred_lead + 0.000_001 >= stable.preferred_lead);
         assert!(fast.preferred_extra_distance > stable.preferred_extra_distance);
     }
 
     #[test]
-    fn negative_humanizer_is_neutral_and_positive_values_fire_earlier() {
+    fn signed_humanizer_offset_moves_the_lead_both_ways() {
         let neutral = evaluate(TimingContext {
             closing_speed: 100.0,
             physical_speed: 100.0,
@@ -288,28 +594,60 @@ mod tests {
             humanizer_offset_studs: 2.0,
             ..context()
         });
-        assert_eq!(
-            close.preferred_extra_distance,
-            neutral.preferred_extra_distance
-        );
-        assert_eq!(close.preferred_lead, neutral.preferred_lead);
-        assert!((early.preferred_extra_distance - 3.0).abs() < 0.000_1);
-        assert!((early.preferred_lead - 0.080).abs() < 0.000_1);
+        assert!(close.preferred_extra_distance < neutral.preferred_extra_distance);
+        assert!(close.preferred_lead < neutral.preferred_lead);
+        assert!(close.preferred_lead >= close.hard_lead + __MIN_HUMANIZER_ANTICIPATION);
+        assert!((early.preferred_extra_distance - 14.0).abs() < 0.000_1);
+        assert!((early.preferred_lead - 0.190).abs() < 0.000_1);
     }
 
     #[test]
     fn stale_uncertain_motion_moves_the_preferred_window_earlier() {
-        let stable = evaluate(context());
+        let context = TimingContext {
+            humanizer_active: false,
+            ..context()
+        };
+        let stable = evaluate(context);
         let uncertain = evaluate(TimingContext {
             observation_age_ms: 70.0,
             replication_interval_ms: 90.0,
             confidence: 0.0,
-            ..context()
+            ..context
         });
         assert!(uncertain.pressure > stable.pressure);
         assert!(uncertain.preferred_lead > stable.preferred_lead);
         assert!(uncertain.preferred_extra_distance > stable.preferred_extra_distance);
         assert_eq!(uncertain.reason, TimingReason::Replication);
+    }
+
+    #[test]
+    fn slow_ball_humanizer_uses_the_bounded_early_window() {
+        let baseline = evaluate(TimingContext {
+            closing_speed: 40.0,
+            physical_speed: 40.0,
+            derived_speed: 40.0,
+            command_speed: 40.0,
+            ..context()
+        });
+        let early = evaluate(TimingContext {
+            closing_speed: 40.0,
+            physical_speed: 40.0,
+            derived_speed: 40.0,
+            command_speed: 40.0,
+            humanizer_offset_studs: 20.0,
+            ..context()
+        });
+
+        assert!(early.preferred_lead > baseline.preferred_lead);
+        assert!(early.preferred_lead - baseline.preferred_lead >= 0.100);
+        assert!(early.preferred_lead <= __MAX_ACCEPTANCE_LEAD);
+    }
+
+    #[test]
+    fn fast_safety_lead_adds_only_a_bounded_panic_window() {
+        assert_eq!(fast_safety_lead(0.070, 150.0), 0.0);
+        assert!((fast_safety_lead(0.070, 650.0) - 0.100).abs() < 0.000_1);
+        assert!((fast_safety_lead(0.240, 10_000.0) - 0.270).abs() < 0.000_1);
     }
 
     #[test]
@@ -332,7 +670,9 @@ mod tests {
             humanizer_offset_studs: 1.34,
         });
 
-        assert!((0.216..=0.218).contains(&envelope.preferred_lead));
+        assert!((0.209..=__MAX_ACCEPTANCE_LEAD).contains(&envelope.preferred_lead));
+        assert_eq!(envelope.hard_lead, 0.191);
+        assert!(envelope.humanizer_cushion > 0.010);
     }
 
     #[test]

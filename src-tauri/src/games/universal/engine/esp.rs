@@ -42,13 +42,13 @@ pub(crate) fn update_runtime(
     }
     engine.last_viewport = Some(viewport);
     let camera = process
-        .read::<usize>(workspace + offsets::workspace::CURRENT_CAMERA)
+        .read::<usize>(workspace + offsets::workspace::current_camera())
         .ok()
         .filter(|address| *address != 0)
         .map(|address| CameraAccess { process, address });
     let camera_position = camera.and_then(|camera| {
         process
-            .read::<Vec3>(camera.address + offsets::camera::POSITION)
+            .read::<Vec3>(camera.address + offsets::camera::position())
             .ok()
     });
     let locked = engine.locked_player_key();
@@ -106,6 +106,7 @@ pub(crate) fn build_runtime_frame(
     players: &[PlayerData],
     settings: &UniversalSettings,
     bounds: WindowBounds,
+    widgets: WidgetContext<'_>,
 ) -> Result<RenderFrame, String> {
     let (matrix, cursor) = if let Some(viewport) = engine
         .last_viewport
@@ -114,9 +115,19 @@ pub(crate) fn build_runtime_frame(
         (viewport.matrix, Some(viewport.anchor))
     } else {
         let matrix: Mat4 = process
-            .read(render_engine + offsets::visual_engine::VIEW_MATRIX)
+            .read(render_engine + offsets::visual_engine::view_matrix())
             .map_err(string_error)?;
         (matrix, cursor_position(process.hwnd))
+    };
+    let combat_target = if settings.combat_v2.runtime_mode == UniversalCombatRuntimeMode::V2 {
+        engine.state.combat_v2_telemetry.as_ref().and_then(|telemetry| {
+            Some(PlayerKey {
+                player_address: telemetry.target_player_address?,
+                generation: telemetry.target_generation?,
+            })
+        })
+    } else {
+        engine.locked_player_key()
     };
     let players = engine.render_players.as_deref().unwrap_or(players);
     let (geometry, geometry_generation) = engine.visibility.exact_geometry();
@@ -136,10 +147,21 @@ pub(crate) fn build_runtime_frame(
         &engine.state,
         cursor,
         &exact.players,
+        widgets.hide_identity,
     );
     if let Some(combat_frame) = engine.combat_frame_v2.as_ref() {
         draw_combat_v2_overlay(&mut frame, combat_frame, settings, &engine.state);
     }
+    engine.widgets.draw(
+        &mut frame,
+        players,
+        matrix,
+        bounds,
+        &settings.utilities,
+        widgets,
+        combat_target,
+        crate::shared::time::unix_ms(),
+    );
     frame.exact_scene = exact.scene;
     Ok(frame)
 }

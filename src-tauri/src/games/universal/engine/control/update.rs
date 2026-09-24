@@ -33,6 +33,9 @@ impl UniversalEngine {
         control_interval: Duration,
         now: Instant,
     ) -> UniversalStateDto {
+        if !focused {
+            self.widgets.clear();
+        }
         let __input_lost = self.state.input_allowed && !input_allowed;
         let __restore_error = self
             .silent_restore_blocked

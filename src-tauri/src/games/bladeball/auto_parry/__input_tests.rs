@@ -1,6 +1,173 @@
 use super::*;
 
 #[test]
+fn no_hold_submits_both_edges_together_for_parry_and_spam() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let captured = calls.clone();
+    let auth = AuthControl::default();
+    auth.enable_dev_bypass();
+    let mut events = InputEvents::default();
+    events.send = Some(Arc::new(move |inputs| {
+        // each input tag selects its initialized union member.
+        let edges: Vec<_> = inputs
+            .iter()
+            .map(|input| unsafe {
+                if input.r#type == INPUT_KEYBOARD {
+                    input.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP)
+                } else {
+                    input.Anonymous.mi.dwFlags.contains(MOUSEEVENTF_LEFTUP)
+                }
+            })
+            .collect();
+        captured.lock().unwrap().push(edges);
+        inputs.len() as u32
+    }));
+    let mut input = WindowsInput::with_events(AuthService::new(auth), events);
+    for mode in [InputMode::Normal, InputMode::External2] {
+        for parry_type in [ParryType::Keyboard, ParryType::Mouse] {
+            let InputDispatchReceipt::Parry(receipt) = input
+                .send_input(InputRequest::Parry {
+                    mode,
+                    parry_type,
+                    key: 70,
+                    press: InputPress::NoHold,
+                })
+                .unwrap()
+            else {
+                panic!("wrong receipt")
+            };
+            assert_eq!(receipt.sent, 2);
+            assert!(!receipt.partial);
+            input
+                .send_input(InputRequest::Spam {
+                    mode,
+                    parry_type,
+                    key: 70,
+                    pulses: 2,
+                    alternate_devices: false,
+                    press: InputPress::NoHold,
+                })
+                .unwrap();
+            assert!(!input.keyboard_held());
+            assert!(input.releases.held.lock().mouse.is_none());
+        }
+    }
+    drop(input);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 8);
+    for pair in calls.chunks_exact(2) {
+        assert_eq!(pair[0], vec![false, true]);
+        assert_eq!(pair[1], vec![false, true, false, true]);
+    }
+}
+
+#[test]
+fn no_hold_preserves_an_existing_hold_until_explicit_release() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let auth = AuthControl::default();
+    auth.enable_dev_bypass();
+    let mut events = InputEvents::default();
+    events.send = Some(Arc::new(move |inputs| {
+        sender.send(inputs.len()).unwrap();
+        inputs.len() as u32
+    }));
+    let mut input = WindowsInput::with_events(AuthService::new(auth), events);
+    input
+        .dispatch_held(
+            Some(scan_code(70).unwrap()),
+            Duration::from_secs(5),
+            unix_ms(),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(receiver.recv().unwrap(), 1);
+    let busy = input
+        .dispatch_press(InputPress::NoHold, ParryType::Keyboard, 70)
+        .unwrap();
+    assert_eq!(busy.sent, 0);
+    assert!(receiver.try_recv().is_err());
+    input.release(ParryType::Keyboard, 70);
+    assert_eq!(receiver.recv().unwrap(), 1);
+    assert!(!input.keyboard_held());
+    drop(input);
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn repeated_spam_has_distinct_press_and_release_edges() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let auth = AuthControl::default();
+    auth.enable_dev_bypass();
+    let mut events = InputEvents::default();
+    events.send = Some(Arc::new(move |inputs| {
+        for input in inputs {
+            assert_eq!(input.r#type, INPUT_KEYBOARD);
+            // the input type was checked before reading its keyboard field.
+            let released = unsafe { input.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP) };
+            sender.send((Instant::now(), released)).unwrap();
+        }
+        inputs.len() as u32
+    }));
+    let mut input = WindowsInput::with_events(AuthService::new(auth), events);
+    let mut widths = Vec::new();
+    for _ in 0..64 {
+        let receipt = input
+            .dispatch_spam_hold(ParryType::Keyboard, 70, 1, Duration::from_millis(5))
+            .unwrap();
+        assert_eq!(receipt.sent_events, 1);
+        let (down, released) = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(!released);
+        let (up, released) = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(released);
+        assert!(!input.keyboard_held());
+        let width = up.duration_since(down).as_micros();
+        assert!(width >= 5_000);
+        widths.push(width);
+    }
+    widths.sort_unstable();
+    println!(
+        "5 ms key pulse: p50={} us p95={} us max={} us",
+        widths[32], widths[60], widths[63]
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn external2_spam_preserves_a_key_down_interval() {
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let observed = captured.clone();
+    let auth = AuthControl::default();
+    auth.enable_dev_bypass();
+    let mut events = InputEvents::default();
+    events.send = Some(Arc::new(move |inputs| {
+        observed
+            .lock()
+            .unwrap()
+            .push((Instant::now(), inputs.len()));
+        inputs.len() as u32
+    }));
+    let mut input = WindowsInput::with_events(AuthService::new(auth), events);
+    input
+        .send_input(InputRequest::Spam {
+            mode: InputMode::External2,
+            parry_type: ParryType::Keyboard,
+            key: 70,
+            pulses: 1,
+            alternate_devices: false,
+            press: InputPress::Hold(Duration::from_millis(5)),
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_millis(100);
+    while captured.lock().unwrap().len() < 2 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let calls = captured.lock().unwrap();
+    assert_eq!(calls.len(), 2, "down and up must be separate submissions");
+    assert_eq!((calls[0].1, calls[1].1), (1, 1));
+    assert!(calls[1].0.duration_since(calls[0].0) >= Duration::from_millis(5));
+}
+
+#[test]
 fn spam_submits_every_click_pair_in_one_batch() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -44,12 +211,48 @@ fn fury_combo_alternates_mouse_and_keyboard_across_batches() {
     }));
     let mut input = WindowsInput::with_events(AuthService::new(auth), events);
 
-    input
-        .dispatch_spam(InputMode::External2, ParryType::Keyboard, 0x46, 3, true)
-        .unwrap();
-    input
-        .dispatch_spam(InputMode::External2, ParryType::Keyboard, 0x46, 1, true)
-        .unwrap();
+    for pulses in [3, 1] {
+        let next_keyboard = input.combo_next_keyboard;
+        let releases = input.releases.clone();
+        let owned = releases.held.lock();
+        let busy = input
+            .dispatch_spam(
+                InputMode::External2,
+                ParryType::Keyboard,
+                0x46,
+                pulses,
+                true,
+            )
+            .unwrap();
+        assert_eq!(busy.completed_pulses, 0);
+        assert_eq!(busy.sent_events, 0);
+        assert_eq!(input.combo_next_keyboard, next_keyboard);
+        drop(owned);
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let receipt = input
+                .dispatch_spam(
+                    InputMode::External2,
+                    ParryType::Keyboard,
+                    0x46,
+                    pulses,
+                    true,
+                )
+                .unwrap();
+            if receipt.completed_pulses > 0 {
+                assert_eq!(receipt.completed_pulses, pulses);
+                assert_eq!(receipt.sent_events, pulses * 2);
+                assert!(!receipt.emergency_release);
+                break;
+            }
+            assert_eq!(receipt.requested_events, 0, "{receipt:?}");
+            assert_eq!(receipt.sent_events, 0, "{receipt:?}");
+            assert_eq!(input.combo_next_keyboard, next_keyboard);
+            assert!(Instant::now() < deadline, "{receipt:?}");
+            thread::yield_now();
+        }
+    }
 
     assert_eq!(
         *observed.lock().unwrap(),

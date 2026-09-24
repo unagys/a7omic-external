@@ -48,13 +48,13 @@ mod tests {
         let fake = FakeProcess::default();
         let root = 0x1000;
         let child = 0x2000;
-        fake.set(root + offsets::instance::CHILDREN_START, 0x3000_usize);
+        fake.set(root + offsets::instance::children_start(), 0x3000_usize);
         fake.set(0x3000, 0x3100_usize);
-        fake.set(0x3000 + offsets::instance::CHILDREN_END, 0x3110_usize);
+        fake.set(0x3000 + offsets::instance::children_end(), 0x3110_usize);
         fake.set(0x3100, child);
-        fake.set(child + offsets::instance::CHILDREN_START, 0x4000_usize);
+        fake.set(child + offsets::instance::children_start(), 0x4000_usize);
         fake.set(0x4000, 0x4100_usize);
-        fake.set(0x4000 + offsets::instance::CHILDREN_END, 0x4110_usize);
+        fake.set(0x4000 + offsets::instance::children_end(), 0x4110_usize);
         fake.set(0x4100, root);
 
         let found = Instance::new(&fake, root).descendants(100, 10).unwrap();
@@ -81,7 +81,7 @@ mod tests {
         fake.set(listing, key);
         fake.set_bytes(key + __ATTRIBUTE_KEY_NAME, b"realBall");
         fake.set(
-            key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            key + __ATTRIBUTE_KEY_NAME + offsets::misc::string_length(),
             8_u64,
         );
         fake.set(listing + __ATTRIBUTE_VALUE, 1_u8);
@@ -111,7 +111,7 @@ mod tests {
         fake.set(listing, key);
         fake.set_bytes(key + __ATTRIBUTE_KEY_NAME, b"TornadoTime");
         fake.set(
-            key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            key + __ATTRIBUTE_KEY_NAME + offsets::misc::string_length(),
             11_u64,
         );
         fake.set(listing + __ATTRIBUTE_VALUE, 1.75_f64);
@@ -146,19 +146,19 @@ mod tests {
         }
         fake.set_bytes(filler_key + __ATTRIBUTE_KEY_NAME, b"Other");
         fake.set(
-            filler_key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            filler_key + __ATTRIBUTE_KEY_NAME + offsets::misc::string_length(),
             5_u64,
         );
         fake.set(ability, ability_key);
         fake.set(ability_key + __ATTRIBUTE_KEY_NAME, ability_name);
         fake.set_bytes(ability_name, b"CurrentlyEquippedAbility");
         fake.set(
-            ability_key + __ATTRIBUTE_KEY_NAME + offsets::misc::STRING_LENGTH,
+            ability_key + __ATTRIBUTE_KEY_NAME + offsets::misc::string_length(),
             24_u64,
         );
         fake.set_bytes(ability + __ATTRIBUTE_VALUE, b"Rapture");
         fake.set(
-            ability + __ATTRIBUTE_VALUE + offsets::misc::STRING_LENGTH,
+            ability + __ATTRIBUTE_VALUE + offsets::misc::string_length(),
             7_u64,
         );
 
@@ -198,7 +198,7 @@ mod tests {
         fake.set(0x3010, 0x4000_usize);
         fake.set(0x4000, 0x5000_usize);
         fake.set_bytes(0x5008, b"target");
-        fake.set(0x5008 + offsets::misc::STRING_LENGTH, 6_u64);
+        fake.set(0x5008 + offsets::misc::string_length(), 6_u64);
         let instance = Instance::new(&fake, 0x1000);
         let mut cache = None;
         assert_eq!(
@@ -245,7 +245,7 @@ mod tests {
         fake.set(0x3008, 0x4000 + __ATTRIBUTE_SIZE * 2);
         fake.set(0x4000 + __ATTRIBUTE_SIZE, 0x5000_usize);
         fake.set_bytes(0x5008, b"target");
-        fake.set(0x5008 + offsets::misc::STRING_LENGTH, 6_u64);
+        fake.set(0x5008 + offsets::misc::string_length(), 6_u64);
         let instance = Instance::new(&fake, 0x1000);
         let mut cache = None;
         assert_eq!(

@@ -11,6 +11,7 @@ use crate::process::{ProcessIo, ProcessMemory, TargetProcess};
 use crate::settings::FastFlagSettings;
 
 mod catalog;
+mod configured;
 mod engine;
 #[path = "tests.rs"]
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod helpers;
 mod types;
 
 pub(crate) use catalog::*;
+pub(crate) use configured::{configured_values, merge_global, validate_values};
 use catalog::{__ASSETS, __PREFIXES, __REFRESH};
 pub(crate) use engine::*;
 use helpers::*;

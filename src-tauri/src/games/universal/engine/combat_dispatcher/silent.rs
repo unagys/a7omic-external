@@ -93,14 +93,14 @@ impl CombatDispatcher {
         let primitive_address = backend.read_usize(
             silent
                 .part_address
-                .checked_add(offsets::base_part::PRIMITIVE)
+                .checked_add(offsets::base_part::primitive())
                 .ok_or_else(|| "part primitive address overflowed".to_string())?,
         )?;
         if primitive_address == 0 {
             return Err("selected part primitive is unavailable".to_string());
         }
         let position_address = primitive_address
-            .checked_add(offsets::primitive::POSITION)
+            .checked_add(offsets::primitive::position())
             .ok_or_else(|| "primitive position address overflowed".to_string())?;
         let original_position = backend.read_vec3(position_address)?;
         if !original_position.x.is_finite()
@@ -111,7 +111,7 @@ impl CombatDispatcher {
         }
         let rotation_address = frame
             .camera_address
-            .checked_add(offsets::camera::ROTATION)
+            .checked_add(offsets::camera::rotation())
             .ok_or_else(|| "camera rotation address overflowed".to_string())?;
         let rotation = backend.read_mat3(rotation_address)?;
         let redirect_position =
@@ -121,7 +121,7 @@ impl CombatDispatcher {
         let current_primitive = backend.read_usize(
             silent
                 .part_address
-                .checked_add(offsets::base_part::PRIMITIVE)
+                .checked_add(offsets::base_part::primitive())
                 .ok_or_else(|| "part primitive address overflowed".to_string())?,
         )?;
         if current_primitive != primitive_address {
@@ -262,7 +262,7 @@ impl CombatDispatcher {
     ) -> Result<(), String> {
         let position_address = transaction
             .primitive_address
-            .checked_add(offsets::primitive::POSITION)
+            .checked_add(offsets::primitive::position())
             .ok_or_else(|| "primitive position address overflowed".to_string())?;
         backend.write_vec3(position_address, transaction.original_position)?;
         let restored = backend.read_vec3(position_address)?;

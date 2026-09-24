@@ -31,6 +31,7 @@ impl UniversalEngine {
         self.targeting_v2.reset(ResetReason::InputLost);
         self.dispatcher_v2.reset();
         self.combat_frame_v2 = None;
+        self.widgets.clear();
         self.state = UniversalStateDto::default();
     }
 

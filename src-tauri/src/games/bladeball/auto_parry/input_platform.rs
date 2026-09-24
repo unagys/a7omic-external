@@ -79,7 +79,7 @@ impl WindowsInput {
             release_at: None,
         });
         drop(held);
-        self.releases.ready.notify_one();
+        self.wake_releases()?;
         Ok(())
     }
 }
@@ -91,8 +91,10 @@ impl Drop for WindowsInput {
             held.release_all(&self.release_error, &self.events);
             held.stopped = true;
         }
-        self.releases.ready.notify_one();
-        if let Some(worker) = self.release_worker.take() {
+        let woke = self.wake_releases().is_ok();
+        if let Some(worker) = self.release_worker.take()
+            && woke
+        {
             let _ = worker.join();
         }
     }
@@ -121,21 +123,34 @@ impl InputSink for WindowsInput {
                 .dispatch_timed_click(release_ms)
                 .map(InputDispatchReceipt::TimedClick),
             InputRequest::Parry {
-                mode,
                 parry_type,
                 key,
+                press,
+                ..
             } => self
-                .dispatch_parry(mode, parry_type, key)
+                .dispatch_press(press, parry_type, key)
                 .map(InputDispatchReceipt::Parry),
             InputRequest::Spam {
-                mode,
                 parry_type,
                 key,
                 pulses,
                 alternate_devices,
-            } => self
-                .dispatch_spam(mode, parry_type, key, pulses, alternate_devices)
-                .map(InputDispatchReceipt::Spam),
+                press,
+                ..
+            } => match press {
+                InputPress::NoHold => self.dispatch_spam(
+                    InputMode::External2,
+                    parry_type,
+                    key,
+                    pulses,
+                    alternate_devices,
+                ),
+                InputPress::Hold(duration) if !alternate_devices => {
+                    self.dispatch_spam_hold(parry_type, key, pulses, duration)
+                }
+                InputPress::Hold(_) => Err("held spam requires one input device".to_string()),
+            }
+            .map(InputDispatchReceipt::Spam),
         }
     }
 
@@ -144,7 +159,7 @@ impl InputSink for WindowsInput {
             .held
             .lock()
             .release_all(&self.release_error, &self.events);
-        self.releases.ready.notify_one();
+        let _ = self.wake_releases();
     }
 
     fn take_error(&mut self) -> Option<String> {
@@ -383,7 +398,7 @@ mod tests {
                 release_at: Some(Instant::now()),
             });
         }
-        input.releases.ready.notify_one();
+        input.wake_releases().unwrap();
         receiver.recv_timeout(Duration::from_secs(1)).unwrap();
         assert!(!input.keyboard_held());
         assert!(input.releases.held.lock().mouse.is_some());

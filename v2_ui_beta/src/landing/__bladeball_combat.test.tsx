@@ -143,6 +143,9 @@ describe("Blade Ball settings", () => {
     expect(screen.queryByText(/studs/)).toBeNull();
     expect(screen.queryByText("Choose the physical input sent when the parry window is confirmed")).toBeNull();
     expect(screen.getByText("Parry Accuracy Multiplier")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Preparry enabled" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Preparry enabled" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ auto_parry: { preparry_enabled: true } }));
     expect(screen.getByRole("switch", { name: "Kill Pre Parry enabled" })).not.toBeChecked();
     expect(screen.queryByRole("slider", { name: "Kill Pre Parry minimum speed" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Kill Pre Parry enabled" }));
@@ -287,9 +290,12 @@ describe("Blade Ball settings", () => {
 
     view.rerender(<__BladeBallBallStats store={store} />);
     expect(screen.queryByText("Show the latest measured real-ball speed")).toBeNull();
-    expect(screen.getByText("Outline the opponent selected by your cursor. This does not confirm a successful parry.")).toBeInTheDocument();
+    expect(screen.queryByText("Outline the opponent selected by your cursor. This does not confirm a successful parry.")).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Ball Targeting enabled" }));
     expect(update).toHaveBeenLastCalledWith({ ball_stats: { targeting: true } });
+    expect(screen.getByRole("switch", { name: "Parry Visualizer enabled" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Parry Visualizer enabled" }));
+    expect(update).toHaveBeenLastCalledWith({ ball_stats: { parry_visualizer: true } });
     expect(screen.getByRole("switch", { name: "Debug Target enabled" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("switch", { name: "Debug Target enabled" }));
     expect(update).toHaveBeenLastCalledWith({ ball_stats: { debug_target: true } });

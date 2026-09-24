@@ -65,8 +65,30 @@ pub(crate) fn dispatch_context_matches(
     ball: &BallState,
     predictive_return: bool,
 ) -> bool {
+    dispatch_context_matches_with_observed(
+        expected_ball_id,
+        expected_player_model,
+        player,
+        ball,
+        predictive_return,
+        None,
+    )
+}
+
+pub(crate) fn dispatch_context_matches_with_observed(
+    expected_ball_id: Option<&str>,
+    expected_player_model: Option<usize>,
+    player: &PlayerState,
+    ball: &BallState,
+    predictive_return: bool,
+    motion: Option<MotionEstimate>,
+) -> bool {
     let target_matches = ball.target == player.name
-        || (predictive_return && predictive_dispatch_context_matches(player, ball));
+        || (predictive_return
+            && (predictive_dispatch_context_matches(player, ball)
+                || motion.is_some_and(|motion| {
+                    predictive_observed_dispatch_context_matches(player, ball, motion)
+                })));
     expected_ball_id.is_some_and(|expected| expected == format!("{:016x}", ball.address))
         && expected_player_model == Some(player.model)
         && player.alive
@@ -74,6 +96,92 @@ pub(crate) fn dispatch_context_matches(
         && ball.snapshot_consistent
         && !ball.target.is_empty()
         && target_matches
+}
+
+fn predictive_observed_dispatch_context_matches(
+    player: &PlayerState,
+    ball: &BallState,
+    motion: MotionEstimate,
+) -> bool {
+    let Some(player_position) = player.position else {
+        return false;
+    };
+    if ball.target.is_empty()
+        || ball.target == player.name
+        || ball.from.as_deref() != Some(player.name.as_str())
+        || !ball.reported_velocity_valid
+        || !motion.observation_age_ms.is_finite()
+        || motion.observation_age_ms > 80.0
+        || motion.distinct_segments < 2
+    {
+        return false;
+    }
+    let relative = sub(ball.position, player_position);
+    if length(sub(relative, motion.relative)) > 1.0 {
+        return false;
+    }
+    let physical = sub(motion.observed_ball_velocity, motion.player_velocity);
+    let speed = length(physical);
+    if !valid_vec(physical) || speed < 5.0 || closing(relative, physical) / speed < 0.7 {
+        return false;
+    }
+    fallback_geometry(player.fallback_radius, ball.radius, 1.0)
+        .ray_toi(relative, physical, 0.120)
+        .is_some()
+}
+
+pub(crate) fn preclick_dispatch_context_matches(
+    expected_ball_id: Option<&str>,
+    expected_player_model: Option<usize>,
+    player: &PlayerState,
+    ball: &BallState,
+    context: PreclickContext<'_>,
+) -> bool {
+    let Some(position) = player.position else {
+        return false;
+    };
+    let distance = length(sub(ball.position, position));
+    let speed = ball
+        .command_velocity
+        .filter(|velocity| valid_vec(*velocity))
+        .or(ball
+            .reported_velocity_valid
+            .then_some(ball.reported_velocity))
+        .map(length);
+    expected_ball_id.is_some_and(|expected| expected == format!("{:016x}", ball.address))
+        && expected_player_model == Some(player.model)
+        && player.alive
+        && ball.snapshot_consistent
+        && !context.target.is_empty()
+        && ((ball.target == player.name
+            && (!context.repeat || ball.from.as_deref() == Some(context.target)))
+            || (ball.target == context.target
+                && ball.from.as_deref() == Some(player.name.as_str())))
+        && context.max_distance.is_finite()
+        && context.max_distance > 0.0
+        && distance.is_finite()
+        && (0.0..=context.max_distance).contains(&distance)
+        && context.opponent_distance.is_finite()
+        && context.max_opponent_distance.is_finite()
+        && context.max_opponent_distance > 0.0
+        && (0.0..=context.max_opponent_distance).contains(&context.opponent_distance)
+        && context.window_ms.is_finite()
+        && context.window_ms > 0.0
+        && (!(context.pair_preclick || context.repeat)
+            || (context.turn_age_ms.is_finite()
+                && (0.0..=context.window_ms).contains(&context.turn_age_ms)))
+        && (context.repeat
+            || speed.is_some_and(|speed| {
+                speed.is_finite()
+                    && speed >= 5.0
+                    && (if context.pair_preclick {
+                        (2.0 * context.opponent_distance / speed * 1_000.0 - context.turn_age_ms)
+                            .max(0.0)
+                            .min((distance + context.opponent_distance) / speed * 1_000.0)
+                    } else {
+                        (distance + context.opponent_distance) / speed * 1_000.0
+                    }) <= context.window_ms
+            }))
 }
 
 pub(crate) fn predictive_dispatch_context_matches(player: &PlayerState, ball: &BallState) -> bool {
@@ -165,10 +273,8 @@ pub(crate) fn waiting_for_physical_turn(
     motion: MotionEstimate,
     geometry: CollisionGeometry,
     lead: f32,
+    released_fury: bool,
 ) -> bool {
-    let Some(command) = ball.command_velocity else {
-        return false;
-    };
     if !ball.reported_velocity_valid
         || motion.distinct_segments == 0
         || geometry.contains(motion.relative)
@@ -177,6 +283,32 @@ pub(crate) fn waiting_for_physical_turn(
     }
     let relative_observed = sub(motion.observed_ball_velocity, motion.player_velocity);
     let relative_reported = sub(ball.reported_velocity, motion.player_velocity);
+    if [motion.observed_ball_velocity, ball.reported_velocity]
+        .into_iter()
+        .all(|velocity| {
+            let outward = -closing(motion.relative, velocity);
+            outward > 5.0 && (released_fury || outward >= length(velocity) * 0.75)
+        })
+    {
+        // command speed cannot turn two outward physical readings into a return.
+        return true;
+    }
+    let physical_return = [motion.observed_ball_velocity, ball.reported_velocity]
+        .into_iter()
+        .all(|velocity| {
+            let relative_velocity = sub(velocity, motion.player_velocity);
+            let radial = closing(motion.relative, relative_velocity);
+            closing(motion.relative, velocity) > 5.0
+                && radial > 5.0
+                && radial >= length(relative_velocity) * 0.35
+        });
+    if physical_return {
+        // timing owns the send deadline once both physical sources agree on a return.
+        return false;
+    }
+    let Some(command) = ball.command_velocity else {
+        return false;
+    };
     let physically_urgent = [relative_observed, relative_reported]
         .into_iter()
         .all(|velocity| geometry.ray_toi(motion.relative, velocity, lead).is_some());

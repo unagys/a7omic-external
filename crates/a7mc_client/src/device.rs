@@ -536,4 +536,57 @@ mod tests {
         );
         assert!(hardware_id_from_ek(__EK_KIND_RSA, &[]).is_err());
     }
+
+    #[test]
+    #[ignore = "requires a Windows TPM provider"]
+    fn platform_provider_reports_hardware() {
+        let first_provider = open_platform_provider().unwrap();
+        require_hardware_provider(first_provider.0).unwrap();
+        let first = load_hardware_id(first_provider.0).unwrap();
+        drop(first_provider);
+
+        let second_provider = open_platform_provider().unwrap();
+        require_hardware_provider(second_provider.0).unwrap();
+        assert_eq!(first, load_hardware_id(second_provider.0).unwrap());
+        assert_ne!(first, [0; 32]);
+    }
+
+    #[test]
+    #[ignore = "creates the persisted A7MC TPM device keys"]
+    fn persisted_device_keys_sign_and_derive() {
+        use p256::ecdsa::signature::hazmat::PrehashVerifier;
+
+        let keys = TpmDeviceIdentity::load_or_create().unwrap();
+        let first_sign = keys.sign_spki().to_vec();
+        let first_wrap = keys.wrap_spki().to_vec();
+        let first_hardware = *keys.hardware_id();
+        drop(keys);
+        let keys = TpmDeviceIdentity::load_or_create().unwrap();
+        assert_eq!(keys.sign_spki(), first_sign);
+        assert_eq!(keys.wrap_spki(), first_wrap);
+        assert_eq!(keys.hardware_id(), &first_hardware);
+        require_private_export_blocked(keys.sign.0).unwrap();
+        require_private_export_blocked(keys.wrap.0).unwrap();
+
+        let hash = [0x5a; 32];
+        let signature = Signature::from_slice(&keys.sign_hash(&hash).unwrap()).unwrap();
+        let verify_key =
+            p256::ecdsa::VerifyingKey::from_sec1_bytes(&keys.sign_spki()[26..]).unwrap();
+        verify_key.verify_prehash(&hash, &signature).unwrap();
+        let server_secret = SecretKey::from_slice(&[1; 32]).unwrap();
+        let server = server_secret.public_key().to_encoded_point(false);
+        let first = keys.derive_shared_x(server.as_bytes()).unwrap();
+        let second = keys.derive_shared_x(server.as_bytes()).unwrap();
+        let device_public = PublicKey::from_sec1_bytes(&keys.wrap_spki()[26..]).unwrap();
+        let expected = p256::ecdh::diffie_hellman(
+            server_secret.to_nonzero_scalar(),
+            device_public.as_affine(),
+        );
+
+        assert_ne!(first, [0; 32]);
+        assert_eq!(first, second);
+        assert_eq!(&first[..], &expected.raw_secret_bytes()[..]);
+        assert_eq!(keys.sign_spki().len(), 91);
+        assert_eq!(keys.wrap_spki().len(), 91);
+    }
 }

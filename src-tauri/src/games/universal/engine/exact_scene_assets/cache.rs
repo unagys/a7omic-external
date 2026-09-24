@@ -26,7 +26,7 @@ pub(in super::super) fn part_asset_id(
 ) -> (Option<PartAsset>, &'static str) {
     let class = Instance::new(process, address).class().unwrap_or_default();
     if class == "MeshPart"
-        && let Some(id) = read_asset_id(process, address + offsets::mesh_part::MESH_ID)
+        && let Some(id) = read_asset_id(process, address + offsets::mesh_part::mesh_id())
     {
         return (
             Some(PartAsset::Mesh {
@@ -41,13 +41,13 @@ pub(in super::super) fn part_asset_id(
         .ok()
         .flatten()
     {
-        return match read_asset_id(process, mesh.address + offsets::special_mesh::MESH_ID) {
+        return match read_asset_id(process, mesh.address + offsets::special_mesh::mesh_id()) {
             Some(id) => (
                 Some(PartAsset::Mesh {
                     id,
                     fit: MeshFit::Authored(
                         process
-                            .read::<Vec3>(mesh.address + offsets::special_mesh::SCALE)
+                            .read::<Vec3>(mesh.address + offsets::special_mesh::scale())
                             .ok()
                             .filter(valid_scale)
                             .unwrap_or(Vec3 {
@@ -91,14 +91,14 @@ pub(super) fn character_asset_id(
         .filter(|child| child.class().ok().as_deref() == Some("CharacterMesh"))
         .find(|child| {
             process
-                .read::<u32>(child.address + offsets::character_mesh::BODY_PART)
+                .read::<u32>(child.address + offsets::character_mesh::body_part())
                 .ok()
                 == Some(body_part)
         });
     let Some(mesh) = mesh else {
         return (None, "character_mesh_missing");
     };
-    match read_asset_id(process, mesh.address + offsets::character_mesh::MESH_ID) {
+    match read_asset_id(process, mesh.address + offsets::character_mesh::mesh_id()) {
         Some(id) => (
             Some(PartAsset::Mesh {
                 id,

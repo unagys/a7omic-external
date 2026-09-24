@@ -109,7 +109,7 @@ mod tests {
                 memory.insert(data + index, *byte);
             }
             drop(memory);
-            self.set(address + offsets::misc::STRING_LENGTH, value.len() as u64);
+            self.set(address + offsets::misc::string_length(), value.len() as u64);
         }
     }
 

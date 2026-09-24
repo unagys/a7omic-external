@@ -42,10 +42,10 @@ pub(super) fn pose_worker(requests: Receiver<PoseRequest>, results: Sender<PoseR
 fn read_part_pose(process: &TargetProcess, address: usize) -> Option<PartPose> {
     let primitive = Instance::new(process, address).primitive().ok().flatten()?;
     let position = process
-        .read::<Vec3>(part_offset(primitive, offsets::primitive::POSITION)?)
+        .read::<Vec3>(part_offset(primitive, offsets::primitive::position())?)
         .ok()?;
     let rotation = process
-        .read::<Mat3>(part_offset(primitive, offsets::primitive::ROTATION)?)
+        .read::<Mat3>(part_offset(primitive, offsets::primitive::rotation())?)
         .ok()?;
     Some(PartPose { position, rotation })
 }

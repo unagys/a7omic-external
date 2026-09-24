@@ -230,18 +230,18 @@ fn parrier_cycle_recovers_a_missed_target_handoff_once() {
         cached.from_attribute = Some(0xe000);
         cached.linear_velocity = Some(0xc000);
         process.set(0xe000 + 0x18, from);
-        process.set(0xe000 + 0x18 + offsets::misc::STRING_LENGTH, 5_u64);
+        process.set(0xe000 + 0x18 + offsets::misc::string_length(), 5_u64);
         let velocity = Vec3 {
             x: speed,
             y: 0.0,
             z: 0.0,
         };
         process.set(
-            0x8000 + offsets::primitive::POSITION,
+            0x8000 + offsets::primitive::position(),
             Vec3 { x, y: 0.0, z: 0.0 },
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             velocity,
         );
         process.set(0xc000 + offsets::linear_velocity::VECTOR_VELOCITY, velocity);

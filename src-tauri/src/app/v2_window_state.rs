@@ -155,14 +155,21 @@ pub(super) fn work_area_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
 
 pub(super) fn compact_bounds(
     info: &MONITORINFO,
+    mode: V2WindowMode,
     requested_width: i32,
     requested_height: i32,
 ) -> (i32, i32, i32, i32) {
     let (work_x, work_y, work_width, work_height) = work_area_bounds(info);
     let width = requested_width.clamp(1, work_width);
     let height = requested_height.clamp(1, work_height);
-    let x = work_x + (work_width - width) / 2;
-    let y = work_y + (work_height - height) / 2;
+    let (x, y) = if mode == V2WindowMode::Waiting {
+        (work_x + work_width - width, work_y)
+    } else {
+        (
+            work_x + (work_width - width) / 2,
+            work_y + (work_height - height) / 2,
+        )
+    };
 
     (x, y, width, height)
 }
@@ -274,19 +281,6 @@ pub(super) fn update_v2_focus_gate(
     }
 
     *armed
-}
-
-pub(super) fn next_v2_shell_state(
-    open: bool,
-    key_down: bool,
-    key_pressed: bool,
-    allowed: bool,
-    key_was_down: &mut bool,
-) -> Option<bool> {
-    let pressed = key_pressed || (key_down && !*key_was_down);
-
-    *key_was_down = key_down;
-    (allowed && pressed).then_some(!open)
 }
 
 #[cfg(test)]

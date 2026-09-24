@@ -23,6 +23,6 @@ export default defineConfig({
       "**/dist/**",
     ],
     include: ["src/**/*.test.{ts,tsx}"],
-    setupFiles: ["./src/__test_setup.ts"],
+    setupFiles: ["./src/test/__test_setup.ts"],
   },
 });

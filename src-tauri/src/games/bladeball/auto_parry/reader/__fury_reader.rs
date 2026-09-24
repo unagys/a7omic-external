@@ -180,10 +180,10 @@ fn discover(
             let instance = Instance::new(process, address);
             if depth > 0
                 && instance.class().ok().as_deref() == Some("TextLabel")
-                && read_value::<u8>(process, address + offsets::gui_object::VISIBLE)
+                && read_value::<u8>(process, address + offsets::gui_object::visible())
                     .ok()
                     .is_some_and(|v| v != 0)
-                && let Ok(text) = read_string(process, address + offsets::gui_object::TEXT)
+                && let Ok(text) = read_string(process, address + offsets::gui_object::text())
                 && let Some(candidate) = fury_counter_candidate(instance, root, score, &text)
             {
                 observed.insert(address, candidate.value);
@@ -228,9 +228,9 @@ fn combo_counter(process: &dyn ProcessIo, ball: usize) -> Option<usize> {
     }
     let label = named_child(process, counter, "TextLabel")?;
     (Instance::new(process, label).class().ok().as_deref() == Some("TextLabel")
-        && read_value::<u8>(process, label + offsets::gui_object::VISIBLE).ok()? != 0
+        && read_value::<u8>(process, label + offsets::gui_object::visible()).ok()? != 0
         && parse_slashes_fury_counter(
-            &read_string(process, label + offsets::gui_object::TEXT).ok()?,
+            &read_string(process, label + offsets::gui_object::text()).ok()?,
         )
         .is_some())
     .then_some(label)
@@ -262,14 +262,14 @@ fn children(process: &dyn ProcessIo, address: usize, limit: usize) -> Vec<usize>
     let read = || -> Option<Vec<usize>> {
         let list = read_value::<usize>(
             process,
-            address.checked_add(offsets::instance::CHILDREN_START)?,
+            address.checked_add(offsets::instance::children_start())?,
         )
         .ok()?;
         if list == 0 {
             return None;
         }
         let start = read_value::<usize>(process, list).ok()?;
-        let end = read_value::<usize>(process, list.checked_add(offsets::instance::CHILDREN_END)?)
+        let end = read_value::<usize>(process, list.checked_add(offsets::instance::children_end())?)
             .ok()?;
         let count = end.checked_sub(start)?.checked_div(0x10)?.min(limit);
         if start == 0 || count == 0 {
@@ -446,28 +446,28 @@ mod tests {
             child_list: &[usize],
         ) {
             let data = address + 0x400;
-            process.put(address + offsets::instance::NAME_CONTAINER, data);
+            process.put(address + offsets::instance::name_container(), data);
             for (i, byte) in name.iter().enumerate() {
-                process.put(data + offsets::instance::NAME + i, *byte);
+                process.put(data + offsets::instance::name() + i, *byte);
             }
             process.put(
-                data + offsets::instance::NAME + offsets::misc::STRING_LENGTH,
+                data + offsets::instance::name() + offsets::misc::string_length(),
                 name.len() as u64,
             );
-            process.put(address + offsets::instance::CLASS_DESCRIPTOR, data + 0x100);
-            process.put(data + 0x100 + offsets::instance::CLASS_NAME, data + 0x180);
+            process.put(address + offsets::instance::class_descriptor(), data + 0x100);
+            process.put(data + 0x100 + offsets::instance::class_name(), data + 0x180);
             for (i, byte) in class.iter().enumerate() {
                 process.put(data + 0x180 + i, *byte);
             }
             process.put(
-                data + 0x180 + offsets::misc::STRING_LENGTH,
+                data + 0x180 + offsets::misc::string_length(),
                 class.len() as u64,
             );
-            process.put(address + offsets::instance::PARENT, parent);
-            process.put(address + offsets::instance::CHILDREN_START, data + 0x200);
+            process.put(address + offsets::instance::parent(), parent);
+            process.put(address + offsets::instance::children_start(), data + 0x200);
             process.put(data + 0x200, data + 0x280);
             process.put(
-                data + 0x200 + offsets::instance::CHILDREN_END,
+                data + 0x200 + offsets::instance::children_end(),
                 data + 0x280 + child_list.len() * 16,
             );
             for (i, child) in child_list.iter().enumerate() {
@@ -491,10 +491,10 @@ mod tests {
             &[label],
         );
         node(&process, label, b"TextLabel", b"TextLabel", counter, &[]);
-        process.put(label + offsets::gui_object::VISIBLE, 1_u8);
-        process.put(label + offsets::gui_object::TEXT, b'0');
+        process.put(label + offsets::gui_object::visible(), 1_u8);
+        process.put(label + offsets::gui_object::text(), b'0');
         process.put(
-            label + offsets::gui_object::TEXT + offsets::misc::STRING_LENGTH,
+            label + offsets::gui_object::text() + offsets::misc::string_length(),
             1_u64,
         );
         let request = Request {
@@ -523,18 +523,18 @@ mod tests {
         let label = 0x2000_usize;
         let character = 0x9000_usize;
         let player = 0xa000_usize;
-        process.put(ball + offsets::instance::CHILDREN_START, 0x3000_usize);
+        process.put(ball + offsets::instance::children_start(), 0x3000_usize);
         process.put(0x3000, 0x4000_usize);
-        process.put(0x3000 + offsets::instance::CHILDREN_END, 0x4010_usize);
+        process.put(0x3000 + offsets::instance::children_end(), 0x4010_usize);
         process.put(0x4000, [label, 0_usize]);
-        process.put(label + offsets::instance::CLASS_DESCRIPTOR, 0x5000_usize);
-        process.put(0x5000 + offsets::instance::CLASS_NAME, 0x6000_usize);
+        process.put(label + offsets::instance::class_descriptor(), 0x5000_usize);
+        process.put(0x5000 + offsets::instance::class_name(), 0x6000_usize);
         process.put(0x6000, *b"TextLabel");
-        process.put(0x6000 + offsets::misc::STRING_LENGTH, 9_u64);
-        process.put(label + offsets::gui_object::VISIBLE, 1_u8);
-        process.put(label + offsets::gui_object::TEXT, *b"32/35");
+        process.put(0x6000 + offsets::misc::string_length(), 9_u64);
+        process.put(label + offsets::gui_object::visible(), 1_u8);
+        process.put(label + offsets::gui_object::text(), *b"32/35");
         process.put(
-            label + offsets::gui_object::TEXT + offsets::misc::STRING_LENGTH,
+            label + offsets::gui_object::text() + offsets::misc::string_length(),
             5_u64,
         );
         let scope = (ball, character, player);
@@ -553,16 +553,16 @@ mod tests {
             !process
                 .reads
                 .lock()
-                .contains(&(character + offsets::instance::CHILDREN_START))
+                .contains(&(character + offsets::instance::children_start()))
         );
         assert!(
             !process
                 .reads
                 .lock()
-                .contains(&(player + offsets::instance::CHILDREN_START))
+                .contains(&(player + offsets::instance::children_start()))
         );
 
-        process.put(label + offsets::gui_object::TEXT, *b"35/35");
+        process.put(label + offsets::gui_object::text(), *b"35/35");
         process.reads.lock().clear();
         let mut cache = ReadCache {
             slashes_fury_scope: scope,
@@ -585,7 +585,7 @@ mod tests {
             !process
                 .reads
                 .lock()
-                .contains(&(ball + offsets::instance::CHILDREN_START))
+                .contains(&(ball + offsets::instance::children_start()))
         );
     }
 }

@@ -27,7 +27,7 @@ pub(crate) fn build_object_frame(
 
     // read the camera matrix once for the whole frame.
     let matrix: Mat4 = process
-        .read(render_engine + offsets::visual_engine::VIEW_MATRIX)
+        .read(render_engine + offsets::visual_engine::view_matrix())
         .map_err(|error| error.to_string())?;
 
     // keep the nearest hook address so it can be highlighted later.

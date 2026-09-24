@@ -7,7 +7,7 @@ use crate::shared::frame::MeshVertex;
 #[test]
 fn gpu_pipelines_compile() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -34,7 +34,7 @@ fn gpu_pipelines_compile() {
 #[test]
 fn gpu_depth_and_skin_passes_encode() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -100,7 +100,7 @@ fn gpu_depth_and_skin_passes_encode() {
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         device.push_error_scope(wgpu::ErrorFilter::Validation);
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         queue.submit([encoder.finish()]);
         if let Some(error) = device.pop_error_scope().await {
             panic!("exact renderer pass failed: {error}");
@@ -111,7 +111,7 @@ fn gpu_depth_and_skin_passes_encode() {
 #[test]
 fn visible_exact_mesh_stays_transparent() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -162,7 +162,7 @@ fn visible_exact_mesh_stays_transparent() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -203,7 +203,7 @@ fn visible_exact_mesh_stays_transparent() {
 #[test]
 fn exact_mesh_in_front_of_wall_stays_transparent() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -279,7 +279,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 16, 16));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 16, 16));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -323,7 +323,7 @@ fn exact_mesh_in_front_of_wall_stays_transparent() {
 #[test]
 fn occluded_surfaces_keep_3d_depth_shading() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -402,7 +402,7 @@ fn occluded_surfaces_keep_3d_depth_shading() {
         });
         let view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(renderer.render(&device, &mut encoder, &view, &scene, 64, 64));
+        assert!(renderer.render(&device, &queue, &mut encoder, &view, &scene, 64, 64));
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,
@@ -456,7 +456,7 @@ fn invalid_triangle_indices_fail_closed() {
 #[test]
 fn invalid_skin_joint_fails_closed() {
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = test_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions::default())
             .await
@@ -475,12 +475,7 @@ fn invalid_skin_joint_fails_closed() {
             model: identity(),
             occluded_color: [255; 4],
         };
-        let scene = ExactScene {
-            view_projection: identity(),
-            depth_meshes: Arc::from([]),
-            avatars: Arc::from([]),
-        };
-        assert!(renderer.upload_target(&device, &scene, &mesh).is_none());
+        assert!(renderer.upload_target(&device, &mesh).is_none());
     });
 }
 
@@ -493,10 +488,15 @@ fn row_major_matrices_are_transposed_for_wgsl() {
     };
     assert_eq!(
         gpu_matrix(matrix),
-        [
-            1.0, 5.0, 9.0, 13.0, 2.0, 6.0, 10.0, 14.0, 3.0, 7.0, 11.0, 15.0, 4.0, 8.0, 12.0, 16.0,
-        ]
+        [1.0, 5.0, 9.0, 13.0, 2.0, 6.0, 10.0, 14.0, 3.0, 7.0, 11.0, 15.0, 4.0, 8.0, 12.0, 16.0,]
     );
+}
+
+pub(super) fn test_instance() -> wgpu::Instance {
+    wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12),
+        ..Default::default()
+    })
 }
 
 fn identity() -> Mat4 {

@@ -70,6 +70,7 @@ pub(crate) fn handle_requests(
                 state.update(|current| {
                     current.profile_status = ProfileStatus::Switching;
                     current.profile_error = None;
+                    current.panic_stopped = false;
                 });
                 emit(app, state);
 
@@ -146,6 +147,7 @@ pub(crate) fn handle_requests(
                 *attach_enabled = true;
                 state.update(|current| {
                     current.connection = ConnectionStatus::Searching;
+                    current.panic_stopped = false;
                     current.target_pid = None;
                     current.target_generation = None;
                     current.target_version = None;
@@ -178,6 +180,7 @@ pub(crate) fn handle_requests(
                 *feature_keys = FeatureKeys::default();
                 state.update(|current| {
                     current.connection = ConnectionStatus::Stopped;
+                    current.panic_stopped = false;
                     current.target_pid = None;
                     current.target_generation = None;
                     current.target_version = None;
@@ -326,6 +329,7 @@ pub(crate) fn disconnect_runtime(
     *attach_enabled = false;
     state.update(|current| {
         current.connection = ConnectionStatus::Stopped;
+        current.panic_stopped = false;
         current.target_pid = None;
         current.target_generation = None;
         current.target_version = None;

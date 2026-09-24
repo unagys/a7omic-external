@@ -17,9 +17,11 @@ pub(in super::super) fn build_frame(
         state,
         cursor,
         &HashSet::new(),
+        false,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_frame_with_exact(
     players: &[PlayerData],
     matrix: Mat4,
@@ -28,6 +30,7 @@ pub(super) fn build_frame_with_exact(
     state: &UniversalStateDto,
     cursor: Option<Vec2>,
     exact_players: &HashSet<PlayerKey>,
+    hide_identity: bool,
 ) -> RenderFrame {
     let mut frame = RenderFrame {
         width: bounds.width,
@@ -114,6 +117,7 @@ pub(super) fn build_frame_with_exact(
             bounds,
             &settings.esp,
             exact_players.contains(&player.key),
+            hide_identity,
         );
     }
     frame
@@ -245,6 +249,7 @@ fn draw_player(
     bounds: WindowBounds,
     settings: &UniversalEspSettings,
     exact: bool,
+    hide_identity: bool,
 ) {
     if player.health <= 0.0
         || (settings.team_check && player.teammate)
@@ -313,5 +318,5 @@ fn draw_player(
             parse_color(&settings.visible_color),
         );
     }
-    draw_labels(frame, player, min, max, settings);
+    draw_labels(frame, player, min, max, settings, hide_identity);
 }

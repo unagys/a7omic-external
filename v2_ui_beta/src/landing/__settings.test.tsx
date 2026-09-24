@@ -6,6 +6,7 @@ import {
   __application_defaults,
   __violence_district_defaults,
   create_settings_store,
+  merge_settings,
   type app_state,
   type settings_port,
 } from "../lib/__settings_state";
@@ -135,7 +136,12 @@ function render_settings(current = state()) {
 
     get_state: vi.fn().mockResolvedValue(current),
     subscribe: vi.fn(async () => () => undefined),
-    update_settings: vi.fn(async () => current),
+    update_settings: vi.fn(async (patch) => {
+
+      current = { ...current, settings: merge_settings(current.settings, patch), settings_revision: current.settings_revision + 1, state_revision: current.state_revision + 1 };
+      return current;
+
+    }),
 
   };
 
@@ -162,7 +168,7 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    expect(await page.findByRole("region", { name: "Discord profile" })).toBeTruthy();
+    expect(await page.findByRole("region", { name: "Account profile" })).toBeTruthy();
     fireEvent.click(page.getByRole("button", { name: "Interface" }));
 
     expect(await page.findByRole("heading", { name: "Interface", level: 2 })).toBeTruthy();
@@ -173,7 +179,7 @@ describe("v2 settings", () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     const navigation_element = page.getByRole("navigation", { name: "Settings sections" });
     const navigation         = within(navigation_element);
 
@@ -195,19 +201,19 @@ describe("v2 settings", () => {
 
   });
 
-  it("renders the Discord identity hierarchy and selected-player detail stack", async () => {
+  it("does not invent account identity or an active session in preview mode", async () => {
 
     const { view } = render_settings();
     const page = within(view.container);
 
-    const profile = await page.findByRole("region", { name: "Discord profile" });
+    const profile = await page.findByRole("region", { name: "Account profile" });
     const content = within(profile);
 
-    expect(content.getByText("Discord User")).toBeTruthy();
-    expect(content.getByText("@xxxx")).toBeTruthy();
+    expect(content.getByText("A7OMIC Account")).toBeTruthy();
+    expect(content.getByText("Profile unavailable")).toBeTruthy();
     expect(content.getByText("Discord ID")).toBeTruthy();
-    expect(page.getByText("Active Since")).toBeTruthy();
-    expect(content.getByText("Expires")).toBeTruthy();
+    expect(page.getByText("Session since")).toBeTruthy();
+    expect(content.getByText("Session expires")).toBeTruthy();
     expect(content.getByText("Streak")).toBeTruthy();
     expect(content.getByText("Status")).toBeTruthy();
     expect(content.getByText("Actions")).toBeTruthy();
@@ -223,7 +229,9 @@ describe("v2 settings", () => {
     expect(show_key).toHaveClass("bg-transparent", "border-0");
     expect(show_key.className).not.toContain("rounded");
     expect(content.getByText("End session")).toHaveClass("text-[#e77777]");
-    expect(content.getByRole("img", { name: "Discord User default avatar" })).toHaveAttribute("src", expect.stringContaining("__player_fallback"));
+    expect(content.getByRole("img", { name: "A7OMIC Account default avatar" })).toBeTruthy();
+    expect(show_key).toBeDisabled();
+    expect(content.queryByText("Active", { exact: true })).toBeNull();
     const credits = content.getByRole("contentinfo", { name: "Profile credits" });
 
     expect(within(credits).getByText("© 2026 A7OMIC — Backed by 7Conductor")).toBeTruthy();
@@ -245,7 +253,7 @@ describe("v2 settings", () => {
     const { port, view } = render_settings();
     const page = within(view.container);
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     fireEvent.click(page.getByRole("button", { name: "Interface" }));
 
     expect(await page.findByText("Appearance")).toBeTruthy();
@@ -293,7 +301,7 @@ describe("v2 settings", () => {
     const { port, view } = render_settings();
     const page = within(view.container);
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     fireEvent.click(page.getByRole("button", { name: "Overlay" }));
 
     expect(await page.findByText("UI Elements")).toBeTruthy();
@@ -313,7 +321,7 @@ describe("v2 settings", () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    const profile = await page.findByRole("region", { name: "Discord profile" });
+    const profile = await page.findByRole("region", { name: "Account profile" });
 
     fireEvent.click(within(profile).getByRole("button", { name: "Sign out" }));
     const dialog = within(view.container).getByRole("dialog", { name: "Sign out?" });
@@ -330,7 +338,7 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
 
     expect(view.container.querySelector(".font-mono")).toBeNull();
 
@@ -342,7 +350,7 @@ describe("v2 settings", () => {
     const page = within(view.container);
     let finish_save: () => void = () => undefined;
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     fireEvent.click(page.getByRole("button", { name: "Security" }));
     const streamproof = await page.findByRole("switch", { name: "Streamproof" });
 
@@ -372,7 +380,16 @@ describe("v2 settings", () => {
 
     vi.mocked(port.update_settings).mockImplementationOnce(() => new Promise((resolve) => {
 
-      finish_save = () => resolve(state());
+      finish_save = () => {
+
+        const saved = state();
+
+        saved.settings.application.security.stream_proof = true;
+        saved.settings_revision += 1;
+        saved.state_revision += 1;
+        resolve(saved);
+
+      };
 
     }));
     fireEvent.click(within(next_actions).getByRole("button", { name: "Save settings" }));
@@ -416,7 +433,7 @@ describe("v2 settings", () => {
     const { on_notify, port, view } = render_settings(current);
     const page = within(view.container);
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     fireEvent.click(page.getByRole("button", { name: "FFlags" }));
 
     expect(await page.findByRole("columnheader", { name: "Name" })).toBeTruthy();
@@ -474,16 +491,16 @@ describe("v2 settings", () => {
     const detail_dialog = within(document.body).getByRole("dialog", { name: "FFlag details" });
 
     expect(within(detail_dialog).getByText("DFIntClientPacketMaxFrameMicroseconds")).toBeTruthy();
-    expect(within(detail_dialog).getByText("200")).toBeTruthy();
+    expect(within(detail_dialog).getByText("333")).toBeTruthy();
     expect(within(detail_dialog).getByText("number")).toBeTruthy();
     fireEvent.click(within(detail_dialog).getByRole("button", { name: "Close" }));
 
     fireEvent.click(page.getByRole("button", { name: "Open actions for DFIntClientPacketMaxFrameMicroseconds" }));
     fireEvent.click(within(document.body).getByRole("option", { name: "Delete" }));
-    await waitFor(() => expect(page.queryByRole("row", { name: /DFIntClientPacketMaxFrameMicroseconds 200/ })).toBeNull());
+    await waitFor(() => expect(page.queryByRole("row", { name: /DFIntClientPacketMaxFrameMicroseconds 333/ })).toBeNull());
     expect(port.update_settings).toHaveBeenCalledTimes(1);
     fireEvent.click(within(page.getByRole("contentinfo", { name: "Unsaved settings actions" })).getByRole("button", { name: "Undo unsaved settings" }));
-    await waitFor(() => expect(page.getByRole("row", { name: /DFIntClientPacketMaxFrameMicroseconds 200/ })).toBeTruthy());
+    await waitFor(() => expect(page.getByRole("row", { name: /DFIntClientPacketMaxFrameMicroseconds 333/ })).toBeTruthy());
 
     fireEvent.click(page.getByRole("button", { name: "Export" }));
 
@@ -493,7 +510,7 @@ describe("v2 settings", () => {
     expect(within(confirm_dialog).queryByRole("button", { name: /Download/ })).toBeNull();
     expect(within(confirm_dialog).getByRole("button", { name: "Copy to clipboard" })).toHaveTextContent("Copy");
     fireEvent.click(within(confirm_dialog).getByRole("button", { name: "Copy to clipboard" }));
-    expect(write_text).toHaveBeenCalledWith(expect.stringContaining('"DFIntClientPacketMaxFrameMicroseconds": 200'));
+    expect(write_text).toHaveBeenCalledWith(expect.stringContaining('"DFIntClientPacketMaxFrameMicroseconds": 333'));
     await waitFor(() => expect(on_notify).toHaveBeenCalledWith({ description: "8 configured FFlags copied to your clipboard.", kind: "success", title: "FFlags copied" }));
     await waitFor(() => expect(within(confirm_dialog).getByRole("button", { name: "Copied to clipboard" })).toHaveTextContent(/^Copied$/));
     fireEvent.click(within(confirm_dialog).getByRole("button", { name: "Cancel" }));
@@ -507,7 +524,7 @@ describe("v2 settings", () => {
     expect(within(dialog).getByRole("tab", { name: "Import JSON" })).toBeTruthy();
     expect(within(dialog).getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(within(dialog).getByRole("textbox", { name: "Value" })).toBeTruthy();
-    expect(within(dialog).queryByText(/"DFIntClientPacketMaxFrameMicroseconds": 200/)).toBeNull();
+    expect(within(dialog).queryByText(/"DFIntClientPacketMaxFrameMicroseconds": 333/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Import" })).toHaveClass("bg-settings-text-primary", "text-settings-full");
     fireEvent.click(within(dialog).getByRole("tab", { name: "Import JSON" }));
@@ -519,7 +536,7 @@ describe("v2 settings", () => {
     expect(port.update_settings).toHaveBeenCalledTimes(1);
     fireEvent.click(within(page.getByRole("contentinfo", { name: "Unsaved settings actions" })).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(port.update_settings).toHaveBeenCalledTimes(2));
-    expect(port.update_settings).toHaveBeenLastCalledWith({ universal: { fastflags: { custom_values: { DFFlagDebugImported: true }, excluded_flags: [] } } });
+    expect(port.update_settings).toHaveBeenLastCalledWith({ universal: { fastflags: { custom_values: { DFIntClientPacketMaxFrameMicroseconds: 333, DFFlagDebugImported: true }, excluded_flags: [] } } });
     expect(dialog.querySelector(".font-mono")).toBeNull();
 
   });
@@ -528,7 +545,7 @@ describe("v2 settings", () => {
 
     const { view } = render_settings();
     const page = within(view.container);
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     const navigation = within(page.getByRole("navigation", { name: "Settings sections" }));
 
     expect(navigation.queryByRole("button", { name: "Overview" })).toBeNull();
@@ -548,7 +565,7 @@ describe("v2 settings", () => {
     const { view } = render_settings();
     const page = within(view.container);
 
-    await page.findByRole("region", { name: "Discord profile" });
+    await page.findByRole("region", { name: "Account profile" });
     expect(page.queryByText("Authentication")).toBeNull();
     fireEvent.click(page.getByRole("button", { name: "Interface" }));
     expect(await page.findByText("Theme")).toBeTruthy();

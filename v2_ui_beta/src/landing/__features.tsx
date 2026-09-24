@@ -34,6 +34,9 @@ import type { violence_district_page } from "./__violence_district";
 
 const __BladeBallCombat = lazy(() => import("./__bladeball_combat").then((module) => ({ default: module.__BladeBallCombat })));
 const __BladeBallProfile = lazy(() => import("./__bladeball_profile").then((module) => ({ default: module.__BladeBallProfile })));
+/* keep the skin changer ui hidden until the model swap works.
+const __BladeBallSwords = lazy(() => import("./__bladeball_swords").then((module) => ({ default: module.__BladeBallSwords })));
+*/
 const __BladeBallVisuals = lazy(() => import("./__bladeball_visuals").then((module) => ({ default: module.__BladeBallVisuals })));
 const __UniversalCombat = lazy(() => import("./__universal_combat").then((module) => ({ default: module.__UniversalCombat })));
 const __UniversalConfigs = lazy(() => import("./__universal_configs").then((module) => ({ default: module.__UniversalConfigs })));
@@ -76,6 +79,7 @@ type feature_section =
   | "blade_player_camera"
   | "blade_player_movement"
   | "blade_ranked_tracker"
+  /* | "blade_swords" */
   | "blade_triggerbot"
   | universal_combat_page
   | universal_feature_configs_page
@@ -157,6 +161,7 @@ const __feature_groups_base: Record<Exclude<game_id, "hypershot">, readonly sett
 
         { icon: RiRadarLine, id: "blade_ball_stats", label: "Ball Stats" },
         { icon: RiEyeLine, id: "blade_ability_esp", label: "Ability ESP" },
+        /* { icon: RiToolsLine, id: "blade_swords", label: "Swords" }, */
 
       ],
 
@@ -489,6 +494,7 @@ const __section_labels: Record<feature_section, string> = {
   blade_player_camera: "Camera",
   blade_player_movement: "Movement",
   blade_ranked_tracker: "Ranked Tracker",
+  /* blade_swords: "Swords", */
   blade_triggerbot: "Triggerbot",
   universal_aimbot: "Aimbot",
   universal_automation: "Automation",
@@ -814,7 +820,6 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
             key={detected.game}
             on_close={() => set_show_prompt(false)}
             on_run={() => void run_game(detected.game)}
-            on_universal={() => void run_game("universal")}
             running={running}
           />
 
@@ -826,13 +831,12 @@ export function __Features({ on_close, on_hotkey_batch_change, on_hotkey_change,
 
 }
 
-function __GameNotice({ detected, error, on_close, on_run, on_universal, running }: {
+function __GameNotice({ detected, error, on_close, on_run, running }: {
 
   detected: detected_game & { game: supported_game_id };
   error: string | null;
   on_close: () => void;
   on_run: () => void;
-  on_universal: () => void;
   running: boolean;
 
 }) {
@@ -842,8 +846,7 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
   const __label           = __game_labels[detected.game];
   const __error_offset    = error ? 1 : 0;
   const __close_index     = 2 + __error_offset;
-  const __universal_index = __close_index + 1;
-  const __run_index       = detected.game === "universal" ? __universal_index : __universal_index + 1;
+  const __run_index       = __close_index + 1;
   const __item_motion     = (index: number): game_notice_motion => ({ index, last: __run_index, reduced: __reduced_motion });
 
   return (
@@ -902,24 +905,6 @@ function __GameNotice({ detected, error, on_close, on_run, on_universal, running
         >
           <RiCloseLine aria-hidden="true" className="size-7" />
         </motion.button>
-        {detected.game !== "universal" && <motion.button
-          animate="visible"
-          className="absolute right-[132px] bottom-4 z-20 h-10 cursor-pointer rounded-full border border-white/24 bg-black/24 px-4 text-[14px] font-medium text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
-          custom={__item_motion(__universal_index)}
-          data-motion-exit-order={__run_index - __universal_index}
-          data-motion-item="run-universal"
-          data-motion-order={__universal_index}
-          disabled={running}
-          exit="exit"
-          initial="hidden"
-          onClick={on_universal}
-          type="button"
-          variants={__game_notice_item}
-          whileHover={__reduced_motion ? {} : { scale: 1.025 }}
-          whileTap={__reduced_motion ? {} : { scale: 0.97 }}
-        >
-          Run Universal
-        </motion.button>}
         <motion.button
           animate="visible"
           className="absolute right-5 bottom-4 z-20 h-10 min-w-[96px] cursor-pointer rounded-full border border-white/24 bg-black/24 px-6 text-[15px] font-semibold text-white outline-none backdrop-blur-[18px] focus-visible:ring-2 focus-visible:ring-white/80"
@@ -978,6 +963,7 @@ function __FeaturePage({ on_hotkey_batch_change, on_hotkey_change, on_unselect_g
     return <__BladeBallProfile page={section as bladeball_profile_page} store={store} />;
   }
   if (section === "blade_ability_esp") return <__BladeBallVisuals store={store} />;
+  /* if (section === "blade_swords") return <__BladeBallSwords />; */
   if (section.startsWith("vd_")) return <__ViolenceDistrict on_preview_change={on_vd_preview_change} on_unselect_game={on_unselect_game} page={section as violence_district_page} preview_active={preview_active} preview_host_id={__vd_preview_frame} preview_open={vd_preview_open} store={store} unselect_error={unselect_error} unselecting={unselecting} />;
   if (["universal_aimbot", "universal_silent_aim", "universal_trigger_bot"].includes(section)) {
     return <__UniversalCombat on_hotkey_change={on_hotkey_change} page={section as universal_combat_page} store={store} />;

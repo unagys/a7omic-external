@@ -1,6 +1,6 @@
-mod physics;
+pub(crate) mod physics;
 pub(crate) mod source_logic;
-mod timing;
+pub(crate) mod timing;
 
 use std::mem::size_of;
 use std::sync::{Arc, Mutex};
@@ -23,10 +23,11 @@ use crate::settings::{
     AutoParrySettings, AutoParryTuningSettings, CurveMode, DribbleMode, ParryType,
 };
 use crate::shared::math::{Mat3, Vec3};
+use __curve::{CurveObservation, CurveResult, CurveTracker};
 use physics::{CollisionGeometry, MotionEstimate, MotionTracker};
-use source_logic::{CurveObservation, CurveTracker};
 use timing::{TimingContext, TimingEnvelope};
 
+mod __curve;
 mod __dribble;
 mod __input_history;
 mod engine;
@@ -45,13 +46,14 @@ pub use engine::AutoParryEngine;
 pub use input::{InputSink, WindowsInput};
 use input_types::TimedClickReceipt;
 pub use input_types::{
-    __SYNTHETIC_MOUSE_MARKER, InputDispatchReceipt, InputMode, InputReceipt, InputRequest,
-    SpamReceipt,
+    __SYNTHETIC_MOUSE_MARKER, InputDispatchReceipt, InputMode, InputPress, InputReceipt,
+    InputRequest, SpamReceipt,
 };
 use latency::*;
 #[cfg(test)]
 use reader::*;
 use rules::*;
+pub(crate) use types::PreclickContext;
 use types::*;
 pub use types::{BallTelemetryDto, FeatureActivity};
 

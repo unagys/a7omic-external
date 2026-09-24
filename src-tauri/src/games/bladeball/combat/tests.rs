@@ -2,6 +2,27 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 
+#[test]
+fn external2_auto_parry_receives_opponent_distance() {
+    let settings = AppSettings {
+        combat_logic_mode: CombatLogicMode::External2,
+        ..Default::default()
+    };
+    let activity = CombatEngine::auto_activity(
+        &settings,
+        CombatActivity {
+            auto_parry: true,
+            humanizer: true,
+            ..Default::default()
+        },
+        CombatGuards::default(),
+        Some(12.0),
+        true,
+    );
+
+    assert_eq!(activity.closest_player_distance, Some(12.0));
+}
+
 #[derive(Default)]
 pub(super) struct FakeCalls {
     pub(super) single: u32,
@@ -10,8 +31,10 @@ pub(super) struct FakeCalls {
     pub(super) external2_spam: Vec<u32>,
     pub(super) external2_spam_types: Vec<ParryType>,
     pub(super) external2_spam_alternating: Vec<bool>,
+    pub(super) external2_spam_holds: Vec<u32>,
     pub(super) releases: u32,
     pub(super) fail: bool,
+    pub(super) single_sent: Option<u32>,
     pub(super) partial_events: Option<u32>,
     pub(super) pending_error: Option<String>,
 }
@@ -65,7 +88,7 @@ impl InputSink for FakeInput {
                 Ok(InputDispatchReceipt::Parry(InputReceipt {
                     sequence: u64::from(calls.single),
                     requested: 1,
-                    sent: 1,
+                    sent: calls.single_sent.unwrap_or(1).min(1),
                     started_at_ms: 0,
                     completed_at_ms: 0,
                     completed_at: None,
@@ -84,7 +107,7 @@ impl InputSink for FakeInput {
                 Ok(InputDispatchReceipt::Parry(InputReceipt {
                     sequence: u64::from(calls.external2_single),
                     requested: 2,
-                    sent: 2,
+                    sent: calls.single_sent.unwrap_or(2).min(2),
                     started_at_ms: 0,
                     completed_at_ms: 0,
                     completed_at: None,
@@ -121,11 +144,16 @@ impl InputSink for FakeInput {
                 pulses,
                 parry_type,
                 alternate_devices,
+                press,
                 ..
             } => {
                 calls.external2_spam.push(pulses);
                 calls.external2_spam_types.push(parry_type);
                 calls.external2_spam_alternating.push(alternate_devices);
+                calls.external2_spam_holds.push(match press {
+                    InputPress::NoHold => 0,
+                    InputPress::Hold(duration) => duration.as_micros() as u32,
+                });
                 let requested_events = pulses * 2;
                 let sent_events = calls
                     .partial_events
@@ -157,6 +185,7 @@ impl InputSink for FakeInput {
 }
 
 mod __clash_turn;
+mod __preparry;
 mod input;
 mod owner;
 mod spam;

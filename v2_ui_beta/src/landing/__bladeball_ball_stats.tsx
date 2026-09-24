@@ -43,7 +43,7 @@ export function __BladeBallBallStats({ store }: { store?: settings_store | undef
   const values   = settings?.ball_stats ?? __ball_stats_defaults;
   const disabled = snapshot.loading || !store || !settings?.ball_stats;
 
-  function set_enabled(key: ball_stat_key | "debug_target", enabled: boolean) {
+  function set_enabled(key: ball_stat_key | "debug_target" | "parry_visualizer", enabled: boolean) {
 
     if (disabled || !store) return;
     void store.update({ ball_stats: { [key]: enabled } });
@@ -79,7 +79,10 @@ export function __BladeBallBallStats({ store }: { store?: settings_store | undef
       </__SettingsGroup>
       <__SettingsGroup label="Diagnostics">
         <__Card>
-          <__Row description="Outline the opponent selected by your cursor. This does not confirm a successful parry." label="Debug Target">
+          <__Row label="Parry Visualizer">
+            <__Toggle checked={values.parry_visualizer ?? false} disabled={disabled} label="Parry Visualizer enabled" on_change={(enabled) => set_enabled("parry_visualizer", enabled)} />
+          </__Row>
+          <__Row label="Debug Target">
             <__Toggle checked={values.debug_target ?? false} disabled={disabled} label="Debug Target enabled" on_change={(enabled) => set_enabled("debug_target", enabled)} />
           </__Row>
         </__Card>

@@ -161,6 +161,7 @@ pub(crate) fn run(
                 } else {
                     ConnectionStatus::Stopped
                 };
+                current.panic_stopped = false;
                 current.target_pid = None;
                 current.target_generation = None;
                 current.target_version = None;
@@ -427,6 +428,7 @@ fn apply_refresh_result(
             *last_error = None;
             if recovered {
                 current.connection = ConnectionStatus::Attached;
+                current.panic_stopped = false;
                 current.error = None;
             }
             recovered

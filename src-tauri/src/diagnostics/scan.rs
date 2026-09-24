@@ -251,7 +251,7 @@ impl WorkspaceSnapshot {
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let path = directory.join(format!("workspace-{}.json", self.summary.generation));
         let document = WorkspaceExport {
-            client_version: offsets::CLIENT_VERSION,
+            client_version: offsets::active_version(),
             summary: &self.summary,
             nodes: &self.nodes,
         };

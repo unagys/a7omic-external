@@ -106,6 +106,15 @@ impl TriggerLatch {
         self.pending_at = None;
     }
 
+    pub(super) fn retry_unsent(&mut self, now: Instant) {
+        if self.ball_id.is_none() {
+            return;
+        }
+        self.fired = false;
+        self.armed = true;
+        self.pending_at = Some(now);
+    }
+
     pub(super) fn interrupt(&mut self, active: bool, gate_open: bool) {
         *self = Self {
             active,

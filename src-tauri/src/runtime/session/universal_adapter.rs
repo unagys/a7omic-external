@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::games::universal::engine::{
-    UniversalActivity, UniversalStateDto, build_runtime_frame, update_runtime,
+    UniversalActivity, UniversalStateDto, WidgetContext, build_runtime_frame, update_runtime,
 };
 use crate::process::WindowBounds;
 use crate::settings::UniversalSettings;
@@ -69,6 +69,7 @@ impl EngineSession {
         &mut self,
         settings: &UniversalSettings,
         bounds: WindowBounds,
+        hide_identity: bool,
     ) -> Result<RenderFrame, String> {
         let players = self.services.players.snapshot();
         build_runtime_frame(
@@ -78,6 +79,11 @@ impl EngineSession {
             &players.players,
             settings,
             bounds,
+            WidgetContext {
+                tracked: self.home_player_actions.track.as_deref(),
+                spectated: self.home_player_actions.spectate.as_deref(),
+                hide_identity,
+            },
         )
     }
 }

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::games::universal::engine::{
-    UniversalActivity, UniversalStateDto, build_runtime_frame, update_runtime,
+    UniversalActivity, UniversalStateDto, WidgetContext, build_runtime_frame, update_runtime,
 };
 use crate::games::violence_district::{ViolenceDistrictStateDto, esp};
 use crate::process::WindowBounds;
@@ -76,6 +76,7 @@ impl EngineSession {
         &mut self,
         settings: &ViolenceDistrictSettings,
         bounds: WindowBounds,
+        hide_identity: bool,
     ) -> Result<RenderFrame, String> {
         let players = self.services.players.snapshot();
         let universal_settings = settings.universal();
@@ -86,6 +87,11 @@ impl EngineSession {
             &players.players,
             &universal_settings,
             bounds,
+            WidgetContext {
+                tracked: None,
+                spectated: None,
+                hide_identity,
+            },
         )?;
         let object_frame = esp::build_object_frame(
             &self.process_session.process,

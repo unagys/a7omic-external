@@ -6,6 +6,9 @@ impl ApplicationSettings {
 
         if let Some(value) = patch.preferences {
             if let Some(value) = value.interface {
+                set(&mut next.preferences.interface.theme, value.theme);
+                set(&mut next.preferences.interface.menu_opacity, value.menu_opacity);
+                set(&mut next.preferences.interface.always_on_top, value.always_on_top);
                 set(&mut next.preferences.interface.scale, value.scale);
                 set(&mut next.preferences.interface.motion, value.motion);
                 set(
@@ -98,6 +101,18 @@ impl ApplicationSettings {
                 set(
                     &mut next.preferences.keybinds.menu_key_notify,
                     value.menu_key_notify,
+                );
+                set(
+                    &mut next.preferences.keybinds.panic_key_enabled,
+                    value.panic_key_enabled,
+                );
+                set(
+                    &mut next.preferences.keybinds.panic_keybind,
+                    value.panic_keybind,
+                );
+                set(
+                    &mut next.preferences.keybinds.panic_key_notify,
+                    value.panic_key_notify,
                 );
                 set(
                     &mut next.preferences.keybinds.allow_while_typing,
@@ -246,6 +261,12 @@ impl ApplicationSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if !matches!(self.preferences.interface.theme.as_str(), "dark" | "light") {
+            return Err("application.preferences.interface.theme must be dark or light".to_string());
+        }
+        if !(35..=100).contains(&self.preferences.interface.menu_opacity) {
+            return Err("application.preferences.interface.menu_opacity must be between 35 and 100".to_string());
+        }
         if !(0.75..=1.5).contains(&self.preferences.interface.scale) {
             return Err(
                 "application.preferences.interface.scale must be between 0.75 and 1.5".to_string(),
@@ -357,6 +378,14 @@ fn validate_keybinds(settings: &KeybindSettings) -> Result<(), String> {
             "menu_keybind",
             if settings.menu_key_enabled {
                 settings.menu_keybind
+            } else {
+                0
+            },
+        ),
+        (
+            "panic_keybind",
+            if settings.panic_key_enabled {
+                settings.panic_keybind
             } else {
                 0
             },

@@ -31,7 +31,7 @@ pub(super) fn scan_players(
         .map_err(string_error)?
         .unwrap_or_default();
     let local_team = process
-        .read(addresses.local_player + offsets::player::TEAM)
+        .read(addresses.local_player + offsets::player::team())
         .map_err(string_error)?;
     if settings.esp.ability_esp {
         refresh_ability_icons(Instance::new(process, addresses.data_model));
@@ -54,7 +54,7 @@ pub(super) fn scan_players(
             continue;
         };
         let team: usize = process
-            .read(player.address + offsets::player::TEAM)
+            .read(player.address + offsets::player::team())
             .map_err(string_error)?;
         let root_position = root.position().map_err(string_error)?.unwrap_or_default();
         let mut parts = HashMap::new();
@@ -94,12 +94,12 @@ pub(super) fn scan_players(
                 generation: 0,
             },
             user_id: process
-                .read::<u64>(player.address + offsets::player::USER_ID)
+                .read::<u64>(player.address + offsets::player::user_id())
                 .ok()
                 .filter(|value| *value != 0),
             address: character.address,
             character_address: character.address,
-            display_name: read_string(process, player.address + offsets::player::DISPLAY_NAME)
+            display_name: read_string(process, player.address + offsets::player::display_name())
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| name.clone()),
@@ -334,12 +334,12 @@ fn read_health(process: &TargetProcess, character: Instance<'_>) -> (f32, f32) {
         return (100.0, 100.0);
     };
     let health = process
-        .read::<f32>(humanoid.address + offsets::humanoid::HEALTH)
+        .read::<f32>(humanoid.address + offsets::humanoid::health())
         .ok()
         .filter(|value| value.is_finite())
         .unwrap_or(100.0);
     let max_health = process
-        .read::<f32>(humanoid.address + offsets::humanoid::MAX_HEALTH)
+        .read::<f32>(humanoid.address + offsets::humanoid::max_health())
         .ok()
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(100.0);

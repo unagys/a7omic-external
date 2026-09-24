@@ -61,7 +61,7 @@ pub(crate) fn scan_ball(
         let Some(primitive) = child.primitive().ok().flatten() else {
             continue;
         };
-        let Some(position) = read_primitive_vec(process, primitive, offsets::primitive::POSITION)
+        let Some(position) = read_primitive_vec(process, primitive, offsets::primitive::position())
         else {
             continue;
         };
@@ -83,7 +83,7 @@ pub(crate) fn scan_ball(
         let speed = read_primitive_vec(
             process,
             primitive,
-            offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            offsets::primitive::assembly_linear_velocity(),
         )
         .map(length)
         .unwrap_or_default();
@@ -92,7 +92,7 @@ pub(crate) fn scan_ball(
             .map(length)
             .unwrap_or_default();
         let speed = speed.max(command_speed);
-        let radius = read_primitive_vec(process, primitive, offsets::primitive::SIZE)
+        let radius = read_primitive_vec(process, primitive, offsets::primitive::size())
             .filter(valid_ball_size)
             .map(effective_ball_radius)
             .unwrap_or(__FALLBACK_BALL_RADIUS);
@@ -181,14 +181,14 @@ pub(crate) fn read_cached_ball(
     let reported_velocity = read_primitive_vec(
         process,
         cached.primitive,
-        offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+        offsets::primitive::assembly_linear_velocity(),
     )
     .filter(|value| valid_vec(*value));
     let command_velocity = cached
         .linear_velocity
         .and_then(|address| read_command_velocity(process, address));
     let Some(position) =
-        read_primitive_vec(process, cached.primitive, offsets::primitive::POSITION)
+        read_primitive_vec(process, cached.primitive, offsets::primitive::position())
     else {
         return Ok(None);
     };

@@ -52,6 +52,8 @@ pub struct BallTelemetryDto {
     pub cooldown_rescue_sent: bool,
     pub position: Option<Vec3>,
     #[serde(default)]
+    pub ball_radius: Option<f32>,
+    #[serde(default)]
     pub relative_position: Option<Vec3>,
     #[serde(default)]
     pub observed_ball_velocity: Option<Vec3>,
@@ -70,6 +72,18 @@ pub struct BallTelemetryDto {
     pub conservative_tti_ms: Option<f32>,
     pub approach_dot: Option<f32>,
     pub curve_score: Option<f32>,
+    #[serde(default)]
+    pub curve_dot: Option<f32>,
+    #[serde(default)]
+    pub curve_detected: bool,
+    #[serde(default)]
+    pub curve_rejected: bool,
+    #[serde(default)]
+    pub curve_override: bool,
+    #[serde(default)]
+    pub curve_turn_rate: Option<f32>,
+    #[serde(default)]
+    pub curve_sample_age_ms: Option<f32>,
     pub predicted_miss: Option<f32>,
     pub stable_speed: Option<f32>,
     pub closing_speed: Option<f32>,
@@ -80,6 +94,12 @@ pub struct BallTelemetryDto {
     pub lag_ball_compensated: bool,
     pub motion_confidence: Option<f32>,
     pub required_lead_ms: Option<f32>,
+    #[serde(default)]
+    pub responsive_lead_ms: Option<f32>,
+    #[serde(default)]
+    pub closest_player_distance: Option<f32>,
+    #[serde(default)]
+    pub send_deadline_ms: Option<f32>,
     pub preferred_lead_ms: Option<f32>,
     pub context_cushion_ms: Option<f32>,
     pub timing_pressure: Option<f32>,
@@ -197,6 +217,7 @@ impl Default for BallTelemetryDto {
             cooldown_rescue_key: None,
             cooldown_rescue_sent: false,
             position: None,
+            ball_radius: None,
             relative_position: None,
             observed_ball_velocity: None,
             player_velocity: None,
@@ -213,6 +234,12 @@ impl Default for BallTelemetryDto {
             conservative_tti_ms: None,
             approach_dot: None,
             curve_score: None,
+            curve_dot: None,
+            curve_detected: false,
+            curve_rejected: false,
+            curve_override: false,
+            curve_turn_rate: None,
+            curve_sample_age_ms: None,
             predicted_miss: None,
             stable_speed: None,
             closing_speed: None,
@@ -223,6 +250,9 @@ impl Default for BallTelemetryDto {
             lag_ball_compensated: false,
             motion_confidence: None,
             required_lead_ms: None,
+            responsive_lead_ms: None,
+            closest_player_distance: None,
+            send_deadline_ms: None,
             preferred_lead_ms: None,
             context_cushion_ms: None,
             timing_pressure: None,

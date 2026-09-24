@@ -33,7 +33,7 @@ impl CooldownCache {
             self.ability_gradient = None;
         }
         self.rescue_key = self.ability_key_label.and_then(|label| {
-            read_string(process, label + offsets::gui_object::TEXT)
+            read_string(process, label + offsets::gui_object::text())
                 .ok()
                 .and_then(|value| parse_ability_key(&value))
         });
@@ -132,12 +132,13 @@ pub(crate) fn find_active_ability_image(
 ) -> Option<String> {
     let hotbar = find_hotbar(process, local_player)?;
     let ability = hotbar.find_child("Ability").ok().flatten()?;
-    let visible = read_value::<u8>(process, ability.address + offsets::gui_object::VISIBLE).ok()?;
+    let visible =
+        read_value::<u8>(process, ability.address + offsets::gui_object::visible()).ok()?;
     if visible == 0 {
         return None;
     }
     let vector = ability.find_child("Vector").ok().flatten()?;
-    read_string(process, vector.address + offsets::gui_object::IMAGE).ok()
+    read_string(process, vector.address + offsets::gui_object::image()).ok()
 }
 
 pub(crate) fn find_hotbar(process: &dyn ProcessIo, local_player: usize) -> Option<Instance<'_>> {
@@ -148,10 +149,6 @@ pub(crate) fn find_hotbar(process: &dyn ProcessIo, local_player: usize) -> Optio
 
 pub(crate) fn external2_cooldown_active(component: f32) -> bool {
     component.is_finite() && component < __EXTERNAL2_COOLDOWN_THRESHOLD
-}
-
-pub(crate) fn hold_source_curve(dot_protection: bool, curved: bool, source_ready: bool) -> bool {
-    dot_protection && curved && !source_ready
 }
 
 pub(crate) fn external2_parry_ready(
@@ -172,9 +169,17 @@ pub(crate) fn accuracy_deadline(timing: TimingEnvelope, accuracy_multiplier: f32
         1.0
     };
     if multiplier <= f32::EPSILON {
-        return timing.preferred_lead;
+        timing.preferred_lead.max(timing.fast_safety_lead)
+    } else {
+        let baseline = (timing.hard_lead / multiplier)
+            .clamp(__MIN_DEADLINE, timing.preferred_lead.max(__MIN_DEADLINE));
+        (baseline + timing.humanizer_cushion).min(timing.preferred_lead.max(__MIN_DEADLINE))
     }
-    (timing.hard_lead / multiplier).clamp(__MIN_DEADLINE, timing.preferred_lead.max(__MIN_DEADLINE))
+}
+
+/**BEGIN normal deadline */
+pub(crate) fn normal_deadline(timing: TimingEnvelope) -> f32 {
+    (timing.hard_lead + timing.humanizer_cushion).min(timing.preferred_lead)
 }
 
 pub(crate) fn external2_timing_ready(
@@ -190,19 +195,11 @@ pub(crate) fn external2_timing_ready(
 
 pub(crate) fn humanizer_source_ready(
     source_ready: bool,
-    humanizer_active: bool,
+    _humanizer_active: bool,
     timing_available: bool,
     deadline_ready: bool,
 ) -> bool {
-    source_ready && (!humanizer_active || !timing_available || deadline_ready)
-}
-
-pub(crate) fn hold_external2_curve(
-    rejected: bool,
-    source_distance_ready: bool,
-    hard_ready: bool,
-) -> bool {
-    rejected && !source_distance_ready && !hard_ready
+    source_ready && (!timing_available || deadline_ready)
 }
 
 pub(crate) fn external2_q_rescue_supported(image: Option<&str>) -> bool {

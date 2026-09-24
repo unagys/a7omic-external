@@ -1,4 +1,5 @@
 import { use_settings } from "../lib/__use_settings";
+import { select_security } from "../lib/__privacy";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -600,6 +601,8 @@ export function __UniversalPlayer({ on_hotkey_change, page = "universal_movement
   const __mode                                = get_runtime_mode();
   const __snapshot                            = use_settings(store, (snapshot) => snapshot, same_panel);
   const __state                               = __snapshot.state;
+  const __security                            = use_settings(store, select_security);
+  const __hide_identity                       = Boolean(__security?.streamer_mode || __security?.hide_player_identity);
   const settings                              = __state?.settings.universal.player_mods ?? __universal_defaults.player_mods;
   const runtime                               = __state?.player_mods_state;
   const [notice_hidden, set_notice_hidden]     = useState(false);
@@ -988,6 +991,9 @@ export function __UniversalPlayer({ on_hotkey_change, page = "universal_movement
 
     try {
 
+      const security = store?.get_snapshot().state?.settings.application?.security;
+
+      if (security?.clipboard_protection || security?.streamer_mode || security?.hide_player_identity) throw new Error("Clipboard protection blocks copying player identities. Change Settings > Security to allow it.");
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
       await navigator.clipboard.writeText(value);
       set_action_message(`${label} copied.`);
@@ -1031,20 +1037,20 @@ export function __UniversalPlayer({ on_hotkey_change, page = "universal_movement
 
         <__PlayerListPage
           action_failed={action_failed}
-          action_message={action_message}
+          action_message={__hide_identity ? "" : action_message}
           busy={action_busy}
           copy={(value, label) => void copy_value(value, label)}
           filter={filter}
-          home={home}
-          load_error={__mode === "template" ? "Player list unavailable in template mode." : load_error}
+          home={__hide_identity ? null : home}
+          load_error={__hide_identity ? "Player identities are hidden by your privacy settings." : __mode === "template" ? "Player list unavailable in template mode." : load_error}
           on_filter={set_filter}
           on_search={set_search}
           on_sort={set_sort}
           on_teams_change={(custom_teams) => set_home((current) => current ? { ...current, custom_teams } : current)}
-          roster={__mode === "template" ? { ...__loading_roster, status: "unavailable" } : __roster}
+          roster={__hide_identity || __mode === "template" ? { ...__loading_roster, status: "unavailable" } : __roster}
           run_action={(player, action) => void run_player_action(player, action)}
           search={search}
-          selected={__selected}
+          selected={__hide_identity ? null : __selected}
           select={set_selected_key}
           sort={sort}
           target_generation={__target_generation}

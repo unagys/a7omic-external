@@ -2,7 +2,7 @@
 
 use crate::process::WindowBounds;
 use crate::services::players::PlayerSnapshot as PlayerData;
-use crate::settings::{AppSettings, CombatLogicMode};
+use crate::settings::{AppSettings, CombatLogicMode, EspSettings};
 /**
   __ RENDERED IN GPU __
   -- STREAMPROOF
@@ -42,8 +42,20 @@ pub fn build_frame(
     if !settings.esp.enabled {
         return frame;
     }
+    let private_esp;
+    let esp = if settings.application.security.streamer_mode
+        || settings.application.security.hide_player_identity
+    {
+        private_esp = EspSettings {
+            names: false,
+            ..settings.esp.clone()
+        };
+        &private_esp
+    } else {
+        &settings.esp
+    };
     for player in players {
-        draw_player(&mut frame, player, matrix, bounds, settings);
+        draw_player(&mut frame, player, matrix, bounds, settings.team_check, esp);
     }
     frame
 }
@@ -81,6 +93,10 @@ fn draw_metrics(
         } else {
             let target = if ball_telemetry.target_state == "outbound" {
                 "Outbound"
+            } else if settings.application.security.streamer_mode
+                || settings.application.security.hide_player_identity
+            {
+                "Hidden"
             } else {
                 ball_telemetry.target.as_deref().unwrap_or("--")
             };
@@ -170,9 +186,10 @@ fn draw_player(
     player: &PlayerData,
     matrix: Mat4,
     bounds: WindowBounds,
-    settings: &AppSettings,
+    team_check: bool,
+    settings: &EspSettings,
 ) {
-    if settings.team_check && player.teammate {
+    if team_check && player.teammate {
         return;
     }
     let Some(projection) = project_player_core(player, matrix, bounds) else {
@@ -182,8 +199,8 @@ fn draw_player(
         return;
     }
 
-    if settings.esp.names || settings.esp.ability_esp {
-        draw_labels(frame, player, projection.min, projection.max, &settings.esp);
+    if settings.names || settings.ability_esp {
+        draw_labels(frame, player, projection.min, projection.max, settings);
     }
 }
 

@@ -5,6 +5,8 @@ use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+use crate::offsets;
+
 use super::discovery::{find_processes, find_window};
 use super::identity::{
     ObservedTargetIdentity, TargetIdentityManifest, load_target_manifest, observe_process,
@@ -216,9 +218,9 @@ fn authorize_identity(
 }
 
 pub(crate) fn target_version() -> Option<String> {
-    select_authorized_target()
-        .ok()
-        .map(|target| target.identity.build_id)
+    select_authorized_target().ok().and_then(|target| {
+        offsets::version_for_binary_sha256(&target.identity.sha256).map(str::to_string)
+    })
 }
 
 pub(crate) fn target_foreground_window() -> Option<HWND> {

@@ -103,6 +103,8 @@ pub(super) fn update_modifiers(context: ModifierContext<'_>) -> bool {
         .as_ref()
         .map(|game| game.fastflags(settings))
         .unwrap_or_default();
+    let profile_fastflags =
+        crate::services::fastflags::merge_global(profile_fastflags, &settings.universal.fastflags);
     let fastflags_changed = profile_fastflags != *active_fastflags;
     if fastflags_changed || now.duration_since(*last_fastflag_update) >= Duration::from_secs(5) {
         if !auth.is_active() {

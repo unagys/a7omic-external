@@ -92,8 +92,22 @@ impl UniversalFastFlagSettings {
             &mut next.fps_ping_boost_streamable,
             patch.fps_ping_boost_streamable,
         );
+        set(&mut next.custom_values, patch.custom_values);
+        set(&mut next.excluded_flags, patch.excluded_flags);
         validate_fastflag_values(next.disable_shadows_value, next.low_quality_value)?;
+        crate::services::fastflags::validate_values(&next.custom_values, &next.excluded_flags)?;
         *self = next;
+        Ok(())
+    }
+}
+
+impl UniversalUtilitiesSettings {
+    pub(crate) fn apply(&mut self, patch: UniversalUtilitiesPatch) -> Result<(), String> {
+        set(&mut self.array_list_enabled, patch.array_list_enabled);
+        set(&mut self.damage_reticles_enabled, patch.damage_reticles_enabled);
+        set(&mut self.lag_notifier_enabled, patch.lag_notifier_enabled);
+        set(&mut self.music_player_enabled, patch.music_player_enabled);
+        set(&mut self.target_hud_enabled, patch.target_hud_enabled);
         Ok(())
     }
 }

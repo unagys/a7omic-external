@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
@@ -7,6 +9,11 @@ use crate::shared::math::Mat4;
 const __DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const __MAX_BONES: usize = 256;
 
+#[path = "__exact_overlay_cache.rs"]
+mod cache;
+#[cfg(test)]
+#[path = "__exact_overlay_cache_tests.rs"]
+mod cache_tests;
 #[path = "exact_overlay_pipeline.rs"]
 mod pipeline;
 #[cfg(test)]
@@ -37,21 +44,33 @@ struct TargetUniform {
 }
 
 struct DepthUpload {
+    source: DepthMesh,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    object: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     index_count: u32,
 }
 
 struct TargetUpload {
+    source: SkinnedMesh,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    bones: wgpu::Buffer,
+    bone_data: Vec<[f32; 16]>,
+    target: wgpu::Buffer,
     occluded_bind_group: wgpu::BindGroup,
     index_count: u32,
 }
 
 pub(super) struct ExactRenderer {
     pipeline: PipelineState,
+    camera: wgpu::Buffer,
+    view_projection: Option<[f32; 16]>,
+    depth: Vec<Option<DepthUpload>>,
+    targets: Vec<Option<TargetUpload>>,
+    depth_source: Option<Arc<[DepthMesh]>>,
+    target_source: Option<Arc<[SkinnedMesh]>>,
     depth_texture: wgpu::Texture,
     depth_width: u32,
     depth_height: u32,
@@ -63,6 +82,16 @@ impl ExactRenderer {
 
         Self {
             pipeline: pipeline::create(device, color_format),
+            camera: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fatomic exact camera"),
+                contents: bytemuck::bytes_of(&CameraUniform::zeroed()),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            }),
+            view_projection: None,
+            depth: Vec::new(),
+            targets: Vec::new(),
+            depth_source: None,
+            target_source: None,
             depth_texture,
             depth_width: 1,
             depth_height: 1,
@@ -72,23 +101,14 @@ impl ExactRenderer {
     pub(super) fn render(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         color_view: &wgpu::TextureView,
         scene: &ExactScene,
         width: u32,
         height: u32,
     ) -> bool {
-        let depth = scene
-            .depth_meshes
-            .iter()
-            .filter_map(|mesh| self.upload_depth(device, scene, mesh))
-            .collect::<Vec<_>>();
-        let targets = scene
-            .avatars
-            .iter()
-            .filter_map(|mesh| self.upload_target(device, scene, mesh))
-            .collect::<Vec<_>>();
-        if targets.is_empty() {
+        if !self.prepare(device, queue, scene) {
             return false;
         }
         self.resize_depth(device, width, height);
@@ -112,7 +132,7 @@ impl ExactRenderer {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline.depth);
-            for mesh in &depth {
+            for mesh in self.depth.iter().flatten() {
                 pass.set_bind_group(0, &mesh.bind_group, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -144,7 +164,7 @@ impl ExactRenderer {
             });
             pass.set_pipeline(&self.pipeline.target_occluded);
             pass.set_bind_group(0, &self.pipeline.empty_bind_group, &[]);
-            for mesh in &targets {
+            for mesh in self.targets.iter().flatten() {
                 pass.set_bind_group(1, &mesh.occluded_bind_group, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -154,26 +174,14 @@ impl ExactRenderer {
         true
     }
 
-    fn upload_depth(
-        &self,
-        device: &wgpu::Device,
-        scene: &ExactScene,
-        mesh: &DepthMesh,
-    ) -> Option<DepthUpload> {
+    fn upload_depth(&self, device: &wgpu::Device, mesh: &DepthMesh) -> Option<DepthUpload> {
         valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
-        let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact depth camera"),
-            contents: bytemuck::bytes_of(&CameraUniform {
-                view_projection: gpu_matrix(scene.view_projection),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let object = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fatomic exact depth object"),
             contents: bytemuck::bytes_of(&ObjectUniform {
                 model: gpu_matrix(mesh.model),
             }),
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fatomic exact depth vertices"),
@@ -191,7 +199,7 @@ impl ExactRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: camera.as_entire_binding(),
+                    resource: self.camera.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -200,19 +208,16 @@ impl ExactRenderer {
             ],
         });
         Some(DepthUpload {
+            source: mesh.clone(),
             vertices,
             indices,
+            object,
             bind_group,
             index_count: mesh.indices.len() as u32,
         })
     }
 
-    fn upload_target(
-        &self,
-        device: &wgpu::Device,
-        scene: &ExactScene,
-        mesh: &SkinnedMesh,
-    ) -> Option<TargetUpload> {
+    fn upload_target(&self, device: &wgpu::Device, mesh: &SkinnedMesh) -> Option<TargetUpload> {
         valid_mesh(mesh.vertices.len(), mesh.indices.as_ref())?;
         if mesh.bones.is_empty()
             || mesh.bones.len() > __MAX_BONES
@@ -232,13 +237,6 @@ impl ExactRenderer {
         {
             return None;
         }
-        let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fatomic exact target camera"),
-            contents: bytemuck::bytes_of(&CameraUniform {
-                view_projection: gpu_matrix(scene.view_projection),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let bone_data = mesh
             .bones
             .iter()
@@ -248,7 +246,7 @@ impl ExactRenderer {
         let bones = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fatomic exact target bones"),
             contents: bytemuck::cast_slice(&bone_data),
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fatomic exact target vertices"),
@@ -260,17 +258,21 @@ impl ExactRenderer {
             contents: bytemuck::cast_slice(mesh.indices.as_ref()),
             usage: wgpu::BufferUsages::INDEX,
         });
-        let occluded_bind_group = self.target_bind_group(
+        let (target, occluded_bind_group) = self.target_bind_group(
             device,
             "fatomic exact occluded target",
-            &camera,
+            &self.camera,
             &bones,
             mesh,
             mesh.occluded_color,
         );
         Some(TargetUpload {
+            source: mesh.clone(),
             vertices,
             indices,
+            bones,
+            bone_data,
+            target,
             occluded_bind_group,
             index_count: mesh.indices.len() as u32,
         })
@@ -284,7 +286,7 @@ impl ExactRenderer {
         bones: &wgpu::Buffer,
         mesh: &SkinnedMesh,
         color: [u8; 4],
-    ) -> wgpu::BindGroup {
+    ) -> (wgpu::Buffer, wgpu::BindGroup) {
         let alpha = color[3] as f32 / 255.0;
         let target = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
@@ -299,9 +301,9 @@ impl ExactRenderer {
                 bone_count: mesh.bones.len() as u32,
                 padding: [0; 3],
             }),
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.pipeline.target_layout,
             entries: &[
@@ -318,7 +320,8 @@ impl ExactRenderer {
                     resource: bones.as_entire_binding(),
                 },
             ],
-        })
+        });
+        (target, bind_group)
     }
 
     fn resize_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {

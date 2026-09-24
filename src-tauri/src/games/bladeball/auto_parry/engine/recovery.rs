@@ -49,6 +49,10 @@ impl AutoParryEngine {
         {
             return false;
         }
+        if self.last_action_sequence.is_some() {
+            self.input_ack_reason = "submitted_primary_response_unknown";
+            return false;
+        }
         let Some(action_at) = self.last_action_at else {
             return false;
         };
@@ -135,10 +139,11 @@ impl AutoParryEngine {
         self.accuracy_chance = Some(source_logic::legacy_accuracy_percent(settings.accuracy));
         self.accuracy_roll = None;
         self.humanizer_distance = if humanizer_active {
-            self.random_triangular(
-                settings.humanizer_distance_min as f32,
-                settings.humanizer_distance_max as f32,
-            )
+            let minimum = settings.humanizer_distance_min as f32;
+            let maximum = settings.humanizer_distance_max as f32;
+            let low = minimum.min(maximum);
+            let high = minimum.max(maximum);
+            low + (high - low) * self.random_unit()
         } else {
             0.0
         };
@@ -197,6 +202,7 @@ impl AutoParryEngine {
         self.origin_departed = false;
         self.origin_turn_seen = false;
         self.return_confirmed = false;
+        self.cooldown_return_rearmed = false;
         self.predictive_return = false;
         self.predictive_generation = None;
         self.outbound_overlap_generation = None;

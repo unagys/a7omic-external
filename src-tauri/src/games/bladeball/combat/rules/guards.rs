@@ -310,6 +310,15 @@ pub(crate) fn format_single(receipt: InputReceipt) -> String {
 }
 
 pub(crate) fn format_spam(receipt: SpamReceipt) -> String {
+    if receipt.requested_events == 1 && receipt.sent_events == 1 {
+        return format!(
+            "batch {} started {}/{} pulses (down sent; release scheduled) in {:.2} ms",
+            receipt.sequence,
+            receipt.completed_pulses,
+            receipt.requested_pulses,
+            receipt.dispatch_ms,
+        );
+    }
     format!(
         "batch {} sent {}/{} pulses ({}/{} events) in {:.2} ms{}",
         receipt.sequence,

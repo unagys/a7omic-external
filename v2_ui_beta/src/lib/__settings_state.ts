@@ -771,7 +771,8 @@ function is_object(value: unknown): value is Record<string, unknown> {
 
 }
 
-function merge<value>(left: value, right: deep_partial<value>): value {
+/**begin merge settings */
+export function merge_settings<value>(left: value, right: deep_partial<value>): value {
 
   if (Object.is(left, right)) return left;
   if (!is_object(left) || !is_object(right)) return right as value;
@@ -781,7 +782,7 @@ function merge<value>(left: value, right: deep_partial<value>): value {
   for (const [key, value] of Object.entries(right)) {
 
     const current = left[key];
-    const merged  = is_object(current) && is_object(value) ? merge(current, value) : value;
+    const merged  = key !== "custom_values" && is_object(current) && is_object(value) ? merge_settings(current, value) : value;
 
     if (Object.is(current, merged)) continue;
     if (next === left) next = { ...left };
@@ -790,6 +791,27 @@ function merge<value>(left: value, right: deep_partial<value>): value {
   }
 
   return next as value;
+
+}
+
+const merge = merge_settings;
+
+/**begin check settings receipt */
+export function settings_patch_applied(settings: unknown, patch: unknown): boolean {
+
+  if (!is_object(patch)) {
+
+    if (Array.isArray(patch)) return Array.isArray(settings) && settings.length === patch.length && patch.every((item, index) => settings_patch_applied(settings[index], item));
+    return Object.is(settings, patch);
+
+  }
+  if (!is_object(settings)) return false;
+  return Object.entries(patch).every(([key, value]) => (
+
+    (key !== "custom_values" || (is_object(settings[key]) && is_object(value) && Object.keys(settings[key]).length === Object.keys(value).length))
+      && settings_patch_applied(settings[key], value)
+
+  ));
 
 }
 
@@ -833,7 +855,7 @@ function field_paths(value: Record<string, unknown>, prefix = "") {
 
     const path = prefix ? `${prefix}.${key}` : key;
 
-    if (is_object(child)) paths.push(...field_paths(child, path));
+    if (key !== "custom_values" && is_object(child)) paths.push(...field_paths(child, path));
     else paths.push(path);
 
   }
@@ -850,7 +872,7 @@ function remove_fields(patch: settings_patch | null, newer: settings_patch | und
   for (const [key, value] of Object.entries(newer)) {
 
     const current = remaining[key];
-    const child   = is_object(current) && is_object(value) ? remove_fields(current, value) : null;
+    const child   = key !== "custom_values" && is_object(current) && is_object(value) ? remove_fields(current, value) : null;
 
     if (child) remaining[key] = child;
     else delete remaining[key];
@@ -1171,6 +1193,7 @@ export function create_settings_store(port: settings_port): settings_store {
   async function retry() {
 
     if (retry_patch) await update(retry_patch);
+    else if (!confirmed) await start();
 
   }
 

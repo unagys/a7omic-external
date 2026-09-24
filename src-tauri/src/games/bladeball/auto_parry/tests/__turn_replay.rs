@@ -52,7 +52,7 @@ fn empty_target_does_not_create_a_new_pass() {
         ..Default::default()
     };
     for (index, size) in [0_u64, 5].into_iter().enumerate() {
-        process.set(0xa000 + 0x18 + offsets::misc::STRING_LENGTH, size);
+        process.set(0xa000 + 0x18 + offsets::misc::string_length(), size);
         process.set(
             0xc000 + offsets::linear_velocity::VECTOR_VELOCITY,
             Vec3 {
@@ -360,13 +360,13 @@ fn fast_outward_curves_hold_until_an_incoming_deadline() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -459,13 +459,13 @@ fn close_target_return_rearms_before_the_command_velocity_catches_up() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -557,13 +557,13 @@ fn target_handoff_remains_pending_until_close_separation_is_observed() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -613,7 +613,7 @@ fn target_handoff_remains_pending_until_close_separation_is_observed() {
 }
 
 #[test]
-fn incoming_deadline_survives_a_late_visual_turn() {
+fn incoming_command_cannot_spend_parry_while_fast_physical_motion_stays_outward() {
     #[derive(Deserialize)]
     struct Frame {
         at_us: u64,
@@ -623,7 +623,8 @@ fn incoming_deadline_survives_a_late_visual_turn() {
         command: Vec3,
         local_target: bool,
         hold: bool,
-        return_ready: bool,
+        #[serde(rename = "return_ready")]
+        command_incoming: bool,
     }
     let frames: Vec<Frame> =
         serde_json::from_str(include_str!("fixtures/__late_visual_turn.json")).unwrap();
@@ -639,7 +640,7 @@ fn incoming_deadline_survives_a_late_visual_turn() {
         input_allowed: true,
         ..Default::default()
     };
-    let mut returned = false;
+    let mut incoming_commands = 0;
     let mut premature = Vec::new();
     for frame in frames {
         let at = now + Duration::from_micros(frame.at_us);
@@ -649,13 +650,13 @@ fn incoming_deadline_survives_a_late_visual_turn() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -683,15 +684,15 @@ fn incoming_deadline_survives_a_late_visual_turn() {
                 at,
             )
             .unwrap();
-        if frame.hold && engine.has_intent() {
+        if (frame.hold || frame.command_incoming) && engine.has_intent() {
             premature.push((
                 frame.at_us,
                 telemetry.decision,
                 telemetry.conservative_tti_ms,
             ));
         }
-        if frame.return_ready {
-            returned |= engine.has_intent();
+        if frame.command_incoming {
+            incoming_commands += 1;
         }
     }
     assert!(
@@ -699,8 +700,8 @@ fn incoming_deadline_survives_a_late_visual_turn() {
         "premature curved-return inputs: {premature:?}"
     );
     assert!(
-        returned,
-        "the incoming command must remain eligible while visual motion lags"
+        incoming_commands > 0,
+        "the fixture must include the conflicting inward command"
     );
 }
 
@@ -755,13 +756,13 @@ fn target_handoff_rearms_an_incoming_command_before_visual_reversal() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -855,13 +856,13 @@ fn valid_retarget_rearms_without_an_outward_radial_segment() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -956,13 +957,13 @@ fn oblique_incoming_command_meets_the_existing_lead_budget() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(

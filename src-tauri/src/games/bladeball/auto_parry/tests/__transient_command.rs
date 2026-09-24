@@ -39,13 +39,13 @@ fn transient_inbound_command_does_not_consume_an_outward_curve() {
         cached.validated_at = at;
         cached.target_resolved_at = at;
         cached.linear_velocity = Some(0xc000);
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(

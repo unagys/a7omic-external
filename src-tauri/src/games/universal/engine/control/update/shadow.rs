@@ -101,13 +101,13 @@ pub(super) fn build_combat_frame(
     let camera_position = camera
         .and_then(|camera| {
             process
-                .read::<Vec3>(camera.address + offsets::camera::POSITION)
+                .read::<Vec3>(camera.address + offsets::camera::position())
                 .ok()
         })
         .unwrap_or_default();
     let camera_rotation = camera.and_then(|camera| {
         process
-            .read::<Mat3>(camera.address + offsets::camera::ROTATION)
+            .read::<Mat3>(camera.address + offsets::camera::rotation())
             .ok()
     });
     let camera_forward = camera_rotation

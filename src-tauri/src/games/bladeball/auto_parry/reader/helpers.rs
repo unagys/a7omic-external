@@ -204,7 +204,7 @@ pub(crate) fn build_player_cache(
         .and_then(|part| part.primitive().ok().flatten())
         .filter(|address| *address != 0);
     let collider_size = root_primitive.and_then(|primitive| {
-        read_primitive_vec(process, primitive, offsets::primitive::SIZE).filter(valid_collider_size)
+        read_primitive_vec(process, primitive, offsets::primitive::size()).filter(valid_collider_size)
     });
     Ok(CachedPlayer {
         local_player: player.address,

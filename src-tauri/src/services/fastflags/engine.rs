@@ -5,6 +5,11 @@ pub struct FastFlagEngine {
     current: [bool; 10],
     previous: [bool; 10],
     pub(super) values: [i32; 2],
+    custom_values: serde_json::Map<String, Value>,
+    excluded_flags: Vec<String>,
+    custom_applied: bool,
+    custom_error: Option<String>,
+    restore_retry: bool,
     applied: [bool; 10],
     errors: [Option<String>; 10],
     last_refresh: Option<Instant>,
@@ -33,6 +38,11 @@ impl FastFlagEngine {
             current: [false; 10],
             previous: [false; 10],
             values: [1, 44],
+            custom_values: serde_json::Map::new(),
+            excluded_flags: Vec::new(),
+            custom_applied: false,
+            custom_error: None,
+            restore_retry: false,
             applied: [false; 10],
             errors: std::array::from_fn(|_| None),
             last_refresh: None,
@@ -50,7 +60,11 @@ impl FastFlagEngine {
         self.current = enabled(settings);
         let next_values = [settings.disable_shadows_value, settings.low_quality_value];
         let values_changed = self.values != next_values;
+        let custom_changed = self.custom_values != settings.custom_values
+            || self.excluded_flags != settings.excluded_flags;
         self.values = next_values;
+        self.custom_values = settings.custom_values.clone();
+        self.excluded_flags = settings.excluded_flags.clone();
         self.state =
             FastFlagStateDto {
                 status: "idle".to_string(),
@@ -63,6 +77,8 @@ impl FastFlagEngine {
                     self.current[index].then(|| error.clone()).flatten()
                 }),
                 updated_at_ms: unix_ms(),
+                custom_applied: self.custom_applied,
+                custom_error: self.custom_error.clone(),
                 ..Default::default()
             };
         if !self.state.assets_ready {
@@ -74,35 +90,37 @@ impl FastFlagEngine {
             return self.state.clone();
         }
 
+        if let Err(error) = validate_values(&self.custom_values, &self.excluded_flags) {
+            self.state.status = "invalid_config".to_string();
+            self.state.last_error = Some(error);
+            return self.state.clone();
+        }
+
         let dynamic_active =
             self.current[4] || self.previous[4] || self.current[7] || self.previous[7];
-        let mut edge_seen = values_changed && dynamic_active;
+        let retry_due = self.restore_retry
+            && self
+                .last_refresh
+                .is_none_or(|last| now.saturating_duration_since(last) >= __REFRESH);
+        let edge_seen = self.current != self.previous
+            || custom_changed
+            || (values_changed && dynamic_active)
+            || retry_due;
         if edge_seen {
-            if self.port.has_backups() || self.applied.iter().any(|applied| *applied) {
-                self.restore_all(process, "restore_changed_values");
+            if (self.port.has_backups()
+                || self.applied.iter().any(|applied| *applied)
+                || self.custom_applied)
+                && !self.restore_all(process, "restore_originals")
+            {
+                self.restore_retry = true;
+                self.previous = self.current;
+                self.last_refresh = Some(now);
+                self.state.status = "failed".to_string();
+                self.state.presets = self.preset_states();
+                return self.state.clone();
             }
-            for index in 0..__ASSETS.len() {
-                if self.current[index] {
-                    self.apply_one(process, index, "reapply_changed_values");
-                }
-            }
-        } else {
-            for index in 0..__ASSETS.len() {
-                if self.current[index] == self.previous[index] {
-                    continue;
-                }
-                edge_seen = true;
-                if self.current[index] {
-                    self.apply_one(process, index, "apply_enabled");
-                    continue;
-                }
-                self.restore_all(process, "restore_originals");
-                for remaining in 0..__ASSETS.len() {
-                    if self.current[remaining] {
-                        self.apply_one(process, remaining, "reapply_remaining");
-                    }
-                }
-            }
+            self.restore_retry = false;
+            self.apply_all(process, "apply_enabled");
         }
         self.previous = self.current;
         if edge_seen {
@@ -112,25 +130,43 @@ impl FastFlagEngine {
                 .last_refresh
                 .is_none_or(|last| now.saturating_duration_since(last) >= __REFRESH)
         {
-            for index in 0..__ASSETS.len() {
-                if self.current[index] {
-                    self.apply_one(process, index, "periodic_reapply");
-                }
-            }
+            self.apply_all(process, "periodic_reapply");
             self.last_refresh = Some(now);
         }
 
         self.state.presets = self.preset_states();
-        let any_enabled = self.current.iter().any(|enabled| *enabled);
-        let missing_apply = self
-            .current
-            .iter()
-            .enumerate()
-            .any(|(index, enabled)| *enabled && !self.applied[index]);
+        self.state.custom_applied = self.custom_applied;
+        self.state.custom_error = self.custom_error.clone();
+        if self.state.last_error.is_none() {
+            self.state.last_error = self.custom_error.clone();
+        }
+        let any_enabled = self.current.iter().enumerate().any(|(index, enabled)| {
+            *enabled
+                && self
+                    .preset_values(index)
+                    .is_ok_and(|value| value.as_object().is_some_and(|values| !values.is_empty()))
+        }) || self
+            .custom_values
+            .keys()
+            .any(|name| !self.excluded_flags.contains(name));
+        let missing_apply = self.current.iter().enumerate().any(|(index, enabled)| {
+            *enabled
+                && !self.applied[index]
+                && self
+                    .preset_values(index)
+                    .is_ok_and(|value| value.as_object().is_some_and(|values| !values.is_empty()))
+        });
         if any_enabled && !self.state.live_supported {
             self.state.status = "unsupported_version".to_string();
             self.state.last_error = self.port.unavailable_reason();
-        } else if self.state.actions.iter().any(|action| !action.success) || missing_apply {
+        } else if self.state.actions.iter().any(|action| !action.success)
+            || missing_apply
+            || (self
+                .custom_values
+                .iter()
+                .any(|(name, _)| !self.excluded_flags.contains(name))
+                && !self.custom_applied)
+        {
             self.state.status = "failed".to_string();
         } else if any_enabled {
             self.state.status = "applied".to_string();
@@ -156,6 +192,11 @@ impl FastFlagEngine {
         }
         self.current = [false; 10];
         self.previous = [false; 10];
+        self.custom_values.clear();
+        self.excluded_flags.clear();
+        self.custom_applied = false;
+        self.custom_error = None;
+        self.restore_retry = false;
         self.last_refresh = None;
         self.state.presets = self.preset_states();
         self.state.status = if self.state.actions.iter().all(|action| action.success) {
@@ -170,9 +211,16 @@ impl FastFlagEngine {
 
     fn apply_one(&mut self, process: &dyn ProcessMemory, index: usize, action: &str) {
         let asset = __ASSETS[index];
-        let result = self
-            .preset_values(index)
-            .and_then(|value| self.port.apply(process, asset.preset, &value));
+        let values = self.preset_values(index);
+        if values
+            .as_ref()
+            .is_ok_and(|value| value.as_object().is_some_and(|values| values.is_empty()))
+        {
+            self.applied[index] = false;
+            self.errors[index] = None;
+            return;
+        }
+        let result = values.and_then(|value| self.port.apply(process, asset.preset, &value));
         match &result {
             Ok(()) => {
                 self.applied[index] = true;
@@ -184,6 +232,26 @@ impl FastFlagEngine {
             }
         }
         self.push_action(action, Some(asset.preset), result);
+    }
+
+    fn apply_all(&mut self, process: &dyn ProcessMemory, action: &str) {
+        for index in 0..__ASSETS.len() {
+            if self.current[index] {
+                self.apply_one(process, index, action);
+            }
+        }
+        let mut custom = self.custom_values.clone();
+        for name in &self.excluded_flags {
+            custom.remove(name);
+        }
+        if !custom.is_empty() {
+            let result = self
+                .port
+                .apply(process, FastFlagPreset::Custom, &Value::Object(custom));
+            self.custom_applied = result.is_ok();
+            self.custom_error = result.as_ref().err().cloned();
+            self.push_action(action, Some(FastFlagPreset::Custom), result);
+        }
     }
 
     pub(super) fn preset_values(&self, index: usize) -> Result<Value, String> {
@@ -212,21 +280,28 @@ impl FastFlagEngine {
             }
             _ => {}
         }
+        for name in &self.excluded_flags {
+            values.remove(name);
+        }
         Ok(value)
     }
 
-    fn restore_all(&mut self, process: &dyn ProcessMemory, action: &str) {
+    fn restore_all(&mut self, process: &dyn ProcessMemory, action: &str) -> bool {
         let result = self.port.restore(process);
+        let restored = result.is_ok();
         self.state.rollback_status = if result.is_ok() {
             "restored".to_string()
         } else {
             "failed".to_string()
         };
-        if result.is_ok() {
+        if restored {
             self.applied = [false; 10];
             self.errors = std::array::from_fn(|_| None);
+            self.custom_applied = false;
+            self.custom_error = None;
         }
         self.push_action(action, None, result);
+        restored
     }
 
     fn push_action(

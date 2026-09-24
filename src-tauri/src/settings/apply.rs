@@ -41,6 +41,7 @@ impl AppSettings {
                 esp: Some(UniversalEspPatch::default()),
                 player_mods: Some(UniversalPlayerModsPatch::default()),
                 fastflags: Some(UniversalFastFlagPatch::default()),
+                utilities: Some(UniversalUtilitiesPatch::default()),
             }),
             violence_district: Some(self.violence_district.clone()),
             auto_parry: Some(AutoParryPatch::default()),
@@ -102,6 +103,10 @@ impl AppSettings {
 
         if let Some(value) = patch.ball_stats {
             set(&mut next.ball_stats.debug_target, value.debug_target);
+            set(
+                &mut next.ball_stats.parry_visualizer,
+                value.parry_visualizer,
+            );
             set(&mut next.ball_stats.targeting, value.targeting);
             set_color(&mut next.ball_stats.targeting_color, value.targeting_color)?;
             set(&mut next.ball_stats.speed, value.speed);

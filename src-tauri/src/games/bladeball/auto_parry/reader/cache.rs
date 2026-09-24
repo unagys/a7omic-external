@@ -45,11 +45,11 @@ impl ReadCache {
             self.slashes_fury_label_root = Some(root);
         }
         if let Some(label) = self.slashes_fury_label {
-            let visible = read_value::<u8>(process, label + offsets::gui_object::VISIBLE)
+            let visible = read_value::<u8>(process, label + offsets::gui_object::visible())
                 .ok()
                 .is_some_and(|visible| visible != 0);
             let observed = visible
-                .then(|| read_string(process, label + offsets::gui_object::TEXT).ok())
+                .then(|| read_string(process, label + offsets::gui_object::text()).ok())
                 .flatten()
                 .and_then(|value| parse_slashes_fury_counter(&value));
             if let Some(value) = resolve_fury_counter(self.slashes_fury_counter_value, observed) {
@@ -57,6 +57,9 @@ impl ReadCache {
                     self.slashes_fury_terminal_seen = false;
                 }
                 self.slashes_fury_counter_value = Some(value);
+                if observed == Some(value) {
+                    self.slashes_fury_counter_observed_at = Some(now);
+                }
                 self.slashes_fury_terminal_seen |= value >= 35;
                 if observed.is_none() {
                     self.slashes_fury_label = None;
@@ -77,14 +80,22 @@ impl ReadCache {
             .slashes_fury_scanned_at
             .is_some_and(|scanned_at| now.saturating_duration_since(scanned_at) < scan_interval)
         {
-            return None;
+            return recent_fury_counter(
+                self.slashes_fury_counter_value,
+                self.slashes_fury_counter_observed_at,
+                now,
+            );
         }
         self.slashes_fury_scanned_at = Some(now);
 
         if let Some(reader) = &self.slashes_fury_reader {
             reader.request(scope, wide_search);
         }
-        None
+        recent_fury_counter(
+            self.slashes_fury_counter_value,
+            self.slashes_fury_counter_observed_at,
+            now,
+        )
     }
 
     pub(crate) fn clear_slashes_fury_counter(&mut self) {
@@ -92,6 +103,7 @@ impl ReadCache {
         self.slashes_fury_label = None;
         self.slashes_fury_label_root = None;
         self.slashes_fury_counter_value = None;
+        self.slashes_fury_counter_observed_at = None;
         self.slashes_fury_scope = (0, 0, 0);
         if let Some(reader) = &self.slashes_fury_reader {
             reader.clear();
@@ -203,15 +215,15 @@ impl ReadCache {
         let position = cached
             .root_primitive
             .and_then(|primitive| {
-                read_primitive_vec(process, primitive, offsets::primitive::POSITION)
+                read_primitive_vec(process, primitive, offsets::primitive::position())
             })
             .or_else(|| {
                 cached.parry_primitive.and_then(|primitive| {
-                    read_primitive_vec(process, primitive, offsets::primitive::POSITION)
+                    read_primitive_vec(process, primitive, offsets::primitive::position())
                 })
             });
         let collider_rotation = cached.root_primitive.and_then(|primitive| {
-            read_value::<Mat3>(process, primitive + offsets::primitive::ROTATION)
+            read_value::<Mat3>(process, primitive + offsets::primitive::rotation())
                 .ok()
                 .filter(|value| physics::valid_rotation(*value))
         });
@@ -480,6 +492,25 @@ fn resolve_fury_counter(previous: Option<u8>, observed: Option<u8>) -> Option<u8
     }
 }
 
+fn recent_fury_counter(
+    previous: Option<u8>,
+    observed_at: Option<Instant>,
+    now: Instant,
+) -> Option<u8> {
+    const __COUNTER_RECOVERY_AGE: Duration = Duration::from_millis(150);
+
+    match previous {
+        Some(value)
+            if observed_at.is_some_and(|observed| {
+                now.saturating_duration_since(observed) <= __COUNTER_RECOVERY_AGE
+            }) =>
+        {
+            Some(if value >= 32 { 35 } else { value })
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn parse_slashes_fury_counter(value: &str) -> Option<u8> {
     let value = value.trim();
     let counter = value
@@ -501,6 +532,67 @@ mod tests {
         parse_slashes_fury_counter, resolve_fury_counter,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn missing_counter_uses_only_a_recent_nonterminal_read() {
+        struct MissingLabel;
+        impl crate::process::ProcessIo for MissingLabel {
+            fn read_bytes(
+                &self,
+                _: usize,
+                buffer: &mut [u8],
+            ) -> Result<(), crate::process::ProcessError> {
+                buffer.fill(0);
+                Ok(())
+            }
+        }
+
+        let now = super::Instant::now();
+        let mut cache = super::ReadCache {
+            slashes_fury_scope: (1, 2, 3),
+            slashes_fury_counter_value: Some(1),
+            slashes_fury_counter_observed_at: Some(now),
+            slashes_fury_scanned_at: Some(now),
+            ..Default::default()
+        };
+        assert_eq!(
+            cache.read_slashes_fury_counter(
+                &MissingLabel,
+                1,
+                2,
+                3,
+                true,
+                now + super::Duration::from_millis(50)
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            cache.read_slashes_fury_counter(
+                &MissingLabel,
+                1,
+                2,
+                3,
+                true,
+                now + super::Duration::from_millis(151)
+            ),
+            None
+        );
+        cache.slashes_fury_counter_value = Some(32);
+        cache.slashes_fury_counter_observed_at = Some(now + super::Duration::from_millis(170));
+        assert_eq!(
+            cache.read_slashes_fury_counter(
+                &MissingLabel,
+                1,
+                2,
+                3,
+                true,
+                now + super::Duration::from_millis(180)
+            ),
+            Some(35)
+        );
+        cache.clear_slashes_fury_counter();
+        assert_eq!(cache.slashes_fury_counter_value, None);
+    }
 
     #[test]
     fn missing_fury_label_never_scans_on_the_control_thread() {

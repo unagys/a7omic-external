@@ -70,7 +70,41 @@ pub struct CombatGuards {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct CombatStateDto {
     #[serde(default)]
+    pub rally_session_epoch: u64,
+    #[serde(default)]
+    pub rally_round_epoch: Option<u64>,
+    #[serde(default)]
+    pub rally_ball_lifecycle: u64,
+    #[serde(default)]
+    pub rally_character_epoch: u64,
+    #[serde(default)]
+    pub rally_observation_revision: u64,
+    #[serde(default)]
+    pub rally_observation_quality: String,
+    #[serde(default)]
+    pub rally_exchange_id: u64,
+    #[serde(default)]
+    pub rally_motion_epoch: u64,
+    #[serde(default)]
+    pub rally_threat_id: Option<u64>,
+    #[serde(default)]
+    pub rally_reason: String,
+    #[serde(default)]
+    pub multi_ball_status: String,
+    #[serde(default)]
+    pub primary_action_id: Option<u64>,
+    #[serde(default)]
+    pub primary_ledger_owner: Option<CombatOwner>,
+    #[serde(default)]
+    pub primary_ledger_state: String,
+    #[serde(default)]
+    pub primary_ledger_reason: String,
+    #[serde(default)]
+    pub policy_epoch: u64,
+    #[serde(default)]
     pub cursor_target: Option<crate::games::bladeball::__target::CursorTarget>,
+    #[serde(default)]
+    pub cursor_target_distance: Option<f32>,
     #[serde(default)]
     pub cursor_clash_reason: String,
     #[serde(default)]
@@ -108,6 +142,16 @@ pub struct CombatStateDto {
     pub kill_pre_parry_reason: String,
     #[serde(default)]
     pub kill_pre_parry_victim: Option<String>,
+    #[serde(default)]
+    pub preparry_reason: String,
+    #[serde(default)]
+    pub preparry_target: Option<String>,
+    #[serde(default)]
+    pub preparry_contact_ms: Option<f32>,
+    #[serde(default)]
+    pub preparry_return_ms: Option<f32>,
+    #[serde(default)]
+    pub preparry_submitted: bool,
     pub triggerbot_pending_ms: Option<u64>,
     pub ability_triggerbot_pending_ms: Option<u64>,
     pub auto_spam_ball_window: Option<f32>,
@@ -131,7 +175,24 @@ pub struct CombatStateDto {
 impl Default for CombatStateDto {
     fn default() -> Self {
         Self {
+            rally_session_epoch: 0,
+            rally_round_epoch: None,
+            rally_ball_lifecycle: 0,
+            rally_character_epoch: 0,
+            rally_observation_revision: 0,
+            rally_observation_quality: "missing".to_string(),
+            rally_exchange_id: 0,
+            rally_motion_epoch: 0,
+            rally_threat_id: None,
+            rally_reason: "inactive".to_string(),
+            multi_ball_status: "single_ball_adapter".to_string(),
+            primary_action_id: None,
+            primary_ledger_owner: None,
+            primary_ledger_state: "available".to_string(),
+            primary_ledger_reason: "none".to_string(),
+            policy_epoch: 0,
             cursor_target: None,
+            cursor_target_distance: None,
             cursor_clash_reason: "inactive".to_string(),
             cursor_clash_stage: "inactive".to_string(),
             cursor_pair: None,
@@ -154,6 +215,11 @@ impl Default for CombatStateDto {
             kill_pre_parry_armed: false,
             kill_pre_parry_reason: "inactive".to_string(),
             kill_pre_parry_victim: None,
+            preparry_reason: "disabled".to_string(),
+            preparry_target: None,
+            preparry_contact_ms: None,
+            preparry_return_ms: None,
+            preparry_submitted: false,
             triggerbot_pending_ms: None,
             ability_triggerbot_pending_ms: None,
             auto_spam_ball_window: None,

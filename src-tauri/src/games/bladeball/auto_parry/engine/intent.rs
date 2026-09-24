@@ -55,8 +55,7 @@ impl AutoParryEngine {
         self.ensure_generation(settings, humanizer_active);
         telemetry.accuracy_roll = self.accuracy_roll;
         telemetry.accuracy_chance = self.accuracy_chance;
-        telemetry.humanizer_offset_studs =
-            humanizer_active.then(|| humanizer_offset(self.humanizer_distance));
+        telemetry.humanizer_offset_studs = humanizer_active.then_some(self.humanizer_distance);
         if self.fired_generation == Some(self.pass_generation) {
             telemetry.decision = if self.suppressed_generation == Some(self.pass_generation) {
                 "suppressed"
@@ -133,6 +132,24 @@ impl AutoParryEngine {
         self.suppressed_generation = None;
         self.pass_phase = PassPhase::Committed;
         self.last_action_at = Some(now);
+        true
+    }
+
+    pub(crate) fn commit_predicted_parry(
+        &mut self,
+        generation: u64,
+        now: Instant,
+        window: Duration,
+    ) -> bool {
+        if !self.commit_external_parry(generation, now) {
+            return false;
+        }
+        // the delayed target edge belongs to this preclick.
+        self.predictive_generation = Some(generation);
+        self.outbound_overlap_generation = Some(generation);
+        self.outbound_overlap_until = Some(now + window);
+        self.outbound_overlap_departed = true;
+        self.outbound_overlap_started_local = false;
         true
     }
 

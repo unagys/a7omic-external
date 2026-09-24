@@ -316,6 +316,8 @@ pub struct UniversalFastFlagPatch {
     pub low_quality_value: Option<i32>,
     pub display_roblox_fps: Option<bool>,
     pub fps_ping_boost_streamable: Option<bool>,
+    pub custom_values: Option<serde_json::Map<String, serde_json::Value>>,
+    pub excluded_flags: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -327,6 +329,16 @@ pub struct UniversalPatch {
     pub esp: Option<UniversalEspPatch>,
     pub player_mods: Option<UniversalPlayerModsPatch>,
     pub fastflags: Option<UniversalFastFlagPatch>,
+    pub utilities: Option<UniversalUtilitiesPatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalUtilitiesPatch {
+    pub array_list_enabled: Option<bool>,
+    pub damage_reticles_enabled: Option<bool>,
+    pub lag_notifier_enabled: Option<bool>,
+    pub music_player_enabled: Option<bool>,
+    pub target_hud_enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -338,6 +350,7 @@ pub struct RankedTrackerPatch {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BallStatsPatch {
     pub debug_target: Option<bool>,
+    pub parry_visualizer: Option<bool>,
     pub targeting: Option<bool>,
     pub targeting_color: Option<String>,
     pub speed: Option<bool>,

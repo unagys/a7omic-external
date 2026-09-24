@@ -101,25 +101,25 @@ impl WorldLeaseEngine {
         apply_or_restore(
             process,
             &mut self.brightness,
-            lighting + offsets::lighting::BRIGHTNESS,
+            lighting + offsets::lighting::brightness(),
             settings.fullbright.then_some(3.0_f32),
         )?;
         apply_or_restore(
             process,
             &mut self.shadows,
-            lighting + offsets::lighting::GLOBAL_SHADOWS,
+            lighting + offsets::lighting::global_shadows(),
             settings.fullbright.then_some(0_u8),
         )?;
         apply_or_restore(
             process,
             &mut self.fog_start,
-            lighting + offsets::lighting::FOG_START,
+            lighting + offsets::lighting::fog_start(),
             settings.no_fog.then_some(100_000.0_f32),
         )?;
         apply_or_restore(
             process,
             &mut self.fog_end,
-            lighting + offsets::lighting::FOG_END,
+            lighting + offsets::lighting::fog_end(),
             settings.no_fog.then_some(100_000.0_f32),
         )?;
 
@@ -127,19 +127,19 @@ impl WorldLeaseEngine {
         apply_or_restore(
             process,
             &mut self.min_zoom,
-            local_player + offsets::player::MIN_ZOOM_DISTANCE,
+            local_player + offsets::player::min_zoom_distance(),
             third_person.then_some(8.0_f32),
         )?;
         apply_or_restore(
             process,
             &mut self.max_zoom,
-            local_player + offsets::player::MAX_ZOOM_DISTANCE,
+            local_player + offsets::player::max_zoom_distance(),
             third_person.then_some(20.0_f32),
         )?;
         apply_or_restore(
             process,
             &mut self.camera_mode,
-            local_player + offsets::player::CAMERA_MODE,
+            local_player + offsets::player::camera_mode(),
             third_person.then_some(0_i32),
         )?;
         Ok(if third_person || lighting_requested {

@@ -267,6 +267,8 @@ pub struct FastFlagSettings {
     pub low_quality_value: i32,
     pub display_roblox_fps: bool,
     pub fps_ping_boost_streamable: bool,
+    pub custom_values: serde_json::Map<String, serde_json::Value>,
+    pub excluded_flags: Vec<String>,
 }
 
 impl Default for FastFlagSettings {
@@ -285,6 +287,8 @@ impl Default for FastFlagSettings {
             low_quality_value: 44,
             display_roblox_fps: false,
             fps_ping_boost_streamable: false,
+            custom_values: serde_json::Map::new(),
+            excluded_flags: Vec::new(),
         }
     }
 }

@@ -8,6 +8,7 @@ pub(super) const __PREFIXES: [&str; 8] = [
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FastFlagPreset {
+    Custom,
     FpsBoost,
     GraySky,
     ForceRegion,

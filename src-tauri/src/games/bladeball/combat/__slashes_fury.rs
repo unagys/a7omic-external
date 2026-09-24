@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) const __SLASHES_FURY_RPS: u16 = 500;
-pub(super) const __SLASHES_FURY_START_BURST: u32 = 4;
+pub(super) const __SLASHES_FURY_START_BURST: u32 = 1;
 
 const __SLASHES_FURY_ARM_LIMIT: Duration = Duration::from_secs(3);
 const __SLASHES_FURY_CHARGE_LIMIT: Duration = Duration::from_secs(10);
@@ -42,7 +42,9 @@ pub(super) struct SlashesFurySpam {
     captured: bool,
     handoff_departed: bool,
     handoff_returned: bool,
-    start_burst_pending: bool,
+    handoff_min_distance: Option<f32>,
+    start_burst_remaining: u32,
+    trigger_seen: bool,
 }
 
 impl SlashesFurySpam {
@@ -71,6 +73,8 @@ impl SlashesFurySpam {
                 return false;
             }
         }
+        let trigger_rising = ball.slashes_fury_triggered && !self.trigger_seen;
+        self.trigger_seen = ball.slashes_fury_triggered;
 
         match self.phase {
             SlashesFuryPhase::Idle => {
@@ -82,7 +86,7 @@ impl SlashesFurySpam {
                     self.counter = ball.slashes_fury_counter;
                     self.counter_changed_at = ball.slashes_fury_counter.map(|_| now);
                     self.burst_observed = false;
-                    self.finish(ball, now, false, true);
+                    self.finish(ball, now, false);
                     return false;
                 } else if slashes_fury_counter_active(ball) {
                     self.phase = SlashesFuryPhase::Charging;
@@ -96,7 +100,7 @@ impl SlashesFurySpam {
                     self.terminal_counter_sent = None;
                     self.trigger_grace_until = None;
                     self.captured = true;
-                    self.start_burst_pending = true;
+                    self.start_burst_remaining = __SLASHES_FURY_START_BURST;
                     return true;
                 } else if ball.slashes_fury_triggered {
                     self.start_armed(ball, now, true);
@@ -124,7 +128,7 @@ impl SlashesFurySpam {
                 self.terminal_counter_sent = None;
                 self.trigger_grace_until = None;
                 self.captured = true;
-                self.start_burst_pending = true;
+                self.start_burst_remaining = __SLASHES_FURY_START_BURST;
             }
             SlashesFuryPhase::Armed => {
                 if slashes_fury_counter_active(ball) {
@@ -156,11 +160,11 @@ impl SlashesFurySpam {
                     .counter
                     .is_some_and(|counter| counter >= __SLASHES_FURY_TERMINAL_COUNT)
                 {
-                    self.finish(ball, now, false, true);
+                    self.finish(ball, now, false);
                     return false;
                 }
                 if self.captured && slashes_fury_released(ball) {
-                    self.finish(ball, now, true, false);
+                    self.finish(ball, now, true);
                     return false;
                 }
                 let trigger_grace = self.trigger_grace_until.is_some_and(|until| now <= until);
@@ -177,6 +181,20 @@ impl SlashesFurySpam {
                 }
             }
             SlashesFuryPhase::Handoff => {
+                let counter_restarted = ball.slashes_fury_counter == Some(0)
+                    && self.counter.is_some_and(|counter| counter > 0);
+                let caught_again = self.handoff_returned && slashes_fury_caught(ball);
+                if trigger_rising
+                    && (counter_restarted || caught_again)
+                    && !slashes_fury_released(ball)
+                {
+                    if slashes_fury_counter_active(ball) {
+                        self.start_charging(ball, now);
+                        return true;
+                    }
+                    self.start_armed(ball, now, true);
+                    return false;
+                }
                 self.observe_handoff(ball);
                 return false;
             }
@@ -204,12 +222,12 @@ impl SlashesFurySpam {
         if self.terminal_counter_sent == Some(counter) {
             return 0;
         }
-        if self.burst_observed {
-            if self.counter_changed_at.is_none_or(|changed| {
+        if self.burst_observed
+            && self.counter_changed_at.is_none_or(|changed| {
                 now.saturating_duration_since(changed) < __SLASHES_FURY_COUNTER_GRACE
-            }) {
-                return 0;
-            }
+            })
+        {
+            return 0;
         }
         // one completed press must be acknowledged before another terminal press.
         1
@@ -233,12 +251,18 @@ impl SlashesFurySpam {
         self.phase == SlashesFuryPhase::Charging
     }
 
-    pub(super) fn take_start_burst(&mut self) -> bool {
-        if self.phase != SlashesFuryPhase::Charging {
-            self.start_burst_pending = false;
-            return false;
+    pub(super) fn start_burst_pulses(&self) -> u32 {
+        if self.phase == SlashesFuryPhase::Charging {
+            self.start_burst_remaining
+        } else {
+            0
         }
-        std::mem::take(&mut self.start_burst_pending)
+    }
+
+    pub(super) fn commit_start_burst(&mut self, completed: u32) {
+        if self.phase == SlashesFuryPhase::Charging {
+            self.start_burst_remaining = self.start_burst_remaining.saturating_sub(completed);
+        }
     }
 
     pub(super) fn blocks_normal_spam(&self) -> bool {
@@ -257,6 +281,14 @@ impl SlashesFurySpam {
 
     pub(super) fn released_handoff(&self) -> bool {
         self.phase == SlashesFuryPhase::Handoff && self.handoff_returned
+    }
+
+    pub(super) fn release_preclick(&mut self, physical_return: bool) -> bool {
+        if self.phase != SlashesFuryPhase::Handoff || !self.handoff_departed || !physical_return {
+            return false;
+        }
+        self.handoff_returned = true;
+        true
     }
 
     pub(super) fn spam_player_distance(
@@ -307,23 +339,41 @@ impl SlashesFurySpam {
             SlashesFuryPhase::Idle => return false,
             SlashesFuryPhase::Armed => __SLASHES_FURY_ARM_LIMIT,
             SlashesFuryPhase::Charging => __SLASHES_FURY_CHARGE_LIMIT,
-            SlashesFuryPhase::Handoff => __SLASHES_FURY_HANDOFF_LIMIT,
+            SlashesFuryPhase::Handoff if self.handoff_returned => __SLASHES_FURY_HANDOFF_LIMIT,
+            // elapsed time is not evidence that the released ball came back.
+            SlashesFuryPhase::Handoff => return false,
         };
         now.saturating_duration_since(started_at) > limit
     }
 
-    fn finish(&mut self, ball: &BallTelemetryDto, now: Instant, departed: bool, terminal: bool) {
+    fn finish(&mut self, ball: &BallTelemetryDto, now: Instant, departed: bool) {
         self.phase = SlashesFuryPhase::Handoff;
         self.phase_started_at = Some(now);
         self.trigger_grace_until = None;
         self.handoff_departed = departed || slashes_fury_departed(ball);
-        self.handoff_returned = !terminal && self.handoff_departed;
-        self.start_burst_pending = false;
+        self.handoff_returned = false;
+        self.handoff_min_distance = ball
+            .snapshot_consistent
+            .then(|| finite_distance(ball))
+            .flatten();
+        self.start_burst_remaining = 0;
     }
 
     fn observe_handoff(&mut self, ball: &BallTelemetryDto) {
         let was_departed = self.handoff_departed;
-        self.handoff_departed |= slashes_fury_departed(ball);
+        self.handoff_departed |= slashes_fury_departed(ball)
+            || self.handoff_min_distance.is_some_and(|minimum| {
+                finite_distance(ball).is_some_and(|distance| distance > minimum + 0.75)
+                    && slashes_fury_outward(ball)
+            });
+        if ball.snapshot_consistent
+            && let Some(distance) = finite_distance(ball)
+        {
+            self.handoff_min_distance = Some(
+                self.handoff_min_distance
+                    .map_or(distance, |minimum| minimum.min(distance)),
+            );
+        }
         if was_departed && slashes_fury_returned(ball) {
             self.handoff_returned = true;
         }
@@ -355,7 +405,7 @@ impl SlashesFurySpam {
         self.terminal_counter_sent = None;
         self.trigger_grace_until = None;
         self.captured = slashes_fury_counter_active(ball) || slashes_fury_caught(ball);
-        self.start_burst_pending = true;
+        self.start_burst_remaining = __SLASHES_FURY_START_BURST;
     }
 
     fn observe_counter(&mut self, counter: Option<u8>, now: Instant) {
@@ -435,7 +485,11 @@ fn slashes_fury_released(ball: &BallTelemetryDto) -> bool {
         .zip(ball.local_player.as_deref())
         .is_some_and(|(from, local)| from == local && !ball.local_target);
     let ball_speed = slashes_fury_ball_speed(ball);
-    if slashes_fury_counter_active(ball) && !local_departure {
+    let measured_departure = slashes_fury_outward(ball)
+        && ball
+            .closing_speed
+            .is_some_and(|speed| speed.is_finite() && speed <= -__SLASHES_FURY_RELEASE_SPEED);
+    if slashes_fury_counter_active(ball) && !local_departure && !measured_departure {
         return false;
     }
     let physical_departure = ball_speed.is_some_and(|speed| speed >= __SLASHES_FURY_RELEASE_SPEED)
@@ -450,7 +504,7 @@ fn slashes_fury_released(ball: &BallTelemetryDto) -> bool {
             || ball
                 .closing_speed
                 .is_some_and(|speed| speed.is_finite() && speed < 0.0));
-    local_departure || physical_departure || separated
+    local_departure || measured_departure || physical_departure || separated
 }
 
 fn slashes_fury_departed(ball: &BallTelemetryDto) -> bool {
@@ -466,6 +520,33 @@ fn slashes_fury_departed(ball: &BallTelemetryDto) -> bool {
     local_departure || physical_departure
 }
 
+fn slashes_fury_outward(ball: &BallTelemetryDto) -> bool {
+    if !ball.snapshot_consistent {
+        return false;
+    }
+    let Some((position, (velocity, player))) = ball
+        .relative_position
+        .zip(ball.observed_ball_velocity.zip(ball.player_velocity))
+    else {
+        return false;
+    };
+    let distance =
+        (position.x * position.x + position.y * position.y + position.z * position.z).sqrt();
+    let world_radial =
+        (position.x * velocity.x + position.y * velocity.y + position.z * velocity.z) / distance;
+    let relative_radial = (position.x * (velocity.x - player.x)
+        + position.y * (velocity.y - player.y)
+        + position.z * (velocity.z - player.z))
+        / distance;
+    // walking away from a caught ball is not a release.
+    distance.is_finite()
+        && distance > 0.0
+        && world_radial.is_finite()
+        && world_radial > __SLASHES_FURY_RELEASE_SPEED
+        && relative_radial.is_finite()
+        && relative_radial > __SLASHES_FURY_RELEASE_SPEED
+}
+
 fn slashes_fury_returned(ball: &BallTelemetryDto) -> bool {
     // command closing can flip before the released ball physically turns.
     let physical_inbound = ball
@@ -479,10 +560,20 @@ fn slashes_fury_returned(ball: &BallTelemetryDto) -> bool {
                 + position.y * (velocity.y - player.y)
                 + position.z * (velocity.z - player.z))
                 / distance;
+            let world_closing =
+                -(position.x * velocity.x + position.y * velocity.y + position.z * velocity.z)
+                    / distance;
+            let relative_speed = ((velocity.x - player.x).powi(2)
+                + (velocity.y - player.y).powi(2)
+                + (velocity.z - player.z).powi(2))
+            .sqrt();
             distance.is_finite()
                 && distance > 0.0
                 && closing.is_finite()
+                && relative_speed.is_finite()
+                && world_closing > __SLASHES_FURY_RELEASE_SPEED
                 && closing > __SLASHES_FURY_RELEASE_SPEED
+                && closing >= relative_speed * 0.35
         });
     let different_origin = ball
         .from
@@ -568,6 +659,27 @@ mod tests {
     }
 
     #[test]
+    fn fury_charges_with_auto_parry_when_general_spam_is_off() {
+        let mut settings = AppSettings::default();
+        let activity = CombatActivity {
+            auto_parry: true,
+            ..Default::default()
+        };
+        assert!(slashes_fury_enabled(&settings, activity));
+        let feature =
+            CombatEngine::auto_activity(&settings, activity, CombatGuards::default(), None, true);
+        assert!(feature.slashes_fury);
+
+        let mut ball = fury_ball();
+        ball.slashes_fury_counter = Some(1);
+        assert!(SlashesFurySpam::default().observe(true, true, &ball, Instant::now()));
+
+        assert!(!slashes_fury_enabled(&settings, CombatActivity::default()));
+        settings.auto_spam.slashes_fury = false;
+        assert!(!slashes_fury_enabled(&settings, activity));
+    }
+
+    #[test]
     fn moving_visible_counter_does_not_release_after_one_click() {
         let now = Instant::now();
         let mut state = SlashesFurySpam::default();
@@ -595,6 +707,70 @@ mod tests {
         ball.slashes_fury_counter = Some(32);
         assert!(state.observe(true, true, &ball, now));
         assert_eq!(state.limit(1, now), 1);
+    }
+
+    #[test]
+    fn terminal_handoff_recognizes_a_short_physical_return_without_target_edges() {
+        let now = Instant::now();
+        for case in 0..4 {
+            let mut state = SlashesFurySpam::default();
+            let mut ball = fury_ball();
+            ball.local_player = Some("local".into());
+            ball.from = Some("other".into());
+            ball.slashes_fury_counter = Some(35);
+            ball.distance = Some(2.919267);
+            ball.ability_takeover_active = false;
+            assert!(!state.observe(true, true, &ball, now));
+            assert!(state.blocks_auto_parry());
+
+            ball.distance = Some(7.994594);
+            ball.relative_position = Some(crate::shared::math::Vec3 {
+                x: 7.6708374,
+                y: -1.4596901,
+                z: 1.714962,
+            });
+            ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+                x: 130.51085,
+                y: -26.343542,
+                z: 119.16977,
+            });
+            ball.player_velocity = Some(crate::shared::math::Vec3::default());
+            match case {
+                1 => ball.snapshot_consistent = false,
+                2 => {
+                    ball.player_velocity = Some(crate::shared::math::Vec3 {
+                        x: -130.51085,
+                        y: 26.343542,
+                        z: -119.16977,
+                    });
+                    ball.observed_ball_velocity = Some(crate::shared::math::Vec3::default());
+                }
+                3 => ball.distance = Some(2.919267),
+                _ => {}
+            }
+            assert!(!state.observe(true, true, &ball, now + Duration::from_millis(175)));
+            assert!(state.blocks_auto_parry());
+
+            ball.snapshot_consistent = true;
+            ball.distance = Some(12.507957);
+            ball.relative_position = Some(crate::shared::math::Vec3 {
+                x: 9.070297,
+                y: -1.783598,
+                z: 8.426001,
+            });
+            ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+                x: -26.35915,
+                y: 30.69208,
+                z: 8.836474,
+            });
+            ball.player_velocity = Some(crate::shared::math::Vec3::default());
+            ball.closing_speed = Some(17.65623);
+            ball.pass_phase = "armed".into();
+            ball.conservative_tti_ms = Some(83.62985);
+            assert!(!state.observe(true, true, &ball, now + Duration::from_millis(277)));
+            assert_eq!(state.blocks_auto_parry(), case != 0, "case {case}");
+            assert_eq!(state.blocks_normal_spam(), case != 0, "case {case}");
+        }
     }
 
     #[test]
@@ -643,6 +819,53 @@ mod tests {
         assert_eq!(state.limit(4, now + Duration::from_millis(130)), 1);
         state.record_input(1);
         assert_eq!(state.limit(4, now + Duration::from_secs(1)), 0);
+    }
+
+    #[test]
+    fn refine_fury_return_rejects_sideways_motion_and_player_chase() {
+        let mut ball = fury_ball();
+        ball.local_player = Some("local".into());
+        ball.from = Some("other".into());
+        ball.local_target = true;
+        ball.pass_phase = "armed".into();
+        ball.closing_speed = Some(46.5474);
+        ball.conservative_tti_ms = Some(154.64876);
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: -6.181732,
+            y: -0.20732689,
+            z: 8.851946,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 6.112587,
+            y: -40.697033,
+            z: -3.7501695,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3::default());
+        assert!(
+            !slashes_fury_returned(&ball),
+            "vertical motion is not a returned shot"
+        );
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 20.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3 {
+            x: 40.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        assert!(
+            !slashes_fury_returned(&ball),
+            "chasing an outgoing ball is not a return"
+        );
+        ball.observed_ball_velocity.as_mut().unwrap().x = -50.0;
+        assert!(slashes_fury_returned(&ball));
     }
 
     #[test]
@@ -848,7 +1071,50 @@ mod tests {
     }
 
     #[test]
-    fn lingering_35_cannot_restart_handoff_after_it_expires() {
+    fn handoff_timeout_cannot_release_a_slow_outward_ball() {
+        let now = Instant::now();
+        let mut state = SlashesFurySpam::default();
+        let mut ball = fury_ball();
+        ball.ability_takeover_active = false;
+        ball.slashes_fury_counter = Some(35);
+        ball.local_player = Some("local".into());
+        ball.from = Some("local".into());
+        ball.local_target = false;
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 20.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.distance = Some(20.0);
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 50.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3::default());
+        assert!(!state.observe(true, true, &ball, now));
+        assert!(state.blocks_auto_parry());
+
+        ball.slashes_fury_counter = None;
+        ball.local_target = true;
+        ball.from = Some("opponent".into());
+        ball.pass_phase = "armed".into();
+        ball.closing_speed = Some(420.0);
+        ball.conservative_tti_ms = Some(10.0);
+        assert!(!state.observe(true, true, &ball, now + Duration::from_secs(4)));
+        assert!(state.blocks_auto_parry());
+        assert!(state.blocks_normal_spam());
+
+        ball.observed_ball_velocity.as_mut().unwrap().x = -50.0;
+        ball.closing_speed = Some(50.0);
+        assert!(!state.observe(true, true, &ball, now + Duration::from_secs(5)));
+        assert!(state.released_handoff());
+        assert!(!state.blocks_auto_parry());
+        assert!(!state.blocks_normal_spam());
+    }
+
+    #[test]
+    fn lingering_35_keeps_handoff_until_a_return_or_a_new_trigger() {
         let now = Instant::now();
         let mut state = SlashesFurySpam::default();
         let mut ball = fury_ball();
@@ -856,10 +1122,11 @@ mod tests {
         assert!(!state.observe(true, true, &ball, now));
         assert!(state.blocks_auto_parry());
         assert!(!state.observe(true, true, &ball, now + Duration::from_secs(4)));
-        assert!(!state.blocks_auto_parry());
+        assert!(state.blocks_auto_parry());
         assert!(!state.observe(true, true, &ball, now + Duration::from_secs(5)));
-        assert!(!state.blocks_auto_parry());
+        assert!(state.blocks_auto_parry());
         ball.slashes_fury_counter = Some(0);
+        ball.slashes_fury_triggered = true;
         assert!(state.observe(true, true, &ball, now + Duration::from_secs(6)));
     }
 
@@ -899,7 +1166,7 @@ mod tests {
         ball.speed = Some(12.0);
         assert!(!state.observe(true, true, &ball, now + Duration::from_secs(1)));
         assert!(!state.charging());
-        assert!(!state.blocks_auto_parry());
+        assert!(state.blocks_auto_parry());
     }
 
     #[test]
@@ -1274,14 +1541,98 @@ mod tests {
 
         assert!(!state.observe(true, true, &ball, now + Duration::from_millis(24)));
         assert!(!state.charging());
-        assert!(!state.blocks_auto_parry());
-        assert!(!state.blocks_normal_spam());
-        assert!(state.released_handoff());
-        assert_eq!(
-            state.spam_player_distance(Some(18.0), Some(2.0)),
-            Some(18.0)
-        );
-        assert_eq!(state.spam_player_distance(None, Some(2.0)), Some(f32::MAX));
+        assert!(state.blocks_auto_parry());
+        assert!(state.blocks_normal_spam());
+        assert!(!state.released_handoff());
+        assert_eq!(state.limit(4, now + Duration::from_millis(24)), 0);
+    }
+
+    #[test]
+    fn visible_counter_stops_when_ball_leaves_before_target_changes() {
+        let now = Instant::now();
+        let mut state = SlashesFurySpam::default();
+        let mut ball = fury_ball();
+
+        arm_and_catch(&mut state, &mut ball, now);
+        ball.slashes_fury_counter = Some(1);
+        ball.distance = Some(3.5);
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 3.5,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 20.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3::default());
+        ball.closing_speed = Some(-20.0);
+
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(24)));
+        assert!(!state.charging());
+        assert_eq!(state.limit(4, now + Duration::from_millis(24)), 0);
+
+        ball.slashes_fury_triggered = true;
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(28)));
+        assert!(!state.charging());
+        assert_eq!(state.limit(4, now + Duration::from_millis(28)), 0);
+    }
+
+    #[test]
+    fn moving_with_caught_ball_keeps_visible_counter_charging() {
+        let now = Instant::now();
+        let mut state = SlashesFurySpam::default();
+        let mut ball = fury_ball();
+
+        arm_and_catch(&mut state, &mut ball, now);
+        ball.slashes_fury_counter = Some(1);
+        ball.distance = Some(3.5);
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 3.5,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 20.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = ball.observed_ball_velocity;
+        ball.closing_speed = Some(0.0);
+
+        assert!(state.observe(true, true, &ball, now + Duration::from_millis(24)));
+        assert!(state.charging());
+    }
+
+    #[test]
+    fn outward_motion_during_charge_does_not_stop_at_29() {
+        let now = Instant::now();
+        let mut state = SlashesFurySpam::default();
+        let mut ball = fury_ball();
+
+        arm_and_catch(&mut state, &mut ball, now);
+        ball.slashes_fury_counter = Some(29);
+        ball.distance = Some(4.8);
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 4.8,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 11.1,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3 {
+            x: -12.1,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.closing_speed = Some(0.0);
+
+        assert!(state.observe(true, true, &ball, now + Duration::from_millis(24)));
+        assert!(state.charging());
     }
 
     #[test]
@@ -1307,8 +1658,8 @@ mod tests {
 
         assert!(!state.observe(true, true, &ball, now + Duration::from_millis(24)));
         assert!(!state.charging());
-        assert!(!state.blocks_auto_parry());
-        assert!(state.released_handoff());
+        assert!(state.blocks_auto_parry());
+        assert!(!state.released_handoff());
         assert_eq!(state.limit(4, now + Duration::from_millis(24)), 0);
     }
 
@@ -1376,9 +1727,49 @@ mod tests {
         ball.speed = Some(12.68);
 
         assert!(!state.observe(true, true, &ball, now + Duration::from_millis(32)));
-        assert!(!state.blocks_auto_parry());
-        assert!(!state.blocks_normal_spam());
+        assert!(state.blocks_auto_parry());
+        assert!(state.blocks_normal_spam());
         assert_eq!(state.limit(100, now + Duration::from_millis(32)), 0);
+    }
+
+    #[test]
+    fn refine_early_fury_release_waits_for_the_physical_return() {
+        let now = Instant::now();
+        let mut state = SlashesFurySpam::default();
+        let mut ball = fury_ball();
+        arm_and_catch(&mut state, &mut ball, now);
+        ball.local_player = Some("local".into());
+        ball.from = Some("local".into());
+        ball.local_target = false;
+        ball.slashes_fury_counter = Some(34);
+        ball.distance = Some(10.0);
+        ball.speed = Some(50.0);
+        ball.closing_speed = Some(-50.0);
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity = Some(crate::shared::math::Vec3 {
+            x: 50.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.player_velocity = Some(crate::shared::math::Vec3::default());
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(32)));
+        assert!(state.blocks_auto_parry());
+        assert!(state.blocks_normal_spam());
+        ball.local_target = true;
+        ball.from = Some("opponent".into());
+        ball.pass_phase = "armed".into();
+        ball.closing_speed = Some(420.0);
+        ball.conservative_tti_ms = Some(10.0);
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(40)));
+        assert!(state.blocks_auto_parry());
+        ball.observed_ball_velocity.as_mut().unwrap().x = -50.0;
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(50)));
+        assert!(state.released_handoff());
+        assert!(!state.blocks_auto_parry());
     }
 
     #[test]
@@ -1403,9 +1794,9 @@ mod tests {
         ball.pass_phase = "outbound_proof".to_string();
 
         assert!(!state.observe(true, true, &ball, now + Duration::from_millis(24)));
-        assert!(!state.blocks_auto_parry());
-        assert!(!state.blocks_normal_spam());
-        assert!(state.released_handoff());
+        assert!(state.blocks_auto_parry());
+        assert!(state.blocks_normal_spam());
+        assert!(!state.released_handoff());
 
         ball.distance = Some(210.0);
         ball.local_target = true;
@@ -1414,7 +1805,22 @@ mod tests {
         ball.conservative_tti_ms = Some(260.0);
         ball.pass_phase = "armed".to_string();
         assert!(!state.observe(true, true, &ball, now + Duration::from_millis(32)));
+        assert!(state.blocks_auto_parry());
+        ball.relative_position = Some(crate::shared::math::Vec3 {
+            x: 210.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        ball.observed_ball_velocity.as_mut().unwrap().x = -170.0;
+        assert!(!state.observe(true, true, &ball, now + Duration::from_millis(36)));
         assert!(!state.blocks_auto_parry());
+        assert!(!state.blocks_normal_spam());
+        assert!(state.released_handoff());
+        assert_eq!(
+            state.spam_player_distance(Some(18.0), Some(2.0)),
+            Some(18.0)
+        );
+        assert_eq!(state.spam_player_distance(None, Some(2.0)), Some(f32::MAX));
 
         ball.distance = Some(198.0);
         ball.conservative_tti_ms = Some(186.0);
@@ -1565,6 +1971,7 @@ mod tests {
             Some(&__SLASHES_FURY_START_BURST)
         );
         assert_eq!(calls.external2_spam.len(), 20);
+        assert!(calls.external2_spam_holds.iter().all(|hold| *hold == 0));
         assert!(
             calls
                 .external2_spam
@@ -1575,9 +1982,71 @@ mod tests {
             calls
                 .external2_spam_alternating
                 .iter()
-                .all(|alternate| *alternate)
+                .all(|alternate| !alternate)
         );
         assert!(engine.slashes_fury.charging());
+    }
+
+    #[test]
+    fn fury_does_not_burst_after_a_slow_frame_or_override_the_input_setting() {
+        for parry_type in [ParryType::Keyboard, ParryType::Mouse] {
+            for rate in [10, 100, 500] {
+                let now = Instant::now();
+                let calls = Arc::new(Mutex::new(FakeCalls::default()));
+                let mut engine = CombatEngine::default();
+                engine.input = InputDispatcher::with_sink(
+                    Box::new(FakeInput {
+                        calls: calls.clone(),
+                    }),
+                    now,
+                );
+                let mut settings = AppSettings::default();
+                settings.auto_spam.parry_type = parry_type;
+                settings.auto_spam.slashes_fury_rps = rate;
+                let mut ball = fury_ball();
+                arm_and_catch(&mut engine.slashes_fury, &mut ball, now);
+                ball.slashes_fury_active = true;
+                for elapsed in [0, 2, 16, 18, 20] {
+                    engine.dispatch_cps_spam(
+                        ball.clone(),
+                        &settings,
+                        FeatureActivity {
+                            input_allowed: true,
+                            external2_mode: true,
+                            ..Default::default()
+                        },
+                        now + Duration::from_millis(elapsed),
+                        Duration::from_millis(500),
+                    );
+                }
+                let calls = calls.lock().unwrap();
+                assert!(
+                    calls.external2_spam.iter().all(|pulses| *pulses == 1),
+                    "{:?}",
+                    calls.external2_spam
+                );
+                assert!(
+                    calls
+                        .external2_spam_alternating
+                        .iter()
+                        .all(|alternate| !alternate)
+                );
+                assert!(
+                    calls
+                        .external2_spam_types
+                        .iter()
+                        .all(|kind| *kind == parry_type)
+                );
+                assert_eq!(
+                    calls.external2_spam.len(),
+                    match rate {
+                        10 => 1,
+                        100 => 3,
+                        _ => 5,
+                    }
+                );
+            }
+        }
     }
 
     #[test]
@@ -1612,6 +2081,120 @@ mod tests {
         );
 
         assert_eq!(calls.lock().unwrap().spam, vec![__SLASHES_FURY_START_BURST]);
+    }
+
+    #[test]
+    fn failed_start_batch_stays_pending_until_a_batch_is_submitted() {
+        let now = Instant::now();
+        let calls = Arc::new(Mutex::new(FakeCalls {
+            fail: true,
+            ..Default::default()
+        }));
+        let mut engine = CombatEngine::default();
+        let mut settings = AppSettings::default();
+        let mut ball = fury_ball();
+
+        engine.input = InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: calls.clone(),
+            }),
+            now,
+        );
+        settings.auto_spam.slashes_fury_rps = 500;
+        arm_and_catch(&mut engine.slashes_fury, &mut ball, now);
+        ball.slashes_fury_active = true;
+
+        engine.dispatch_owner(
+            ball.clone(),
+            CombatOwner::AutoSpam,
+            None,
+            false,
+            false,
+            Duration::from_millis(500),
+            &settings,
+            FeatureActivity::default(),
+            None,
+            now + Duration::from_millis(24),
+        );
+        assert_eq!(
+            engine.slashes_fury.start_burst_pulses(),
+            __SLASHES_FURY_START_BURST
+        );
+
+        calls.lock().unwrap().fail = false;
+        engine.input.begin_tick(now + Duration::from_millis(124));
+        engine.dispatch_owner(
+            ball,
+            CombatOwner::AutoSpam,
+            None,
+            false,
+            false,
+            Duration::from_millis(500),
+            &settings,
+            FeatureActivity::default(),
+            None,
+            now + Duration::from_millis(124),
+        );
+
+        assert_eq!(engine.slashes_fury.start_burst_pulses(), 0);
+        assert_eq!(
+            calls.lock().unwrap().spam,
+            vec![__SLASHES_FURY_START_BURST, __SLASHES_FURY_START_BURST]
+        );
+    }
+
+    #[test]
+    fn partial_start_press_retries_only_after_an_incomplete_click() {
+        let now = Instant::now();
+        let calls = Arc::new(Mutex::new(FakeCalls {
+            partial_events: Some(1),
+            ..Default::default()
+        }));
+        let mut engine = CombatEngine::default();
+        let mut settings = AppSettings::default();
+        let mut ball = fury_ball();
+
+        engine.input = InputDispatcher::with_sink(
+            Box::new(FakeInput {
+                calls: calls.clone(),
+            }),
+            now,
+        );
+        settings.auto_spam.slashes_fury_rps = 500;
+        arm_and_catch(&mut engine.slashes_fury, &mut ball, now);
+        ball.slashes_fury_active = true;
+
+        engine.dispatch_owner(
+            ball.clone(),
+            CombatOwner::AutoSpam,
+            None,
+            false,
+            false,
+            Duration::from_millis(500),
+            &settings,
+            FeatureActivity::default(),
+            None,
+            now + Duration::from_millis(24),
+        );
+        assert_eq!(engine.slashes_fury.start_burst_pulses(), 1);
+
+        calls.lock().unwrap().partial_events = None;
+        engine.input.begin_tick(now + Duration::from_millis(124));
+        engine.dispatch_owner(
+            ball,
+            CombatOwner::AutoSpam,
+            None,
+            false,
+            false,
+            Duration::from_millis(500),
+            &settings,
+            FeatureActivity::default(),
+            None,
+            now + Duration::from_millis(124),
+        );
+
+        assert_eq!(engine.slashes_fury.start_burst_pulses(), 0);
+        assert_eq!(calls.lock().unwrap().spam, vec![1, 1]);
     }
 
     #[test]

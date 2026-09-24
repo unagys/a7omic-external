@@ -323,8 +323,12 @@ fn generate_offsets() {
     let manifest_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let source_path = manifest_path.join("offsets").join("__offsets.json");
     let fastflag_path = manifest_path.join("offsets").join("__fastflags.json");
+    let binary_hashes_path = manifest_path.join("offsets").join("__binary_hashes.json");
+    let versions_path = manifest_path.join("offsets").join("versions");
     println!("cargo:rerun-if-changed={}", source_path.display());
     println!("cargo:rerun-if-changed={}", fastflag_path.display());
+    println!("cargo:rerun-if-changed={}", binary_hashes_path.display());
+    println!("cargo:rerun-if-changed={}", versions_path.display());
 
     let source = fs::read_to_string(&source_path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", source_path.display()));
@@ -334,16 +338,136 @@ fn generate_offsets() {
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", fastflag_path.display()));
     let fastflag_data: Value = serde_json::from_str(&fastflag_source)
         .unwrap_or_else(|error| panic!("invalid FastFlag offsets JSON: {error}"));
+    let binary_hashes_source = fs::read_to_string(&binary_hashes_path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", binary_hashes_path.display()));
+    let binary_hashes: Value = serde_json::from_str(&binary_hashes_source)
+        .unwrap_or_else(|error| panic!("invalid binary hashes JSON: {error}"));
+    let fastflag_versions_path = versions_path.join("fastflags");
+    println!(
+        "cargo:rerun-if-changed={}",
+        fastflag_versions_path.display()
+    );
     let version = data
         .get("Roblox Version")
         .and_then(Value::as_str)
         .expect("offsets JSON is missing Roblox Version");
+    assert!(
+        valid_offset_version(version),
+        "offsets JSON has an invalid Roblox Version"
+    );
+    let mut snapshots = vec![data.clone()];
+    if versions_path.exists() {
+        let mut entries = fs::read_dir(&versions_path)
+            .expect("failed to list historical offsets")
+            .map(|entry| {
+                entry
+                    .expect("failed to read historical offset entry")
+                    .path()
+            })
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect::<Vec<_>>();
+        entries.sort();
+        for path in entries {
+            let source = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+            let snapshot: Value = serde_json::from_str(&source)
+                .unwrap_or_else(|error| panic!("invalid historical offsets JSON: {error}"));
+            let historical_version = snapshot
+                .get("Roblox Version")
+                .and_then(Value::as_str)
+                .expect("historical offsets JSON is missing Roblox Version");
+            assert!(
+                valid_offset_version(historical_version),
+                "historical Roblox Version is invalid"
+            );
+            assert_eq!(
+                path.file_stem().and_then(|name| name.to_str()),
+                Some(historical_version),
+                "historical offset filename and Roblox Version differ"
+            );
+            if let Some(existing) = snapshots
+                .iter()
+                .find(|existing| existing["Roblox Version"] == historical_version)
+            {
+                assert_eq!(
+                    existing, &snapshot,
+                    "duplicate Roblox offset version differs"
+                );
+                continue;
+            }
+            println!("cargo:rerun-if-changed={}", path.display());
+            snapshots.push(snapshot);
+        }
+    }
     let mut output = String::new();
     writeln!(output, "pub const CLIENT_VERSION: &str = {version:?};").unwrap();
+    writeln!(output, "pub const SUPPORTED_VERSIONS: &[&str] = &[").unwrap();
+    for snapshot in &snapshots {
+        writeln!(
+            output,
+            "    {:?},",
+            snapshot["Roblox Version"].as_str().unwrap()
+        )
+        .unwrap();
+    }
+    writeln!(output, "];").unwrap();
+    writeln!(
+        output,
+        "pub fn version_index(version: &str) -> Option<usize> {{"
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "    SUPPORTED_VERSIONS.iter().position(|candidate| *candidate == version)"
+    )
+    .unwrap();
+    writeln!(output, "}}").unwrap();
+
+    let hashes = binary_hashes
+        .as_object()
+        .expect("binary hashes JSON must be an object");
+    assert_eq!(
+        hashes.len(),
+        snapshots.len(),
+        "binary hashes and offset snapshots differ"
+    );
+    writeln!(
+        output,
+        "pub fn version_for_binary_sha256(hash: &str) -> Option<&'static str> {{"
+    )
+    .unwrap();
+    for snapshot in &snapshots {
+        let version = snapshot["Roblox Version"].as_str().unwrap();
+        let entry = &binary_hashes[version];
+        let sha256 = entry["sha256"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing executable SHA-256 for {version}"));
+        let package_md5 = entry["package_md5"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing package MD5 for {version}"));
+        assert!(
+            valid_hex_digest(sha256, 64),
+            "invalid executable SHA-256 for {version}"
+        );
+        assert!(
+            valid_hex_digest(package_md5, 32),
+            "invalid package MD5 for {version}"
+        );
+        writeln!(
+            output,
+            "    if hash.eq_ignore_ascii_case({sha256:?}) {{ return Some({version:?}); }}"
+        )
+        .unwrap();
+    }
+    writeln!(output, "    None").unwrap();
+    writeln!(output, "}}").unwrap();
 
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "data_model",
         &[
             ("PLACE_ID", "DataModel", "PlaceId"),
@@ -356,7 +480,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "fake_data_model",
         &[
             ("POINTER", "FakeDataModel", "Pointer"),
@@ -365,7 +489,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "visual_engine",
         &[
             ("POINTER", "VisualEngine", "Pointer"),
@@ -375,13 +499,13 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "render_view",
         &[("VISUAL_ENGINE", "RenderView", "VisualEngine")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "instance",
         &[
             ("CHILDREN_END", "Instance", "ChildrenEnd"),
@@ -395,7 +519,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "player",
         &[
             ("LOCAL_PLAYER", "Player", "LocalPlayer"),
@@ -410,19 +534,19 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "base_part",
         &[("PRIMITIVE", "BasePart", "Primitive")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_part",
         &[("MESH_ID", "MeshPart", "MeshId")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_content_provider",
         &[
             ("CACHE", "MeshContentProvider", "Cache"),
@@ -434,7 +558,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_data",
         &[
             ("VERTEX_START", "MeshData", "VertexStart"),
@@ -445,7 +569,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "special_mesh",
         &[
             ("MESH_ID", "SpecialMesh", "MeshId"),
@@ -454,7 +578,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "character_mesh",
         &[
             ("MESH_ID", "CharacterMesh", "MeshId"),
@@ -463,7 +587,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "primitive",
         &[
             ("POSITION", "Primitive", "Position"),
@@ -479,7 +603,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "humanoid",
         &[
             ("HEALTH", "Humanoid", "Health"),
@@ -494,13 +618,13 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "workspace",
         &[("CURRENT_CAMERA", "Workspace", "CurrentCamera")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "camera",
         &[
             ("POSITION", "Camera", "Position"),
@@ -512,19 +636,19 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "primitive_flags",
         &[("CAN_COLLIDE", "PrimitiveFlags", "CanCollide")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "stats_item",
         &[("VALUE", "StatsItem", "Value")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "gui_object",
         &[
             ("ENABLED", "GuiObject", "ScreenGui_Enabled"),
@@ -538,7 +662,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "gui_base_2d",
         &[
             ("ABSOLUTE_SIZE", "GuiBase2D", "AbsoluteSize"),
@@ -548,7 +672,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "animation_track",
         &[
             ("ANIMATION", "AnimationTrack", "Animation"),
@@ -559,7 +683,7 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "lighting",
         &[
             ("CLOCK_TIME", "Lighting", "ClockTime"),
@@ -572,95 +696,172 @@ fn generate_offsets() {
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "misc",
         &[
             ("STRING_LENGTH", "Misc", "StringLength"),
             ("ANIMATION_ID", "Misc", "AnimationId"),
         ],
     );
-    add_fastflag_module(&mut output, &fastflag_data);
+    let mut fastflag_snapshots = Vec::with_capacity(snapshots.len());
+    for snapshot in &snapshots {
+        let version = snapshot["Roblox Version"].as_str().unwrap();
+        let flags = if fastflag_data["Roblox Version"] == version {
+            fastflag_data.clone()
+        } else {
+            let path = fastflag_versions_path.join(format!("{version}.json"));
+            println!("cargo:rerun-if-changed={}", path.display());
+            let source = fs::read_to_string(&path).unwrap_or_else(|error| {
+                panic!(
+                    "missing FastFlag offsets for {version} at {}: {error}",
+                    path.display()
+                )
+            });
+            serde_json::from_str::<Value>(&source)
+                .unwrap_or_else(|error| panic!("invalid FastFlag offsets JSON: {error}"))
+        };
+        assert_eq!(
+            flags["Roblox Version"], version,
+            "FastFlag version mismatch"
+        );
+        fastflag_snapshots.push(flags);
+    }
+    add_fastflag_module(&mut output, &fastflag_snapshots);
 
     let output_path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("__offsets.rs");
     fs::write(&output_path, output)
         .unwrap_or_else(|error| panic!("failed to write {}: {error}", output_path.display()));
 }
 
-fn add_fastflag_module(output: &mut String, data: &Value) {
-    let source = data
-        .get("Source")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Source");
-    let version = data
-        .get("Roblox Version")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Roblox Version");
-    let dumped_at = data
-        .get("Dumped At")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Dumped At");
-    let list = data
-        .get("FFlagList")
-        .and_then(Value::as_object)
-        .expect("FastFlag offsets JSON is missing FFlagList");
-    let mut flags = data
-        .get("Offsets")
-        .and_then(Value::as_object)
-        .expect("FastFlag offsets JSON is missing Offsets")
-        .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str(),
-                value
-                    .as_u64()
-                    .unwrap_or_else(|| panic!("FastFlag {name} has an invalid offset")),
-            )
-        })
-        .collect::<Vec<_>>();
-    flags.sort_unstable_by_key(|(name, _)| *name);
-
+fn add_fastflag_module(output: &mut String, snapshots: &[Value]) {
     writeln!(output, "\npub mod fastflags {{").unwrap();
-    writeln!(output, "    pub const SOURCE: &str = {source:?};").unwrap();
-    writeln!(output, "    pub const CLIENT_VERSION: &str = {version:?};").unwrap();
-    writeln!(output, "    pub const DUMPED_AT: &str = {dumped_at:?};").unwrap();
+    writeln!(
+        output,
+        "    pub fn client_version() -> &'static str {{ super::active_version() }}"
+    )
+    .unwrap();
     for (constant, key) in [
         ("LIST_POINTER", "Pointer"),
         ("TO_FLAG", "ToFlag"),
         ("TO_VALUE", "ToValue"),
     ] {
-        let value = list
-            .get(key)
-            .and_then(Value::as_u64)
+        writeln!(
+            output,
+            "    pub fn {}() -> usize {{",
+            constant.to_ascii_lowercase()
+        )
+        .unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for (index, snapshot) in snapshots.iter().enumerate().skip(1) {
+            let value = snapshot["FFlagList"][key]
+                .as_u64()
+                .unwrap_or_else(|| panic!("FastFlag offsets JSON is missing FFlagList.{key}"));
+            writeln!(output, "            {index} => 0x{value:x},").unwrap();
+        }
+        let value = snapshots[0]["FFlagList"][key]
+            .as_u64()
             .unwrap_or_else(|| panic!("FastFlag offsets JSON is missing FFlagList.{key}"));
-        writeln!(output, "    pub const {constant}: usize = 0x{value:x};").unwrap();
+        writeln!(output, "            _ => 0x{value:x},").unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
-    writeln!(output, "    pub const FLAGS: &[(&str, usize)] = &[").unwrap();
-    for (name, value) in flags {
-        writeln!(output, "        ({name:?}, 0x{value:x}),").unwrap();
+    for (index, snapshot) in snapshots.iter().enumerate() {
+        let mut flags = snapshot["Offsets"]
+            .as_object()
+            .expect("FastFlag offsets JSON is missing Offsets")
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str(),
+                    value
+                        .as_u64()
+                        .unwrap_or_else(|| panic!("FastFlag {name} has an invalid offset")),
+                )
+            })
+            .collect::<Vec<_>>();
+        flags.sort_unstable_by_key(|(name, _)| *name);
+        writeln!(output, "    const FLAGS_{index}: &[(&str, usize)] = &[").unwrap();
+        for (name, value) in flags {
+            writeln!(output, "        ({name:?}, 0x{value:x}),").unwrap();
+        }
+        writeln!(output, "    ];").unwrap();
+        writeln!(output, "    const MISSING_{index}: &[&str] = &[").unwrap();
+        for name in snapshot["Missing"]
+            .as_array()
+            .expect("FastFlag offsets JSON is missing Missing")
+        {
+            writeln!(
+                output,
+                "        {:?},",
+                name.as_str()
+                    .expect("FastFlag missing entry must be a string")
+            )
+            .unwrap();
+        }
+        writeln!(output, "    ];").unwrap();
     }
-    writeln!(output, "    ];").unwrap();
-    writeln!(output, "    pub const MISSING: &[&str] = &[").unwrap();
-    for name in data
-        .get("Missing")
-        .and_then(Value::as_array)
-        .expect("FastFlag offsets JSON is missing Missing")
-    {
-        let name = name
-            .as_str()
-            .expect("FastFlag missing entry must be a string");
-        writeln!(output, "        {name:?},").unwrap();
+    for (name, ty) in [
+        ("flags", "&'static [(&'static str, usize)]"),
+        ("missing", "&'static [&'static str]"),
+    ] {
+        writeln!(output, "    pub fn {name}() -> {ty} {{").unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for index in 1..snapshots.len() {
+            writeln!(
+                output,
+                "            {index} => {}_{index},",
+                name.to_ascii_uppercase()
+            )
+            .unwrap();
+        }
+        writeln!(output, "            _ => {}_0,", name.to_ascii_uppercase()).unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
-    writeln!(output, "    ];").unwrap();
     writeln!(output, "}}").unwrap();
 }
 
-fn add_module(output: &mut String, data: &Value, module: &str, fields: &[(&str, &str, &str)]) {
+fn add_module(
+    output: &mut String,
+    snapshots: &[Value],
+    module: &str,
+    fields: &[(&str, &str, &str)],
+) {
     writeln!(output, "\npub mod {module} {{").unwrap();
     for (constant, group, key) in fields {
-        let value = read_offset(data, group, key);
-        writeln!(output, "    pub const {constant}: usize = 0x{value:x};").unwrap();
+        writeln!(output, "    #[inline]").unwrap();
+        writeln!(
+            output,
+            "    pub fn {}() -> usize {{",
+            constant.to_ascii_lowercase()
+        )
+        .unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for (index, snapshot) in snapshots.iter().enumerate().skip(1) {
+            let value = read_offset(snapshot, group, key);
+            writeln!(output, "            {index} => 0x{value:x},").unwrap();
+        }
+        let value = read_offset(&snapshots[0], group, key);
+        writeln!(output, "            _ => 0x{value:x},").unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
     writeln!(output, "}}").unwrap();
+}
+
+fn valid_offset_version(version: &str) -> bool {
+    version.len() == 24
+        && version.starts_with("version-")
+        && version[8..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn valid_hex_digest(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn read_offset(data: &Value, group: &str, key: &str) -> u64 {

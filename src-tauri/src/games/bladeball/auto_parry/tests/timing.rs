@@ -1,5 +1,5 @@
 #[test]
-fn humanizer_is_triangular_and_stable_for_a_generation() {
+fn humanizer_is_stable_for_a_generation() {
     let mut engine = AutoParryEngine::default();
     let settings = AutoParrySettings {
         accuracy: 1.050_707,
@@ -15,6 +15,93 @@ fn humanizer_is_triangular_and_stable_for_a_generation() {
 }
 
 #[test]
+fn humanizer_uses_the_full_selected_distance_range() {
+    let mut engine = AutoParryEngine {
+        rng_state: 1,
+        ..Default::default()
+    };
+    let settings = AutoParrySettings {
+        humanizer_distance_min: -20,
+        humanizer_distance_max: 20,
+        ..Default::default()
+    };
+    let mut minimum = 20.0_f32;
+    let mut maximum = -20.0_f32;
+    let mut sum = 0.0_f32;
+    for _ in 0..256 {
+        engine.reset_generation();
+        engine.ensure_generation(&settings, true);
+        minimum = minimum.min(engine.humanizer_distance);
+        maximum = maximum.max(engine.humanizer_distance);
+        sum += engine.humanizer_distance;
+    }
+    assert!(minimum < -18.0, "minimum={minimum}");
+    assert!(maximum > 18.0, "maximum={maximum}");
+    assert!((-3.0..3.0).contains(&(sum / 256.0)), "mean={}", sum / 256.0);
+}
+
+#[test]
+fn low_render_fps_increases_the_input_lead() {
+    let now = Instant::now();
+    let fast = super::super::latency::LatencyTracker::default().required_lead(
+        now,
+        Some(15.0),
+        Some(120.0),
+        0.0,
+        false,
+    );
+    let slow = super::super::latency::LatencyTracker::default().required_lead(
+        now,
+        Some(15.0),
+        Some(20.0),
+        0.0,
+        false,
+    );
+    assert!(slow > fast + 0.020, "fast={fast}, slow={slow}");
+}
+
+#[test]
+fn negative_half_of_randomness_still_changes_the_parry_margin() {
+    let mut engine = AutoParryEngine {
+        rng_state: 1,
+        ..Default::default()
+    };
+    let settings = AutoParrySettings {
+        humanizer_distance_min: -20,
+        humanizer_distance_max: 20,
+        ..Default::default()
+    };
+
+    engine.ensure_generation(&settings, true);
+
+    assert!(engine.humanizer_distance < 0.0);
+    let context = TimingContext {
+        hard_lead: 0.070,
+        closing_speed: 150.0,
+        physical_speed: 150.0,
+        acceleration: 0.0,
+        observation_age_ms: 0.0,
+        replication_interval_ms: 16.0,
+        confidence: 1.0,
+        derived_speed: 150.0,
+        command_speed: 150.0,
+        lag_ball: false,
+        clash: false,
+        geometry_radius: 7.0,
+        ping_ms: Some(15.0),
+        humanizer_active: true,
+        humanizer_offset_studs: 0.0,
+    };
+    let neutral = super::super::timing::evaluate(context);
+    let later = super::super::timing::evaluate(TimingContext {
+        humanizer_offset_studs: engine.humanizer_distance,
+        ..context
+    });
+    assert!(later.preferred_lead < neutral.preferred_lead);
+    assert!(later.preferred_lead >= later.hard_lead + 0.040);
+}
+
+#[test]
 fn humanizer_never_moves_the_source_trigger_later() {
     assert_eq!(humanizer_offset(-2.0), 0.0);
     assert_eq!(humanizer_offset(2.0), 2.0);
@@ -25,11 +112,145 @@ fn humanizer_never_moves_the_source_trigger_later() {
 
 #[test]
 fn humanizer_cannot_bypass_a_known_timing_deadline() {
-    assert!(humanizer_source_ready(true, false, true, false));
+    assert!(!humanizer_source_ready(true, false, true, false));
     assert!(humanizer_source_ready(true, true, false, false));
     assert!(!humanizer_source_ready(true, true, true, false));
     assert!(humanizer_source_ready(true, true, true, true));
     assert!(!humanizer_source_ready(false, true, true, true));
+}
+
+#[test]
+fn refine_humanizer_changes_the_actual_external2_deadline() {
+    let context = TimingContext {
+        hard_lead: 0.070,
+        closing_speed: 150.0,
+        physical_speed: 150.0,
+        acceleration: 0.0,
+        observation_age_ms: 0.0,
+        replication_interval_ms: 16.0,
+        confidence: 1.0,
+        derived_speed: 150.0,
+        command_speed: 150.0,
+        lag_ball: false,
+        clash: false,
+        geometry_radius: 7.0,
+        ping_ms: Some(15.0),
+        humanizer_active: true,
+        humanizer_offset_studs: 0.25,
+    };
+    let later = super::super::timing::evaluate(context);
+    let early = super::super::timing::evaluate(TimingContext {
+        humanizer_offset_studs: 2.0,
+        ..context
+    });
+    for accuracy in [1.0, 1.25, 2.0] {
+        let first = accuracy_deadline(later, accuracy);
+        let second = accuracy_deadline(early, accuracy);
+        assert!(second > first, "accuracy {accuracy}: {first} == {second}");
+        assert!(second - first <= 0.030);
+        let between = (first + second) * 0.5;
+        assert!(!external2_timing_ready(Some(between), later, accuracy));
+        assert!(external2_timing_ready(Some(between), early, accuracy));
+    }
+}
+
+#[test]
+fn refine_humanizer_changes_real_intents_in_both_motion_paths() {
+    let now = Instant::now();
+    for external2_mode in [false, true] {
+        for measured in [false, true] {
+            let mut earlier = 0;
+            let mut furthest = [0.0_f32; 3];
+            for step in 0..100 {
+                let distance = 8.0 + step as f32 * 0.25;
+                let mut ready = [false; 3];
+                for (index, offset) in [-20, 0, 20].into_iter().enumerate() {
+                    let (process, mut engine) = generation::return_fixture(now, distance, 1, 1.0);
+                    engine.motion.reset();
+                    engine.reset_generation();
+                    engine.pass_phase = PassPhase::Armed;
+                    engine.contact_armed = true;
+                    if measured {
+                        for age in [32, 16] {
+                            engine.motion.push(
+                                0x7000,
+                                Vec3 {
+                                    x: distance + age as f32 * 0.1,
+                                    y: 0.0,
+                                    z: 0.0,
+                                },
+                                Vec3::default(),
+                                Vec3 {
+                                    x: -100.0,
+                                    y: 0.0,
+                                    z: 0.0,
+                                },
+                                now - Duration::from_millis(age),
+                            );
+                        }
+                    }
+                    let settings = AutoParrySettings {
+                        accuracy: 1.0,
+                        humanizer_distance_min: offset,
+                        humanizer_distance_max: offset,
+                        ..Default::default()
+                    };
+                    let activity = FeatureActivity {
+                        auto_parry: true,
+                        humanizer: true,
+                        external2_mode,
+                        input_allowed: true,
+                        ..Default::default()
+                    };
+                    let telemetry = engine
+                        .evaluate(
+                            &process,
+                            0x1000,
+                            0x2000,
+                            Some(15.0),
+                            Some(480.0),
+                            &settings,
+                            activity,
+                            2.0,
+                            now,
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        telemetry.humanizer_offset_studs,
+                        Some(offset as f32),
+                        "mode={external2_mode}, measured={measured}, distance={distance}"
+                    );
+                    ready[index] = engine.has_intent();
+                    if ready[index] {
+                        furthest[index] = distance;
+                        let mut input = FakeInput::default();
+                        engine.dispatch_ready(
+                            telemetry.clone(),
+                            &settings,
+                            activity,
+                            &mut input,
+                            now,
+                        );
+                        engine.dispatch_ready(telemetry, &settings, activity, &mut input, now);
+                        assert_eq!(input.parries, 1);
+                    }
+                }
+                assert!(
+                    (!ready[0] || ready[1]) && (!ready[1] || ready[2]),
+                    "mode={external2_mode}, measured={measured}, distance={distance}"
+                );
+                earlier += usize::from(!ready[1] && ready[2]);
+            }
+            assert!(
+                furthest[1] >= furthest[0] && furthest[2] >= furthest[1] + 5.0,
+                "large offset stayed too close: mode={external2_mode}, measured={measured}, furthest={furthest:?}"
+            );
+            assert!(
+                earlier > 0,
+                "humanizer had no effect: mode={external2_mode}, measured={measured}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -96,6 +317,24 @@ fn close_player_clash_adds_bounded_deadline_headroom() {
     assert_eq!(far, 0.0);
     assert!((0.025..0.040).contains(&close));
     assert!((0.049..=0.050).contains(&touching));
+}
+
+#[test]
+fn responsive_lead_grows_with_speed_and_proximity_but_stays_bounded() {
+    let tuning = AutoParryTuningSettings::default();
+    let slow = responsive_lead_bonus_with_tuning(120.0, None, &tuning);
+    let fast = responsive_lead_bonus_with_tuning(700.0, None, &tuning);
+    let close = responsive_lead_bonus_with_tuning(700.0, Some(12.0), &tuning);
+    let capped = responsive_lead_bonus_with_tuning(5_000.0, Some(0.0), &tuning);
+
+    assert_eq!(slow, 0.0);
+    assert!(fast > 0.025);
+    assert!(close > fast);
+    assert!(capped <= 0.060);
+    assert_eq!(
+        responsive_lead_bonus_with_tuning(f32::NAN, None, &tuning),
+        0.0
+    );
 }
 
 #[test]
@@ -270,14 +509,14 @@ fn body_geometry_rejects_an_expanded_gameplay_hitbox() {
 fn external2_accuracy_scales_the_timing_deadline_without_random_misses() {
     let timing = super::super::timing::evaluate(TimingContext {
         hard_lead: 0.070,
-        closing_speed: 650.0,
-        physical_speed: 650.0,
+        closing_speed: 140.0,
+        physical_speed: 140.0,
         acceleration: 0.0,
         observation_age_ms: 80.0,
         replication_interval_ms: 90.0,
         confidence: 0.2,
-        derived_speed: 650.0,
-        command_speed: 650.0,
+        derived_speed: 140.0,
+        command_speed: 140.0,
         lag_ball: false,
         clash: false,
         geometry_radius: 7.0,
@@ -295,10 +534,39 @@ fn external2_accuracy_scales_the_timing_deadline_without_random_misses() {
     assert!(external2_timing_ready(Some(0.060), timing, 1.0));
 }
 
+#[test]
+fn extreme_speed_respects_explicit_accuracy_and_keeps_automatic_timing() {
+    let timing = super::super::timing::evaluate(TimingContext {
+        hard_lead: 0.070,
+        closing_speed: 650.0,
+        physical_speed: 650.0,
+        acceleration: 0.0,
+        observation_age_ms: 0.0,
+        replication_interval_ms: 4.0,
+        confidence: 1.0,
+        derived_speed: 650.0,
+        command_speed: 650.0,
+        lag_ball: false,
+        clash: false,
+        geometry_radius: 7.0,
+        ping_ms: Some(14.0),
+        humanizer_active: false,
+        humanizer_offset_studs: 0.0,
+    });
+
+    assert!((timing.fast_safety_lead - 0.100).abs() < 0.000_1);
+    assert!((accuracy_deadline(timing, 0.0) - 0.100).abs() < 0.000_1);
+    assert!(external2_timing_ready(Some(0.090), timing, 0.0));
+    assert!((accuracy_deadline(timing, 1.0) - 0.070).abs() < 0.000_1);
+    assert!((accuracy_deadline(timing, 2.0) - 0.040).abs() < 0.000_1);
+    assert!(!external2_timing_ready(Some(0.090), timing, 2.0));
+    assert!(!external2_timing_ready(Some(0.110), timing, 2.0));
+}
+
 use super::*;
 
 #[test]
-fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
+fn automatic_fast_inbound_uses_the_safety_floor_before_the_last_input_window() {
     let now = Instant::now();
     let (process, mut engine) = generation::return_fixture(now, 194.0, 1, 1.0);
     engine.motion.reset();
@@ -306,7 +574,7 @@ fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
     engine.pass_phase = PassPhase::Armed;
     engine.fired_generation = None;
     let settings = AutoParrySettings {
-        accuracy: 1.0,
+        accuracy: 0.0,
         ..Default::default()
     };
     let activity = FeatureActivity {
@@ -325,7 +593,7 @@ fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
         cached.validated_at = at;
         cached.target_resolved_at = at;
         process.set(
-            0x8000 + offsets::primitive::POSITION,
+            0x8000 + offsets::primitive::position(),
             Vec3 {
                 x: distance,
                 y: 0.0,
@@ -333,7 +601,7 @@ fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
             },
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             Vec3 {
                 x: -900.0,
                 y: 0.0,
@@ -362,4 +630,95 @@ fn fast_inbound_waits_for_latency_deadline_without_humanizer() {
         ready |= engine.has_intent();
     }
     assert!(ready, "the approaching ball must still receive a parry");
+}
+
+#[test]
+fn normal_source_distance_waits_for_the_physical_deadline_without_extra_debounce() {
+    let now = Instant::now();
+    let (process, mut engine) = generation::return_fixture(now, 235.0, 1, 1.0);
+    engine.motion.reset();
+    engine.reset_generation();
+    engine.pass_phase = PassPhase::Armed;
+    engine.fired_generation = None;
+    let settings = AutoParrySettings::default();
+    let activity = FeatureActivity {
+        auto_parry: true,
+        input_allowed: true,
+        ..Default::default()
+    };
+    let mut saw_sparse_wait = false;
+    let mut saw_estimated_wait = false;
+    let mut ready = None;
+    let mut first = None;
+
+    for index in 0..50 {
+        let at = now + Duration::from_millis(index * 4);
+        let distance = 235.0 - index as f32 * 3.6;
+        engine.cache.last_ball_scan = Some(at);
+        engine.cache.player.as_mut().unwrap().validated_at = at;
+        let cached = engine.cache.ball.as_mut().unwrap();
+        cached.validated_at = at;
+        cached.target_resolved_at = at;
+        process.set(
+            0x8000 + offsets::primitive::position(),
+            Vec3 {
+                x: distance,
+                y: 0.0,
+                z: 0.0,
+            },
+        );
+        process.set(
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
+            Vec3 {
+                x: -900.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        );
+        let telemetry = engine
+            .evaluate(
+                &process,
+                0x1000,
+                0x2000,
+                Some(14.0),
+                Some(480.0),
+                &settings,
+                activity,
+                4.0,
+                at,
+            )
+            .unwrap();
+        first.get_or_insert_with(|| telemetry.clone());
+        let source_ready = telemetry
+            .trigger_distance
+            .is_some_and(|trigger| distance <= trigger);
+        let before_window = telemetry
+            .conservative_tti_ms
+            .zip(telemetry.required_lead_ms)
+            .is_some_and(|(tti, lead)| tti > lead);
+        if source_ready && before_window {
+            assert_eq!(telemetry.decision, "before_parry_window");
+            assert!(!engine.has_intent());
+            if index == 0 {
+                saw_sparse_wait = true;
+            } else {
+                saw_estimated_wait = true;
+            }
+        }
+        if engine.has_intent() {
+            ready = Some(telemetry);
+            break;
+        }
+    }
+
+    assert!(saw_sparse_wait, "first sparse decision: {first:?}");
+    assert!(saw_estimated_wait);
+    let ready = ready.expect("the fast inbound ball must become eligible");
+    assert!(ready.would_fire);
+    assert!(
+        ready
+            .conservative_tti_ms
+            .zip(ready.required_lead_ms)
+            .is_some_and(|(tti, lead)| tti <= lead)
+    );
 }

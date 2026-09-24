@@ -101,12 +101,12 @@ impl PlayerModsEngine {
         }
 
         if settings.fly_enabled {
-            match process.read::<Mat3>(addresses.camera + offsets::camera::ROTATION) {
+            match process.read::<Mat3>(addresses.camera + offsets::camera::rotation()) {
                 Ok(camera) => {
                     let velocity = calculate_fly_velocity(camera, keys, settings.fly_speed);
                     let result = self.fly_velocity.apply(
                         process,
-                        addresses.root_primitive + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+                        addresses.root_primitive + offsets::primitive::assembly_linear_velocity(),
                         velocity,
                     );
                     self.state.fly_applied = self.record(result);
@@ -122,7 +122,7 @@ impl PlayerModsEngine {
 
         if settings.spinbot_enabled {
             if !self.previous_spinbot || self.spin_initial.is_none() {
-                match process.read::<Mat3>(addresses.root_primitive + offsets::primitive::ROTATION)
+                match process.read::<Mat3>(addresses.root_primitive + offsets::primitive::rotation())
                 {
                     Ok(rotation) => {
                         self.spin_initial = Some(rotation);
@@ -137,7 +137,7 @@ impl PlayerModsEngine {
                 let next = rotate_yaw(initial, angle);
                 let result = self.spin_rotation.apply(
                     process,
-                    addresses.root_primitive + offsets::primitive::ROTATION,
+                    addresses.root_primitive + offsets::primitive::rotation(),
                     next,
                 );
                 self.state.spinbot_applied = self.record(result);
@@ -211,7 +211,7 @@ impl PlayerModsEngine {
                     continue;
                 }
             };
-            let address = primitive + offsets::primitive::FLAGS;
+            let address = primitive + offsets::primitive::flags();
             let flags = match process.read::<u8>(address) {
                 Ok(flags) => flags,
                 Err(error) => {
@@ -221,7 +221,7 @@ impl PlayerModsEngine {
                 }
             };
             self.collision_originals.entry(address).or_insert(flags);
-            let next = flags & !(offsets::primitive_flags::CAN_COLLIDE as u8);
+            let next = flags & !(offsets::primitive_flags::can_collide() as u8);
             wrote_any = true;
             all_written &= self.write(process, address, &next);
         }

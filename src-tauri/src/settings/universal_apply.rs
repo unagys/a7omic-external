@@ -40,6 +40,9 @@ impl UniversalSettings {
         if let Some(value) = patch.fastflags {
             next.fastflags.apply(value)?;
         }
+        if let Some(value) = patch.utilities {
+            next.utilities.apply(value)?;
+        }
         *self = next;
         Ok(())
     }

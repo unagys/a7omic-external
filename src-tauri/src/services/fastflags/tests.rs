@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn current_offsets_cover_every_recovered_value_except_removed_flags() {
-        let mut missing = __ASSETS
+        let mut recovered = __ASSETS
             .iter()
             .flat_map(|asset| {
                 serde_json::from_str::<Value>(asset.json)
@@ -158,18 +158,32 @@ mod tests {
                     .as_object()
                     .unwrap()
                     .keys()
-                    .filter_map(|name| {
-                        let name = flag_name(name);
-                        find_offset(name).is_none().then(|| name.to_string())
-                    })
+                    .map(|name| flag_name(name).to_string())
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        missing.sort();
-        missing.dedup();
+        recovered.sort();
+        recovered.dedup();
 
-        assert_eq!(missing, offsets::fastflags::MISSING);
-        assert_eq!(offsets::fastflags::FLAGS.len(), 127);
+        let missing = recovered
+            .iter()
+            .filter(|name| find_offset(name).is_none())
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut covered = offsets::fastflags::flags()
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect::<Vec<_>>();
+        covered.sort();
+        covered.dedup();
+        let expected = recovered
+            .into_iter()
+            .filter(|name| !missing.contains(name))
+            .collect::<Vec<_>>();
+
+        assert_eq!(missing, offsets::fastflags::missing());
+        assert_eq!(covered.len(), offsets::fastflags::flags().len());
+        assert_eq!(covered, expected);
     }
 
     #[test]
@@ -313,5 +327,123 @@ mod tests {
         engine.tick(&memory, &settings, now + Duration::from_secs(6));
 
         assert_eq!(*calls.lock().unwrap(), ["apply:GraySky"]);
+    }
+
+    #[test]
+    fn resolves_enabled_assets_then_custom_values_and_exclusions() {
+        let settings = FastFlagSettings {
+            display_roblox_fps: true,
+            custom_values: serde_json::json!({
+                "FFlagDebugDisplayFPS": false,
+                "DFIntS2PhysicsSenderRate": 333,
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            excluded_flags: vec!["DFIntS2PhysicsSenderRate".to_string()],
+            ..Default::default()
+        };
+
+        let values = configured_values(&settings).unwrap();
+
+        assert_eq!(
+            values.get("FFlagDebugDisplayFPS"),
+            Some(&Value::Bool(false))
+        );
+        assert!(!values.contains_key("DFIntS2PhysicsSenderRate"));
+    }
+
+    #[test]
+    fn rejects_invalid_names_and_out_of_range_values() {
+        assert!(configured::valid_flag_name("DFIntS2PhysicsSenderRate"));
+        assert!(!configured::valid_flag_name("DFInt"));
+        assert!(!configured::valid_flag_name("FFlagInvalid-Name"));
+        assert!(flag_bytes(&Value::from(-2_147_483_648_i64)).is_ok());
+        assert!(flag_bytes(&Value::from(4_294_967_295_u64)).is_ok());
+        assert!(flag_bytes(&Value::from(4_294_967_296_u64)).is_err());
+        assert!(flag_bytes(&Value::from(-2_147_483_649_i64)).is_err());
+
+        let mut settings = crate::settings::UniversalFastFlagSettings::default();
+        let patch = crate::settings::UniversalFastFlagPatch {
+            custom_values: Some(
+                serde_json::json!({ "FFlagBad!": true })
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            ..Default::default()
+        };
+        assert!(settings.apply(patch).is_err());
+        assert!(settings.custom_values.is_empty());
+    }
+
+    #[test]
+    fn custom_flags_follow_apply_and_restore_edges() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut engine = fake_engine(calls.clone());
+        let memory = FakeMemory::default();
+        let now = Instant::now();
+        let mut settings = FastFlagSettings {
+            custom_values: serde_json::json!({ "FFlagDebugDisplayFPS": true })
+                .as_object()
+                .unwrap()
+                .clone(),
+            ..Default::default()
+        };
+
+        let applied = engine.tick(&memory, &settings, now);
+        assert_eq!(applied.status, "applied");
+        assert!(applied.custom_applied);
+
+        settings.custom_values.clear();
+        let restored = engine.tick(&memory, &settings, now + Duration::from_secs(1));
+        assert_eq!(restored.status, "idle");
+        assert!(!restored.custom_applied);
+        assert_eq!(*calls.lock().unwrap(), ["apply:Custom", "restore"]);
+    }
+
+    #[test]
+    fn unsupported_port_never_reports_custom_as_applied() {
+        let mut engine = FastFlagEngine::with_port(
+            "unsupported".to_string(),
+            Box::new(UnsupportedPort {
+                reason: "version mismatch".to_string(),
+            }),
+        );
+        let settings = FastFlagSettings {
+            custom_values: serde_json::json!({ "FFlagDebugDisplayFPS": true })
+                .as_object()
+                .unwrap()
+                .clone(),
+            ..Default::default()
+        };
+
+        let state = engine.tick(&FakeMemory::default(), &settings, Instant::now());
+
+        assert_eq!(state.status, "unsupported_version");
+        assert!(!state.custom_applied);
+        assert_eq!(state.custom_error.as_deref(), Some("version mismatch"));
+    }
+
+    #[test]
+    fn missing_custom_offset_rolls_back_the_batch() {
+        let memory = FakeMemory::default();
+        let module_base = 0x1000;
+        let address = module_base + find_offset("DebugDisplayFPS").unwrap();
+        memory.set(address, 7_u32.to_le_bytes());
+        let mut port = OffsetPort {
+            module_base,
+            originals: HashMap::new(),
+        };
+        let values = serde_json::json!({
+            "FFlagDebugDisplayFPS": true,
+            "DFIntDefinitelyAbsent": 3,
+        });
+
+        let result = port.apply(&memory, FastFlagPreset::Custom, &values);
+
+        assert!(result.is_err());
+        assert_eq!(memory.get(address), 7_u32.to_le_bytes());
+        assert!(port.originals.is_empty());
     }
 }

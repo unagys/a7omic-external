@@ -868,7 +868,7 @@ pub fn verify_manifest(
     {
         return Err(VerifyError::Invalid("creation time"));
     }
-    let artifacts = parse_artifacts(&fields[16], &core_build_id, publisher_policy)?;
+    let artifacts = parse_artifacts(&fields[16], release_id, &core_build_id, publisher_policy)?;
 
     Ok(VerifiedReleasePlan {
         deployment: deployment.clone(),
@@ -958,7 +958,7 @@ pub fn verify_bootstrapper_manifest(
     {
         return Err(VerifyError::Invalid("creation time"));
     }
-    let artifact = parse_bootstrapper_artifact(&fields[13], publisher_policy)?;
+    let artifact = parse_bootstrapper_artifact(&fields[13], release_id, publisher_policy)?;
 
     Ok(VerifiedBootstrapperPlan {
         deployment: deployment.clone(),
@@ -1038,10 +1038,11 @@ fn parse_delegation(
 
 fn parse_bootstrapper_artifact(
     value: &Value,
+    release_id: Uuid,
     publisher_policy: PublisherPolicy,
 ) -> Result<BootstrapperArtifact, VerifyError> {
     let fields = array(value, 5, "bootstrapper artifact")?;
-    let artifact_id = uuid(&fields[0], "artifact id")?;
+    let artifact_id = artifact_uuid(&fields[0], release_id, "bootstrapper_exe")?;
     if string(&fields[1], "artifact role")? != "bootstrapper_exe" {
         return Err(VerifyError::Invalid("artifact role"));
     }
@@ -1068,6 +1069,7 @@ fn parse_bootstrapper_artifact(
 
 fn parse_artifacts(
     value: &Value,
+    release_id: Uuid,
     core_build_id: &str,
     publisher_policy: PublisherPolicy,
 ) -> Result<[ReleaseArtifact; 2], VerifyError> {
@@ -1075,12 +1077,14 @@ fn parse_artifacts(
     let app = parse_artifact(
         &fields[0],
         ArtifactRole::AppExe,
+        release_id,
         core_build_id,
         publisher_policy,
     )?;
     let core = parse_artifact(
         &fields[1],
         ArtifactRole::AppCore,
+        release_id,
         core_build_id,
         publisher_policy,
     )?;
@@ -1096,11 +1100,16 @@ fn parse_artifacts(
 fn parse_artifact(
     value: &Value,
     expected_role: ArtifactRole,
+    release_id: Uuid,
     core_build_id: &str,
     publisher_policy: PublisherPolicy,
 ) -> Result<ReleaseArtifact, VerifyError> {
     let fields = array(value, 5, "artifact")?;
-    let artifact_id = uuid(&fields[0], "artifact id")?;
+    let expected_kind = match expected_role {
+        ArtifactRole::AppExe => "app_exe",
+        ArtifactRole::AppCore => "app_core",
+    };
+    let artifact_id = artifact_uuid(&fields[0], release_id, expected_kind)?;
     let role = match string(&fields[1], "artifact role")? {
         "app_exe" => ArtifactRole::AppExe,
         "app_core" => ArtifactRole::AppCore,
@@ -1251,6 +1260,19 @@ fn decimal_text(value: &str, field: &'static str, allow_zero: bool) -> Result<u6
         return Err(VerifyError::Invalid(field));
     }
     value.parse().map_err(|_| VerifyError::Invalid(field))
+}
+
+fn artifact_uuid(value: &Value, release_id: Uuid, kind: &str) -> Result<Uuid, VerifyError> {
+    let text = string(value, "artifact id")?;
+    let parsed = Uuid::parse_str(text).map_err(|_| VerifyError::Invalid("artifact id"))?;
+    if parsed.to_string() != text
+        || parsed.get_variant() != Variant::RFC4122
+        || parsed.get_version() != Some(UuidVersion::Sha1)
+        || parsed != Uuid::new_v5(&release_id, kind.as_bytes())
+    {
+        return Err(VerifyError::Invalid("artifact id"));
+    }
+    Ok(parsed)
 }
 
 fn uuid(value: &Value, field: &'static str) -> Result<Uuid, VerifyError> {

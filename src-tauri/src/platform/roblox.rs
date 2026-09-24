@@ -29,23 +29,23 @@ impl<'a> Instance<'a> {
     pub fn name(&self) -> Result<String, ProcessError> {
         let container: usize = read_value(
             self.process,
-            self.address + offsets::instance::NAME_CONTAINER,
+            self.address + offsets::instance::name_container(),
         )?;
         if container == 0 {
             return Ok(String::new());
         }
-        read_string(self.process, container + offsets::instance::NAME)
+        read_string(self.process, container + offsets::instance::name())
     }
 
     pub fn class(&self) -> Result<String, ProcessError> {
         let descriptor: usize = read_value(
             self.process,
-            self.address + offsets::instance::CLASS_DESCRIPTOR,
+            self.address + offsets::instance::class_descriptor(),
         )?;
         if descriptor == 0 {
             return Ok(String::new());
         }
-        let name: usize = read_value(self.process, descriptor + offsets::instance::CLASS_NAME)?;
+        let name: usize = read_value(self.process, descriptor + offsets::instance::class_name())?;
         if name == 0 {
             return Ok(String::new());
         }
@@ -58,13 +58,13 @@ impl<'a> Instance<'a> {
         }
         let list: usize = read_value(
             self.process,
-            self.address + offsets::instance::CHILDREN_START,
+            self.address + offsets::instance::children_start(),
         )?;
         if list == 0 {
             return Ok(Vec::new());
         }
         let start: usize = read_value(self.process, list)?;
-        let end: usize = read_value(self.process, list + offsets::instance::CHILDREN_END)?;
+        let end: usize = read_value(self.process, list + offsets::instance::children_end())?;
         if start == 0 || end < start {
             return Ok(Vec::new());
         }
@@ -99,27 +99,27 @@ impl<'a> Instance<'a> {
     }
 
     pub fn parent(&self) -> Result<Option<Self>, ProcessError> {
-        let address = read_value(self.process, self.address + offsets::instance::PARENT)?;
+        let address = read_value(self.process, self.address + offsets::instance::parent())?;
         Ok((address != 0).then(|| Self::new(self.process, address)))
     }
 
     pub fn model(&self) -> Result<Option<Self>, ProcessError> {
-        let address = read_value(self.process, self.address + offsets::player::MODEL_INSTANCE)?;
+        let address = read_value(self.process, self.address + offsets::player::model_instance())?;
         Ok((address != 0).then(|| Self::new(self.process, address)))
     }
 
     pub fn position(&self) -> Result<Option<Vec3>, ProcessError> {
         let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
         if primitive == 0 {
             return Ok(None);
         }
-        read_value(self.process, primitive + offsets::primitive::POSITION).map(Some)
+        read_value(self.process, primitive + offsets::primitive::position()).map(Some)
     }
 
     pub fn primitive(&self) -> Result<Option<usize>, ProcessError> {
         let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
         Ok((primitive != 0).then_some(primitive))
     }
 
@@ -128,18 +128,18 @@ impl<'a> Instance<'a> {
         let Some(primitive) = self.primitive()? else {
             return Ok(None);
         };
-        read_value(self.process, primitive + offsets::primitive::ROTATION).map(Some)
+        read_value(self.process, primitive + offsets::primitive::rotation()).map(Some)
     }
 
     pub fn velocity(&self) -> Result<Option<Vec3>, ProcessError> {
         let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
         if primitive == 0 {
             return Ok(None);
         }
         read_value(
             self.process,
-            primitive + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            primitive + offsets::primitive::assembly_linear_velocity(),
         )
         .map(Some)
     }
@@ -147,11 +147,11 @@ impl<'a> Instance<'a> {
     #[allow(dead_code)]
     pub fn size(&self) -> Result<Option<Vec3>, ProcessError> {
         let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::PRIMITIVE)?;
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
         if primitive == 0 {
             return Ok(None);
         }
-        read_value(self.process, primitive + offsets::primitive::SIZE).map(Some)
+        read_value(self.process, primitive + offsets::primitive::size()).map(Some)
     }
 
     pub fn attribute_bool(&self, name: &str) -> Result<Option<bool>, ProcessError> {
@@ -333,7 +333,7 @@ pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, Pr
     if address == 0 {
         return Err(ProcessError::InvalidString);
     }
-    let length: u64 = read_value(process, add(address, offsets::misc::STRING_LENGTH)?)?;
+    let length: u64 = read_value(process, add(address, offsets::misc::string_length())?)?;
     if length > 255 {
         return Err(ProcessError::InvalidString);
     }

@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn privacy_masks_the_legacy_ball_target() {
+    let mut settings = AppSettings::default();
+    settings.ball_stats.targeting = true;
+    let ball = BallTelemetryDto {
+        target: Some("PrivateTarget".to_string()),
+        ..Default::default()
+    };
+    for hidden in [false, true] {
+        settings.application.security.hide_player_identity = hidden;
+        let mut frame = RenderFrame::default();
+        draw_metrics(&mut frame, None, None, &ball, None, &settings);
+        let text = frame
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                DrawCommand::TextLine { segments, .. } => Some(
+                    segments
+                        .iter()
+                        .map(|segment| segment.text.as_str())
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .collect::<String>();
+        if settings.combat_logic_mode != CombatLogicMode::External2 {
+            assert_eq!(text.contains("PrivateTarget"), !hidden);
+        }
+    }
+}
+
+#[test]
 fn missing_target_observations_are_not_negative_target_evidence() {
     assert_eq!(
         format_targeting(&BallTelemetryDto::default()),

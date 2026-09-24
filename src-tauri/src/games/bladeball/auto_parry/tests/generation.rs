@@ -751,21 +751,21 @@ pub(super) fn return_fixture(
         y: 0.0,
         z: 0.0,
     };
-    process.set(0x3000 + offsets::instance::PARENT, 0x4000_usize);
-    process.set(0x4000 + offsets::instance::NAME_CONTAINER, 0x5000_usize);
-    process.set(0x5000 + offsets::instance::NAME, *b"Alive");
+    process.set(0x3000 + offsets::instance::parent(), 0x4000_usize);
+    process.set(0x4000 + offsets::instance::name_container(), 0x5000_usize);
+    process.set(0x5000 + offsets::instance::name(), *b"Alive");
     process.set(
-        0x5000 + offsets::instance::NAME + offsets::misc::STRING_LENGTH,
+        0x5000 + offsets::instance::name() + offsets::misc::string_length(),
         5_u64,
     );
-    process.set(0x8000 + offsets::primitive::POSITION, position);
+    process.set(0x8000 + offsets::primitive::position(), position);
     process.set(
-        0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+        0x8000 + offsets::primitive::assembly_linear_velocity(),
         velocity,
     );
     process.set(0x9000 + 0x18, 1_u8);
     process.set(0xa000 + 0x18, *b"local");
-    process.set(0xa000 + 0x18 + offsets::misc::STRING_LENGTH, 5_u64);
+    process.set(0xa000 + 0x18 + offsets::misc::string_length(), 5_u64);
     let mut engine = AutoParryEngine {
         cache: ReadCache {
             workspace: 0x1000,
@@ -870,13 +870,13 @@ fn command_return_waits_for_physical_turn_while_player_follows_ball() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -1240,8 +1240,9 @@ fn return_tick_reports_the_offset_that_selected_its_radius() {
         )
         .unwrap();
     assert_eq!(first.pass_generation, 8);
-    assert_eq!(first.humanizer_offset_studs, Some(0.0));
-    assert!((first.trigger_distance.unwrap() - 41.874_86).abs() < 0.001);
+    let offset = first.humanizer_offset_studs.unwrap();
+    assert!((-2.0..=2.0).contains(&offset));
+    assert!((first.trigger_distance.unwrap() - 41.874_86 - offset.max(0.0)).abs() < 0.001);
     assert!(!first.would_fire);
     assert!(!engine.has_intent());
     let repeated = engine
@@ -1311,19 +1312,22 @@ fn cached_ball_scan_tracks_markers_targets_and_removed_children() {
     let process = FakeProcess::default();
     let now = Instant::now();
     let folder = 0x1000;
-    process.set(folder + offsets::instance::CHILDREN_START, 0x2000_usize);
+    process.set(folder + offsets::instance::children_start(), 0x2000_usize);
     process.set(0x2000, 0x2100_usize);
-    process.set(0x2000 + offsets::instance::CHILDREN_END, 0x2120_usize);
+    process.set(0x2000 + offsets::instance::children_end(), 0x2120_usize);
     for (index, base) in [0x10000_usize, 0x20000].into_iter().enumerate() {
         process.set(0x2100 + index * 0x10, base);
-        process.set(base + offsets::instance::PARENT, folder);
-        process.set(base + offsets::instance::CLASS_DESCRIPTOR, base + 0x1000);
-        process.set(base + 0x1000 + offsets::instance::CLASS_NAME, base + 0x1100);
-        process.set(base + 0x1100, *b"Part");
-        process.set(base + 0x1100 + offsets::misc::STRING_LENGTH, 4_u64);
-        process.set(base + offsets::base_part::PRIMITIVE, base + 0x2000);
+        process.set(base + offsets::instance::parent(), folder);
+        process.set(base + offsets::instance::class_descriptor(), base + 0x1000);
         process.set(
-            base + 0x2000 + offsets::primitive::POSITION,
+            base + 0x1000 + offsets::instance::class_name(),
+            base + 0x1100,
+        );
+        process.set(base + 0x1100, *b"Part");
+        process.set(base + 0x1100 + offsets::misc::string_length(), 4_u64);
+        process.set(base + offsets::base_part::primitive(), base + 0x2000);
+        process.set(
+            base + 0x2000 + offsets::primitive::position(),
             Vec3 {
                 x: 20.0,
                 y: 1.0,
@@ -1338,13 +1342,13 @@ fn cached_ball_scan_tracks_markers_targets_and_removed_children() {
         process.set(base + 0x3208, base + 0x40b0);
         process.set(base + 0x4000, base + 0x5000);
         process.set(base + 0x5008, *b"realBall");
-        process.set(base + 0x5008 + offsets::misc::STRING_LENGTH, 8_u64);
+        process.set(base + 0x5008 + offsets::misc::string_length(), 8_u64);
         process.set(base + 0x4018, u8::from(index == 0));
         process.set(base + 0x4058, base + 0x5100);
         process.set(base + 0x5108, *b"target");
-        process.set(base + 0x5108 + offsets::misc::STRING_LENGTH, 6_u64);
+        process.set(base + 0x5108 + offsets::misc::string_length(), 6_u64);
         process.set(base + 0x4070, *b"other");
-        process.set(base + 0x4070 + offsets::misc::STRING_LENGTH, 5_u64);
+        process.set(base + 0x4070 + offsets::misc::string_length(), 5_u64);
     }
     let mut candidates = std::collections::HashMap::new();
     let mut markers = std::collections::HashMap::new();
@@ -1378,7 +1382,7 @@ fn cached_ball_scan_tracks_markers_targets_and_removed_children() {
         .address,
         0x20000
     );
-    process.set(0x2000 + offsets::instance::CHILDREN_END, 0x2110_usize);
+    process.set(0x2000 + offsets::instance::children_end(), 0x2110_usize);
     assert_eq!(
         scan_ball(
             &process,
@@ -1399,8 +1403,8 @@ fn cached_ball_scan_tracks_markers_targets_and_removed_children() {
 #[test]
 fn missing_runtime_is_an_absent_observation() {
     let process = FakeProcess::default();
-    process.set(0x1000 + offsets::instance::CHILDREN_START, 0x2000_usize);
+    process.set(0x1000 + offsets::instance::children_start(), 0x2000_usize);
     process.set(0x2000, 0x2100_usize);
-    process.set(0x2000 + offsets::instance::CHILDREN_END, 0x2100_usize);
+    process.set(0x2000 + offsets::instance::children_end(), 0x2100_usize);
     assert!(find_runtime(&process, 0x1000).is_none());
 }

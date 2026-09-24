@@ -52,6 +52,8 @@ pub struct StreamproofStatus {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AppStateDto {
+    pub state_epoch: String,
+    pub state_revision: u64,
     pub connection: ConnectionStatus,
     pub target_pid: Option<u32>,
     pub target_generation: Option<String>,
@@ -63,6 +65,7 @@ pub struct AppStateDto {
     pub selected_game: Option<GameProfile>,
     pub profile_status: ProfileStatus,
     pub profile_error: Option<String>,
+    pub panic_stopped: bool,
     pub menu_open: bool,
     pub error: Option<String>,
     pub settings: AppSettings,
@@ -73,6 +76,8 @@ pub struct AppStateDto {
 impl Default for AppStateDto {
     fn default() -> Self {
         Self {
+            state_epoch: uuid::Uuid::new_v4().to_string(),
+            state_revision: 0,
             connection: ConnectionStatus::Searching,
             target_pid: None,
             target_generation: None,
@@ -84,12 +89,29 @@ impl Default for AppStateDto {
             selected_game: None,
             profile_status: ProfileStatus::Idle,
             profile_error: None,
+            panic_stopped: false,
             menu_open: false,
             error: None,
             settings: AppSettings::default(),
             settings_revision: 0,
             streamproof: StreamproofStatus::default(),
         }
+    }
+}
+
+impl AppStateDto {
+    pub(crate) fn confirm_panic_stop(&mut self, was_active: bool) -> bool {
+
+        if !was_active
+            || self.connection != ConnectionStatus::Stopped
+            || self.profile_status != ProfileStatus::Idle
+            || self.selected_game.is_some()
+        {
+            return false;
+        }
+        self.panic_stopped = true;
+        true
+
     }
 }
 
@@ -120,7 +142,10 @@ impl SharedState {
     }
 
     pub fn update<T>(&self, update: impl FnOnce(&mut AppStateDto) -> T) -> T {
-        update(&mut self.inner.write())
+        let mut current = self.inner.write();
+
+        current.state_revision = current.state_revision.saturating_add(1);
+        update(&mut current)
     }
 
     pub(crate) fn replace_settings(&self, settings: AppSettings) -> u64 {
@@ -174,5 +199,60 @@ mod tests {
     #[test]
     fn app_starts_with_the_menu_closed() {
         assert!(!AppStateDto::default().menu_open);
+    }
+
+    #[test]
+    fn panic_receipt_requires_completed_cleanup_of_an_active_session() {
+        let mut state = AppStateDto::default();
+
+        assert!(!state.confirm_panic_stop(false));
+        assert!(!state.panic_stopped);
+
+        state.connection = ConnectionStatus::Stopped;
+        state.profile_status = ProfileStatus::Error;
+        assert!(!state.confirm_panic_stop(true));
+        assert!(!state.panic_stopped);
+
+        state.profile_status = ProfileStatus::Idle;
+        state.selected_game = Some(GameProfile::Universal);
+        assert!(!state.confirm_panic_stop(true));
+        assert!(!state.panic_stopped);
+
+        state.selected_game = None;
+        assert!(state.confirm_panic_stop(true));
+        assert!(state.panic_stopped);
+        assert_eq!(serde_json::to_value(&state).unwrap()["panic_stopped"], true);
+    }
+
+    #[test]
+    fn hotkey_events_have_distinct_state_revisions() {
+        let state = SharedState::default();
+        let initial = serde_json::to_value(state.snapshot()).unwrap();
+        let mut settings = state.snapshot().settings;
+
+        settings.auto_parry.enabled = !settings.auto_parry.enabled;
+        state.replace_settings(settings);
+        let toggled = serde_json::to_value(state.snapshot()).unwrap();
+
+        assert_ne!(initial["state_revision"], toggled["state_revision"]);
+        assert_eq!(initial["state_epoch"], toggled["state_epoch"]);
+        assert!(
+            toggled["state_epoch"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+        state.update(|current| current.menu_open = true);
+        let opened = serde_json::to_value(state.snapshot()).unwrap();
+
+        assert_ne!(toggled["state_revision"], opened["state_revision"]);
+        assert_eq!(toggled["settings_revision"], opened["settings_revision"]);
+    }
+
+    #[test]
+    fn separate_state_instances_have_distinct_epochs() {
+        let first = serde_json::to_value(SharedState::default().snapshot()).unwrap();
+        let second = serde_json::to_value(SharedState::default().snapshot()).unwrap();
+
+        assert_ne!(first["state_epoch"], second["state_epoch"]);
     }
 }

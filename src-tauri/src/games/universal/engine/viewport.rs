@@ -58,7 +58,7 @@ impl ViewportTracker {
         now: Instant,
     ) -> Result<ViewportSample, String> {
         let matrix: Mat4 = process
-            .read(render_engine + offsets::visual_engine::VIEW_MATRIX)
+            .read(render_engine + offsets::visual_engine::view_matrix())
             .map_err(string_error)?;
         Ok(self.update(observe(process.hwnd, bounds), matrix, bounds, now))
     }

@@ -225,14 +225,6 @@ fn a_rescue_cooldown_reset_does_not_repeat_input_on_the_same_pass() {
 }
 
 #[test]
-fn modern_source_distance_still_wins_over_legacy_curve_hold() {
-    assert!(!hold_source_curve(true, true, true));
-    assert!(hold_source_curve(true, true, false));
-    assert!(!hold_source_curve(false, true, false));
-    assert!(!hold_source_curve(true, false, false));
-}
-
-#[test]
 fn an_unsent_rescue_does_not_reserve_the_pass() {
     let mut engine = AutoParryEngine {
         pass_generation: 7,
@@ -296,14 +288,10 @@ fn rescue_cancellation_and_a_new_pass_do_not_leave_f_blocked() {
 }
 
 #[test]
-fn external2_source_distance_and_hard_deadline_override_curve_rejection() {
+fn external2_requires_a_local_inbound_deadline_before_curve_validation() {
     assert!(external2_parry_ready(true, true, true, false));
     assert!(!external2_parry_ready(false, true, true, false));
     assert!(!external2_parry_ready(true, true, false, false));
-    assert!(!hold_external2_curve(true, true, true));
-    assert!(!hold_external2_curve(true, true, false));
-    assert!(hold_external2_curve(true, false, false));
-    assert!(!hold_external2_curve(false, true, false));
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use bytemuck::{Pod, bytes_of, bytes_of_mut};
 use thiserror::Error;
@@ -16,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::auth_services::{AuthService, CoreCapability};
-use crate::offsets::CLIENT_VERSION;
+use crate::offsets;
 
 use super::TARGET_EXE;
 use super::discovery::find_module;
@@ -35,6 +36,13 @@ pub enum ProcessError {
     Ambiguous,
     #[error("target build {actual} does not match expected build {expected}")]
     VersionMismatch { actual: String, expected: String },
+    #[error(
+        "target executable SHA-256 {sha256} has no bundled offset table (folder: {folder_version})"
+    )]
+    UnknownBinary {
+        sha256: String,
+        folder_version: String,
+    },
     #[error("Windows API failed: {0}")]
     Windows(#[from] windows::core::Error),
     #[error("Windows {operation} failed at 0x{address:x}: {source}")]
@@ -87,6 +95,40 @@ pub struct TargetProcess {
     pub executable_path: String,
     identity_manifest: TargetIdentityManifest,
     process_start_time_100ns: u64,
+    _offset_lease: Arc<OffsetLease>,
+}
+
+struct OffsetLease {
+    version: String,
+}
+
+static __OFFSET_LEASE: LazyLock<Mutex<Weak<OffsetLease>>> =
+    LazyLock::new(|| Mutex::new(Weak::new()));
+
+fn lease_offsets(version: &str) -> Result<Arc<OffsetLease>, ProcessError> {
+    let mut lease = __OFFSET_LEASE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(active) = lease.upgrade() {
+        if active.version != version {
+            return Err(ProcessError::VersionMismatch {
+                actual: version.to_string(),
+                expected: active.version.clone(),
+            });
+        }
+        return Ok(active);
+    }
+
+    let index = offsets::version_index(version).ok_or_else(|| ProcessError::VersionMismatch {
+        actual: version.to_string(),
+        expected: offsets::SUPPORTED_VERSIONS.join(", "),
+    })?;
+    offsets::activate_version(index);
+    let active = Arc::new(OffsetLease {
+        version: version.to_string(),
+    });
+    *lease = Arc::downgrade(&active);
+    Ok(active)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -192,6 +234,7 @@ impl TargetProcess {
             executable_path: self.executable_path.clone(),
             identity_manifest: self.identity_manifest.clone(),
             process_start_time_100ns: self.process_start_time_100ns,
+            _offset_lease: self._offset_lease.clone(),
         })
     }
 
@@ -262,14 +305,23 @@ impl TargetProcess {
                 "target PID was reused during attachment".to_string(),
             ));
         }
-        let version = observed.build_id.clone();
-        if version != CLIENT_VERSION {
-            close_handle(handle);
-            return Err(ProcessError::VersionMismatch {
-                actual: version,
-                expected: CLIENT_VERSION.to_string(),
-            });
-        }
+        let version = match offsets::version_for_binary_sha256(&observed.sha256) {
+            Some(version) => version.to_string(),
+            None => {
+                close_handle(handle);
+                return Err(ProcessError::UnknownBinary {
+                    sha256: observed.sha256,
+                    folder_version: observed.build_id,
+                });
+            }
+        };
+        let offset_lease = match lease_offsets(&version) {
+            Ok(lease) => lease,
+            Err(error) => {
+                close_handle(handle);
+                return Err(error);
+            }
+        };
         let (module_base, module_size) = match find_module(pid, TARGET_EXE) {
             Ok(module) => module,
             Err(error) => {
@@ -319,6 +371,7 @@ impl TargetProcess {
             executable_path: observed.executable_path,
             identity_manifest: selected.manifest,
             process_start_time_100ns: observed.start_time_100ns,
+            _offset_lease: offset_lease,
         })
     }
 

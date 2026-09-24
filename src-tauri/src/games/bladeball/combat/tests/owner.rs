@@ -2,6 +2,269 @@ use crate::services::players::{PlayerKey, PlayerRosterSnapshot, PlayerSnapshot};
 use crate::shared::math::Vec3;
 
 #[test]
+fn confirmed_incoming_intent_survives_an_outbound_label_once() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    engine.auto_parry.pass_generation = 54;
+    let settings = AppSettings::default();
+    let activity = FeatureActivity {
+        input_allowed: true,
+        auto_parry: true,
+        external2_mode: true,
+        ..Default::default()
+    };
+    let ball = BallTelemetryDto {
+        ball_id: Some("ball-a".into()),
+        target: Some("local".into()),
+        local_player: Some("local".into()),
+        from: Some("opponent".into()),
+        real_ball: true,
+        local_alive: true,
+        local_target: true,
+        snapshot_consistent: true,
+        return_confirmed: true,
+        would_fire: true,
+        pass_generation: 54,
+        pass_phase: "outbound_proof".into(),
+        target_state: "outbound".into(),
+        distance: Some(28.866638),
+        closing_speed: Some(192.38867),
+        approach_dot: Some(0.976867),
+        relative_position: Some(Vec3 {
+            x: 27.923218,
+            y: -1.7788372,
+            z: -7.100174,
+        }),
+        observed_ball_velocity: Some(Vec3 {
+            x: -218.30956,
+            y: 15.693445,
+            z: 54.567352,
+        }),
+        player_velocity: Some(Vec3::default()),
+        reported_velocity_valid: true,
+        conservative_tti_ms: Some(74.8755),
+        required_lead_ms: Some(107.0569),
+        ..Default::default()
+    };
+    for attempt in 0..2 {
+        let ready = engine.auto_parry.queue_intent(ball.clone());
+        let sent = engine.dispatch_owner(
+            ready,
+            CombatOwner::AutoParry,
+            None,
+            false,
+            true,
+            Duration::from_millis(500),
+            &settings,
+            activity,
+            Some(0.80485445),
+            now + Duration::from_millis(attempt * 5),
+        );
+        assert_eq!(
+            calls.lock().unwrap().external2_single,
+            1,
+            "attempt {attempt}: {}",
+            sent.decision
+        );
+        if attempt == 1 {
+            assert_eq!(sent.decision, "primary_already_submitted");
+        }
+    }
+}
+
+#[test]
+fn incoming_intent_without_return_flag_reaches_the_writer_once() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    engine.auto_parry.pass_generation = 39;
+    let settings = AppSettings::default();
+    let activity = FeatureActivity {
+        input_allowed: true,
+        auto_parry: true,
+        external2_mode: true,
+        ..Default::default()
+    };
+    let ball = BallTelemetryDto {
+        ball_id: Some("ball-a".into()),
+        target: Some("local".into()),
+        local_player: Some("local".into()),
+        from: Some("opponent".into()),
+        real_ball: true,
+        local_alive: true,
+        local_target: true,
+        snapshot_consistent: true,
+        return_confirmed: false,
+        would_fire: true,
+        pass_generation: 39,
+        pass_phase: "outbound_proof".into(),
+        target_state: "outbound".into(),
+        distance: Some(12.304918),
+        closing_speed: Some(126.99749),
+        approach_dot: Some(0.83869535),
+        relative_position: Some(Vec3 {
+            x: -10.910782,
+            y: -1.5531979,
+            z: 5.472973,
+        }),
+        observed_ball_velocity: Some(Vec3 {
+            x: 39.10236,
+            y: -3.5519001,
+            z: -24.073824,
+        }),
+        player_velocity: Some(Vec3::default()),
+        reported_velocity_valid: true,
+        conservative_tti_ms: Some(20.028297),
+        required_lead_ms: Some(108.057),
+        ..Default::default()
+    };
+    for attempt in 0..2 {
+        let ready = engine.auto_parry.queue_intent(ball.clone());
+        let sent = engine.dispatch_owner(
+            ready,
+            CombatOwner::AutoParry,
+            None,
+            false,
+            true,
+            Duration::from_millis(500),
+            &settings,
+            activity,
+            Some(13.7386875),
+            now + Duration::from_millis(attempt * 5),
+        );
+        assert_eq!(
+            calls.lock().unwrap().external2_single,
+            1,
+            "attempt {attempt}: {}",
+            sent.decision
+        );
+        if attempt == 1 {
+            assert_eq!(sent.decision, "primary_already_submitted");
+        }
+    }
+}
+
+#[test]
+fn auto_parry_waits_without_consuming_the_next_pass_or_duplicating_it() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    let settings = AppSettings::default();
+    let activity = FeatureActivity {
+        external2_mode: true,
+        cooldown_protection: true,
+        ..Default::default()
+    };
+    let mut ball = BallTelemetryDto {
+        ball_id: Some("ball-a".to_string()),
+        real_ball: true,
+        local_target: true,
+        local_alive: true,
+        snapshot_consistent: true,
+        pass_generation: 5,
+        pass_phase: "tracking".to_string(),
+        closing_speed: Some(500.0),
+        ..Default::default()
+    };
+    engine.auto_parry.pass_generation = 5;
+    ball = engine.auto_parry.queue_intent(ball);
+    let first = engine.dispatch_owner(
+        ball,
+        CombatOwner::AutoParry,
+        None,
+        false,
+        true,
+        Duration::from_millis(500),
+        &settings,
+        activity,
+        None,
+        now,
+    );
+    assert_eq!(calls.lock().unwrap().external2_single, 1);
+    assert_eq!(
+        engine.state.last_action_source,
+        Some(CombatOwner::AutoParry)
+    );
+
+    let mut returning = first;
+    returning.pass_generation = 6;
+    returning.pass_phase = "tracking".to_string();
+    engine.auto_parry.pass_generation = 6;
+    engine.auto_parry.block_cooldown_active = true;
+    engine.auto_parry.cooldown_rescue_allowed = false;
+    for _ in 0..4 {
+        returning = engine.auto_parry.queue_intent(returning);
+        returning = engine.dispatch_owner(
+            returning,
+            CombatOwner::AutoParry,
+            None,
+            false,
+            true,
+            Duration::from_millis(500),
+            &settings,
+            activity,
+            None,
+            now,
+        );
+        assert_eq!(returning.decision, "cooldown_wait");
+    }
+    engine.auto_parry.block_cooldown_active = false;
+    returning = engine.auto_parry.queue_intent(returning);
+    returning = engine.dispatch_owner(
+        returning,
+        CombatOwner::AutoParry,
+        None,
+        false,
+        true,
+        Duration::from_millis(500),
+        &settings,
+        activity,
+        None,
+        now,
+    );
+    assert_eq!(returning.decision, "input_unconfirmed");
+    assert_eq!(calls.lock().unwrap().external2_single, 2);
+
+    returning.pass_phase = "tracking".to_string();
+    returning.observed_ball_velocity = Some(Vec3 {
+        y: 500.0,
+        ..Vec3::default()
+    });
+    engine.dispatch_owner(
+        returning,
+        CombatOwner::Triggerbot,
+        None,
+        false,
+        true,
+        Duration::from_millis(500),
+        &settings,
+        activity,
+        None,
+        now,
+    );
+    assert_eq!(calls.lock().unwrap().external2_single, 2);
+}
+
+#[test]
 fn arbiter_uses_priority_and_falls_through_inactive_intents() {
     assert_eq!(
         choose_owner(true, true, true, true, true, true),
@@ -47,6 +310,106 @@ fn passive_triggerbot_never_blocks_an_auto_parry_deadline() {
     assert!(!triggerbot_can_override_auto_parry(true, false, true));
     assert!(!triggerbot_can_override_auto_parry(true, true, false));
     assert!(triggerbot_can_override_auto_parry(true, true, true));
+}
+
+#[test]
+fn triggerbot_primary_commits_the_shared_approach() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls::default()));
+    let mut engine = CombatEngine::default();
+    let settings = AppSettings::default();
+    let ball = BallTelemetryDto {
+        ball_id: Some("ball-a".to_string()),
+        real_ball: true,
+        local_target: true,
+        local_alive: true,
+        snapshot_consistent: true,
+        pass_generation: 5,
+        pass_phase: "tracking".to_string(),
+        closing_speed: Some(500.0),
+        ..Default::default()
+    };
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    engine.auto_parry.pass_generation = 5;
+
+    engine.dispatch_owner(
+        ball.clone(),
+        CombatOwner::Triggerbot,
+        None,
+        false,
+        false,
+        Duration::from_millis(500),
+        &settings,
+        FeatureActivity::default(),
+        None,
+        now,
+    );
+
+    assert_eq!(calls.lock().unwrap().single, 1);
+    assert_eq!(engine.auto_parry.fired_generation, Some(5));
+    assert!(
+        !engine
+            .auto_parry
+            .prepare_generation(&mut ball.clone(), &settings.auto_parry, false,)
+    );
+}
+
+#[test]
+fn zero_send_triggerbot_keeps_the_same_edge_retryable() {
+    let now = Instant::now();
+    let calls = Arc::new(Mutex::new(FakeCalls {
+        single_sent: Some(0),
+        ..Default::default()
+    }));
+    let mut engine = CombatEngine::default();
+    engine.input = InputDispatcher::with_sink(
+        Box::new(FakeInput {
+            calls: calls.clone(),
+        }),
+        now,
+    );
+    engine.triggerbot = TriggerLatch {
+        active: true,
+        gate_open: true,
+        ball_id: Some("ball-a".to_string()),
+        fired: true,
+        armed: false,
+        pending_at: None,
+    };
+
+    engine.dispatch_owner(
+        BallTelemetryDto {
+            ball_id: Some("ball-a".to_string()),
+            real_ball: true,
+            local_target: true,
+            local_alive: true,
+            snapshot_consistent: true,
+            pass_generation: 5,
+            pass_phase: "tracking".to_string(),
+            closing_speed: Some(500.0),
+            ..Default::default()
+        },
+        CombatOwner::Triggerbot,
+        None,
+        false,
+        false,
+        Duration::from_millis(500),
+        &AppSettings::default(),
+        FeatureActivity::default(),
+        None,
+        now,
+    );
+
+    assert_eq!(calls.lock().unwrap().single, 1);
+    assert!(!engine.triggerbot.fired);
+    assert!(engine.triggerbot.armed);
+    assert_eq!(engine.triggerbot.pending_at, Some(now));
+    assert_eq!(engine.auto_parry.fired_generation, None);
 }
 
 #[test]
@@ -268,6 +631,8 @@ fn kill_pre_parry_owns_one_input_and_commits_the_generation() {
         local_alive: true,
         snapshot_consistent: true,
         pass_generation: 5,
+        pass_phase: "tracking".to_string(),
+        closing_speed: Some(500.0),
         stable_speed: Some(500.0),
         ..Default::default()
     };
@@ -339,6 +704,70 @@ fn anti_phantom_response_is_one_shot_and_teleport_requires_a_real_ball() {
         engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &real_ball, true),
         Some(AntiPhantomMode::Teleport)
     );
+}
+
+#[test]
+fn failed_anti_phantom_teleport_keeps_the_primary_intent_retryable() {
+    let mut engine = CombatEngine::default();
+    let ball = BallTelemetryDto {
+        phantom_active: true,
+        local_alive: true,
+        real_ball: true,
+        position: Some(Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        ..Default::default()
+    };
+    engine.auto_parry.pass_generation = 7;
+    engine.auto_parry.intent_ready = true;
+
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &ball, true),
+        Some(AntiPhantomMode::Teleport)
+    );
+    engine.record_anti_phantom_teleport(Err("teleport rejected".to_string()));
+    assert!(engine.auto_parry.has_intent());
+    assert_eq!(engine.auto_parry.fired_generation, None);
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &ball, true),
+        Some(AntiPhantomMode::Teleport)
+    );
+
+    engine.auto_parry.pass_generation = 8;
+    engine.auto_parry.intent_ready = true;
+    engine.record_anti_phantom_teleport(Ok(()));
+    assert!(engine.auto_parry.has_intent());
+    assert_eq!(engine.auto_parry.fired_generation, None);
+}
+
+#[test]
+fn successful_current_anti_phantom_teleport_consumes_the_primary_intent() {
+    let mut engine = CombatEngine::default();
+    let ball = BallTelemetryDto {
+        phantom_active: true,
+        local_alive: true,
+        real_ball: true,
+        position: Some(Vec3 {
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        pass_generation: 7,
+        ..Default::default()
+    };
+    engine.auto_parry.pass_generation = 7;
+    engine.auto_parry.intent_ready = true;
+
+    assert_eq!(
+        engine.next_anti_phantom(true, AntiPhantomMode::Teleport, &ball, true),
+        Some(AntiPhantomMode::Teleport)
+    );
+
+    engine.record_anti_phantom_teleport(Ok(()));
+    assert!(!engine.auto_parry.has_intent());
+    assert_eq!(engine.auto_parry.fired_generation, Some(7));
 }
 
 #[test]

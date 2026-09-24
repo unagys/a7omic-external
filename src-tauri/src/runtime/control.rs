@@ -86,6 +86,8 @@ pub(crate) struct RecorderKey {
 pub(crate) struct MenuKey {
     pub(crate) down: bool,
     pub(crate) keybind: u16,
+    pub(crate) panic_down: bool,
+    pub(crate) panic_keybind: u16,
 }
 
 #[derive(Clone, Serialize)]

@@ -23,7 +23,7 @@ pub(crate) fn read(process: &TargetProcess, local_player: usize) -> QteSnapshot 
         return QteSnapshot::default();
     };
     let active = process
-        .read::<u8>(prompt.address + offsets::gui_object::ENABLED)
+        .read::<u8>(prompt.address + offsets::gui_object::enabled())
         .ok()
         .is_some_and(|value| value != 0);
     if !active {
@@ -39,19 +39,19 @@ pub(crate) fn read(process: &TargetProcess, local_player: usize) -> QteSnapshot 
     for (instance, _) in descendants {
         let name = instance.name().unwrap_or_default().to_ascii_lowercase();
         let visible = process
-            .read::<u8>(instance.address + offsets::gui_object::VISIBLE)
+            .read::<u8>(instance.address + offsets::gui_object::visible())
             .ok()
             .is_none_or(|value| value != 0);
         if !visible {
             continue;
         }
         let rotation = process
-            .read::<f32>(instance.address + offsets::gui_object::ROTATION)
+            .read::<f32>(instance.address + offsets::gui_object::rotation())
             .ok()
             .filter(|value| value.is_finite())
             .or_else(|| {
                 process
-                    .read::<f32>(instance.address + offsets::gui_base_2d::ABSOLUTE_ROTATION)
+                    .read::<f32>(instance.address + offsets::gui_base_2d::absolute_rotation())
                     .ok()
                     .filter(|value| value.is_finite())
             });

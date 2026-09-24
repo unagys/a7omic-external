@@ -18,6 +18,7 @@ pub(super) fn attach_session(
             trace.write("attached", &details, now, true);
             state.update(|current| {
                 current.connection = ConnectionStatus::Attached;
+                current.panic_stopped = false;
                 current.target_pid = Some(attached.process.pid);
                 current.target_version = Some(attached.process.version.clone());
                 current.target_path = Some(attached.process.executable_path.clone());

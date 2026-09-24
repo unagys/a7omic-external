@@ -216,16 +216,20 @@ impl OverlayRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("fatomic overlay encoder"),
             });
-        let exact_rendered = frame.exact_scene.as_ref().is_some_and(|scene| {
+        let exact_rendered = if let Some(scene) = &frame.exact_scene {
             self.exact_renderer.render(
                 &self.device,
+                &self.queue,
                 &mut encoder,
                 &view,
                 scene,
                 frame.width,
                 frame.height,
             )
-        });
+        } else {
+            self.exact_renderer.deactivate();
+            false
+        };
         let command_buffers = self.renderer.update_buffers(
             &self.device,
             &self.queue,

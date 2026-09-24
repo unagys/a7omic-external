@@ -54,6 +54,10 @@ impl CombatEngine {
             self.ability_triggerbot
                 .prime(ball.ball_id.as_deref(), ball.local_target);
         }
+        let rally = self.observe_rally(&ball, now);
+        self.preparry
+            .observe_lifecycle(&ball, self.auto_parry.tracked_player_model, &rally);
+        self.preparry.bind_return(&mut self.action_ledger, &rally);
 
         self.kill_pre_parry.observe(
             settings.auto_parry.kill_pre_parry && activity.auto_parry,
@@ -68,7 +72,7 @@ impl CombatEngine {
         let source_window =
             Duration::from_millis(u64::from(settings.auto_spam.tuning.source_parry_window_ms));
         let fury_ready = self.slashes_fury.observe(
-            activity.auto_spam && settings.auto_spam.slashes_fury,
+            slashes_fury_enabled(settings, activity),
             input_allowed,
             &ball,
             now,
@@ -85,9 +89,12 @@ impl CombatEngine {
                 .find(|player| target.matches(player) && player.health > 0.0)
                 .map(|player| player.distance)
         });
-        let spam_player_distance = self
-            .slashes_fury
-            .spam_player_distance(selected_target_distance, closest_player_distance);
+        let spam_player_distance = if settings.combat_logic_mode == CombatLogicMode::External2 {
+            selected_target_distance
+        } else {
+            self.slashes_fury
+                .spam_player_distance(selected_target_distance, closest_player_distance)
+        };
         if !ball.local_alive {
             self.set_cursor_target(workspace, 0, None);
         }
@@ -151,24 +158,39 @@ impl CombatEngine {
             operational,
         ) {
             self.reset_rates();
-            if self.auto_parry.has_intent() {
-                self.auto_parry.suppress_intent();
-            }
             let anti_phantom_teleport = mode == AntiPhantomMode::Teleport;
             if anti_phantom_teleport {
                 self.state.last_input_result = Some("anti phantom teleport pending".to_string());
                 ball.decision = "phantom_teleport_pending".to_string();
             } else {
-                let sent = self.dispatch_single(
+                let outcome = self.dispatch_single(
                     CombatOwner::AutoParry,
                     ParryType::Keyboard,
                     __ANTI_PHANTOM_ABILITY_KEY,
                     true,
                 );
-                ball.decision = if sent {
-                    "phantom_q_sent"
-                } else {
-                    "phantom_q_failed"
+                ball.decision = match outcome {
+                    SingleDispatchOutcome::Submitted(receipt) => {
+                        ball.action_sequence = Some(receipt.sequence);
+                        self.commit_anti_phantom_intent();
+                        "phantom_q_sent"
+                    }
+                    SingleDispatchOutcome::Busy => {
+                        self.anti_phantom_latched = false;
+                        self.anti_phantom_pending_generation = None;
+                        "phantom_q_busy"
+                    }
+                    SingleDispatchOutcome::Cancelled => {
+                        self.anti_phantom_latched = false;
+                        self.anti_phantom_pending_generation = None;
+                        "phantom_q_cancelled"
+                    }
+                    SingleDispatchOutcome::Rejected(error) => {
+                        self.anti_phantom_latched = false;
+                        self.anti_phantom_pending_generation = None;
+                        ball.last_input_result = Some(error);
+                        "phantom_q_failed"
+                    }
                 }
                 .to_string();
             }
@@ -195,6 +217,7 @@ impl CombatEngine {
             });
         }
         if !operational {
+            self.preparry.cancel("input_blocked");
             self.kill_pre_parry.reset(if input_allowed {
                 "local_inactive"
             } else {
@@ -242,7 +265,6 @@ impl CombatEngine {
         let modern_mode = settings.combat_logic_mode == CombatLogicMode::Modern;
         let external2_mode = settings.combat_logic_mode == CombatLogicMode::External2;
         let spam_windows = auto_spam_windows(&ball, settings);
-        let auto_block = auto_spam_guard(&ball, guards.auto_spam);
         let physical_clash = ball.clash_ready;
         let live_clash = modern_mode
             && clash_signal_ready_with_tuning(
@@ -312,6 +334,7 @@ impl CombatEngine {
             source_decision.ready = false;
             source_decision.reason = self.slashes_fury.wait_reason();
         }
+        let auto_block = auto_spam_guard(&ball, guards.auto_spam);
         let normal_auto_spam_ready = activity.auto_spam
             && !self.slashes_fury.blocks_normal_spam()
             && if external2_mode {
@@ -361,10 +384,8 @@ impl CombatEngine {
         let kill_pre_parry_block = auto_parry_guard(&ball, guards.auto_parry)
             .map(|(reason, _)| reason)
             .or_else(|| automatic_target_guard(&ball));
-        let turn_already_handled = external2_mode && self.cursor_clash.turn_handled(&ball);
         let kill_pre_parry_ready = settings.auto_parry.kill_pre_parry
             && activity.auto_parry
-            && !turn_already_handled
             && self.kill_pre_parry.ready(
                 &ball,
                 settings.auto_parry.kill_pre_parry_minimum_speed,
@@ -381,10 +402,9 @@ impl CombatEngine {
                         &ball,
                     )));
         let auto_parry_owned = auto_parry_ready;
-        let ability_triggerbot_owned = ability_trigger.fire && !turn_already_handled;
-        let triggerbot_owned = trigger.fire
-            && !turn_already_handled
-            && (!auto_parry_owned || settings.triggerbot.auto_turn_off_auto_parry);
+        let ability_triggerbot_owned = ability_trigger.fire;
+        let triggerbot_owned =
+            trigger.fire && (!auto_parry_owned || settings.triggerbot.auto_turn_off_auto_parry);
         let mut owner = choose_owner(
             manual_ready,
             auto_ready,
@@ -393,6 +413,44 @@ impl CombatEngine {
             kill_pre_parry_ready,
             auto_parry_owned,
         );
+        let lead_ms = self
+            .auto_parry
+            .preparry_lead(&ball, &settings.auto_parry, auto_activity);
+        let preparry_ready = if activity.auto_parry
+            && settings.auto_parry.preparry_enabled
+            && !self.input.blocked()
+            && !self.auto_parry.input_ack_state.blocks_spam()
+            && auto_parry_guard(&ball, guards.auto_parry).is_none()
+        {
+            self.preparry.observe(
+                &ball,
+                players,
+                self.auto_parry.tracked_player_model,
+                lead_ms,
+                unix_ms(),
+                now,
+            )
+        } else {
+            self.preparry.cancel("disabled_or_guarded");
+            false
+        };
+        if self.preparry.blocks()
+            && matches!(
+                owner,
+                CombatOwner::AutoParry
+                    | CombatOwner::Triggerbot
+                    | CombatOwner::KillPreParry
+                    | CombatOwner::AutoSpam
+            )
+        {
+            self.auto_parry.cancel_pending();
+            owner = CombatOwner::None;
+            ball.decision = "preparry_already_submitted".to_string();
+        } else if preparry_ready && owner == CombatOwner::None {
+            owner = CombatOwner::AutoParry;
+        } else {
+            self.preparry.pending = None;
+        }
         let restore = if matches!(owner, CombatOwner::None | CombatOwner::AutoParry) {
             self.auto_parry.take_restore(now)
         } else {
@@ -413,21 +471,36 @@ impl CombatEngine {
             ball.decision = "suppressed".to_string();
         }
 
+        let speculative = owner == CombatOwner::AutoParry && self.preparry.pending.is_some();
+        if speculative
+            && !self.revalidate_preparry(process, workspace, local_player, &ball, players, now)?
+        {
+            self.preparry.cancel("dispatch_context_changed");
+            owner = CombatOwner::None;
+        }
         let slashes_fury_dispatch = owner == CombatOwner::AutoSpam && fury_ready;
-        if ((owner == CombatOwner::AutoParry && auto_parry_ready)
-            || owner == CombatOwner::KillPreParry
-            || (external2_mode && owner == CombatOwner::AutoSpam)
-            || slashes_fury_dispatch)
+        if !speculative
+            && ((owner == CombatOwner::AutoParry && auto_parry_ready)
+                || owner == CombatOwner::Triggerbot
+                || owner == CombatOwner::KillPreParry
+                || (external2_mode && owner == CombatOwner::AutoSpam)
+                || slashes_fury_dispatch)
             && !self.revalidate_parry(
                 process,
                 workspace,
                 local_player,
                 &mut ball,
                 input_allowed,
+                settings,
+                (owner == CombatOwner::AutoSpam)
+                    .then_some(spam_player_distance)
+                    .flatten(),
                 now,
             )?
         {
             owner = CombatOwner::None;
+        } else {
+            self.observe_rally(&ball, Instant::now());
         }
 
         let dispatch_started = Instant::now();

@@ -52,7 +52,7 @@ pub(super) fn scan_motion(
                 continue;
             }
             if request.selection.full {
-                let Some(address) = primitive.checked_add(offsets::primitive::ROTATION) else {
+                let Some(address) = primitive.checked_add(offsets::primitive::rotation()) else {
                     continue;
                 };
                 if let Ok(rotation) = process.read(address) {
@@ -126,7 +126,7 @@ fn read_part_primitive(
 }
 
 fn read_primitive_address(process: &TargetProcess, part: usize) -> Option<usize> {
-    let address = part.checked_add(offsets::base_part::PRIMITIVE)?;
+    let address = part.checked_add(offsets::base_part::primitive())?;
     process
         .read(address)
         .ok()
@@ -137,18 +137,18 @@ fn read_primitive_position(
     process: &TargetProcess,
     primitive: usize,
 ) -> Option<crate::shared::math::Vec3> {
-    let address = primitive.checked_add(offsets::primitive::POSITION)?;
+    let address = primitive.checked_add(offsets::primitive::position())?;
     process.read(address).ok()
 }
 
 fn read_primitive_motion(process: &TargetProcess, primitive: usize) -> Option<PrimitiveMotion> {
-    let position = primitive.checked_add(offsets::primitive::POSITION)?;
-    if offsets::primitive::ASSEMBLY_LINEAR_VELOCITY
-        == offsets::primitive::POSITION + std::mem::size_of::<crate::shared::math::Vec3>()
+    let position = primitive.checked_add(offsets::primitive::position())?;
+    if offsets::primitive::assembly_linear_velocity()
+        == offsets::primitive::position() + std::mem::size_of::<crate::shared::math::Vec3>()
     {
         return process.read(position).ok();
     }
-    let velocity = primitive.checked_add(offsets::primitive::ASSEMBLY_LINEAR_VELOCITY)?;
+    let velocity = primitive.checked_add(offsets::primitive::assembly_linear_velocity())?;
     Some(PrimitiveMotion {
         position: process.read(position).ok()?,
         velocity: process.read(velocity).ok()?,

@@ -176,6 +176,7 @@ describe("Universal v2 Combat", () => {
 
     expect(screen.getByRole("complementary", { name: "Blade Ball supported game" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Run" })).not.toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Run/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Ability ESP" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Violence District Combat" })).toBeNull();
 

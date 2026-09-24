@@ -3,9 +3,9 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import { MotionConfig } from "motion/react";
 
-import { __Notifications } from "./components/__notifications";
+import { __Notifications } from "./components/feedback/__notifications";
 import { __App } from "./landing/__app";
-import "./styles.css";
+import "./styles/globals.css";
 
 const __params             = new URLSearchParams(window.location.search);
 const __view               = __params.get("view");

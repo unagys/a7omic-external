@@ -966,14 +966,14 @@ fn replay_frames_with_closest(
                 *b"other"
             },
         );
-        process.set(0xe000 + 0x18 + offsets::misc::STRING_LENGTH, 5_u64);
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0xe000 + 0x18 + offsets::misc::string_length(), 5_u64);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(
@@ -1577,6 +1577,7 @@ fn inbound_contact_deceleration_does_not_prove_an_outbound_leg() {
         &ball,
         "local",
         motion,
+        CurveResult::default(),
         CollisionGeometry::sphere(8.0),
         Some(5.0),
     ));
@@ -1632,10 +1633,247 @@ fn distant_self_curve_with_a_nearby_bot_does_not_spend_parry() {
         &ball,
         "local",
         motion,
+        CurveResult::default(),
         CollisionGeometry::sphere(8.0),
         Some(21.26526),
     ));
     assert_eq!(engine.pass_generation, 8);
+}
+
+#[test]
+fn observed_return_arms_before_a_delayed_target_and_reported_turn() {
+    let relative = Vec3 {
+        x: 23.89064,
+        y: -2.0402794,
+        z: 7.626938,
+    };
+    let observed = Vec3 {
+        x: -349.4891,
+        y: 27.689993,
+        z: -114.303734,
+    };
+    let mut motion = external2_state::estimate(observed, 367.0, -9.5, 0.020);
+    motion.relative = relative;
+    motion.latest.closing = closing(relative, observed);
+    let ball = BallState {
+        address: 1,
+        name: String::new(),
+        target: "other".to_string(),
+        from: Some("local".to_string()),
+        position: relative,
+        reported_velocity: Vec3 {
+            x: -26.566116,
+            y: -88.92827,
+            z: -65.59125,
+        },
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: 386.25748,
+            y: -12.65694,
+            z: 137.18253,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let curve = CurveResult {
+        valid: true,
+        dot: 0.999957,
+        ..Default::default()
+    };
+    let mut engine = AutoParryEngine {
+        pass_generation: 219,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(219),
+        target_departed: true,
+        departure_proven: true,
+        outbound_motion_seen: true,
+        pass_min_distance: Some(0.9707793),
+        outbound_peak_distance: Some(36.003662),
+        block_cooldown_known: true,
+        input_ack_state: InputAckState::Acknowledged,
+        ..Default::default()
+    };
+    assert!(engine.sync_predictive_return(
+        &ball,
+        "local",
+        motion,
+        curve,
+        CollisionGeometry::sphere(8.0),
+        Some(31.122719),
+    ));
+    assert_eq!(engine.pass_generation, 220);
+
+    let mut unacknowledged = AutoParryEngine {
+        pass_generation: 219,
+        pass_phase: PassPhase::OutboundProof,
+        fired_generation: Some(219),
+        target_departed: true,
+        departure_proven: true,
+        outbound_motion_seen: true,
+        pass_min_distance: Some(0.9707793),
+        outbound_peak_distance: Some(36.003662),
+        block_cooldown_known: true,
+        input_ack_state: InputAckState::Cancelled,
+        ..Default::default()
+    };
+    assert!(!unacknowledged.sync_predictive_return(
+        &ball,
+        "local",
+        motion,
+        curve,
+        CollisionGeometry::sphere(8.0),
+        Some(31.122719),
+    ));
+}
+
+#[test]
+fn live_delayed_return_fires_on_the_first_observed_intersection() {
+    let frames = [
+        Frame {
+            at_ms: 0,
+            before_death_ms: -72,
+            ball: Vec3 {
+                x: -247.98598,
+                y: 27.306488,
+                z: -133.21658,
+            },
+            relative: Vec3 {
+                x: 27.920639,
+                y: 0.08737755,
+                z: 8.76532,
+            },
+            reported: Vec3 {
+                x: 379.5217,
+                y: -138.4015,
+                z: 116.07274,
+            },
+            command: Vec3 {
+                x: 467.90485,
+                y: -16.526196,
+                z: 87.73661,
+            },
+            local_target: false,
+            from_local: true,
+        },
+        Frame {
+            at_ms: 12,
+            before_death_ms: -60,
+            ball: Vec3 {
+                x: -241.63951,
+                y: 25.439611,
+                z: -131.0795,
+            },
+            relative: Vec3 {
+                x: 34.267105,
+                y: -1.779499,
+                z: 10.902405,
+            },
+            reported: Vec3 {
+                x: 365.38165,
+                y: -155.31384,
+                z: 120.5742,
+            },
+            command: Vec3 {
+                x: 499.4436,
+                y: -0.8714059,
+                z: 156.23561,
+            },
+            local_target: false,
+            from_local: true,
+        },
+        Frame {
+            at_ms: 30,
+            before_death_ms: -42,
+            ball: Vec3 {
+                x: -243.00653,
+                y: 24.465014,
+                z: -131.40834,
+            },
+            relative: Vec3 {
+                x: 32.900085,
+                y: -2.754097,
+                z: 10.573563,
+            },
+            reported: Vec3 {
+                x: 224.66628,
+                y: -131.4804,
+                z: 53.737892,
+            },
+            command: Vec3 {
+                x: 499.4436,
+                y: -0.8714059,
+                z: 156.23561,
+            },
+            local_target: false,
+            from_local: true,
+        },
+        Frame {
+            at_ms: 42,
+            before_death_ms: -30,
+            ball: Vec3 {
+                x: -252.01598,
+                y: 25.178831,
+                z: -134.35497,
+            },
+            relative: Vec3 {
+                x: 23.89064,
+                y: -2.0402794,
+                z: 7.626938,
+            },
+            reported: Vec3 {
+                x: -26.566116,
+                y: -88.92827,
+                z: -65.59125,
+            },
+            command: Vec3 {
+                x: 386.25748,
+                y: -12.65694,
+                z: 137.18253,
+            },
+            local_target: false,
+            from_local: true,
+        },
+        Frame {
+            at_ms: 61,
+            before_death_ms: -11,
+            ball: Vec3 {
+                x: -264.26398,
+                y: 26.363771,
+                z: -138.85132,
+            },
+            relative: Vec3 {
+                x: 11.642639,
+                y: -0.85533905,
+                z: 3.1305847,
+            },
+            reported: Vec3 {
+                x: -282.33392,
+                y: -45.60797,
+                z: -187.0746,
+            },
+            command: Vec3 {
+                x: 386.25748,
+                y: -12.65694,
+                z: 137.18253,
+            },
+            local_target: false,
+            from_local: true,
+        },
+    ];
+    let dispatches = replay_frames_with_closest(
+        &frames,
+        true,
+        InputAckState::Acknowledged,
+        0.9707793,
+        36.003662,
+        Vec3 {
+            x: 499.4436,
+            y: -0.8714059,
+            z: 156.23561,
+        },
+        Some(31.122719),
+    );
+    assert_eq!(dispatches, vec![(-30, false, true)]);
 }
 
 #[test]

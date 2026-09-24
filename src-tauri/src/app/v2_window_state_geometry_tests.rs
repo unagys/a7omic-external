@@ -32,8 +32,40 @@ fn full_surface_stops_before_the_taskbar() {
 #[test]
 fn compact_surface_uses_the_requested_centered_bounds() {
     assert_eq!(
-        compact_bounds(&monitor_info(), 323, 110),
+        compact_bounds(&monitor_info(), V2WindowMode::Bootstrap, 323, 110),
         (1_118, 641, 323, 110)
+    );
+}
+
+#[test]
+fn waiting_surface_stays_at_the_top_right_when_expanded() {
+    let info = monitor_info();
+    assert_eq!(
+        compact_bounds(&info, V2WindowMode::Waiting, 323, 110),
+        (2_237, 0, 323, 110)
+    );
+    assert_eq!(
+        compact_bounds(&info, V2WindowMode::Waiting, 323, 128),
+        (2_237, 0, 323, 128)
+    );
+}
+
+#[test]
+fn waiting_surface_respects_offset_work_areas_and_small_displays() {
+    let mut info = monitor_info();
+    info.rcWork = RECT {
+        left: -1_920,
+        top: 40,
+        right: 0,
+        bottom: 1_080,
+    };
+    assert_eq!(
+        compact_bounds(&info, V2WindowMode::Waiting, 323, 110),
+        (-323, 40, 323, 110)
+    );
+    assert_eq!(
+        compact_bounds(&info, V2WindowMode::Waiting, 3_000, 2_000),
+        (-1_920, 40, 1_920, 1_040)
     );
 }
 

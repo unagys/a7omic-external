@@ -41,11 +41,12 @@ pub(crate) fn finish_v2_loading(
 pub(crate) fn sync_v2_window(
     window: tauri::WebviewWindow,
     dock_state: tauri::State<'_, super::windows::V2DockState>,
+    state: tauri::State<'_, SharedState>,
     mode: String,
     width: f64,
     height: f64,
 ) -> Result<(), String> {
-    super::windows::sync_v2_window(&window, dock_state.inner(), &mode, width, height)
+    super::windows::sync_v2_window(&window, dock_state.inner(), state.inner(), &mode, width, height)
 }
 
 #[tauri::command]
@@ -98,6 +99,83 @@ pub(crate) async fn set_auto_parry_trace(
 #[tauri::command]
 pub(crate) fn get_auth_state(auth: tauri::State<'_, AuthControl>) -> AuthStateDto {
     auth.snapshot()
+}
+
+#[tauri::command]
+pub(crate) async fn get_profile_state(
+    auth: tauri::State<'_, AuthControl>,
+    service: tauri::State<'_, AuthService>,
+    state: tauri::State<'_, SharedState>,
+) -> Result<super::profile::ProfileStateDto, String> {
+
+    let permit = auth.permit().ok_or_else(|| "authentication is required".to_string())?;
+    let hidden = state.read(|current| {
+        let security = &current.settings.application.security;
+        security.streamer_mode || security.hide_account_details
+    });
+    let license_key = if hidden {
+        None
+    } else {
+        let service = service.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || service.profile_license())
+            .await
+            .map_err(|_| "Profile worker failed.".to_string())?
+    };
+    let profile = auth.profile_for_epoch(permit.epoch())?;
+    let session_since_s = auth.session_since_s();
+    let security = state.read(|current| current.settings.application.security.clone());
+    if !permit.is_valid() {
+        return Err("authentication is required".to_string());
+    }
+    Ok(super::profile::profile_state(session_since_s, license_key, profile.as_ref(), &security))
+
+}
+
+#[tauri::command]
+pub(crate) fn get_fastflag_values(
+    auth: tauri::State<'_, AuthControl>,
+    state: tauri::State<'_, SharedState>,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+
+    auth.require_active()?;
+    fflags::configured_fastflag_values(state.inner())
+
+}
+
+#[tauri::command]
+pub(crate) fn set_input_capture(captured: bool) {
+
+    super::shortcut_capture::set_input_captured(captured);
+
+}
+
+#[tauri::command]
+pub(crate) async fn panic_stop(
+    app: tauri::AppHandle,
+    auth: tauri::State<'_, AuthControl>,
+) -> Result<(), String> {
+
+    auth.require_active()?;
+    let was_active = app.state::<SharedState>().read(|current| {
+        current.connection == crate::state::ConnectionStatus::Attached || current.selected_game.is_some()
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        app.state::<RuntimeControl>().eject_game()?;
+        confirm_panic_stop(&app, &app.state::<SharedState>(), was_active);
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Panic stop worker failed.".to_string())?
+
+}
+
+pub(crate) fn confirm_panic_stop(app: &tauri::AppHandle, state: &SharedState, was_active: bool) {
+
+    if state.update(|current| current.confirm_panic_stop(was_active)) {
+        let _ = app.emit("app://state", state.snapshot());
+    }
+
 }
 
 #[tauri::command]
@@ -222,3 +300,6 @@ pub(crate) fn reset_settings(
 #[path = "commands/runtime.rs"]
 mod runtime_commands;
 pub(crate) use runtime_commands::*;
+
+#[path = "commands/fflags.rs"]
+mod fflags;

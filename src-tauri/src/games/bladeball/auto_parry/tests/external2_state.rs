@@ -5,6 +5,7 @@ fn denied_keyboard_dispatch_clears_pressed_state() {
     assert!(
         input
             .send_input(InputRequest::Parry {
+                press: InputPress::NoHold,
                 mode: InputMode::Normal,
                 parry_type: ParryType::Keyboard,
                 key: 0x46,

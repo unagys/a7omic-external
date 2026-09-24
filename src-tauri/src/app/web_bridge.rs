@@ -156,6 +156,17 @@ async fn invoke(
     let app = state.app;
     match command.as_str() {
         "get_auth_state" => json_value(commands::get_auth_state(app.state())),
+        "get_profile_state" => json_result(
+            commands::get_profile_state(app.state(), app.state(), app.state()).await,
+        ),
+        "get_fastflag_values" => json_result(commands::get_fastflag_values(app.state(), app.state())),
+        "set_input_capture" => {
+            let Some(captured) = args.get("captured").and_then(Value::as_bool) else {
+                return json_result::<()>(Err("captured must be a boolean".to_string()));
+            };
+            json_value(commands::set_input_capture(captured))
+        }
+        "panic_stop" => json_result(commands::panic_stop(app.clone(), app.state()).await),
         "restore_saved_login" => {
             json_result(commands::restore_saved_login(app.clone(), app.state()).await)
         }

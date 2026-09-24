@@ -163,6 +163,7 @@ impl ViolenceDistrictSettings {
             esp: self.player_esp.clone(),
             player_mods: self.player_mods.clone(),
             fastflags: UniversalFastFlagSettings::default(),
+            utilities: UniversalUtilitiesSettings::default(),
         }
     }
 

@@ -46,12 +46,12 @@ impl UniversalEngine {
             for _ in 0..3 {
                 restored = process
                     .write(
-                        transaction.primitive_address + offsets::primitive::POSITION,
+                        transaction.primitive_address + offsets::primitive::position(),
                         &transaction.original_position,
                     )
                     .and_then(|_| {
                         process.read::<Vec3>(
-                            transaction.primitive_address + offsets::primitive::POSITION,
+                            transaction.primitive_address + offsets::primitive::position(),
                         )
                     })
                     .is_ok_and(|position| {
@@ -112,33 +112,33 @@ impl UniversalEngine {
         let result = (|| -> Result<SilentTransaction, String> {
             let primitive = camera
                 .process
-                .read::<usize>(selected.part_address + offsets::base_part::PRIMITIVE)
+                .read::<usize>(selected.part_address + offsets::base_part::primitive())
                 .map_err(string_error)?;
             if primitive == 0 {
                 return Err("selected part primitive is unavailable".to_string());
             }
             let original = camera
                 .process
-                .read::<Vec3>(primitive + offsets::primitive::POSITION)
+                .read::<Vec3>(primitive + offsets::primitive::position())
                 .map_err(string_error)?;
             let camera_position = camera
                 .process
-                .read::<Vec3>(camera.address + offsets::camera::POSITION)
+                .read::<Vec3>(camera.address + offsets::camera::position())
                 .map_err(string_error)?;
             let rotation = camera
                 .process
-                .read::<Mat3>(camera.address + offsets::camera::ROTATION)
+                .read::<Mat3>(camera.address + offsets::camera::rotation())
                 .map_err(string_error)?;
             let redirect = redirect_point(camera_position, rotation, selected.predicted_world)
                 .ok_or_else(|| "camera forward ray is invalid".to_string())?;
             camera
                 .process
-                .write(primitive + offsets::primitive::POSITION, &redirect)
+                .write(primitive + offsets::primitive::position(), &redirect)
                 .map_err(string_error)?;
             redirected_part = Some((primitive, original));
             let written = camera
                 .process
-                .read::<Vec3>(primitive + offsets::primitive::POSITION)
+                .read::<Vec3>(primitive + offsets::primitive::position())
                 .map_err(string_error)?;
             if written.distance(redirect) > __RESTORE_EPSILON {
                 return Err("part redirect read-back did not match".to_string());
@@ -227,11 +227,11 @@ impl UniversalEngine {
         }
         let restored = process
             .write(
-                transaction.primitive_address + offsets::primitive::POSITION,
+                transaction.primitive_address + offsets::primitive::position(),
                 &transaction.original_position,
             )
             .and_then(|_| {
-                process.read::<Vec3>(transaction.primitive_address + offsets::primitive::POSITION)
+                process.read::<Vec3>(transaction.primitive_address + offsets::primitive::position())
             })
             .is_ok_and(|position| {
                 position.distance(transaction.original_position) <= __RESTORE_EPSILON
@@ -373,8 +373,8 @@ pub(crate) fn restore_retry_allowed(retries: u8, now: Instant, deadline: Instant
 fn restore_position(process: &TargetProcess, primitive: usize, original: Vec3) -> bool {
     for _ in 0..3 {
         let restored = process
-            .write(primitive + offsets::primitive::POSITION, &original)
-            .and_then(|_| process.read::<Vec3>(primitive + offsets::primitive::POSITION))
+            .write(primitive + offsets::primitive::position(), &original)
+            .and_then(|_| process.read::<Vec3>(primitive + offsets::primitive::position()))
             .is_ok_and(|position| position.distance(original) <= __RESTORE_EPSILON);
         if restored {
             return true;

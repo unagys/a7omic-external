@@ -4,14 +4,14 @@ pub(super) fn resolve_addresses(
     process: &dyn ProcessIo,
     base: usize,
 ) -> Result<ResolvedAddresses, ProcessError> {
-    let fake: usize = read_value(process, base + offsets::fake_data_model::POINTER)?;
-    let data_model: usize = read_value(process, fake + offsets::fake_data_model::REAL_DATA_MODEL)?;
-    let mut render_engine: usize = read_value(process, base + offsets::visual_engine::POINTER)?;
+    let fake: usize = read_value(process, base + offsets::fake_data_model::pointer())?;
+    let data_model: usize = read_value(process, fake + offsets::fake_data_model::real_data_model())?;
+    let mut render_engine: usize = read_value(process, base + offsets::visual_engine::pointer())?;
     if render_engine == 0 {
-        let first: usize = read_value(process, data_model + offsets::data_model::TO_RENDER_VIEW_1)?;
-        let second: usize = read_value(process, first + offsets::data_model::TO_RENDER_VIEW_2)?;
-        let view: usize = read_value(process, second + offsets::data_model::TO_RENDER_VIEW_3)?;
-        render_engine = read_value(process, view + offsets::render_view::VISUAL_ENGINE)?;
+        let first: usize = read_value(process, data_model + offsets::data_model::to_render_view_1())?;
+        let second: usize = read_value(process, first + offsets::data_model::to_render_view_2())?;
+        let view: usize = read_value(process, second + offsets::data_model::to_render_view_3())?;
+        render_engine = read_value(process, view + offsets::render_view::visual_engine())?;
     }
     if fake == 0 || data_model == 0 || render_engine == 0 {
         return Err(ProcessError::InvalidString);
@@ -35,7 +35,7 @@ pub(super) fn resolve_addresses(
         .map(|item| item.address)
         .unwrap_or(0);
     let local_player = if players != 0 {
-        read_value(process, players + offsets::player::LOCAL_PLAYER)?
+        read_value(process, players + offsets::player::local_player())?
     } else {
         0
     };
@@ -125,7 +125,7 @@ pub(super) fn read_metric(process: &dyn ProcessIo, item: usize) -> Option<f32> {
     if item == 0 {
         return None;
     }
-    let address = item + offsets::stats_item::VALUE;
+    let address = item + offsets::stats_item::value();
     let double = read_value::<f64>(process, address).ok()?;
     if double.is_finite() && (0.0..=100_000.0).contains(&double) && double >= 0.01 {
         return Some(double as f32);

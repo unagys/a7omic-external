@@ -254,7 +254,7 @@ The FastFlag engine requires the exact supported Roblox version, captures origin
 | profile-specific configs | `src-tauri/src/configs.rs` |
 | frontend types and API | `src/lib/__types.ts`, `src/lib/__api.ts` |
 | profile navigation | `src/lib/__navigation.ts` |
-| selector and panels | `src/landing/__game_selector_panel.tsx`, `src/landing/__universal_panels.tsx` |
+| selector and panels | `src/landing/features/game_selector/__game_selector_panel.tsx`, `src/landing/profiles/universal/__universal_panels.tsx` |
 
 ## Truth boundary
 

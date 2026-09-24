@@ -52,6 +52,7 @@ export type bladeball_auto_parry_settings = {
   humanizer_mode: feature_mode;
   humanizer_notify: boolean;
   keybind: number;
+  preparry_enabled: boolean;
   kill_pre_parry: boolean;
   kill_pre_parry_minimum_speed: number;
   martyrdom_detection: bound_feature_settings;
@@ -122,6 +123,7 @@ export type bladeball_manual_spam_settings = {
 export type bladeball_ball_stats_settings = {
 
   debug_target: boolean;
+  parry_visualizer: boolean;
   curve_check: boolean;
   curve_check_color: string;
   distance: boolean;
@@ -272,6 +274,7 @@ export const __auto_parry_defaults: bladeball_auto_parry_settings = {
   humanizer_mode: "toggle",
   humanizer_notify: true,
   keybind: 117,
+  preparry_enabled: false,
   kill_pre_parry: false,
   kill_pre_parry_minimum_speed: 150,
   martyrdom_detection: { ...__binding },
@@ -356,6 +359,7 @@ export const __manual_spam_defaults: bladeball_manual_spam_settings = {
 export const __ball_stats_defaults: bladeball_ball_stats_settings = {
 
   debug_target: false,
+  parry_visualizer: false,
   curve_check: false,
   curve_check_color: "#FFFFFF",
   distance: false,

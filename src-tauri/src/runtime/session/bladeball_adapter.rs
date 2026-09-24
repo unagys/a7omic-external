@@ -17,7 +17,7 @@ impl EngineSession {
         let players = self.services.players.snapshot();
         let matrix: Mat4 = self
             .process
-            .read(self.addresses.render_engine + offsets::visual_engine::VIEW_MATRIX)
+            .read(self.addresses.render_engine + offsets::visual_engine::view_matrix())
             .map_err(string_error)?;
         let mut frame = esp::build_frame(
             &players.players,
@@ -30,6 +30,18 @@ impl EngineSession {
             bounds,
         );
         let now_ms = crate::shared::time::unix_ms();
+        if settings.ball_stats.parry_visualizer {
+            self.parry_visualizer.draw(
+                &mut frame.commands,
+                self.local_position,
+                matrix,
+                bounds,
+                &self.ball_telemetry,
+                now_ms,
+            );
+        } else {
+            self.parry_visualizer.hide();
+        }
         let target = self.combat.cursor_target().filter(|target| {
             settings.ball_stats.debug_target
                 && now_ms.saturating_sub(target.sampled_at_ms)
@@ -55,6 +67,13 @@ impl EngineSession {
             self.target_outline.clear();
         }
         Ok(frame)
+    }
+
+    pub(crate) fn observe_parry_visualizer(
+        &mut self,
+        diagnostics: &crate::games::bladeball::auto_parry::InputDiagnostics,
+    ) {
+        self.parry_visualizer.observe(diagnostics);
     }
 }
 
@@ -178,10 +197,10 @@ impl EngineSession {
             .map_err(string_error)?
             .ok_or_else(|| "anti phantom local root primitive is unavailable".to_string())?;
         let position_address = primitive
-            .checked_add(offsets::primitive::POSITION)
+            .checked_add(offsets::primitive::position())
             .ok_or_else(|| "anti phantom position address overflow".to_string())?;
         let rotation_address = primitive
-            .checked_add(offsets::primitive::ROTATION)
+            .checked_add(offsets::primitive::rotation())
             .ok_or_else(|| "anti phantom rotation address overflow".to_string())?;
         let local_position = self
             .process

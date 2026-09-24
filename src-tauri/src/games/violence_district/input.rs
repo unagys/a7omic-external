@@ -4,7 +4,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 
 use crate::auth_services::{AuthService, CoreCapability};
 use crate::games::bladeball::auto_parry::{
-    InputDispatchReceipt, InputMode, InputRequest, InputSink, WindowsInput,
+    InputDispatchReceipt, InputMode, InputPress, InputRequest, InputSink, WindowsInput,
 };
 use crate::settings::ParryType;
 
@@ -23,6 +23,7 @@ impl ViolenceDistrictInput {
 
     pub(crate) fn send_key(&mut self, key: u16) -> Result<String, String> {
         match self.standard.send_input(InputRequest::Parry {
+            press: InputPress::Hold(std::time::Duration::from_millis(16)),
             mode: InputMode::External2,
             parry_type: ParryType::Keyboard,
             key,
@@ -37,6 +38,7 @@ impl ViolenceDistrictInput {
 
     pub(crate) fn send_left_mouse(&mut self) -> Result<String, String> {
         match self.standard.send_input(InputRequest::Parry {
+            press: InputPress::Hold(std::time::Duration::from_millis(16)),
             mode: InputMode::External2,
             parry_type: ParryType::Mouse,
             key: 0,

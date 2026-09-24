@@ -28,6 +28,12 @@ impl AuthService {
         self.flow.sign_out(app)
     }
 
+    pub(crate) fn profile_license(&self) -> Option<String> {
+
+        self.flow.profile_license()
+
+    }
+
     pub(crate) fn authorize(&self, capability: CoreCapability) -> Result<CorePermit, String> {
         self.flow.authorize(capability)
     }

@@ -164,7 +164,7 @@ impl LatencyTracker {
             .unwrap_or((50.0, 10.0));
         if let Some(frame_ms) = render_fps
             .filter(|fps| fps.is_finite() && *fps > 1.0)
-            .map(|fps| (1_000.0 / fps).clamp(4.17, 33.33))
+            .map(|fps| (1_000.0 / fps).clamp(4.17, 100.0))
             && self.last_frame_sample.is_none_or(|last| {
                 now.checked_duration_since(last)
                     .is_some_and(|elapsed| elapsed >= Duration::from_millis(16))
@@ -295,6 +295,23 @@ pub(crate) fn close_clash_lead_bonus_with_tuning(
     proximity
         * (tuning.close_clash_base_bonus_ms + tuning.close_clash_speed_bonus_ms * speed_factor)
         / 1_000.0
+}
+
+pub(crate) fn responsive_lead_bonus_with_tuning(
+    speed: f32,
+    closest_player_distance: Option<f32>,
+    tuning: &AutoParryTuningSettings,
+) -> f32 {
+    let speed_bonus_ms = if speed.is_finite() {
+        ((speed - tuning.fast_lead_start_speed).max(0.0) * tuning.fast_lead_per_speed_ms * 0.2)
+            .clamp(0.0, 35.0)
+    } else {
+        0.0
+    };
+    let close_bonus_ms =
+        (close_clash_lead_bonus_with_tuning(closest_player_distance, speed, tuning) * 1_000.0)
+            .min(25.0);
+    (speed_bonus_ms + close_bonus_ms).min(60.0) / 1_000.0
 }
 
 #[derive(Clone, Copy)]

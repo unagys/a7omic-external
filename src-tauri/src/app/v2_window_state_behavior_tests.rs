@@ -154,28 +154,6 @@ fn observed_window_visibility_overrides_the_cached_state() {
 }
 
 #[test]
-fn insert_toggles_the_v2_shell_once_per_press() {
-    let mut key_was_down = false;
-
-    assert_eq!(
-        next_v2_shell_state(true, true, false, true, &mut key_was_down),
-        Some(false)
-    );
-    assert_eq!(
-        next_v2_shell_state(false, true, false, true, &mut key_was_down),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(false, false, false, true, &mut key_was_down),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(false, false, true, true, &mut key_was_down),
-        Some(true)
-    );
-}
-
-#[test]
 fn compact_auth_window_stays_visible_without_shell_state() {
     assert!(should_show_v2_window(true, false, false, true));
     assert!(should_show_v2_window(true, false, false, false));

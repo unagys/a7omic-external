@@ -148,7 +148,7 @@ impl CombatDispatcher {
         }
         let rotation_address = frame
             .camera_address
-            .checked_add(offsets::camera::ROTATION)
+            .checked_add(offsets::camera::rotation())
             .ok_or_else(|| "camera rotation address overflowed".to_string())?;
         let current = backend.read_mat3(rotation_address)?;
         let desired = look_at_rotation(frame.camera_position, aim.world_point)

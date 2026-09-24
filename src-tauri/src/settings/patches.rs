@@ -128,6 +128,7 @@ pub struct AutoParryPatch {
     pub notify: Option<bool>,
     pub parry_type: Option<ParryType>,
     pub game_parry_key: Option<u16>,
+    pub preparry_enabled: Option<bool>,
     pub kill_pre_parry: Option<bool>,
     pub kill_pre_parry_minimum_speed: Option<f32>,
     #[serde(default, deserialize_with = "deserialize_optional_accuracy_multiplier")]

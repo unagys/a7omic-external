@@ -207,7 +207,7 @@ impl GameplayRecorder {
             target_pid: active.target_pid,
             target_path: &active.target_path,
             target_version: &active.target_version,
-            offsets_version: offsets::CLIENT_VERSION,
+            offsets_version: offsets::active_version(),
             sample_count: active.sample_count,
             event_count: active.event_count,
             death_count: active.death_count,

@@ -17,7 +17,7 @@ pub(super) fn content_node(process: &TargetProcess, character: usize, id: u64) -
         if node == 0 || node == head {
             break;
         }
-        let key = read_string(process, node + offsets::mesh_content_provider::ASSET_ID)
+        let key = read_string(process, node + offsets::mesh_content_provider::asset_id())
             .unwrap_or_default();
         if asset_id(&key) == Some(id) || key == id.to_string() {
             return Some(node);

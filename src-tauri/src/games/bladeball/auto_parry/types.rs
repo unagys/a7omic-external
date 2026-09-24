@@ -150,6 +150,18 @@ pub(crate) struct BallState {
     pub(crate) snapshot_consistent: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PreclickContext<'a> {
+    pub(crate) target: &'a str,
+    pub(crate) max_distance: f32,
+    pub(crate) max_opponent_distance: f32,
+    pub(crate) opponent_distance: f32,
+    pub(crate) window_ms: f32,
+    pub(crate) pair_preclick: bool,
+    pub(crate) turn_age_ms: f32,
+    pub(crate) repeat: bool,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct PlayerState {
     pub(crate) name: String,
@@ -242,6 +254,7 @@ pub(crate) struct ReadCache {
     pub(crate) slashes_fury_label: Option<usize>,
     pub(crate) slashes_fury_label_root: Option<usize>,
     pub(crate) slashes_fury_counter_value: Option<u8>,
+    pub(crate) slashes_fury_counter_observed_at: Option<Instant>,
     pub(crate) slashes_fury_scanned_at: Option<Instant>,
     pub(crate) slashes_fury_terminal_seen: bool,
     pub(crate) signals: Option<SignalCache>,

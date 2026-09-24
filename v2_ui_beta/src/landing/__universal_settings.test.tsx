@@ -218,6 +218,8 @@ describe("Universal Settings", () => {
     const { install, store } = create_store();
     const write = vi.fn().mockResolvedValue(undefined);
 
+    store.get_snapshot().state!.settings.application.security.clipboard_protection = false;
+
     vi.stubGlobal("navigator", { clipboard: { writeText: write } });
     render(<__UniversalSettings page="universal_settings_diagnostics" store={store} />);
     act(() => install({ error: "latest runtime" }));

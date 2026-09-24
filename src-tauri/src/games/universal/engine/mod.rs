@@ -59,6 +59,7 @@ mod combat_v2;
 mod control;
 mod esp;
 mod esp_shapes;
+mod __widgets;
 mod exact_scene;
 mod hitbox;
 mod labels;
@@ -100,6 +101,8 @@ use control::{
 #[cfg(test)]
 use esp::{build_frame, draw_combat_v2_overlay};
 pub(crate) use esp::{build_runtime_frame, update_runtime};
+pub(crate) use __widgets::WidgetContext;
+use __widgets::WidgetState;
 use esp_shapes::*;
 use exact_scene::*;
 use hitbox::*;

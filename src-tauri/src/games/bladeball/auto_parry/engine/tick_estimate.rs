@@ -15,8 +15,7 @@ pub(super) struct EstimateTickContext<'a> {
     pub(super) ping_ms: Option<f32>,
     pub(super) render_fps: Option<f32>,
     pub(super) contact_ready: bool,
-    pub(super) source_curve: source_logic::CurveResult,
-    pub(super) source_distance_ready: bool,
+    pub(super) source_curve: CurveResult,
     pub(super) source_ready: bool,
     pub(super) source_inbound: bool,
     pub(super) source_trigger_distance: f32,
@@ -45,7 +44,6 @@ impl AutoParryEngine {
             render_fps,
             contact_ready,
             source_curve,
-            source_distance_ready,
             source_ready,
             source_inbound,
             source_trigger_distance,
@@ -96,9 +94,37 @@ impl AutoParryEngine {
                 .max(command_speed),
             &self.tuning,
         );
+        let direct_geometry = fallback_geometry(player.fallback_radius, ball.radius, 2.0);
+        let direct_return = telemetry.local_target
+            && estimate.distinct_segments >= 2
+            && source_curve.valid
+            && !source_curve.rejected
+            && source_curve.sample_age_ms <= 80.0
+            && source_curve.dot >= 0.85
+            && source_curve.velocity.is_some_and(|velocity| {
+                direct_geometry
+                    .ray_toi(estimate.relative, velocity, 0.750)
+                    .is_some()
+            })
+            && relative_command_velocity.is_some_and(|velocity| {
+                closing(command_relative, velocity) > 5.0
+                    && (direct_geometry
+                        .ray_toi(command_relative, velocity, 0.280)
+                        .is_some()
+                        || targeted_time_to_impact(estimate, Some(velocity), direct_geometry)
+                            .is_some_and(|time| time <= 0.280))
+            });
+        let responsive_bonus = if activity.external2_mode && direct_return {
+            responsive_lead_bonus_with_tuning(
+                lead_speed.max(command_speed),
+                activity.closest_player_distance,
+                &self.tuning,
+            )
+        } else {
+            0.0
+        };
         let required_lead = if activity.external2_mode {
-            // speed already shortens time to impact.
-            base_required_lead
+            (base_required_lead + responsive_bonus).min(self.tuning.maximum_lead_ms / 1_000.0)
         } else {
             speed_required_lead_with_tuning(
                 base_required_lead + close_clash_bonus,
@@ -108,8 +134,8 @@ impl AutoParryEngine {
             )
         };
         let command_required_lead = if activity.external2_mode {
-            // speed already shortens time to impact.
-            base_command_required_lead
+            (base_command_required_lead + responsive_bonus)
+                .min(self.tuning.maximum_lead_ms / 1_000.0)
         } else {
             speed_required_lead_with_tuning(
                 base_command_required_lead + close_clash_bonus,
@@ -119,6 +145,7 @@ impl AutoParryEngine {
             )
         };
         telemetry.curve_multiplier = Some(curve_multiplier);
+        telemetry.responsive_lead_ms = Some(responsive_bonus * 1_000.0);
         let margin = (0.25 + estimate.sigma_velocity * required_lead.max(command_required_lead))
             .clamp(0.25, 2.0);
         let valid_obb = player.collider_rotation.is_some()
@@ -161,7 +188,7 @@ impl AutoParryEngine {
             .flatten();
         let command_tti =
             command_time_to_impact(command_relative, relative_command_velocity, geometry);
-        let conservative_tti = earliest_time(
+        let mut conservative_tti = earliest_time(
             earliest_time(prediction.time_to_impact, targeted_tti),
             command_tti,
         );
@@ -186,7 +213,6 @@ impl AutoParryEngine {
         telemetry.closing_speed = Some(estimate.closing_high.max(command_closing));
         telemetry.time_to_impact_ms = conservative_tti.map(|time| time * 1_000.0);
         telemetry.conservative_tti_ms = conservative_tti.map(|time| time * 1_000.0);
-        telemetry.approach_dot = Some(source_curve.dot);
         telemetry.curve_score = Some(source_curve.score);
         telemetry.predicted_miss = prediction
             .predicted_miss
@@ -229,9 +255,22 @@ impl AutoParryEngine {
                 ball,
                 &player.name,
                 estimate,
+                source_curve,
                 geometry,
                 activity.closest_player_distance,
             );
+        if predictive_return {
+            conservative_tti = earliest_time(
+                conservative_tti,
+                geometry.ray_toi(
+                    estimate.relative,
+                    sub(estimate.observed_ball_velocity, estimate.player_velocity),
+                    0.120,
+                ),
+            );
+            telemetry.time_to_impact_ms = conservative_tti.map(|time| time * 1_000.0);
+            telemetry.conservative_tti_ms = telemetry.time_to_impact_ms;
+        }
         telemetry.predictive_return = predictive_return;
         let effective_local_target = telemetry.local_target || predictive_return;
         self.recover_unaccepted_pass(
@@ -283,11 +322,26 @@ impl AutoParryEngine {
             render_fps,
             required_lead.max(command_required_lead),
         );
-        if activity.external2_mode
-            && !predictive_return
+        let acknowledged_reentry = activity.external2_mode
+            && self.cooldown_return_rearmed
+            && self.pass_phase == PassPhase::Armed
+            && telemetry.local_target
+            && ball.snapshot_consistent
+            && estimate.distinct_segments > 0
+            && source_curve.valid
+            && source_curve.sample_age_ms <= 80.0
+            && conservative_tti.is_some_and(|time| time <= required_lead)
+            && ball.command_velocity.is_some_and(|command| {
+                command_homing_ready(command, estimate, geometry, required_lead)
+            });
+        let released_fury =
+            self.cache.slashes_fury_terminal_seen || telemetry.slashes_fury_counter == Some(35);
+        if (activity.external2_mode || released_fury)
+            && (!predictive_return || released_fury)
             && !contact_ready
             // speed anticipation cannot turn an outward curve into an urgent contact.
-            && waiting_for_physical_turn(ball, estimate, geometry, turn_lead)
+            && !acknowledged_reentry
+            && waiting_for_physical_turn(ball, estimate, geometry, turn_lead, released_fury)
         {
             telemetry.decision = "awaiting_physical_turn".to_string();
             return Ok(telemetry);
@@ -318,7 +372,21 @@ impl AutoParryEngine {
             });
         let command_inbound = (command_tti.is_some() && command_closing > 5.0) || homing_inbound;
         let physical_inbound = estimate.distinct_segments >= 1 && estimate.closing_high > 5.0;
-        let inbound_ready = source_inbound || physical_inbound || command_inbound;
+        let turn_inbound = activity.external2_mode
+            && estimate.distinct_segments >= 1
+            && source_curve.valid
+            && !source_curve.rejected
+            && source_curve.sample_age_ms <= 80.0
+            && source_curve.dot > 0.35
+            && ball.command_velocity.is_some_and(|command| {
+                [command, sub(command, estimate.player_velocity)]
+                    .into_iter()
+                    .all(|velocity| {
+                        let radial = closing(estimate.relative, velocity);
+                        radial > 5.0 && radial >= length(velocity) * 0.75
+                    })
+            });
+        let inbound_ready = source_inbound || physical_inbound || command_inbound || turn_inbound;
         let actionable =
             contact || contact_ready || inbound_ready || (hard_ready && sparse_hard_inbound);
         if !actionable {
@@ -354,17 +422,27 @@ impl AutoParryEngine {
             ping_ms,
             humanizer_active: activity.humanizer,
             humanizer_offset_studs: if activity.humanizer {
-                humanizer_offset(self.humanizer_distance)
+                self.humanizer_distance
             } else {
                 0.0
             },
         });
         apply_timing(&mut telemetry, timing);
+        let parry_deadline = if activity.external2_mode {
+            accuracy_deadline(timing, settings.accuracy)
+        } else {
+            normal_deadline(timing)
+        };
+        telemetry.send_deadline_ms = Some(parry_deadline * 1_000.0);
         let accuracy_ready = external2_timing_ready(conservative_tti, timing, settings.accuracy);
         let deadline_ready = if activity.external2_mode {
             accuracy_ready
         } else {
             hard_ready
+                || (activity.humanizer
+                    && conservative_tti.is_some_and(|time| {
+                        time.is_finite() && time >= 0.0 && time <= parry_deadline
+                    }))
         };
         let ready = if activity.external2_mode {
             // a swept path proves trajectory, not current body contact.
@@ -391,11 +469,61 @@ impl AutoParryEngine {
         );
         telemetry.stationary_fallback =
             contact_ready && !estimate.incoming() && command_tti.is_none();
-        let curve_hold = if activity.external2_mode {
-            hold_external2_curve(source_curve.rejected, source_distance_ready, deadline_ready)
+        let observed_relative = sub(ball.position, player.position.unwrap_or_default());
+        let curve_deadline = if activity.humanizer {
+            parry_deadline.max(required_lead)
         } else {
-            hold_source_curve(settings.dot_protection, source_curve.curved, source_ready)
+            required_lead
         };
+        let physical_tti = source_curve
+            .velocity
+            .and_then(|velocity| geometry.ray_toi(observed_relative, velocity, curve_deadline));
+        // a fast command cannot erase a much slower physical curve away.
+        let reported_inbound = ball.reported_velocity_valid
+            && closing(observed_relative, ball.reported_velocity) > 5.0
+            && closing(
+                observed_relative,
+                sub(ball.reported_velocity, estimate.player_velocity),
+            ) > 5.0;
+        let reported_return = reported_inbound
+            && geometry
+                .ray_toi(
+                    observed_relative,
+                    sub(ball.reported_velocity, estimate.player_velocity),
+                    parry_deadline,
+                )
+                .is_some();
+        let command_deadline = activity.external2_mode
+            && ball.snapshot_consistent
+            && estimate.distinct_segments > 0
+            && estimate.observation_age_ms <= 80.0
+            && (reported_return
+                || (reported_inbound
+                    && length(ball.reported_velocity) >= 5.0
+                    && command_speed <= length(ball.reported_velocity) * 3.0)
+                || acknowledged_reentry
+                || (source_curve.valid
+                    && source_curve.sample_age_ms <= 80.0
+                    && source_curve.dot > -0.75
+                    && conservative_tti.is_some_and(|time| time <= required_lead)))
+            && ball.command_velocity.is_some_and(|command| {
+                command_homing_ready(command, estimate, geometry, parry_deadline)
+                    || [command, sub(command, estimate.player_velocity)]
+                        .into_iter()
+                        .all(|velocity| {
+                            closing(observed_relative, velocity) > 5.0
+                                && geometry
+                                    .ray_toi(observed_relative, velocity, parry_deadline)
+                                    .is_some()
+                        })
+            });
+        let curve_hold = source_curve.hold(
+            settings.dot_protection,
+            geometry.contains(observed_relative),
+            physical_tti,
+            curve_deadline,
+        ) && !command_deadline;
+        telemetry.curve_override = settings.dot_protection && source_curve.rejected && !curve_hold;
         if curve_hold {
             telemetry.decision = "curve_hold".to_string();
             return Ok(telemetry);
@@ -404,11 +532,10 @@ impl AutoParryEngine {
         if !ready {
             telemetry.decision = if !activity.external2_mode
                 && source_ready
-                && activity.humanizer
                 && conservative_tti.is_some()
                 && !deadline_ready
             {
-                "humanizer_wait_timing"
+                "before_parry_window"
             } else if activity.external2_mode && source_ready {
                 "source_wait_timing"
             } else {
@@ -428,6 +555,8 @@ impl AutoParryEngine {
             } else {
                 "external2_hard_deadline"
             }
+        } else if activity.humanizer && !hard_ready {
+            "humanized_deadline"
         } else {
             "source_distance"
         }

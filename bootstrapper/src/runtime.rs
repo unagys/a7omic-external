@@ -40,6 +40,48 @@ use crate::launch;
 use crate::trust::AuthenticodeVerifier;
 use crate::ui::{UiHandle, UiMode, UiUpdate};
 
+const __NETWORK_ERROR: &str = "network_error";
+const __HASH_MISMATCH: &str = "hash_mismatch";
+const __SIGNATURE_MISMATCH: &str = "signature_mismatch";
+const __INSTALL_FAILED: &str = "install_failed";
+const __LAUNCH_FAILED: &str = "launch_failed";
+const __ROLLBACK_FAILED: &str = "rollback_failed";
+
+#[cfg(test)]
+mod telemetry_tests {
+    use super::*;
+
+    #[test]
+    fn failure_codes_encode_as_canonical_telemetry_tokens() {
+
+        for (event_name, error_code) in [
+            ("download_failed", __NETWORK_ERROR),
+            ("verify_failed", __HASH_MISMATCH),
+            ("verify_failed", __SIGNATURE_MISMATCH),
+            ("install_failed", __INSTALL_FAILED),
+            ("launch_failed", __LAUNCH_FAILED),
+            ("rollback_failed", __ROLLBACK_FAILED),
+        ] {
+            let event = TelemetryEvent {
+                event_id: Uuid::new_v4(),
+                attempt_id: Uuid::new_v4(),
+                event_name,
+                deployment_id: Uuid::new_v4(),
+                release_id: Uuid::new_v4(),
+                error_code: Some(error_code),
+                bytes: 0,
+                duration_ms: 1,
+            };
+            let body = telemetry_request(&event, &[1; 32]).unwrap();
+            let fields: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+            assert_eq!(fields[3], event_name);
+            assert_eq!(fields[6], error_code);
+        }
+
+    }
+}
+
 pub struct RuntimeError {
     pub message: String,
     pub forget_login: bool,
@@ -510,10 +552,10 @@ fn install_app(
         Ok(staged) => staged,
         Err(error) => {
             let (event, code) = match error {
-                InstallError::Download => ("download_failed", "NETWORK_ERROR"),
-                InstallError::Integrity => ("verify_failed", "HASH_MISMATCH"),
-                InstallError::Signature => ("verify_failed", "SIGNATURE_MISMATCH"),
-                _ => ("install_failed", "INSTALL_FAILED"),
+                InstallError::Download => ("download_failed", __NETWORK_ERROR),
+                InstallError::Integrity => ("verify_failed", __HASH_MISMATCH),
+                InstallError::Signature => ("verify_failed", __SIGNATURE_MISMATCH),
+                _ => ("install_failed", __INSTALL_FAILED),
             };
             let received = source.received;
             drop(source);
@@ -566,7 +608,7 @@ fn install_app(
                 session,
                 attempt,
                 "install_failed",
-                Some("INSTALL_FAILED"),
+                Some(__INSTALL_FAILED),
                 total,
             );
             return Err(install_failure(error));
@@ -638,7 +680,7 @@ fn launch_target(
         session,
         attempt,
         "launch_failed",
-        Some("LAUNCH_FAILED"),
+        Some(__LAUNCH_FAILED),
         0,
     );
 
@@ -656,7 +698,7 @@ fn launch_target(
                 session,
                 attempt,
                 "rollback_failed",
-                Some("ROLLBACK_FAILED"),
+                Some(__ROLLBACK_FAILED),
                 0,
             );
             return Err(failure("Rollback state is invalid.", false));

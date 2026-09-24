@@ -39,6 +39,7 @@ impl AutoParryEngine {
             }
             self.last_input_key = Some(rescue_key);
             let action = input.send_input(InputRequest::Parry {
+                press: InputPress::NoHold,
                 mode: InputMode::External2,
                 parry_type: ParryType::Keyboard,
                 key: rescue_key,
@@ -94,6 +95,7 @@ impl AutoParryEngine {
         }
         self.last_input_key = Some(settings.game_parry_key);
         let action = input.send_input(InputRequest::Parry {
+            press: InputPress::NoHold,
             mode: if activity.external2_mode {
                 InputMode::External2
             } else {

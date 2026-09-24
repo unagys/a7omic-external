@@ -196,6 +196,159 @@ fn dispatch_context_requires_the_same_character_ball_and_target() {
 }
 
 #[test]
+fn close_preclick_revalidation_accepts_departure_but_rejects_changed_context() {
+    let player = PlayerState {
+        name: "local".into(),
+        model: 0x1000,
+        alive: true,
+        position: Some(Vec3::default()),
+        collider_size: None,
+        collider_rotation: None,
+        fallback_radius: 6.0,
+    };
+    let ball = BallState {
+        address: 0x2000,
+        name: "realBall".into(),
+        target: "opponent".into(),
+        from: Some("local".into()),
+        position: Vec3 {
+            x: 2.8777099,
+            y: 0.0,
+            z: 0.0,
+        },
+        reported_velocity: Vec3 {
+            x: 90.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: 300.0,
+            y: 0.0,
+            z: 0.0,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let ball_id = format!("{:016x}", ball.address);
+    for case in 0..36 {
+        let mut current_ball = ball.clone();
+        let mut current_player = player.clone();
+        let mut context = PreclickContext {
+            target: "opponent",
+            max_distance: 8.0,
+            max_opponent_distance: 8.0,
+            opponent_distance: 2.0,
+            window_ms: 48.0,
+            pair_preclick: false,
+            turn_age_ms: 0.0,
+            repeat: false,
+        };
+        match case {
+            1 => current_ball.target = "unrelated".into(),
+            2 => current_ball.from = Some("unrelated".into()),
+            3 => current_ball.address = 0x3000,
+            4 => current_player.model = 0x4000,
+            5 => current_player.alive = false,
+            6 => current_ball.snapshot_consistent = false,
+            7 => current_ball.position.x = 20.0,
+            8 => context.max_distance = 1.0,
+            9 => {
+                current_ball.command_velocity = Some(Vec3 {
+                    x: 5.0,
+                    y: 0.0,
+                    z: 0.0,
+                })
+            }
+            10 => context.window_ms = 0.0,
+            11 => context.opponent_distance = f32::NAN,
+            12 => {
+                current_ball.target = "local".into();
+                current_ball.from = Some("opponent".into());
+            }
+            13 => context.max_opponent_distance = 1.0,
+            14..=16 => {
+                current_ball.position.x = 19.880959;
+                current_ball.command_velocity.as_mut().unwrap().x = 429.92285;
+                context.max_distance = 30.0;
+                context.max_opponent_distance = 15.0;
+                context.opponent_distance = 0.48021206;
+                if case == 15 {
+                    current_ball.position.x = 21.0;
+                } else if case == 16 {
+                    context.max_distance = 19.0;
+                }
+            }
+            17..=20 => {
+                current_ball.position.x = 19.880959;
+                current_ball.command_velocity.as_mut().unwrap().x = 72.99664;
+                context.max_distance = 30.0;
+                context.max_opponent_distance = 8.0;
+                context.opponent_distance = 0.48021206;
+                context.pair_preclick = true;
+                match case {
+                    18 => context.pair_preclick = false,
+                    19 => context.opponent_distance = 9.0,
+                    20 => context.max_distance = 19.0,
+                    _ => {}
+                }
+            }
+            21..=25 => {
+                current_ball.position.x = 2.1544185;
+                current_ball.command_velocity.as_mut().unwrap().x = 72.864174;
+                context.opponent_distance = 2.1036425;
+                context.pair_preclick = true;
+                context.turn_age_ms = 10.0;
+                match case {
+                    22 => context.turn_age_ms = 0.0,
+                    23 => context.turn_age_ms = f32::NAN,
+                    24 => context.turn_age_ms = 49.0,
+                    25 => context.pair_preclick = false,
+                    _ => {}
+                }
+            }
+            26..=35 => {
+                context.repeat = true;
+                context.window_ms = 120.0;
+                context.turn_age_ms = 35.0;
+                current_ball.command_velocity = None;
+                current_ball.reported_velocity_valid = false;
+                match case {
+                    27 => {
+                        current_ball.target = "local".into();
+                        current_ball.from = Some("opponent".into());
+                    }
+                    28 => {
+                        current_ball.target = "local".into();
+                        current_ball.from = Some("unrelated".into());
+                    }
+                    29 => current_ball.position.x = 9.0,
+                    30 => context.opponent_distance = 9.0,
+                    31 => context.turn_age_ms = 121.0,
+                    32 => current_ball.snapshot_consistent = false,
+                    33 => context.turn_age_ms = f32::NAN,
+                    34 => current_player.alive = false,
+                    35 => current_ball.address = 0x3000,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        assert_eq!(
+            preclick_dispatch_context_matches(
+                Some(&ball_id),
+                Some(player.model),
+                &current_player,
+                &current_ball,
+                context,
+            ),
+            matches!(case, 0 | 12 | 14 | 17 | 21 | 26 | 27),
+            "case {case}"
+        );
+    }
+}
+
+#[test]
 fn predictive_dispatch_still_requires_fresh_inbound_contact_geometry() {
     let player = PlayerState {
         name: "local".to_string(),
@@ -350,6 +503,76 @@ fn captured_outbound_contact_waits_for_fresh_inbound_revalidation() {
 }
 
 #[test]
+fn predictive_revalidation_uses_fresh_observed_motion_when_reported_turn_lags() {
+    let relative = Vec3 {
+        x: 23.89064,
+        y: -2.0402794,
+        z: 7.626938,
+    };
+    let observed = Vec3 {
+        x: -349.4891,
+        y: 27.689993,
+        z: -114.303734,
+    };
+    let player = PlayerState {
+        name: "local".to_string(),
+        model: 0x1000,
+        alive: true,
+        position: Some(Vec3::default()),
+        collider_size: None,
+        collider_rotation: None,
+        fallback_radius: 6.0,
+    };
+    let ball = BallState {
+        address: 0x2000,
+        name: "realBall".to_string(),
+        target: "other".to_string(),
+        from: Some("local".to_string()),
+        position: relative,
+        reported_velocity: Vec3 {
+            x: -26.566116,
+            y: -88.92827,
+            z: -65.59125,
+        },
+        reported_velocity_valid: true,
+        command_velocity: Some(Vec3 {
+            x: 386.25748,
+            y: -12.65694,
+            z: 137.18253,
+        }),
+        radius: 1.5,
+        snapshot_consistent: true,
+    };
+    let ball_id = format!("{:016x}", ball.address);
+    let mut motion = external2_state::estimate(observed, 367.0, -9.5, 0.020);
+    motion.relative = relative;
+    assert!(!dispatch_context_matches(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        true,
+    ));
+    assert!(dispatch_context_matches_with_observed(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        true,
+        Some(motion),
+    ));
+    motion.observation_age_ms = 81.0;
+    assert!(!dispatch_context_matches_with_observed(
+        Some(&ball_id),
+        Some(player.model),
+        &player,
+        &ball,
+        true,
+        Some(motion),
+    ));
+}
+
+#[test]
 fn primitive_rotation_offset_reads_a_matrix() {
     let process = FakeProcess::default();
     let part = 0x1000;
@@ -357,8 +580,8 @@ fn primitive_rotation_offset_reads_a_matrix() {
     let rotation = Mat3 {
         data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
     };
-    process.set(part + offsets::base_part::PRIMITIVE, primitive);
-    process.set(primitive + offsets::primitive::ROTATION, rotation);
+    process.set(part + offsets::base_part::primitive(), primitive);
+    process.set(primitive + offsets::primitive::rotation(), rotation);
     assert_eq!(
         Instance::new(&process, part).rotation().unwrap(),
         Some(rotation)

@@ -7,6 +7,7 @@ impl AutoParrySettings {
         set(&mut next.notify, patch.notify);
         set(&mut next.parry_type, patch.parry_type);
         set(&mut next.game_parry_key, patch.game_parry_key);
+        set(&mut next.preparry_enabled, patch.preparry_enabled);
         set(&mut next.kill_pre_parry, patch.kill_pre_parry);
         set(
             &mut next.kill_pre_parry_minimum_speed,

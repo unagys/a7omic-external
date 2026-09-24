@@ -4,6 +4,7 @@ import { Profiler } from "react";
 import { __universal_defaults } from "../lib/__universal";
 
 import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
+import { __application_defaults } from "../lib/__settings_state";
 import { __Home } from "./__home";
 
 const __bridge = vi.hoisted(() => ({
@@ -91,6 +92,57 @@ const __home_state = {
 
 describe("v2 home", () => {
 
+  it("accepts native widget settings without a freecam capability", async () => {
+
+    const universal = structuredClone(__universal_defaults);
+
+    Reflect.deleteProperty(universal.utilities, "freecam");
+    const snapshot = {
+
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: { settings: { application: __application_defaults, universal }, state_epoch: "native", state_revision: 1 },
+
+    } as unknown as settings_snapshot;
+    const store = { get_snapshot: () => snapshot, subscribe: () => () => undefined } as unknown as settings_store;
+
+    render(<__Home store={store} />);
+    expect(await screen.findByText("Owner")).toBeTruthy();
+
+  });
+
+  it("masks existing player details as soon as streamer mode changes", async () => {
+
+    let snapshot: settings_snapshot = {
+
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: { settings: { application: structuredClone(__application_defaults), universal: structuredClone(__universal_defaults) }, state_epoch: "privacy", state_revision: 1 } as app_state,
+
+    };
+    const listeners = new Set<() => void>();
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+
+    } as unknown as settings_store;
+
+    render(<__Home store={store} />);
+    await screen.findByText("Owner");
+    act(() => {
+
+      const next = structuredClone(snapshot.state!);
+
+      next.settings.application.security.streamer_mode = true;
+      snapshot = { ...snapshot, state: next };
+      for (const listener of listeners) listener();
+
+    });
+    expect(screen.queryByText("Owner")).toBeNull();
+    expect(screen.queryByText("Nova")).toBeNull();
+    expect(screen.queryByText("Sirius")).toBeNull();
+
+  });
+
   it("ignores 100 unrelated runtime snapshots without a hidden home commit", async () => {
 
     let snapshot: settings_snapshot = {
@@ -142,11 +194,18 @@ describe("v2 home", () => {
 
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
 
   });
 
   beforeEach(() => {
 
+    vi.stubGlobal("ResizeObserver", class {
+
+      observe() {}
+      disconnect() {}
+
+    });
     __bridge.has_backend = true;
     __bridge.invoke_backend.mockReset();
     __bridge.listeners.clear();
@@ -157,6 +216,20 @@ describe("v2 home", () => {
       return Promise.resolve(undefined);
 
     });
+
+  });
+
+  it("shows the current game thumbnail from the attached session", async () => {
+
+    const thumbnail_url = "https://cdn.example.test/blade-ball.png";
+    __bridge.invoke_backend.mockImplementation((command: string) => command === "get_v2_home_state"
+      ? Promise.resolve({ ...__home_state, game_name: "Blade Ball", thumbnail_url })
+      : Promise.resolve(undefined));
+
+    render(<__Home />);
+    const card = await screen.findByRole("region", { name: "Current game" });
+    await waitFor(() => expect(within(card).getByText("Blade Ball")).toBeTruthy());
+    expect(card.querySelector(`img[src="${thumbnail_url}"]`)).toBeTruthy();
 
   });
 

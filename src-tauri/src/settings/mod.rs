@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 mod application_types;
+#[cfg(test)]
+#[path = "__application_contract_tests.rs"]
+mod application_contract_tests;
 mod application_validation;
 mod apply;
 mod combat_apply;

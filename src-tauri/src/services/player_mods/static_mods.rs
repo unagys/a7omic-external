@@ -12,12 +12,12 @@ impl PlayerModsEngine {
             let value = settings.walkspeed.round();
             let primary = self.walkspeed.apply(
                 process,
-                addresses.humanoid + offsets::humanoid::WALKSPEED,
+                addresses.humanoid + offsets::humanoid::walkspeed(),
                 value,
             );
             let check = self.walkspeed_check.apply(
                 process,
-                addresses.humanoid + offsets::humanoid::WALKSPEED_CHECK,
+                addresses.humanoid + offsets::humanoid::walkspeed_check(),
                 value,
             );
             self.state.walkspeed_applied = self.record(primary) & self.record(check);
@@ -32,7 +32,7 @@ impl PlayerModsEngine {
         if settings.jump_power_enabled && due {
             let result = self.jump_power.apply(
                 process,
-                addresses.humanoid + offsets::humanoid::JUMP_POWER,
+                addresses.humanoid + offsets::humanoid::jump_power(),
                 settings.jump_power.round(),
             );
             self.state.jump_power_applied = self.record(result);
@@ -45,7 +45,7 @@ impl PlayerModsEngine {
         if settings.camera_fov_enabled && due {
             let result = self.camera_fov.apply(
                 process,
-                addresses.camera + offsets::camera::FIELD_OF_VIEW,
+                addresses.camera + offsets::camera::field_of_view(),
                 settings.camera_fov_degrees.round().to_radians(),
             );
             self.state.camera_fov_applied = self.record(result);

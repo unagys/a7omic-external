@@ -60,7 +60,7 @@ impl EngineSession {
         let name = local.name().unwrap_or_default();
         let display_name = read_string(
             &self.process,
-            self.addresses.local_player + offsets::player::DISPLAY_NAME,
+            self.addresses.local_player + offsets::player::display_name(),
         )
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -159,7 +159,7 @@ impl EngineSession {
         let camera = current_camera(&self.process, self.addresses.workspace)?;
         write_value(
             &self.process.cleanup(),
-            camera + offsets::camera::CAMERA_SUBJECT,
+            camera + offsets::camera::camera_subject(),
             &subject,
         )
         .map_err(|error| error.to_string())
@@ -207,7 +207,7 @@ impl EngineSession {
         let local_root = root_primitive(&self.process, self.addresses.local_player)?;
         let target_position = self
             .process
-            .read::<Vec3>(target_root + offsets::primitive::POSITION)
+            .read::<Vec3>(target_root + offsets::primitive::position())
             .map_err(string_error)?;
         let destination = Vec3 {
             x: target_position.x,
@@ -215,11 +215,11 @@ impl EngineSession {
             z: target_position.z,
         };
         self.process
-            .write(local_root + offsets::primitive::POSITION, &destination)
+            .write(local_root + offsets::primitive::position(), &destination)
             .map_err(string_error)?;
         self.process
             .write(
-                local_root + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+                local_root + offsets::primitive::assembly_linear_velocity(),
                 &Vec3::default(),
             )
             .map_err(string_error)
@@ -229,7 +229,7 @@ impl EngineSession {
         let subject = humanoid(&self.process, player_address)?;
         let camera = current_camera(&self.process, self.addresses.workspace)?;
         self.process
-            .write(camera + offsets::camera::CAMERA_SUBJECT, &subject)
+            .write(camera + offsets::camera::camera_subject(), &subject)
             .map_err(string_error)
     }
 }
@@ -258,7 +258,7 @@ fn read_server_players(
     };
     let local_position = read_home_position(process, local_player);
     let local_team = process
-        .read::<usize>(local_player + offsets::player::TEAM)
+        .read::<usize>(local_player + offsets::player::team())
         .ok()
         .filter(|value| *value != 0);
     players
@@ -269,7 +269,7 @@ fn read_server_players(
             if name.is_empty() {
                 return None;
             }
-            let display_name = read_string(process, player.address + offsets::player::DISPLAY_NAME)
+            let display_name = read_string(process, player.address + offsets::player::display_name())
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| name.clone());
@@ -279,7 +279,7 @@ fn read_server_players(
                 .map(|(local, target)| target.distance(local));
             let health = read_home_health(process, player.address);
             let team = process
-                .read::<usize>(player.address + offsets::player::TEAM)
+                .read::<usize>(player.address + offsets::player::team())
                 .ok()
                 .filter(|value| *value != 0);
             Some(HomeServerPlayer {
@@ -312,7 +312,7 @@ fn target_generation(pid: u32) -> String {
 fn read_home_position(process: &TargetProcess, player: usize) -> Option<Vec3> {
     let root = root_primitive(process, player).ok()?;
     process
-        .read::<Vec3>(root + offsets::primitive::POSITION)
+        .read::<Vec3>(root + offsets::primitive::position())
         .ok()
 }
 
@@ -320,11 +320,11 @@ fn read_home_health(process: &TargetProcess, player: usize) -> Option<(f32, f32)
     let character = Instance::new(process, player).model().ok()??;
     let humanoid = character.find_class("Humanoid").ok()??;
     let health = process
-        .read::<f32>(humanoid.address + offsets::humanoid::HEALTH)
+        .read::<f32>(humanoid.address + offsets::humanoid::health())
         .ok()
         .filter(|value| value.is_finite())?;
     let max_health = process
-        .read::<f32>(humanoid.address + offsets::humanoid::MAX_HEALTH)
+        .read::<f32>(humanoid.address + offsets::humanoid::max_health())
         .ok()
         .filter(|value| value.is_finite() && *value > 0.0)?;
     Some((health, max_health))
@@ -332,7 +332,7 @@ fn read_home_health(process: &TargetProcess, player: usize) -> Option<(f32, f32)
 
 fn read_user_id(process: &TargetProcess, player: usize) -> Option<u64> {
     process
-        .read::<u64>(player + offsets::player::USER_ID)
+        .read::<u64>(player + offsets::player::user_id())
         .ok()
         .filter(|value| *value != 0)
 }
@@ -369,7 +369,7 @@ fn root_primitive(process: &TargetProcess, player: usize) -> Result<usize, Strin
 
 fn current_camera(process: &TargetProcess, workspace: usize) -> Result<usize, String> {
     process
-        .read::<usize>(workspace + offsets::workspace::CURRENT_CAMERA)
+        .read::<usize>(workspace + offsets::workspace::current_camera())
         .map_err(string_error)
         .and_then(|camera| {
             (camera != 0)

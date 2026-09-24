@@ -15,6 +15,7 @@ import {
 } from "../components/__settings_frame";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import { hotkey_patch } from "../lib/__hotkeys";
+import { redact_diagnostics } from "../lib/__privacy";
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { type universal_state } from "../lib/__universal";
 
@@ -390,7 +391,8 @@ function __Overlay({ snapshot, update }: universal_overlay_props) {
   const application = snapshot.state?.settings.application;
   const behavior    = application?.preferences.behavior;
   const utilities   = snapshot.state?.settings.universal.utilities;
-  const ready       = Boolean(update && application && utilities && !snapshot.loading);
+  const ready       = Boolean(update && application && !snapshot.loading);
+  const widgets_ready = ready && Boolean(utilities);
   const [panic_error, set_panic_error] = useState<string | null>(null);
   const [stopping, set_stopping]       = useState(false);
 
@@ -430,11 +432,11 @@ function __Overlay({ snapshot, update }: universal_overlay_props) {
           <__Row label="FPS Counter"><__Toggle checked={behavior?.display_fps ?? false} disabled={!ready} label="FPS Counter" on_change={(display_fps) => set_behavior({ display_fps })} /></__Row>
           <__Row label="Ping"><__Toggle checked={behavior?.display_ping ?? false} disabled={!ready} label="Ping" on_change={(display_ping) => set_behavior({ display_ping })} /></__Row>
           <__Row label="Notifications"><__Toggle checked={application?.notifications.enabled ?? false} disabled={!ready} label="Notifications" on_change={(enabled) => void update?.({ application: { notifications: { enabled } } })} /></__Row>
-          <__Row tooltip="Show health and distance for the tracked, spectated, or current combat target." label="Target HUD"><__Toggle checked={utilities?.target_hud_enabled ?? false} disabled={!ready} label="Target HUD enabled" on_change={(target_hud_enabled) => void update?.({ universal: { utilities: { target_hud_enabled } } })} /></__Row>
-          <__Row tooltip="Show every currently enabled Universal feature in a compact overlay." label="Array List"><__Toggle checked={utilities?.array_list_enabled ?? false} disabled={!ready} label="Array List enabled" on_change={(array_list_enabled) => void update?.({ universal: { utilities: { array_list_enabled } } })} /></__Row>
-          <__Row tooltip="Show confirmed health loss at the damaged player's world position." label="Damage Reticles"><__Toggle checked={utilities?.damage_reticles_enabled ?? false} disabled={!ready} label="Damage Reticles enabled" on_change={(damage_reticles_enabled) => void update?.({ universal: { utilities: { damage_reticles_enabled } } })} /></__Row>
-          <__Row tooltip="Show a persistent warning while the native performance engine reports sustained high ping." label="Lag Notifier"><__Toggle checked={utilities?.lag_notifier_enabled ?? false} disabled={!ready} label="Lag Notifier enabled" on_change={(lag_notifier_enabled) => void update?.({ universal: { utilities: { lag_notifier_enabled } } })} /></__Row>
-          <__Row tooltip="Show the local audio player over the game." label="Music Player"><__Toggle checked={utilities?.music_player_enabled ?? false} disabled={!ready} label="Music Player enabled" on_change={(music_player_enabled) => void update?.({ universal: { utilities: { music_player_enabled } } })} /></__Row>
+          <__Row tooltip="Show health and distance for the tracked, spectated, or current combat target in Universal profiles." label="Target HUD"><__Toggle checked={utilities?.target_hud_enabled ?? false} disabled={!widgets_ready} label="Target HUD enabled" on_change={(target_hud_enabled) => void update?.({ universal: { utilities: { target_hud_enabled } } })} /></__Row>
+          <__Row tooltip="Show every currently enabled Universal feature in a compact overlay." label="Array List"><__Toggle checked={utilities?.array_list_enabled ?? false} disabled={!widgets_ready} label="Array List enabled" on_change={(array_list_enabled) => void update?.({ universal: { utilities: { array_list_enabled } } })} /></__Row>
+          <__Row tooltip="Show observed health loss at the player's world position in Universal profiles." label="Damage Reticles"><__Toggle checked={utilities?.damage_reticles_enabled ?? false} disabled={!widgets_ready} label="Damage Reticles enabled" on_change={(damage_reticles_enabled) => void update?.({ universal: { utilities: { damage_reticles_enabled } } })} /></__Row>
+          <__Row tooltip="Show a persistent warning while the native performance engine reports sustained high ping." label="Lag Notifier"><__Toggle checked={utilities?.lag_notifier_enabled ?? false} disabled={!widgets_ready} label="Lag Notifier enabled" on_change={(lag_notifier_enabled) => void update?.({ universal: { utilities: { lag_notifier_enabled } } })} /></__Row>
+          <__Row tooltip="Show the local audio player over the game." label="Music Player"><__Toggle checked={utilities?.music_player_enabled ?? false} disabled={!widgets_ready} label="Music Player enabled" on_change={(music_player_enabled) => void update?.({ universal: { utilities: { music_player_enabled } } })} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Session">
@@ -463,8 +465,10 @@ function __Diagnostics({ diagnostics, open_logs, snapshot, store }: { diagnostic
     try {
 
       const current = store?.get_snapshot() ?? snapshot;
+      const security = current.state?.settings.application?.security;
 
-      await navigator.clipboard.writeText(JSON.stringify({
+      if (security?.clipboard_protection) throw new Error("Clipboard protection blocks copying diagnostics. Change Settings > Security to allow it.");
+      const details = {
 
         application: {
 
@@ -479,7 +483,8 @@ function __Diagnostics({ diagnostics, open_logs, snapshot, store }: { diagnostic
         performance,
         universal: diagnostics.runtime,
 
-      }, null, 2));
+      };
+      await navigator.clipboard.writeText(JSON.stringify(security?.redact_diagnostics || security?.streamer_mode ? redact_diagnostics(details) : details, null, 2));
       set_copy_status("Copied");
 
     } catch (error) {

@@ -30,7 +30,7 @@ pub(super) fn resolve(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "local root primitive is unavailable".to_string())?;
     let camera = process
-        .read::<usize>(workspace + offsets::workspace::CURRENT_CAMERA)
+        .read::<usize>(workspace + offsets::workspace::current_camera())
         .map_err(|error| error.to_string())?;
     if camera == 0 {
         return Err("current camera is unavailable".to_string());

@@ -127,6 +127,7 @@ impl AutoParryEngine {
         ball: &BallState,
         local: &str,
         motion: MotionEstimate,
+        curve: CurveResult,
         geometry: CollisionGeometry,
         closest_player_distance: Option<f32>,
     ) -> bool {
@@ -142,13 +143,18 @@ impl AutoParryEngine {
         let close_player = closest_player_distance.is_some_and(|distance| {
             distance.is_finite() && distance >= 0.0 && distance < self.tuning.close_clash_distance
         });
+        let observed_return = self.input_ack_state == InputAckState::Acknowledged
+            && motion.observation_age_ms <= 80.0
+            && curve.valid
+            && !curve.rejected
+            && curve.sample_age_ms <= 80.0
+            && curve.dot >= 0.7;
         let eligible = self.pass_phase == PassPhase::OutboundProof
             && self.fired_generation == Some(self.pass_generation)
             && self.target_departed
             && self.departure_proven
             && departure_observed
-            && close_clash
-            && close_player
+            && ((close_clash && close_player) || observed_return)
             && self.block_cooldown_known
             && !self.block_cooldown_active
             && ball.snapshot_consistent
@@ -164,7 +170,11 @@ impl AutoParryEngine {
         else {
             return false;
         };
-        let physical = sub(ball.reported_velocity, motion.player_velocity);
+        let physical = if observed_return {
+            sub(motion.observed_ball_velocity, motion.player_velocity)
+        } else {
+            sub(ball.reported_velocity, motion.player_velocity)
+        };
         let physical_speed = length(physical);
         if !valid_vec(physical) || physical_speed < 5.0 {
             return false;
@@ -250,6 +260,7 @@ impl AutoParryEngine {
         }
         // only a new command cycle after cooldown may replace a missed target edge.
         self.advance_pass(length(relative));
+        self.cooldown_return_rearmed = true;
         true
     }
 

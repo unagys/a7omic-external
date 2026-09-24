@@ -58,7 +58,31 @@ impl CombatEngine {
             source_decision.reason = "recent_parries";
         }
         if external2_mode && activity.auto_spam {
-            source_decision = self.cursor_spam(ball, settings, now);
+            source_decision = self.cursor_spam(ball, closest_player_distance, settings, now);
+            if !auto_spam_distance_ready(
+                ball,
+                closest_player_distance,
+                auto_spam_windows(ball, settings),
+            ) {
+                source_decision.ready = false;
+                source_decision.reason = "spam_out_of_range";
+            }
+            if source_decision.ready
+                && source_decision.predictive_return
+                && self
+                    .slashes_fury
+                    .release_preclick(self.cursor_clash.physical_return(
+                        ball,
+                        Duration::from_millis(u64::from(settings.auto_spam.tuning.clash_latch_ms)),
+                    ))
+            {
+                ball.slashes_fury_active = false;
+            }
+            if source_decision.ready && ball.local_target && self.auto_parry.has_intent() {
+                // a due primary must not wait for the next spam pulse.
+                source_decision.ready = false;
+                source_decision.reason = "primary_parry_ready";
+            }
             if let Some((reason, _)) = auto_parry_guard(ball, guards.auto_parry) {
                 source_decision.ready = false;
                 source_decision.reason = reason;
@@ -131,7 +155,8 @@ impl CombatEngine {
             self.auto_spam.last_tick,
             self.auto_spam.debt_nanos,
         );
-        let fury_starting = fury_spam && self.slashes_fury.take_start_burst();
+        let fury_start_pulses = self.slashes_fury.start_burst_pulses();
+        let fury_starting = fury_spam && fury_start_pulses > 0;
         let starting = active && rate > 0 && self.auto_spam.last_tick.is_none();
         let pulses = if deadline_advance {
             // one proven return may beat the base cps slot; cadence restarts here.
@@ -143,7 +168,7 @@ impl CombatEngine {
             self.auto_spam.rate = rate;
             self.auto_spam.last_tick = Some(now);
             self.auto_spam.debt_nanos = 0;
-            __SLASHES_FURY_START_BURST
+            fury_start_pulses
         } else if starting {
             let period = Duration::from_secs_f64(1.0 / f64::from(rate));
             let recent_parry = ball
@@ -187,10 +212,19 @@ impl CombatEngine {
             now,
             source_window,
         );
-        if dispatch.is_some() {
+        if let Some((_, completed)) = dispatch {
+            if fury_starting {
+                self.slashes_fury.commit_start_burst(completed);
+            }
             if !fury_spam {
                 self.cursor_clash.record_input(now, deadline_advance);
-                if self.auto_parry.fired_generation != Some(ball.pass_generation) {
+                if preparry_pending {
+                    self.auto_parry.commit_predicted_parry(
+                        ball.pass_generation,
+                        now,
+                        Duration::from_millis(u64::from(settings.auto_spam.tuning.clash_latch_ms)),
+                    );
+                } else if self.auto_parry.fired_generation != Some(ball.pass_generation) {
                     self.auto_parry
                         .commit_external_parry(ball.pass_generation, now);
                 }
@@ -209,7 +243,8 @@ impl CombatEngine {
             self.state.cursor_preparry_sent = self.cursor_clash.preparry_sent();
             self.state.cursor_last_input_ms = Some(0.0);
             self.state.cursor_deadline_advanced = self.cursor_clash.deadline_advanced();
-        } else if deadline_advance {
+        } else if !fury_spam {
+            // busy input did not spend the cps slot.
             self.auto_spam.rate = previous_schedule.0;
             self.auto_spam.last_tick = previous_schedule.1;
             self.auto_spam.debt_nanos = previous_schedule.2;

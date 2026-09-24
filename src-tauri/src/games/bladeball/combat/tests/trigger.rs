@@ -179,6 +179,7 @@ fn partial_batches_count_complete_pairs_only() {
             key: 70,
             pulses: 4,
             alternate_devices: false,
+            press: InputPress::NoHold,
         })
         .unwrap();
     let InputDispatchReceipt::Spam(receipt) = receipt else {

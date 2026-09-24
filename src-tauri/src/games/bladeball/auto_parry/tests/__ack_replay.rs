@@ -55,6 +55,46 @@ fn cooldown_response_does_not_ack_submitted_input() {
     }
 }
 
+#[test]
+fn submitted_normal_primary_cannot_rearm_on_the_same_inbound_approach() {
+    let now = Instant::now();
+    let mut engine = AutoParryEngine {
+        pass_generation: 12,
+        pass_phase: PassPhase::Committed,
+        fired_generation: Some(12),
+        last_action_at: Some(now),
+        last_action_sequence: Some(44),
+        committed_distance: Some(55.0),
+        input_ack_state: InputAckState::PendingPrimary,
+        block_cooldown_known: false,
+        tuning: AutoParryTuningSettings {
+            recovery_enabled: true,
+            recovery_delay_ms: 1,
+            recovery_normal_delay_ms: 1,
+            recovery_distance: 4.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    assert!(!engine.recover_unaccepted_pass(
+        false,
+        true,
+        true,
+        20.0,
+        500.0,
+        true,
+        Some(0.010),
+        now + Duration::from_millis(100),
+    ));
+    assert_eq!(engine.fired_generation, Some(12));
+    assert_eq!(engine.pass_phase, PassPhase::Committed);
+    assert_eq!(
+        engine.input_ack_reason,
+        "submitted_primary_response_unknown"
+    );
+}
+
 fn ack_ball(address: usize, target: &str, from: Option<&str>, command: Vec3) -> BallState {
     BallState {
         address,
@@ -253,13 +293,13 @@ fn acknowledged_pass_waits_for_a_distinct_target_return() {
         cached.linear_velocity = Some(0xc000);
         cached.validated_at = at;
         engine.cache.player.as_mut().unwrap().validated_at = at;
-        process.set(0x8000 + offsets::primitive::POSITION, frame.ball);
+        process.set(0x8000 + offsets::primitive::position(), frame.ball);
         process.set(
-            0xb000 + offsets::primitive::POSITION,
+            0xb000 + offsets::primitive::position(),
             sub(frame.ball, frame.relative),
         );
         process.set(
-            0x8000 + offsets::primitive::ASSEMBLY_LINEAR_VELOCITY,
+            0x8000 + offsets::primitive::assembly_linear_velocity(),
             frame.reported,
         );
         process.set(

@@ -2,8 +2,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type FormEvent, type MouseEvent as react_mouse_event } from "react";
 
-import __card_background from "../../../assets/__login_intro_background.png";
-import __logo from "../../../assets/__logo.svg";
+import __card_background from "../../../assets/images/__login_intro_background.png";
+import __logo from "../../../assets/branding/__logo.svg";
 
 const __styles = {
 

@@ -17,16 +17,28 @@ pub(crate) fn auto_spam_windows(
         .auto_spam
         .min_spam_distance
         .min(settings.auto_spam.max_spam_distance);
-    let upper = settings
-        .auto_spam
-        .min_spam_distance
-        .max(settings.auto_spam.max_spam_distance);
-    let ball_window = (source_window * 5.0 / settings.auto_spam.min_spam_distance_speed_divisor)
+    let upper = settings.auto_spam.max_spam_distance;
+    let ball_window = ((source_window * 5.0 / settings.auto_spam.min_spam_distance_speed_divisor)
         .clamp(lower, upper)
-        * settings.auto_spam.spam_threshold;
+        * settings.auto_spam.spam_threshold)
+        .min(upper);
     let target_window =
         (source_window * 5.0 / settings.auto_spam.max_speed_divisor).clamp(lower, upper);
     Some((ball_window, target_window))
+}
+
+pub(crate) fn auto_spam_distance_ready(
+    ball: &BallTelemetryDto,
+    player_distance: Option<f32>,
+    windows: Option<(f32, f32)>,
+) -> bool {
+    windows.is_some_and(|(ball_window, target_window)| {
+        ball.distance
+            .is_some_and(|distance| distance.is_finite() && (0.0..=ball_window).contains(&distance))
+            && player_distance.is_some_and(|distance| {
+                distance.is_finite() && (0.0..=target_window).contains(&distance)
+            })
+    })
 }
 
 pub(crate) fn source_auto_spam_ready(

@@ -57,6 +57,7 @@ impl InputSink for FakeInput {
                 mode,
                 parry_type,
                 key,
+                ..
             } => {
                 self.parries += 1;
                 if mode == InputMode::External2 {
@@ -87,11 +88,13 @@ mod external2_input;
 mod external2_state;
 use external2_state::estimate;
 mod __ack_replay;
+mod __curve_dispatch;
 mod __curved_handoff;
 mod __dribble;
 mod __origin_return;
 mod __pretarget_return;
 mod __return_deadline;
+mod __sof_turn;
 mod __transient_command;
 mod __turn_replay;
 mod generation;

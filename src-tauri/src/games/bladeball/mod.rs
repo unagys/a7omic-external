@@ -4,6 +4,7 @@ use crate::settings::{AppSettings, FastFlagSettings, PlayerModsSettings};
 use crate::shared::frame::RenderFrame;
 use crate::state::GameProfile;
 
+pub(crate) mod __parry_visualizer;
 pub(crate) mod __target;
 pub(crate) mod __target_outline;
 pub(crate) mod ability_esp;
