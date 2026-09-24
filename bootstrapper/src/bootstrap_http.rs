@@ -179,21 +179,7 @@ impl HttpClient {
             WINHTTP_OPTION_REDIRECT_POLICY,
             WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
         )?;
-        let accept = if download {
-            __download_type
-        } else {
-            __control_type
-        };
-        let mut headers = format!(
-            "X-A7MC-Protocol: a7mc-desktop/1\r\nContent-Type: {__control_type}\r\nAccept: {accept}\r\n"
-        );
-        if let Some(session_id) = session_id.filter(|_| operation != Operation::Start) {
-            headers.push_str(&format!("X-A7MC-Session: {session_id}\r\n"));
-        }
-        if let Some(license) = license {
-            headers.push_str(&format!("Authorization: A7MC1 {license}\r\n"));
-        }
-        let headers = wide(&headers);
+        let headers = wide(&request_headers(operation, session_id, license, download));
         unsafe {
             WinHttpAddRequestHeaders(
                 request.0,
@@ -203,6 +189,38 @@ impl HttpClient {
             .map_err(|error| format!("A7MC request headers failed: {error}"))?;
         }
         Ok(request)
+    }
+}
+
+fn request_headers(
+    operation: Operation,
+    session_id: Option<Uuid>,
+    license: Option<&str>,
+    download: bool,
+) -> String {
+    let accept = if download { __download_type } else { "text/plain" };
+    let mut headers = format!(
+        "X-A7MC-Protocol: a7mc-desktop/1\r\nContent-Type: {__control_type}\r\nAccept: {accept}\r\n"
+    );
+    if let Some(session_id) = session_id.filter(|_| operation != Operation::Start) {
+        headers.push_str(&format!("X-A7MC-Session: {session_id}\r\n"));
+    }
+    if let Some(license) = license {
+        headers.push_str(&format!("Authorization: A7MC1 {license}\r\n"));
+    }
+    headers
+}
+
+#[cfg(test)]
+mod request_header_tests {
+    use super::*;
+
+    #[test]
+    fn control_requests_accept_plain_text() {
+        let headers = request_headers(Operation::Start, None, None, false);
+        assert!(headers.contains("\r\nContent-Type: text/plain; charset=utf-8\r\n"));
+        assert!(headers.contains("\r\nAccept: text/plain\r\n"));
+        assert!(!headers.contains("application/json"));
     }
 }
 

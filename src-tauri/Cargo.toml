@@ -1,8 +1,8 @@
 [package]
-name = "a7omic"
+name = "fatomic"
 version = "1.0.0"
 description = "Authorized Windows game test console"
-authors = ["A7OMIC"]
+authors = ["Fatomic"]
 edition = "2024"
 
 [features]
@@ -10,9 +10,8 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [lib]
-name = "a7omic_lib"
-# the windows executable uses rlib, not foreign-library artifacts.
-crate-type = ["rlib"]
+name = "fatomic_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 base64 = "0.22"
@@ -28,8 +27,6 @@ aes-gcm = "0.10"
 axum = "0.8"
 bytemuck = { version = "1.23", features = ["derive"] }
 base64 = "0.22"
-cap-fs-ext = "=4.0.3"
-cap-std = "=4.0.3"
 ed25519-dalek = { version = "2", features = ["pkcs8"] }
 egui = "0.32"
 egui-wgpu = "0.32"
@@ -39,7 +36,7 @@ pollster = "0.4"
 raw-window-handle = "0.6"
 draco-oxide-core = "=0.1.0-alpha.9"
 draco-oxide-decoder = "=0.1.0-alpha.9"
-reqwest = { version = "0.13.4", features = ["blocking", "gzip", "json", "query"] }
+reqwest = { version = "0.13.4", features = ["blocking", "gzip", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"
@@ -47,9 +44,6 @@ semver = "1"
 hkdf = "0.12"
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-lyon_tessellation = "1.0"
-a7omic-luau-decompiler = { path = "../crates/a7omic_luau_decompiler" }
-mlua = { version = "=0.12.1", features = ["luau", "send"] }
 sha2 = "0.10"
 tauri = { version = "2.8", features = ["unstable"] }
 thiserror = "2"
@@ -59,71 +53,25 @@ zeroize = "1"
 uuid = "1"
 wasmi = "=1.1.0"
 windows = { version = "0.61", features = [
-  "Wdk_Storage_FileSystem",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_DirectComposition",
   "Win32_Graphics_Gdi",
-  "Win32_Storage_FileSystem",
-  "Win32_System_Com",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_LibraryLoader",
   "Win32_System_Console",
-  "Win32_System_DataExchange",
   "Win32_System_ProcessStatus",
   "Win32_System_Memory",
   "Win32_System_SystemInformation",
   "Win32_Security",
   "Win32_Security_Cryptography",
   "Win32_System_Threading",
-  "Win32_System_IO",
   "Win32_UI_Input_KeyboardAndMouse",
-  "Win32_UI_HiDpi",
-  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
 windows-capture = "2.0.1"
-xxhash-rust = { version = "0.8", features = ["xxh32"] }
-zstd = "0.13"
 
 [dev-dependencies]
 serde_json = "1"
 wat = "=1.239.0"
-
-[patch.crates-io]
-wgpu = { path = "../crates/wgpu" }
-wgpu-core = { path = "../crates/wgpu_core" }
-
-# debug sessions still have to meet the display frame budget.
-[profile.dev.package.a7omic]
-opt-level = 2
-
-[profile.dev.package.egui]
-opt-level = 2
-
-[profile.dev.package.epaint]
-opt-level = 2
-
-[profile.dev.package.emath]
-opt-level = 2
-
-[profile.dev.package.ecolor]
-opt-level = 2
-
-[profile.dev.package.egui-wgpu]
-opt-level = 2
-
-[profile.dev.package.wgpu]
-opt-level = 2
-
-[profile.dev.package.wgpu-core]
-opt-level = 2
-
-[profile.dev.package.wgpu-hal]
-opt-level = 2
-
-[profile.dev.package.wgpu-types]
-opt-level = 2
-
-[lints.rust]
-non_upper_case_globals = "allow"

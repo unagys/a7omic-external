@@ -121,6 +121,7 @@ pub struct BootstrapperStartResponse {
     pub lease_kid: String,
     pub lease_sig: [u8; 64],
     pub server_time_s: u64,
+    pub profile: AccountProfile,
 }
 
 pub struct RuntimeStartResponseV3 {
@@ -137,6 +138,7 @@ pub struct RuntimeStartResponseV3 {
     pub lease_kid: String,
     pub lease_sig: [u8; 64],
     pub server_time_s: u64,
+    pub profile: AccountProfile,
 }
 
 pub struct RefreshResponse {
@@ -155,6 +157,17 @@ pub struct RefreshResponseV2 {
     pub lease_kid: String,
     pub lease_sig: [u8; 64],
     pub server_time_s: u64,
+    pub profile: AccountProfile,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountProfile {
+    pub discord_id: Option<String>,
+    pub discord_username: Option<String>,
+    pub discord_display_name: Option<String>,
+    pub discord_avatar_url: Option<String>,
+    pub license_expires_at_s: Option<u64>,
+    pub account_created_at_s: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -310,8 +323,8 @@ pub fn parse_start_response(raw: &[u8]) -> Result<StartResponse, String> {
 }
 
 pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStartResponse, String> {
-    let fields = fields(raw, 16)?;
-    require_literal(&fields[0], 2u64, "bootstrapper start version")?;
+    let fields = fields(raw, 17)?;
+    require_literal(&fields[0], 4u64, "bootstrapper start version")?;
     let device_id = parse_uuid(string(&fields[1], "device id")?)?;
     if string(&fields[2], "assurance")? != "claimed" {
         return Err("device assurance is invalid".to_string());
@@ -349,6 +362,7 @@ pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStart
     if decimal(string(&fields[15], "refresh interval")?)? != 30 {
         return Err("refresh interval is invalid".to_string());
     }
+    let profile = parse_account_profile(&fields[16])?;
     Ok(BootstrapperStartResponse {
         device_id,
         generation,
@@ -362,12 +376,13 @@ pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStart
         lease_kid: lease_kid.to_string(),
         lease_sig,
         server_time_s,
+        profile,
     })
 }
 
 pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartResponseV3, String> {
-    let fields = fields(raw, 16)?;
-    require_literal(&fields[0], 1u64, "start version")?;
+    let fields = fields(raw, 17)?;
+    require_literal(&fields[0], 3u64, "start version")?;
     let device_id = parse_uuid(string(&fields[1], "device id")?)?;
     if string(&fields[2], "assurance")? != "claimed" {
         return Err("device assurance is invalid".to_string());
@@ -407,6 +422,7 @@ pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartRespons
     if decimal(string(&fields[15], "refresh interval")?)? != 30 {
         return Err("refresh interval is invalid".to_string());
     }
+    let profile = parse_account_profile(&fields[16])?;
     Ok(RuntimeStartResponseV3 {
         device_id,
         generation,
@@ -421,6 +437,7 @@ pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartRespons
         lease_kid: lease_kid.to_string(),
         lease_sig,
         server_time_s,
+        profile,
     })
 }
 
@@ -455,8 +472,8 @@ pub fn parse_refresh_response(raw: &[u8]) -> Result<RefreshResponse, String> {
 }
 
 pub fn parse_refresh_response_v2(raw: &[u8]) -> Result<RefreshResponseV2, String> {
-    let fields = fields(raw, 8)?;
-    require_literal(&fields[0], 1u64, "refresh version")?;
+    let fields = fields(raw, 9)?;
+    require_literal(&fields[0], 2u64, "refresh version")?;
     if string(&fields[1], "refresh status")? != "ok" {
         return Err("refresh status is invalid".to_string());
     }
@@ -473,6 +490,7 @@ pub fn parse_refresh_response_v2(raw: &[u8]) -> Result<RefreshResponseV2, String
     if decimal(string(&fields[7], "refresh interval")?)? != 30 {
         return Err("refresh interval is invalid".to_string());
     }
+    let profile = parse_account_profile(&fields[8])?;
     Ok(RefreshResponseV2 {
         generation,
         lease,
@@ -480,6 +498,7 @@ pub fn parse_refresh_response_v2(raw: &[u8]) -> Result<RefreshResponseV2, String
         lease_kid: lease_kid.to_string(),
         lease_sig,
         server_time_s,
+        profile,
     })
 }
 
@@ -597,11 +616,14 @@ pub fn parse_lease_v2(raw: &[u8]) -> Result<LeaseClaimsV2, String> {
 
 #[path = "protocol_body_helpers.rs"]
 mod helpers;
+#[path = "protocol_body_profile.rs"]
+mod profile;
 #[path = "protocol_body_requests.rs"]
 mod requests;
 #[path = "protocol_body_validation.rs"]
 mod validation;
 use helpers::*;
+use profile::*;
 pub use requests::*;
 pub use validation::*;
 

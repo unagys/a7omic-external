@@ -120,24 +120,23 @@ fn returning_to_compact_mode_resets_the_dock_lifecycle() {
 }
 
 #[test]
-fn login_window_stays_locked_and_topmost_until_auth_moves_on() {
+fn compact_auth_window_stays_locked_and_topmost_until_docked() {
     let state = V2DockState::default();
 
-    state.set_compact(V2WindowMode::Login);
-
-    assert!(state.locks_login_window());
-    assert!(should_topmost_v2_window(true, false, false));
-
-    state.set_compact(V2WindowMode::Bootstrap);
-
-    assert!(!state.locks_login_window());
-    assert!(!should_topmost_v2_window(false, false, true));
+    for mode in [
+        V2WindowMode::AuthChecking,
+        V2WindowMode::Bootstrap,
+        V2WindowMode::Login,
+        V2WindowMode::Waiting,
+    ] {
+        state.set_compact(mode);
+        assert!(state.locks_login_window());
+        assert!(should_topmost_v2_window(state.locks_login_window(), false));
+    }
 
     state.set_docked();
-
     assert!(!state.locks_login_window());
-    assert!(should_topmost_v2_window(false, true, true));
-    assert!(!should_topmost_v2_window(false, true, false));
+    assert!(should_topmost_v2_window(false, true));
 }
 
 #[test]
@@ -149,148 +148,15 @@ fn initial_visibility_is_always_reconciled() {
 }
 
 #[test]
-fn insert_toggles_the_v2_shell_once_per_press() {
-    let mut key_was_down = false;
-
-    assert_eq!(
-        next_v2_shell_state(
-            true,
-            true,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        Some(false)
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            true,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            false,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            false,
-            true,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        Some(true)
-    );
+fn observed_window_visibility_overrides_the_cached_state() {
+    assert_eq!(current_visibility(Some(true), Some(false)), Some(false));
+    assert_eq!(current_visibility(Some(false), None), Some(false));
 }
 
 #[test]
-fn menu_press_while_input_is_captured_is_consumed() {
-    let mut key_was_down = false;
-
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            true,
-            false,
-            FeatureMode::Toggle,
-            false,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            true,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            false,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            true,
-            false,
-            FeatureMode::Toggle,
-            true,
-            &mut key_was_down,
-        ),
-        Some(true)
-    );
-}
-
-#[test]
-fn hold_menu_opens_on_a_fresh_press_and_closes_on_release() {
-    let mut key_was_down = false;
-
-    assert_eq!(
-        next_v2_shell_state(
-            false,
-            true,
-            false,
-            FeatureMode::Hold,
-            true,
-            &mut key_was_down,
-        ),
-        Some(true)
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            true,
-            true,
-            false,
-            FeatureMode::Hold,
-            true,
-            &mut key_was_down,
-        ),
-        None
-    );
-    assert_eq!(
-        next_v2_shell_state(
-            true,
-            false,
-            false,
-            FeatureMode::Hold,
-            false,
-            &mut key_was_down,
-        ),
-        Some(false)
-    );
-}
-
-#[test]
-fn roblox_focus_does_not_open_the_compact_bootstrapper() {
-    assert!(!should_show_v2_window(true, false, true, true));
-    assert!(should_show_v2_window(true, true, true, true));
+fn compact_auth_window_stays_visible_without_shell_state() {
+    assert!(should_show_v2_window(true, false, false, true));
+    assert!(should_show_v2_window(true, false, false, false));
 }
 
 #[test]
@@ -303,6 +169,26 @@ fn insert_can_open_the_compact_bootstrapper_from_hidden() {
 fn docked_gameplay_surface_still_follows_roblox_focus() {
     assert!(should_show_v2_window(false, false, true, true));
     assert!(!should_show_v2_window(false, false, false, true));
+}
+
+#[test]
+fn a_pending_menu_request_opens_when_roblox_regains_focus() {
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, true, true),
+        Some(true)
+    );
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, false, true),
+        None
+    );
+    assert_eq!(
+        requested_v2_shell_state(false, true, false, true, false),
+        None
+    );
+    assert_eq!(
+        requested_v2_shell_state(true, true, false, true, true),
+        None
+    );
 }
 
 #[test]

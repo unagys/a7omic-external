@@ -19,8 +19,6 @@ pub struct UniversalFovPatch {
     pub glow: Option<bool>,
     pub glow_color: Option<String>,
     pub glow_thickness: Option<f32>,
-    pub thickness: Option<f32>,
-    pub opacity: Option<f32>,
     pub break_scale: Option<f32>,
 }
 
@@ -73,7 +71,6 @@ pub struct UniversalTargetingPatch {
     pub air_part_enabled: Option<bool>,
     pub air_part: Option<UniversalAimPart>,
     pub team_check: Option<bool>,
-    pub ignore_friends: Option<bool>,
     pub wallcheck: Option<bool>,
     pub health_check: Option<bool>,
     pub forcefield_check: Option<bool>,
@@ -137,7 +134,6 @@ pub struct UniversalTriggerV2Patch {
 pub struct UniversalSilentV2Patch {
     pub binding: Option<BoundFeaturePatch>,
     pub targeting: Option<UniversalTargetingPatch>,
-    pub fire_chance: Option<u8>,
     pub method: Option<UniversalSilentMethod>,
     pub hold_mode: Option<UniversalRedirectHoldMode>,
     pub redirect_hold_ms: Option<u16>,
@@ -269,43 +265,10 @@ pub struct UniversalTriggerbotPatch {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct UniversalEspPatch {
-    pub arrow_distance: Option<f32>,
-    pub arrow_opacity: Option<f32>,
-    pub arrow_size: Option<f32>,
-    pub box_fill_opacity: Option<f32>,
-    pub box_filled: Option<bool>,
-    pub box_outline: Option<bool>,
-    pub box_thickness: Option<f32>,
-    pub box_type: Option<String>,
-    pub fixed_height: Option<f32>,
-    pub sizing_type: Option<String>,
-    pub chams_enabled: Option<bool>,
-    pub chams_fill: Option<bool>,
-    pub chams_fill_opacity: Option<f32>,
-    pub chams_hidden_fill_color: Option<String>,
-    pub chams_outline: Option<bool>,
-    pub chams_outline_opacity: Option<f32>,
-    pub chams_target_fill_color: Option<String>,
-    pub chams_team_fill_color: Option<String>,
-    pub chams_through_walls: Option<bool>,
-    pub direction_length: Option<f32>,
-    pub enemy_esp: Option<bool>,
     pub enabled: Option<bool>,
-    pub fade_distance: Option<f32>,
-    pub font: Option<String>,
-    pub font_size: Option<f32>,
-    pub glow: Option<bool>,
-    pub glow_color: Option<String>,
-    pub glow_thickness: Option<f32>,
-    pub head_dot: Option<bool>,
-    pub head_dot_glow: Option<bool>,
-    pub head_dot_glow_color: Option<String>,
-    pub head_dot_glow_size: Option<f32>,
-    pub ignore_friends: Option<bool>,
     pub team_check: Option<bool>,
     pub wallcheck: Option<bool>,
     pub render_bots: Option<bool>,
-    pub self_esp: Option<bool>,
     pub max_distance: Option<f32>,
     pub visible_color: Option<String>,
     pub text_color: Option<String>,
@@ -313,40 +276,14 @@ pub struct UniversalEspPatch {
     pub box_enabled: Option<bool>,
     pub name: Option<bool>,
     pub display_name: Option<bool>,
-    pub offscreen_style: Option<String>,
     pub health_bar: Option<bool>,
     pub health_bar_color: Option<String>,
-    pub health_based_color: Option<bool>,
-    pub health_high_color: Option<String>,
-    pub health_low_color: Option<String>,
     pub health_text: Option<bool>,
-    pub health_text_position: Option<String>,
     pub distance: Option<bool>,
     pub weapons: Option<bool>,
     pub skeleton: Option<bool>,
     pub tracers: Option<bool>,
     pub indicator: Option<bool>,
-    pub joint_dots: Option<bool>,
-    pub look_direction: Option<bool>,
-    pub prediction_dot: Option<bool>,
-    pub profile_picture: Option<bool>,
-    pub skeleton_thickness: Option<f32>,
-    pub snapline: Option<bool>,
-    pub target_color: Option<String>,
-    pub target_highlight: Option<bool>,
-    pub target_line: Option<bool>,
-    pub target_part_dot: Option<bool>,
-    pub team_color: Option<String>,
-    pub team_esp: Option<bool>,
-    pub team_label: Option<bool>,
-    pub text_background: Option<bool>,
-    pub text_background_color: Option<String>,
-    pub text_gradient: Option<bool>,
-    pub text_gradient_color: Option<String>,
-    pub text_outline: Option<bool>,
-    pub text_shadow: Option<bool>,
-    pub tracer_origin: Option<String>,
-    pub tracer_thickness: Option<f32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -356,184 +293,21 @@ pub struct UniversalModifierPatch {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalClickTpPatch {
-    pub enabled: Option<bool>,
-    pub keybind: Option<u16>,
-    pub notify: Option<bool>,
-    pub max_distance: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalHitboxPatch {
-    pub enabled: Option<bool>,
-    pub visualize: Option<bool>,
-    pub team_check: Option<bool>,
-    pub health_check: Option<bool>,
-    pub size: Option<f32>,
-    pub part: Option<UniversalHitboxPart>,
-    pub color: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalBacktrackPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub use_tick: Option<bool>,
-    pub interval_ms: Option<u16>,
-    pub visualize: Option<bool>,
-    pub color: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalTargetHoveringPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub display_circle: Option<bool>,
-    pub color: Option<String>,
-    pub radius: Option<f32>,
-    pub speed: Option<f32>,
-    pub team_check: Option<bool>,
-    pub health_check: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalDesyncPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub remove_walk_animation: Option<bool>,
-    pub display_server_position: Option<bool>,
-    pub reset_on_desync_off: Option<bool>,
-    pub use_tick: Option<bool>,
-    pub interval_ms: Option<u16>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalTimerPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub multiply: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
 pub struct UniversalPlayerModsPatch {
     pub walkspeed: Option<UniversalModifierPatch>,
     pub jump_power: Option<UniversalModifierPatch>,
-    pub infinite_jump: Option<BoundFeaturePatch>,
-    pub anti_fling: Option<BoundFeaturePatch>,
-    pub click_tp: Option<UniversalClickTpPatch>,
-    pub hitbox_extender: Option<UniversalHitboxPatch>,
-    pub backtrack: Option<UniversalBacktrackPatch>,
-    pub target_hovering: Option<UniversalTargetHoveringPatch>,
-    pub desync: Option<UniversalDesyncPatch>,
-    pub timer: Option<UniversalTimerPatch>,
     pub camera_fov: Option<UniversalModifierPatch>,
     pub noclip: Option<BoundFeaturePatch>,
     pub fly: Option<UniversalModifierPatch>,
-    pub float: Option<UniversalModifierPatch>,
     pub spinbot: Option<UniversalModifierPatch>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalWorldValuePatch {
-    pub enabled: Option<bool>,
-    pub value: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalWorldColorPatch {
-    pub enabled: Option<bool>,
-    pub color: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalFogPatch {
-    pub enabled: Option<bool>,
-    pub start: Option<f32>,
-    pub end: Option<f32>,
-    pub color: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalSkyPatch {
-    pub enabled: Option<bool>,
-    pub skybox_bk: Option<String>,
-    pub skybox_dn: Option<String>,
-    pub skybox_ft: Option<String>,
-    pub skybox_lf: Option<String>,
-    pub skybox_rt: Option<String>,
-    pub skybox_up: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalWorldPatch {
-    pub time: Option<UniversalWorldValuePatch>,
-    pub brightness: Option<UniversalWorldValuePatch>,
-    pub ambient: Option<UniversalWorldColorPatch>,
-    pub fog: Option<UniversalFogPatch>,
-    pub exposure: Option<UniversalWorldValuePatch>,
-    pub sky: Option<UniversalSkyPatch>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalCrosshairPatch {
-    pub enabled: Option<bool>,
-    pub color: Option<String>,
-    pub dot: Option<bool>,
-    pub dot_color: Option<String>,
-    pub dot_color_enabled: Option<bool>,
-    pub dot_scale: Option<f32>,
-    pub follow_target: Option<bool>,
-    pub size: Option<f32>,
-    pub gap: Option<f32>,
-    pub lines: Option<bool>,
-    pub opacity: Option<f32>,
-    pub outline: Option<bool>,
-    pub outline_color: Option<String>,
-    pub outline_thickness: Option<f32>,
-    pub rotation: Option<f32>,
-    pub segments: Option<u8>,
-    pub spin_enabled: Option<bool>,
-    pub spin_speed: Option<f32>,
-    pub target_color: Option<String>,
-    pub target_color_enabled: Option<bool>,
-    pub thickness: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalUtilitiesPatch {
-    pub array_list_enabled: Option<bool>,
-    pub crosshair: Option<UniversalCrosshairPatch>,
-    pub damage_reticles_enabled: Option<bool>,
-    pub lag_notifier_enabled: Option<bool>,
-    pub music_player_enabled: Option<bool>,
-    pub target_hud_enabled: Option<bool>,
-    pub anti_afk: Option<UniversalAntiAfkPatch>,
-    pub auto_clicker: Option<UniversalAutoClickerPatch>,
-    pub freecam: Option<UniversalFreecamPatch>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalFreecamPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub speed: Option<f32>,
-    pub sensitivity: Option<f32>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalAntiAfkPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub idle_seconds: Option<u32>,
-    pub key: Option<u16>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct UniversalAutoClickerPatch {
-    pub binding: Option<BoundFeaturePatch>,
-    pub clicks_per_second: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct UniversalFastFlagPatch {
     pub continuously_set_fastflags: Option<bool>,
-    pub custom_values: Option<serde_json::Map<String, serde_json::Value>>,
     pub fps_boost: Option<bool>,
     pub gray_sky: Option<bool>,
+    pub force_region: Option<bool>,
     pub lag_ball: Option<bool>,
     pub disable_shadows: Option<bool>,
     pub disable_shadows_value: Option<i32>,
@@ -541,8 +315,9 @@ pub struct UniversalFastFlagPatch {
     pub low_quality: Option<bool>,
     pub low_quality_value: Option<i32>,
     pub display_roblox_fps: Option<bool>,
-    pub excluded_flags: Option<Vec<String>>,
     pub fps_ping_boost_streamable: Option<bool>,
+    pub custom_values: Option<serde_json::Map<String, serde_json::Value>>,
+    pub excluded_flags: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -552,10 +327,77 @@ pub struct UniversalPatch {
     pub silent_aim: Option<UniversalSilentAimPatch>,
     pub triggerbot: Option<UniversalTriggerbotPatch>,
     pub esp: Option<UniversalEspPatch>,
-    pub radar: Option<ViolenceDistrictRadarPatch>,
     pub player_mods: Option<UniversalPlayerModsPatch>,
-    pub world: Option<UniversalWorldPatch>,
-    pub utilities: Option<UniversalUtilitiesPatch>,
-    pub npcs: Option<Vec<UniversalNpcSettings>>,
     pub fastflags: Option<UniversalFastFlagPatch>,
+    pub utilities: Option<UniversalUtilitiesPatch>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct UniversalUtilitiesPatch {
+    pub array_list_enabled: Option<bool>,
+    pub damage_reticles_enabled: Option<bool>,
+    pub lag_notifier_enabled: Option<bool>,
+    pub music_player_enabled: Option<bool>,
+    pub target_hud_enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct RankedTrackerPatch {
+    pub enabled: Option<bool>,
+    pub webhook_url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct BallStatsPatch {
+    pub debug_target: Option<bool>,
+    pub parry_visualizer: Option<bool>,
+    pub targeting: Option<bool>,
+    pub targeting_color: Option<String>,
+    pub speed: Option<bool>,
+    pub speed_color: Option<String>,
+    pub peak_speed: Option<bool>,
+    pub peak_speed_color: Option<String>,
+    pub distance: Option<bool>,
+    pub distance_color: Option<String>,
+    pub dot: Option<bool>,
+    pub dot_color: Option<String>,
+    pub curve_check: Option<bool>,
+    pub curve_check_color: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct MiscPatch {
+    pub display_fps: Option<bool>,
+    pub display_ping: Option<bool>,
+    pub stream_proof: Option<bool>,
+    pub stealth_mode: Option<bool>,
+    pub fast_loading: Option<bool>,
+    pub auto_select_game: Option<bool>,
+    pub menu_key_enabled: Option<bool>,
+    pub menu_keybind: Option<u16>,
+    pub menu_key_mode: Option<FeatureMode>,
+    pub menu_key_notify: Option<bool>,
+    pub staff_detection: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsPatch {
+    pub application: Option<ApplicationPatch>,
+    pub universal: Option<UniversalPatch>,
+    pub violence_district: Option<ViolenceDistrictSettings>,
+    pub team_check: Option<bool>,
+    pub combat_logic_mode: Option<CombatLogicMode>,
+    pub auto_parry: Option<AutoParryPatch>,
+    pub triggerbot: Option<TriggerbotPatch>,
+    pub ability_triggerbot: Option<AbilityTriggerbotPatch>,
+    pub auto_spam: Option<AutoSpamPatch>,
+    pub manual_spam: Option<ManualSpamPatch>,
+    pub ball_stats: Option<BallStatsPatch>,
+    pub esp: Option<EspPatch>,
+    pub player_mods: Option<PlayerModsPatch>,
+    pub player_bindings: Option<PlayerBindingsPatch>,
+    pub fastflags: Option<FastFlagPatch>,
+    pub ranked_tracker: Option<RankedTrackerPatch>,
+    pub misc: Option<MiscPatch>,
 }

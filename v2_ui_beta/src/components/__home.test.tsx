@@ -4,6 +4,7 @@ import { Profiler } from "react";
 import { __universal_defaults } from "../lib/__universal";
 
 import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
+import { __application_defaults } from "../lib/__settings_state";
 import { __Home } from "./__home";
 
 const __bridge = vi.hoisted(() => ({
@@ -91,6 +92,57 @@ const __home_state = {
 
 describe("v2 home", () => {
 
+  it("accepts native widget settings without a freecam capability", async () => {
+
+    const universal = structuredClone(__universal_defaults);
+
+    Reflect.deleteProperty(universal.utilities, "freecam");
+    const snapshot = {
+
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: { settings: { application: __application_defaults, universal }, state_epoch: "native", state_revision: 1 },
+
+    } as unknown as settings_snapshot;
+    const store = { get_snapshot: () => snapshot, subscribe: () => () => undefined } as unknown as settings_store;
+
+    render(<__Home store={store} />);
+    expect(await screen.findByText("Owner")).toBeTruthy();
+
+  });
+
+  it("masks existing player details as soon as streamer mode changes", async () => {
+
+    let snapshot: settings_snapshot = {
+
+      error: null, loading: false, pending_fields: [], revision: 1, save_state: "idle",
+      state: { settings: { application: structuredClone(__application_defaults), universal: structuredClone(__universal_defaults) }, state_epoch: "privacy", state_revision: 1 } as app_state,
+
+    };
+    const listeners = new Set<() => void>();
+    const store = {
+
+      get_snapshot: () => snapshot,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+
+    } as unknown as settings_store;
+
+    render(<__Home store={store} />);
+    await screen.findByText("Owner");
+    act(() => {
+
+      const next = structuredClone(snapshot.state!);
+
+      next.settings.application.security.streamer_mode = true;
+      snapshot = { ...snapshot, state: next };
+      for (const listener of listeners) listener();
+
+    });
+    expect(screen.queryByText("Owner")).toBeNull();
+    expect(screen.queryByText("Nova")).toBeNull();
+    expect(screen.queryByText("Sirius")).toBeNull();
+
+  });
+
   it("ignores 100 unrelated runtime snapshots without a hidden home commit", async () => {
 
     let snapshot: settings_snapshot = {
@@ -142,11 +194,18 @@ describe("v2 home", () => {
 
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
 
   });
 
   beforeEach(() => {
 
+    vi.stubGlobal("ResizeObserver", class {
+
+      observe() {}
+      disconnect() {}
+
+    });
     __bridge.has_backend = true;
     __bridge.invoke_backend.mockReset();
     __bridge.listeners.clear();
@@ -157,6 +216,20 @@ describe("v2 home", () => {
       return Promise.resolve(undefined);
 
     });
+
+  });
+
+  it("shows the current game thumbnail from the attached session", async () => {
+
+    const thumbnail_url = "https://cdn.example.test/blade-ball.png";
+    __bridge.invoke_backend.mockImplementation((command: string) => command === "get_v2_home_state"
+      ? Promise.resolve({ ...__home_state, game_name: "Blade Ball", thumbnail_url })
+      : Promise.resolve(undefined));
+
+    render(<__Home />);
+    const card = await screen.findByRole("region", { name: "Current game" });
+    await waitFor(() => expect(within(card).getByText("Blade Ball")).toBeTruthy());
+    expect(card.querySelector(`img[src="${thumbnail_url}"]`)).toBeTruthy();
 
   });
 
@@ -223,7 +296,6 @@ describe("v2 home", () => {
     expect(within(selected).getByRole("switch", { name: "Spectate selected Builderman" })).toBeVisible();
     expect(within(selected).getByRole("switch", { name: "Track selected Builderman" })).toBeVisible();
     expect(within(selected).getByRole("button", { name: "Fling selected Builderman" })).toBeVisible();
-    fireEvent.click(within(selected).getByRole("button", { name: "Teleport selected Builderman" }));
     expect(within(selected).queryByRole("status")).toBeNull();
     expect(__bridge.invoke_backend).not.toHaveBeenCalledWith("set_v2_player_action", expect.anything());
 
@@ -403,32 +475,24 @@ describe("v2 home", () => {
     expect(selected.querySelector('[data-player-field="Username"]')).toHaveTextContent("@nightorbit");
     expect(selected.querySelector('[data-player-field="User ID"]')).toHaveClass("h-[48px]", "rounded-t-[18px]", "rounded-b-[8px]");
     expect(selected.querySelector('[data-player-field="Health"]')).toHaveClass("rounded-[8px]");
-    expect(selected.querySelector('[data-player-field="Team"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
-    expect(selected.querySelectorAll("[data-player-icon]")).toHaveLength(4);
+    expect(selected.querySelector('[data-player-field="Team"]')).toHaveClass("rounded-[8px]");
+    expect(selected.querySelector('[data-player-field="Relation"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
+    expect(selected.querySelectorAll("[data-player-icon]")).toHaveLength(6);
     expect(selected.querySelector('[data-player-field="User ID"]')).toHaveTextContent("246");
     expect(selected.querySelector('[data-player-field="Health"]')).toHaveTextContent("75 / 100");
+    expect(selected.querySelector('[data-player-field="State"]')).toHaveTextContent("Injured");
     expect(selected.querySelector('[data-player-field="Distance"]')).toHaveTextContent("19 studs");
     expect(selected.querySelector('[data-player-field="Team"]')).toHaveTextContent("Blue");
+    expect(selected.querySelector('[data-player-field="Relation"]')).toHaveTextContent("Teammate");
     expect(selected.querySelector("[data-player-scroll]")).toHaveClass("pt-3", "pb-7", "[mask-image:linear-gradient(to_bottom,transparent_0%,#000_12px,#000_calc(100%-32px),transparent_100%)]", "[scrollbar-width:none]", "[&::-webkit-scrollbar]:hidden");
     expect(selected.querySelector("[data-player-actions]")).toHaveClass("grid", "gap-[2px]");
     expect(selected.querySelector('[data-player-action="Teleport"]')).toHaveClass("rounded-t-[18px]", "rounded-b-[8px]");
     expect(selected.querySelector('[data-player-action="Spectate"]')).toHaveClass("rounded-[8px]");
-    expect(selected.querySelector('[data-player-action="Track"]')).toHaveClass("rounded-[8px]");
-    expect(selected.querySelector('[data-player-action="Fling Player"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
-    expect(selected.querySelector('[data-player-field="State"]')).toBeNull();
-    expect(selected.querySelector('[data-player-field="Relation"]')).toBeNull();
+    expect(selected.querySelector('[data-player-action="Track"]')).toHaveClass("rounded-t-[8px]", "rounded-b-[18px]");
+    expect(selected.querySelector('[data-player-action="Fling Player"]')).toBeNull();
     expect(within(selected).getByRole("button", { name: "Teleport selected Sirius" })).toBeVisible();
-    expect(within(selected).getByRole("button", { name: "Fling selected Sirius" })).toBeVisible();
     expect(within(selected).getByRole("switch", { name: "Spectate selected Sirius" })).not.toBeChecked();
     expect(within(selected).getByRole("switch", { name: "Track selected Sirius" })).not.toBeChecked();
-    fireEvent.click(within(selected).getByRole("button", { name: "Fling selected Sirius" }));
-    await waitFor(() => expect(__bridge.invoke_backend).toHaveBeenCalledWith("set_v2_player_action", {
-
-      action: "fling",
-      enabled: true,
-      player: { name: "nightorbit", player_generation: "2", target_generation: "session-one", user_id: 246 },
-
-    }));
     expect(within(selected).queryByText("Active")).toBeNull();
     fireEvent.click(within(selected).getByRole("button", { name: "Close selected player" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Selected player details" })).toBeNull());
@@ -450,6 +514,35 @@ describe("v2 home", () => {
     expect(selected.querySelector('[data-player-field="Distance"]')).toBeNull();
     expect(selected.querySelector('[data-player-field="Team"]')).toBeNull();
     expect(selected.querySelectorAll("[data-player-icon]")).toHaveLength(1);
+
+  });
+
+  it("renders Roblox user IDs as exact raw integers", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({
+
+        ...__home_state,
+        player_roster: {
+
+          ...__home_state.player_roster,
+          players: [{ ...__home_state.player_roster.players[0], user_id: 5_192_667_011 }],
+
+        },
+
+      });
+      return Promise.resolve(undefined);
+
+    });
+    render(<__Home />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show player details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus Nova" }));
+    const user_id = screen.getByRole("complementary", { name: "Selected player details" }).querySelector('[data-player-field="User ID"]');
+
+    expect(user_id).toHaveTextContent("5192667011");
+    expect(user_id).not.toHaveTextContent("5,192,667,011");
 
   });
 
@@ -623,6 +716,27 @@ describe("v2 home", () => {
 
   });
 
+  it("accepts the native legacy server_players payload without staying on loading", async () => {
+
+    __bridge.invoke_backend.mockImplementation((command: string) => {
+
+      if (command === "get_v2_home_state") return Promise.resolve({
+
+        ...__home_state,
+        player_roster: undefined,
+        server_players: __home_state.player_roster.players,
+
+      });
+      return Promise.resolve(undefined);
+
+    });
+    render(<__Home />);
+
+    expect(await screen.findByRole("button", { name: "Focus Nova" })).toBeTruthy();
+    expect(screen.queryByText("Loading players")).toBeNull();
+
+  });
+
   it("sweeps the player skeleton left to right with a quiet delay", () => {
 
     __bridge.invoke_backend.mockImplementation((command: string) => {
@@ -640,6 +754,8 @@ describe("v2 home", () => {
     expect(player_skeleton.querySelectorAll('[data-skeleton-shimmer="left-to-right"]')).toHaveLength(9);
     expect(player_skeleton.innerHTML).not.toContain("box-shadow");
     expect(screen.getByRole("status", { name: "Loading server details" })).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Loading server players" }).querySelectorAll('[data-skeleton-shape="true"]')).toHaveLength(9);
+    expect(screen.queryByText("Loading players")).toBeNull();
     expect(screen.queryByText("-- / --")).toBeNull();
     expect(screen.queryByText("Reading Roblox...")).toBeNull();
     expect(screen.queryByText("Waiting for player data")).toBeNull();

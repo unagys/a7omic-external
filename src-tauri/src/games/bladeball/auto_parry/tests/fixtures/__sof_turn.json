@@ -1,0 +1,182 @@
+[
+  {
+    "relative_position": {
+      "x": -12.286499,
+      "y": 1.9526367,
+      "z": -4.527359
+    },
+    "observed_ball_velocity": {
+      "x": -693.30756,
+      "y": -255.24118,
+      "z": 293.00766
+    },
+    "velocity": {
+      "x": -340.79865,
+      "y": -99.655205,
+      "z": 116.21275
+    },
+    "command_velocity": {
+      "x": 440.08023,
+      "y": 85.33997,
+      "z": -37.164265
+    },
+    "player_velocity": {
+      "x": -9.996465,
+      "y": -35.138058,
+      "z": 35.509228
+    },
+    "released_fury": true,
+    "required_lead_ms": 73.5864,
+    "hold": true
+  },
+  {
+    "relative_position": {
+      "x": 28.353241,
+      "y": -5.5436516,
+      "z": -29.213356
+    },
+    "observed_ball_velocity": {
+      "x": 251.12569,
+      "y": -64.84656,
+      "z": -78.71859
+    },
+    "velocity": {
+      "x": 241.97365,
+      "y": -52.868126,
+      "z": 1.8056183
+    },
+    "command_velocity": {
+      "x": -349.9063,
+      "y": -1.9723862,
+      "z": 270.57672
+    },
+    "player_velocity": {
+      "x": -12.611073,
+      "y": 40.488445,
+      "z": 31.745712
+    },
+    "released_fury": true,
+    "required_lead_ms": 107.6712,
+    "hold": true
+  },
+  {
+    "relative_position": {
+      "x": -7.9233704,
+      "y": -10.404209,
+      "z": -14.249084
+    },
+    "observed_ball_velocity": {
+      "x": 47.64161,
+      "y": 11.939788,
+      "z": -173.5596
+    },
+    "velocity": {
+      "x": 90.08804,
+      "y": 15.534211,
+      "z": -355.87445
+    },
+    "command_velocity": {
+      "x": -0.22103918,
+      "y": 104.267105,
+      "z": 453.46417
+    },
+    "player_velocity": {
+      "x": 28.506708,
+      "y": 10.994218,
+      "z": 19.154818
+    },
+    "released_fury": true,
+    "required_lead_ms": 73.1652,
+    "hold": true
+  },
+  {
+    "relative_position": {
+      "x": -14.94043,
+      "y": -0.21282768,
+      "z": -4.8352203
+    },
+    "observed_ball_velocity": {
+      "x": -15.797097,
+      "y": 4.5268383,
+      "z": 7.9514494
+    },
+    "velocity": {
+      "x": -160.86281,
+      "y": -76.88689,
+      "z": -151.80746
+    },
+    "command_velocity": {
+      "x": 378.838,
+      "y": -60.362392,
+      "z": 219.33035
+    },
+    "player_velocity": {
+      "x": 10.8032675,
+      "y": 27.685064,
+      "z": -31.094131
+    },
+    "released_fury": true,
+    "required_lead_ms": 73.5615,
+    "hold": true
+  },
+  {
+    "relative_position": {
+      "x": -5.227417,
+      "y": -4.4520035,
+      "z": 24.933685
+    },
+    "observed_ball_velocity": {
+      "x": 250.14679,
+      "y": 667.7025,
+      "z": 1018.695
+    },
+    "velocity": {
+      "x": 159.49918,
+      "y": 268.25024,
+      "z": 346.01923
+    },
+    "command_velocity": {
+      "x": 222.46709,
+      "y": 89.124565,
+      "z": -395.45963
+    },
+    "player_velocity": {
+      "x": -35.93947,
+      "y": 13.535838,
+      "z": -0.29720646
+    },
+    "released_fury": true,
+    "required_lead_ms": 73.287796,
+    "hold": true
+  },
+  {
+    "relative_position": {
+      "x": 39.842773,
+      "y": -1.6005344,
+      "z": -13.609505
+    },
+    "observed_ball_velocity": {
+      "x": -141.98737,
+      "y": 5.8451066,
+      "z": 48.993996
+    },
+    "velocity": {
+      "x": -322.45856,
+      "y": -56.250088,
+      "z": 110.12803
+    },
+    "command_velocity": {
+      "x": 135.26228,
+      "y": 320.25595,
+      "z": -192.56145
+    },
+    "player_velocity": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "released_fury": true,
+    "required_lead_ms": 72.036,
+    "hold": false
+  }
+]

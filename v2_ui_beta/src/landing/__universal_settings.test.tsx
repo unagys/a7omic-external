@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __application_defaults, type app_state, type settings_snapshot, type settings_store } from "../lib/__settings_state";
 import { __universal_defaults, type universal_state } from "../lib/__universal";
-import { __UniversalSettings, type universal_settings_page } from "./__universal_settings";
+import { __UniversalOverlay, __UniversalSettings, type universal_settings_page } from "./__universal_settings";
 
 const __bridge = vi.hoisted(() => ({
 
@@ -106,6 +106,16 @@ function render_page(page: universal_settings_page) {
 
 }
 
+function render_overlay() {
+
+  const result = create_store();
+
+  render(<__UniversalOverlay snapshot={result.store.get_snapshot()} update={result.update} />);
+
+  return result;
+
+}
+
 function deferred<value_type>() {
 
   let resolve!: (value: value_type) => void;
@@ -191,7 +201,7 @@ function expect_value(label: string, value: string) {
 
 describe("Universal Settings", () => {
 
-  it.each(["general", "appearance", "overlay", "diagnostics"] as const)("skips irrelevant store commits on %s", (suffix) => {
+  it.each(["general", "diagnostics"] as const)("skips irrelevant store commits on %s", (suffix) => {
 
     const { install, store } = create_store();
     let commits = 0;
@@ -200,13 +210,6 @@ describe("Universal Settings", () => {
     commits = 0;
     for (let index = 0; index < 100; index += 1) act(() => install({ error: `runtime ${index}` }));
     expect(commits).toBe(0);
-    if (suffix === "general") {
-      const settings = structuredClone(store.get_snapshot().state!.settings);
-
-      settings.application.launch.auto_attach = false;
-      act(() => install({ settings }));
-      expect(screen.getByRole("switch", { name: "Auto Attach" })).not.toBeChecked();
-    }
 
   });
 
@@ -214,6 +217,8 @@ describe("Universal Settings", () => {
 
     const { install, store } = create_store();
     const write = vi.fn().mockResolvedValue(undefined);
+
+    store.get_snapshot().state!.settings.application.security.clipboard_protection = false;
 
     vi.stubGlobal("navigator", { clipboard: { writeText: write } });
     render(<__UniversalSettings page="universal_settings_diagnostics" store={store} />);
@@ -247,13 +252,14 @@ describe("Universal Settings", () => {
 
   });
 
-  it("renders every General control and persists supported values", () => {
+  it("keeps the removed General sections out of the fallback page", () => {
 
     const { update } = render_page("universal_settings_general");
 
-    for (const label of ["Menu Key", "Panic Key", "Auto Attach", "Start Minimized", "Auto Reconnect", "Performance Mode"]) {
+    for (const label of ["Menu Key", "Panic Key"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    for (const label of ["Auto Attach", "Start Minimized", "Auto Reconnect", "Performance Mode"]) expect(screen.queryByText(label)).toBeNull();
     expect(screen.queryByRole("button", { name: /Menu Key:/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Panic Key:/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Menu Key keybind settings" }));
@@ -261,33 +267,13 @@ describe("Universal Settings", () => {
     expect(screen.getByRole("button", { name: /Menu Key:/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Panic Key:/ })).toBeInTheDocument();
     for (const label of ["Auto Update", "Remember Window Position", "Auto Save Settings"]) expect(screen.queryByText(label)).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Attach" }));
-    expect(update).toHaveBeenCalledWith({ application: { launch: { auto_attach: false } } });
-    fireEvent.click(screen.getByRole("switch", { name: "Auto Reconnect" }));
-    expect(update).toHaveBeenCalledWith({ application: { preferences: { behavior: { auto_reconnect: true } } } });
+    expect(update).not.toHaveBeenCalled();
 
   });
 
-  it("renders the working Appearance and Overlay controls", () => {
+  it("renders the shared Overlay controls", () => {
 
-    const appearance = render_page("universal_settings_appearance");
-
-    for (const label of ["UI Scale", "UI Opacity", "Motion"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    for (const label of ["Theme", "Accent Color", "Compact Mode"]) expect(screen.queryByText(label)).toBeNull();
-    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Full");
-    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
-    fireEvent.click(screen.getByRole("option", { name: "Reduced" }));
-    expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: false } } } });
-    const settings = structuredClone(appearance.store.get_snapshot().state!.settings);
-
-    settings.application.preferences.interface.motion = false;
-    act(() => appearance.install({ settings }));
-    expect(screen.getByRole("button", { name: "Motion" })).toHaveTextContent("Reduced");
-    fireEvent.click(screen.getByRole("button", { name: "Motion" }));
-    fireEvent.click(screen.getByRole("option", { name: "Full" }));
-    expect(appearance.update).toHaveBeenCalledWith({ application: { preferences: { interface: { motion: true } } } });
-    cleanup();
-    const overlay = render_page("universal_settings_overlay");
+    const overlay = render_overlay();
 
     for (const label of ["Keybind List", "FPS Counter", "Ping", "Notifications", "Target HUD", "Array List", "Damage Reticles", "Lag Notifier", "Music Player"]) expect(screen.getByText(label)).toBeInTheDocument();
     for (const label of ["Watermark", "Player Count", "Current Target", "Current Config", "Watermark Position", "Keybind List Position", "Notification Position"]) expect(screen.queryByText(label)).toBeNull();

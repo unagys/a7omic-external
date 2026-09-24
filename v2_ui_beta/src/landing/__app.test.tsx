@@ -192,10 +192,11 @@ async function open_features() {
 
 vi.mock("../components/__dock", () => ({
 
-  __Dock: ({ on_navigate, on_ready }: { on_navigate: (id: "features" | "home" | "settings") => void; on_ready: () => void }) => (
+  __Dock: ({ on_navigate, on_ready, on_waiting_change }: { on_navigate: (id: "features" | "home" | "settings") => void; on_ready: () => void; on_waiting_change: (waiting: boolean) => void }) => (
 
     <>
       <button data-testid="v2-dock" onClick={on_ready} type="button" />
+      <button onClick={() => on_waiting_change(true)} type="button">Wait for Roblox</button>
       <button onClick={() => on_navigate("features")} type="button">Open features</button>
       <button onClick={() => on_navigate("settings")} type="button">Open settings</button>
       <button onClick={() => on_navigate("home")} type="button">Open home</button>
@@ -322,6 +323,27 @@ describe("v2 application shell", () => {
 
   afterEach(cleanup);
 
+  it("shows a confirmed native panic stop without requiring a cleanup DTO", async () => {
+
+    const stopped = backend_state();
+
+    stopped.connection = "stopped";
+    stopped.profile_status = "idle";
+    stopped.selected_game = null;
+    stopped.panic_stopped = true;
+    delete stopped.cleanup_receipt;
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? stopped : undefined);
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    const status = await screen.findByLabelText("Runtime cleanup");
+
+    expect(within(status).getByText("Panic stop")).toBeTruthy();
+    expect(within(status).getByText("Features stopped. Select a profile to resume.")).toBeTruthy();
+    expect(within(status).queryByText("Stopping active features…")).toBeNull();
+
+  });
+
   beforeEach(() => {
 
     vi.resetModules();
@@ -385,6 +407,50 @@ describe("v2 application shell", () => {
 
     expect(container.querySelector("main > div[aria-hidden='true']")).not.toBeNull();
     expect(container.querySelector(".v2-dock-shell")).toBeNull();
+
+  });
+
+  it("keeps the waiting surface visible while the native menu is closed", async () => {
+
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? backend_state(false) : undefined);
+    const { __App } = await import("./__app");
+    const { container } = render(<__App />);
+    const __shell = container.querySelector("main > div");
+
+    await waitFor(() => expect(__shell?.getAttribute("aria-hidden")).toBe("true"));
+    fireEvent.click(screen.getByText("Wait for Roblox"));
+
+    expect(__shell?.getAttribute("aria-hidden")).toBe("false");
+
+  });
+
+  it("opens the shell when the dock finishes booting", async () => {
+
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? backend_state(false) : undefined);
+    const { __App } = await import("./__app");
+    const { container } = render(<__App />);
+    const __shell = container.querySelector("main > div");
+
+    await waitFor(() => expect(__tauri.invoke).toHaveBeenCalledWith("get_app_state", {}));
+    expect(__shell?.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(screen.getByTestId("v2-dock"));
+
+    expect(__shell?.getAttribute("aria-hidden")).toBe("false");
+    expect(__tauri.invoke).toHaveBeenCalledWith("set_menu_open", { open: true });
+
+  });
+
+  it("keeps the shell mounted when legacy universal settings omit utilities", async () => {
+
+    const __state = backend_state();
+
+    __state.selected_game = "blade_ball";
+    delete (__state.settings.universal as Partial<typeof __universal_defaults>).utilities;
+    __tauri.invoke.mockImplementation(async (command: string) => command === "get_app_state" ? __state : undefined);
+    const { __App } = await import("./__app");
+
+    render(<__App />);
+    await waitFor(() => expect(screen.getByTestId("v2-dock")).toBeInTheDocument());
 
   });
 

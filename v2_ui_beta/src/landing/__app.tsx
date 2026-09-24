@@ -398,7 +398,7 @@ function __Shell() {
     };
 
   }, [__interface_theme]);
-  const __stage: shell_stage                               = shell_open ? "visible" : "hidden";
+  const __stage: shell_stage                               = shell_open || waiting_for_roblox ? "visible" : "hidden";
 
   async function save_hotkeys(request: hotkey_batch_request, release: readonly hotkey_item[] = []) {
 
@@ -552,6 +552,9 @@ function __Shell() {
 
     set_waiting_for_roblox(false);
     set_dock_ready(true);
+    (window as v2_window).__A7MC_V2_SHELL_OPEN__ = true;
+    set_shell_open(true);
+    void invoke_backend("set_menu_open", { open: true }).catch(() => undefined);
 
   }, []);
 
@@ -700,11 +703,11 @@ function __Shell() {
     >
       <motion.div
         animate={__stage}
-        aria-hidden={!shell_open}
-        className={`absolute inset-0 ${shell_open ? "pointer-events-auto" : "pointer-events-none"}`}
+        aria-hidden={__stage === "hidden"}
+        className={`absolute inset-0 ${shell_open || waiting_for_roblox ? "pointer-events-auto" : "pointer-events-none"}`}
         custom={__reduced_motion}
         initial={__reduced_motion ? false : "hidden"}
-        style={{ visibility: shell_open || shell_present ? "visible" : "hidden" }}
+        style={{ visibility: shell_open || waiting_for_roblox || shell_present ? "visible" : "hidden" }}
         onAnimationComplete={(stage) => {
 
           if (stage === "hidden" && !shell_open) set_shell_present(false);
@@ -903,12 +906,12 @@ function __Shell() {
         initial="hidden"
         variants={__metrics_motion}
       >
-        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} lag_notifier={__universal?.utilities.lag_notifier_enabled} />
+        <__LiveMetrics display_fps={__behavior?.display_fps} display_ping={__behavior?.display_ping} lag_notifier={__universal?.utilities?.lag_notifier_enabled} />
       </motion.div>}
       {!__loading_only && !waiting_for_roblox && dock_ready && (__settings_snapshot.selected_game === "universal" || __settings_snapshot.selected_game === "hypershot") ? <>
-        <__ArrayList right_offset={hotkey_list_visible} settings={__universal ?? null} visible={Boolean(__universal?.utilities.array_list_enabled)} />
-        <__MusicPlayer visible={Boolean(__universal?.utilities.music_player_enabled)} />
+        <__ArrayList right_offset={hotkey_list_visible} settings={__universal ?? null} visible={Boolean(__universal?.utilities?.array_list_enabled)} />
       </> : null}
+      {!__loading_only && !waiting_for_roblox && dock_ready ? <__MusicPlayer visible={Boolean(__universal?.utilities?.music_player_enabled)} /> : null}
       <AnimatePresence initial={false}>
         {!__loading_only && !waiting_for_roblox && dock_ready && ((active_id !== "settings" && active_id !== "workspace") || !shell_open) && hotkey_list_visible && (
 
@@ -972,15 +975,15 @@ function __Shell() {
           </div>
         </div>
       </div>}
-      {__cleanup && (__cleanup.status === "pending" || __cleanup.status === "failed" || __settings_snapshot.panic_stopped) && <aside
+      {(__cleanup?.status === "pending" || __cleanup?.status === "failed" || __settings_snapshot.panic_stopped) && <aside
         aria-label="Runtime cleanup"
         className="pointer-events-auto absolute right-6 bottom-6 z-[250] max-h-[35vh] w-[320px] overflow-y-auto rounded-2xl bg-settings-full p-4 text-[13px] shadow-xl"
-        role={__cleanup.status === "failed" ? "alert" : "status"}
+        role={__cleanup?.status === "failed" ? "alert" : "status"}
       >
         <p className="m-0 font-semibold">{__settings_snapshot.panic_stopped ? "Panic stop" : "Runtime cleanup"}</p>
-        <p className="my-2 text-settings-text-secondary">{__cleanup.status === "succeeded" ? "Cleanup finished. Select a profile to resume." : __cleanup.status === "failed" ? "Cleanup needs attention." : "Stopping active features…"}</p>
-        {__cleanup.pending.length > 0 && <p className="my-2 text-settings-text-secondary">Pending: {__cleanup.pending.join(", ")}</p>}
-        {__cleanup.errors.map((error, index) => <p className="my-2 text-v2-danger" key={index}>{error}</p>)}
+        <p className="my-2 text-settings-text-secondary">{__cleanup?.status === "failed" ? "Cleanup needs attention." : __settings_snapshot.panic_stopped || __cleanup?.status === "succeeded" ? "Features stopped. Select a profile to resume." : "Stopping active features…"}</p>
+        {Boolean(__cleanup?.pending.length) && <p className="my-2 text-settings-text-secondary">Pending: {__cleanup?.pending.join(", ")}</p>}
+        {__cleanup?.errors.map((error, index) => <p className="my-2 text-v2-danger" key={index}>{error}</p>)}
       </aside>}
     </main>
     </MotionConfig>

@@ -1,6 +1,6 @@
 use super::PropertySpec;
 
-pub(super) const __base_part_properties: &[PropertySpec] = &[
+pub(super) const __BASE_PART_PROPERTIES: &[PropertySpec] = &[
     property!(
         "Transform",
         "Position",
@@ -72,7 +72,7 @@ pub(super) const __base_part_properties: &[PropertySpec] = &[
     property!("Behavior", "Massless", "BasePart", "Massless", Direct, Bool),
 ];
 
-pub(super) const __camera_properties: &[PropertySpec] = &[
+pub(super) const __CAMERA_PROPERTIES: &[PropertySpec] = &[
     property!("Transform", "Position", "Camera", "Position", Direct, Vec3),
     property!("Transform", "Rotation", "Camera", "Rotation", Direct, Mat3),
     property!(
@@ -110,7 +110,7 @@ pub(super) const __camera_properties: &[PropertySpec] = &[
     ),
 ];
 
-pub(super) const __lighting_properties: &[PropertySpec] = &[
+pub(super) const __LIGHTING_PROPERTIES: &[PropertySpec] = &[
     property!(
         "Appearance",
         "Ambient",

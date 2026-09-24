@@ -6,8 +6,6 @@ import {
   __SettingsButton as __Button,
   __SettingsCollapsibleControls as __BindingControls,
   __SettingsKeybind as __Keybind,
-  __SettingsSelect as __Select,
-  __SettingsSlider as __Slider,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
 import {
@@ -17,15 +15,13 @@ import {
 } from "../components/__settings_frame";
 import { get_runtime_mode, invoke_backend } from "../lib/__bridge";
 import { hotkey_patch } from "../lib/__hotkeys";
+import { redact_diagnostics } from "../lib/__privacy";
 import type { app_state, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { type universal_state } from "../lib/__universal";
-import { active_universal_preset, __universal_presets } from "../lib/__universal_presets";
 
 export type universal_settings_page =
-  | "universal_settings_appearance"
   | "universal_settings_diagnostics"
-  | "universal_settings_general"
-  | "universal_settings_overlay";
+  | "universal_settings_general";
 
 type props = {
 
@@ -350,26 +346,13 @@ function use_runtime_diagnostics(enabled: boolean, session_generation: string | 
 function __General({ on_hotkey_change, snapshot, store }: { on_hotkey_change?: props["on_hotkey_change"]; snapshot: settings_snapshot; store?: settings_store | undefined }) {
 
   const application = snapshot.state?.settings.application;
-  const universal   = snapshot.state?.settings.universal;
-  const ready       = Boolean(store && application && universal && !snapshot.loading);
+  const ready       = Boolean(store && application && !snapshot.loading);
   const keybinds    = application?.preferences.keybinds;
-  const behavior    = application?.preferences.behavior;
-  const launch      = application?.launch;
-  const performance = universal ? active_universal_preset("performance", universal) : "custom";
 
   function keybind(id: "menu" | "panic", value: number) {
 
     if (on_hotkey_change) on_hotkey_change(id, value);
     else void store?.update(hotkey_patch(id, value));
-
-  }
-
-  function apply_performance(value: string) {
-
-    const id     = value.toLowerCase() as "balanced" | "efficiency" | "maximum";
-    const preset = __universal_presets.performance[id];
-
-    if (ready && preset) void store?.update(preset.patch);
 
   }
 
@@ -390,57 +373,32 @@ function __General({ on_hotkey_change, snapshot, store }: { on_hotkey_change?: p
           </__Row>
         </__Card>
       </__SettingsGroup>
-      <__SettingsGroup label="Startup">
-        <__Card>
-          <__Row label="Auto Attach"><__Toggle checked={launch?.auto_attach ?? false} disabled={!ready} label="Auto Attach" on_change={(auto_attach) => void store?.update({ application: { launch: { auto_attach } } })} /></__Row>
-          <__Row label="Start Minimized"><__Toggle checked={behavior?.start_minimized ?? false} disabled={!ready} label="Start Minimized" on_change={(start_minimized) => void store?.update({ application: { preferences: { behavior: { start_minimized } } } })} /></__Row>
-          <__Row label="Auto Reconnect"><__Toggle checked={behavior?.auto_reconnect ?? false} disabled={!ready} label="Auto Reconnect" on_change={(auto_reconnect) => void store?.update({ application: { preferences: { behavior: { auto_reconnect } } } })} /></__Row>
-        </__Card>
-      </__SettingsGroup>
-      <__SettingsGroup label="Runtime">
-        <__Card>
-          <__Row tooltip="Adjust ESP detail and tracking distance. Refresh rate stays native." label="Performance Mode"><__Select disabled={!ready} disabled_options={["Custom"]} label="Performance Mode" on_change={apply_performance} option_reasons={{ Custom: "Current values do not match a named performance preset." }} options={["Efficiency", "Balanced", "Maximum", "Custom"]} value={performance === "custom" ? "Custom" : `${performance.charAt(0).toUpperCase()}${performance.slice(1)}`} /></__Row>
-        </__Card>
-      </__SettingsGroup>
     </div>
 
   );
 
 }
 
-function __Appearance({ snapshot, store }: { snapshot: settings_snapshot; store?: settings_store | undefined }) {
+type universal_overlay_props = {
 
-  const value = snapshot.state?.settings.application.preferences.interface;
-  const ready = Boolean(store && value && !snapshot.loading);
+  snapshot: settings_snapshot;
+  update: settings_store["update"] | undefined;
 
-  return (
+};
 
-    <div className="flex flex-col gap-6">
-      <__SettingsGroup label="Interface">
-        <__Card>
-          <__Row label="UI Scale"><__Slider disabled={!ready} label="UI Scale" max={1.25} min={0.75} on_change={(scale) => store?.queue_slider({ application: { preferences: { interface: { scale } } } })} step={0.05} suffix="x" value={value?.scale ?? 1} /></__Row>
-          <__Row label="UI Opacity"><__Slider disabled={!ready} label="UI Opacity" max={100} min={35} on_change={(menu_opacity) => store?.queue_slider({ application: { preferences: { interface: { menu_opacity } } } })} suffix="%" value={value?.menu_opacity ?? 100} /></__Row>
-          <__Row label="Motion"><__Select disabled={!ready} label="Motion" on_change={(motion) => void store?.update({ application: { preferences: { interface: { motion: motion === "Full" } } } })} options={["Full", "Reduced"]} value={(value?.motion ?? true) ? "Full" : "Reduced"} /></__Row>
-        </__Card>
-      </__SettingsGroup>
-    </div>
-
-  );
-
-}
-
-function __Overlay({ snapshot, store }: { snapshot: settings_snapshot; store?: settings_store | undefined }) {
+function __Overlay({ snapshot, update }: universal_overlay_props) {
 
   const application = snapshot.state?.settings.application;
   const behavior    = application?.preferences.behavior;
   const utilities   = snapshot.state?.settings.universal.utilities;
-  const ready       = Boolean(store && application && utilities && !snapshot.loading);
+  const ready       = Boolean(update && application && !snapshot.loading);
+  const widgets_ready = ready && Boolean(utilities);
   const [panic_error, set_panic_error] = useState<string | null>(null);
   const [stopping, set_stopping]       = useState(false);
 
   function set_behavior(values: Partial<NonNullable<typeof behavior>>) {
 
-    void store?.update({ application: { preferences: { behavior: values } } });
+    void update?.({ application: { preferences: { behavior: values } } });
 
   }
 
@@ -473,12 +431,12 @@ function __Overlay({ snapshot, store }: { snapshot: settings_snapshot; store?: s
           <__Row label="Keybind List"><__Toggle checked={behavior?.hotkey_overlay_visible ?? false} disabled={!ready} label="Keybind List" on_change={(hotkey_overlay_visible) => set_behavior({ hotkey_overlay_visible })} /></__Row>
           <__Row label="FPS Counter"><__Toggle checked={behavior?.display_fps ?? false} disabled={!ready} label="FPS Counter" on_change={(display_fps) => set_behavior({ display_fps })} /></__Row>
           <__Row label="Ping"><__Toggle checked={behavior?.display_ping ?? false} disabled={!ready} label="Ping" on_change={(display_ping) => set_behavior({ display_ping })} /></__Row>
-          <__Row label="Notifications"><__Toggle checked={application?.notifications.enabled ?? false} disabled={!ready} label="Notifications" on_change={(enabled) => void store?.update({ application: { notifications: { enabled } } })} /></__Row>
-          <__Row tooltip="Show health and distance for the tracked, spectated, or current combat target." label="Target HUD"><__Toggle checked={utilities?.target_hud_enabled ?? false} disabled={!ready} label="Target HUD enabled" on_change={(target_hud_enabled) => void store?.update({ universal: { utilities: { target_hud_enabled } } })} /></__Row>
-          <__Row tooltip="Show every currently enabled Universal feature in a compact overlay." label="Array List"><__Toggle checked={utilities?.array_list_enabled ?? false} disabled={!ready} label="Array List enabled" on_change={(array_list_enabled) => void store?.update({ universal: { utilities: { array_list_enabled } } })} /></__Row>
-          <__Row tooltip="Show confirmed health loss at the damaged player's world position." label="Damage Reticles"><__Toggle checked={utilities?.damage_reticles_enabled ?? false} disabled={!ready} label="Damage Reticles enabled" on_change={(damage_reticles_enabled) => void store?.update({ universal: { utilities: { damage_reticles_enabled } } })} /></__Row>
-          <__Row tooltip="Show a persistent warning while the native performance engine reports sustained high ping." label="Lag Notifier"><__Toggle checked={utilities?.lag_notifier_enabled ?? false} disabled={!ready} label="Lag Notifier enabled" on_change={(lag_notifier_enabled) => void store?.update({ universal: { utilities: { lag_notifier_enabled } } })} /></__Row>
-          <__Row tooltip="Show the local audio player over the game." label="Music Player"><__Toggle checked={utilities?.music_player_enabled ?? false} disabled={!ready} label="Music Player enabled" on_change={(music_player_enabled) => void store?.update({ universal: { utilities: { music_player_enabled } } })} /></__Row>
+          <__Row label="Notifications"><__Toggle checked={application?.notifications.enabled ?? false} disabled={!ready} label="Notifications" on_change={(enabled) => void update?.({ application: { notifications: { enabled } } })} /></__Row>
+          <__Row tooltip="Show health and distance for the tracked, spectated, or current combat target in Universal profiles." label="Target HUD"><__Toggle checked={utilities?.target_hud_enabled ?? false} disabled={!widgets_ready} label="Target HUD enabled" on_change={(target_hud_enabled) => void update?.({ universal: { utilities: { target_hud_enabled } } })} /></__Row>
+          <__Row tooltip="Show every currently enabled Universal feature in a compact overlay." label="Array List"><__Toggle checked={utilities?.array_list_enabled ?? false} disabled={!widgets_ready} label="Array List enabled" on_change={(array_list_enabled) => void update?.({ universal: { utilities: { array_list_enabled } } })} /></__Row>
+          <__Row tooltip="Show observed health loss at the player's world position in Universal profiles." label="Damage Reticles"><__Toggle checked={utilities?.damage_reticles_enabled ?? false} disabled={!widgets_ready} label="Damage Reticles enabled" on_change={(damage_reticles_enabled) => void update?.({ universal: { utilities: { damage_reticles_enabled } } })} /></__Row>
+          <__Row tooltip="Show a persistent warning while the native performance engine reports sustained high ping." label="Lag Notifier"><__Toggle checked={utilities?.lag_notifier_enabled ?? false} disabled={!widgets_ready} label="Lag Notifier enabled" on_change={(lag_notifier_enabled) => void update?.({ universal: { utilities: { lag_notifier_enabled } } })} /></__Row>
+          <__Row tooltip="Show the local audio player over the game." label="Music Player"><__Toggle checked={utilities?.music_player_enabled ?? false} disabled={!widgets_ready} label="Music Player enabled" on_change={(music_player_enabled) => void update?.({ universal: { utilities: { music_player_enabled } } })} /></__Row>
         </__Card>
       </__SettingsGroup>
       <__SettingsGroup label="Session">
@@ -507,8 +465,10 @@ function __Diagnostics({ diagnostics, open_logs, snapshot, store }: { diagnostic
     try {
 
       const current = store?.get_snapshot() ?? snapshot;
+      const security = current.state?.settings.application?.security;
 
-      await navigator.clipboard.writeText(JSON.stringify({
+      if (security?.clipboard_protection) throw new Error("Clipboard protection blocks copying diagnostics. Change Settings > Security to allow it.");
+      const details = {
 
         application: {
 
@@ -523,7 +483,8 @@ function __Diagnostics({ diagnostics, open_logs, snapshot, store }: { diagnostic
         performance,
         universal: diagnostics.runtime,
 
-      }, null, 2));
+      };
+      await navigator.clipboard.writeText(JSON.stringify(security?.redact_diagnostics || security?.streamer_mode ? redact_diagnostics(details) : details, null, 2));
       set_copy_status("Copied");
 
     } catch (error) {
@@ -576,6 +537,13 @@ function __Diagnostics({ diagnostics, open_logs, snapshot, store }: { diagnostic
 
 }
 
+/**begin universal overlay */
+export function __UniversalOverlay({ snapshot, update }: universal_overlay_props) {
+
+  return <__Overlay snapshot={snapshot} update={update} />;
+
+}
+
 /**begin universal settings */
 export function __UniversalSettings({ on_hotkey_change, open_logs, page = "universal_settings_general", store }: props) {
 
@@ -590,8 +558,6 @@ export function __UniversalSettings({ on_hotkey_change, open_logs, page = "unive
 
   }, [store]);
 
-  if (page === "universal_settings_appearance") return <__Appearance snapshot={snapshot} store={store} />;
-  if (page === "universal_settings_overlay") return <__Overlay snapshot={snapshot} store={store} />;
   if (page === "universal_settings_diagnostics") return <__Diagnostics diagnostics={diagnostics} open_logs={open_logs} snapshot={snapshot} store={store} />;
 
   return <__General on_hotkey_change={on_hotkey_change} snapshot={snapshot} store={store} />;

@@ -2,22 +2,20 @@ use super::*;
 
 pub(crate) fn bound_feature_active(
     settings: &mut BoundFeatureSettings,
-    key: &mut KeyState,
+    previous_down: &mut bool,
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
-    allowed: bool,
 ) -> bool {
     keyed_feature_active(
         &mut settings.enabled,
         settings.keybind,
         settings.mode,
-        key,
+        previous_down,
         settings.notify,
         label,
         notices,
         state_changed,
-        allowed,
     )
 }
 
@@ -26,32 +24,25 @@ pub(crate) fn keyed_feature_active(
     enabled: &mut bool,
     keybind: u16,
     mode: FeatureMode,
-    key: &mut KeyState,
+    previous_down: &mut bool,
     notify: bool,
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
-    allowed: bool,
 ) -> bool {
     if keybind == 0 {
-        *key = KeyState::default();
+        *previous_down = false;
         return *enabled;
-    }
-    let down = key_down(keybind);
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = down;
     }
     feature_active(
         enabled,
         mode,
-        down,
-        &mut key.down,
+        key_down(keybind),
+        previous_down,
         notify,
         label,
         notices,
         state_changed,
-        allowed,
     )
 }
 
@@ -65,14 +56,10 @@ pub(crate) fn feature_active(
     label: &'static str,
     notices: &mut Vec<FeatureNoticeDto>,
     state_changed: &mut bool,
-    allowed: bool,
 ) -> bool {
     let pressed = down && !*previous_down;
     let released = !down && *previous_down;
     *previous_down = down;
-    if !allowed {
-        return *enabled && mode == FeatureMode::Toggle;
-    }
     match mode {
         FeatureMode::Toggle => {
             if pressed {
@@ -104,176 +91,59 @@ pub(crate) fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 }
 }
 
-pub(crate) fn action_feature_pressed(
-    enabled: bool,
-    keybind: u16,
-    key: &mut KeyState,
-    allowed: bool,
-) -> bool {
-    let down = keybind != 0 && key_down(keybind);
-    action_feature_edge(enabled, keybind, down, key, allowed)
+pub(crate) fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
-fn action_feature_edge(
-    enabled: bool,
-    keybind: u16,
-    down: bool,
-    key: &mut KeyState,
-    allowed: bool,
-) -> bool {
-    if key.keybind != keybind {
-        key.keybind = keybind;
-        key.down = down;
-        return false;
-    }
-    let pressed = enabled && keybind != 0 && allowed && down && !key.down;
-    key.down = down;
-    pressed
+pub(crate) fn combat_error_key(result: Option<&str>) -> Option<String> {
+    result
+        .filter(|value| !value.starts_with("sent ") && !value.starts_with("batch "))
+        .map(str::to_string)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toggle_binding_changes_only_on_press_edges() {
-        let mut enabled = false;
-        let mut previous_down = false;
-        let mut notices = Vec::new();
-        let mut state_changed = false;
-        assert!(!feature_active(
-            &mut enabled,
-            FeatureMode::Toggle,
-            false,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(feature_active(
-            &mut enabled,
-            FeatureMode::Toggle,
-            true,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(feature_active(
-            &mut enabled,
-            FeatureMode::Toggle,
-            true,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(feature_active(
-            &mut enabled,
-            FeatureMode::Toggle,
-            false,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(!feature_active(
-            &mut enabled,
-            FeatureMode::Toggle,
-            true,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(state_changed);
+pub(crate) fn recording_activity(
+    requested: CombatActivity,
+    recording: bool,
+) -> (CombatActivity, bool) {
+    if !recording {
+        return (requested, false);
     }
-
-    #[test]
-    fn hold_binding_tracks_key_and_stops_when_shortcuts_are_blocked() {
-        let mut enabled = true;
-        let mut previous_down = false;
-        let mut notices = Vec::new();
-        let mut state_changed = false;
-        assert!(!feature_active(
-            &mut enabled,
-            FeatureMode::Hold,
-            false,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(feature_active(
-            &mut enabled,
-            FeatureMode::Hold,
-            true,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(!feature_active(
-            &mut enabled,
-            FeatureMode::Hold,
-            true,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            false,
-        ));
-        assert!(!feature_active(
-            &mut enabled,
-            FeatureMode::Hold,
-            false,
-            &mut previous_down,
-            false,
-            "Mouse Free",
-            &mut notices,
-            &mut state_changed,
-            true,
-        ));
-        assert!(enabled);
-        assert!(!state_changed);
+    let live_input = requested.auto_parry
+        || requested.triggerbot
+        || requested.ability_triggerbot
+        || requested.auto_spam
+        || requested.manual_spam;
+    if live_input {
+        return (requested, true);
     }
+    (
+        CombatActivity {
+            auto_parry: true,
+            humanizer: requested.humanizer,
+            ..Default::default()
+        },
+        false,
+    )
+}
 
-    #[test]
-    fn action_binding_fires_once_per_allowed_press() {
-        let mut key = KeyState::default();
-        assert!(!action_feature_edge(true, 0x54, false, &mut key, true));
-        assert!(action_feature_edge(true, 0x54, true, &mut key, true));
-        assert!(!action_feature_edge(true, 0x54, true, &mut key, true));
-        assert!(!action_feature_edge(true, 0x54, false, &mut key, true));
-        assert!(!action_feature_edge(true, 0x54, true, &mut key, false));
-        assert!(!action_feature_edge(true, 0x54, true, &mut key, true));
-        assert!(!action_feature_edge(false, 0x54, false, &mut key, true));
+pub(crate) fn reset_combat_event(
+    app: &AppHandle,
+    state: &mut CombatStateDto,
+    emitted_owner: &mut CombatOwner,
+    emitted_error: &mut Option<String>,
+) {
+    if state.owner == CombatOwner::None
+        && state.activity == CombatActivity::default()
+        && state.detector_state == "idle"
+        && state.last_input_result.is_none()
+    {
+        return;
     }
-
-    #[test]
-    fn rebinding_while_a_key_is_down_does_not_fire() {
-        let mut key = KeyState {
-            down: false,
-            keybind: 0x54,
-        };
-        assert!(!action_feature_edge(true, 0x59, true, &mut key, true));
-        assert!(!action_feature_edge(true, 0x59, true, &mut key, true));
-        assert!(!action_feature_edge(true, 0x59, false, &mut key, true));
-        assert!(action_feature_edge(true, 0x59, true, &mut key, true));
-    }
+    *state = CombatStateDto::default();
+    *emitted_owner = CombatOwner::None;
+    *emitted_error = None;
+    let _ = app.emit("app://combat-state", &*state);
 }

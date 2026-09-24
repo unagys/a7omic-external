@@ -2,6 +2,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { get_runtime_mode, invoke_backend } from "./__bridge";
 
+const __auth_unavailable_error = "Authentication service is unavailable.";
+
 export type auth_status = "active" | "authenticating" | "denied" | "expired" | "signed_out" | "unavailable";
 
 export type auth_state = {
@@ -48,7 +50,7 @@ export function auth_failure_message(code: string | null) {
     case "CLIENT_OUTDATED": return "This client must be updated.";
     case "CLIENT_NOT_CONFIGURED": return "This client release is not configured.";
     case "RATE_LIMITED": return "Too many authentication attempts. Try again shortly.";
-    case "AUTH_UNAVAILABLE": return "Authentication service is unavailable.";
+    case "AUTH_UNAVAILABLE": return "Could not sign in. Please try again.";
     case "SESSION_EXPIRED":
     case "lease_expired": return "Your session expired. Sign in again.";
     default: return `Authentication failed (${code}).`;
@@ -58,7 +60,15 @@ export function auth_failure_message(code: string | null) {
 
 export function auth_error_message(failure: unknown) {
 
-  return failure instanceof Error ? failure.message : String(failure);
+  const __message = failure instanceof Error ? failure.message : String(failure);
+
+  return __message === __auth_unavailable_error ? "Could not sign in. Please try again." : __message;
+
+}
+
+export function auth_error_is_unavailable(failure: unknown) {
+
+  return (failure instanceof Error ? failure.message : String(failure)) === __auth_unavailable_error;
 
 }
 

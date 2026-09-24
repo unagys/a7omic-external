@@ -1,27 +1,21 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 use std::{path::PathBuf, thread};
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::frame::SkinnedMesh;
+use super::frame::{MeshVertex, SkinnedMesh};
+use super::math::Mat4;
 
-#[path = "esp_preview_scene/../esp_preview_bake.rs"]
-mod esp_preview_bake;
-use esp_preview_bake::bake_scene;
-
-static __ready: AtomicBool = AtomicBool::new(false);
-static __requested_at_ms: AtomicU64 = AtomicU64::new(0);
-static __scene: LazyLock<RwLock<Option<Arc<[EspPreviewAvatarCapture]>>>> =
+static __READY: AtomicBool = AtomicBool::new(false);
+static __SCENE: LazyLock<RwLock<Option<Arc<[EspPreviewAvatarCapture]>>>> =
     LazyLock::new(|| RwLock::new(None));
 
 #[derive(Clone, Debug)]
 pub(crate) struct EspPreviewAvatarCapture {
     pub(crate) user_id: Option<u64>,
-    pub(crate) model_key: String,
     pub(crate) username: String,
-    pub(crate) display_name: String,
     pub(crate) health: f32,
     pub(crate) max_health: f32,
     pub(crate) distance: f32,
@@ -30,25 +24,15 @@ pub(crate) struct EspPreviewAvatarCapture {
     pub(crate) meshes: Arc<[SkinnedMesh]>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct EspPreviewSceneDto {
-    #[serde(default)]
-    pub(crate) format: u32,
-    #[serde(default)]
-    pub(crate) source: String,
-    #[serde(default)]
-    pub(crate) textures: Vec<EspPreviewTextureDto>,
     pub(crate) avatars: Vec<EspPreviewAvatarDto>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct EspPreviewAvatarDto {
     pub(crate) user_id: Option<u64>,
-    #[serde(default)]
-    pub(crate) model_key: String,
     pub(crate) username: String,
-    pub(crate) display_name: String,
-    pub(crate) is_local: bool,
     pub(crate) health: f32,
     pub(crate) max_health: f32,
     pub(crate) distance: f32,
@@ -56,50 +40,20 @@ pub(crate) struct EspPreviewAvatarDto {
     pub(crate) meshes: Vec<EspPreviewMeshDto>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct EspPreviewMeshDto {
     pub(crate) vertex_count: usize,
     pub(crate) index_count: usize,
     pub(crate) positions: String,
     pub(crate) normals: String,
     pub(crate) indices: String,
-    #[serde(default)]
-    pub(crate) uvs: String,
-    #[serde(default = "white")]
-    pub(crate) color: [u8; 4],
-    #[serde(default)]
-    pub(crate) texture: Option<String>,
-    #[serde(default)]
-    pub(crate) transparent: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub(crate) struct EspPreviewTextureDto {
-    pub(crate) key: String,
-    pub(crate) mime: String,
-    pub(crate) data: String,
-}
-
-fn white() -> [u8; 4] {
-    [255; 4]
-}
-
-pub(crate) fn model_key(ids: impl IntoIterator<Item = u64>) -> String {
-    let mut ids = ids.into_iter().collect::<Vec<_>>();
-
-    ids.sort_unstable();
-    ids.dedup();
-    ids.into_iter()
-        .map(|id| id.to_string())
-        .collect::<Vec<_>>()
-        .join(",")
 }
 
 pub(crate) fn capture(avatars: Vec<EspPreviewAvatarCapture>) {
-    if avatars.is_empty() || __ready.load(Ordering::Acquire) {
+    if avatars.is_empty() || __READY.load(Ordering::Acquire) {
         return;
     }
-    let Ok(mut scene) = __scene.write() else {
+    let Ok(mut scene) = __SCENE.write() else {
         return;
     };
     if scene.is_some() {
@@ -108,43 +62,27 @@ pub(crate) fn capture(avatars: Vec<EspPreviewAvatarCapture>) {
     let avatars: Arc<[EspPreviewAvatarCapture]> = Arc::from(avatars);
 
     *scene = Some(avatars.clone());
-    __ready.store(true, Ordering::Release);
+    __READY.store(true, Ordering::Release);
     let _ = thread::Builder::new()
-        .name("a7omic-esp-preview-cache".to_string())
+        .name("fatomic-esp-preview-cache".to_string())
         .spawn(move || cache(avatars));
 }
 
-pub(crate) fn ready() -> bool {
-    __ready.load(Ordering::Acquire)
-}
-
-pub(crate) fn requested() -> bool {
-    crate::shared::time::unix_ms().saturating_sub(__requested_at_ms.load(Ordering::Acquire))
-        <= 2_000
-}
-
 pub(crate) fn preview() -> Option<EspPreviewSceneDto> {
-    let now = crate::shared::time::unix_ms();
-    let previous = __requested_at_ms.swap(now, Ordering::AcqRel);
+    let scene = __SCENE.read().ok()?.clone()?;
+    bake_scene(scene.as_ref())
+}
 
-    if now.saturating_sub(previous) > 2_000 {
-        if let Ok(mut scene) = __scene.write() {
-            *scene = None;
-            __ready.store(false, Ordering::Release);
-        }
-        return None;
-    }
-    let scene = __scene.read().ok()?.clone()?;
-    let live = bake_scene(scene.as_ref())?;
+fn bake_scene(scene: &[EspPreviewAvatarCapture]) -> Option<EspPreviewSceneDto> {
+    let avatars = scene.iter().filter_map(bake_avatar).collect::<Vec<_>>();
 
-    exact_scene(&live).or(Some(live))
+    (!avatars.is_empty()).then_some(EspPreviewSceneDto { avatars })
 }
 
 fn cache(scene: Arc<[EspPreviewAvatarCapture]>) {
-    let Some(live) = bake_scene(scene.as_ref()) else {
+    let Some(preview) = bake_scene(scene.as_ref()) else {
         return;
     };
-    let preview = exact_scene(&live).unwrap_or(live);
     let Ok(bytes) = serde_json::to_vec(&preview) else {
         return;
     };
@@ -152,247 +90,309 @@ fn cache(scene: Arc<[EspPreviewAvatarCapture]>) {
         return;
     };
     let path = PathBuf::from(root)
-        .join("A7OMIC")
+        .join("Fatomic")
         .join("esp_preview_scene.json");
 
     let _ = super::atomic_file::write_atomic(&path, &bytes);
 }
 
-fn exact_scene(live: &EspPreviewSceneDto) -> Option<EspPreviewSceneDto> {
-    let user_id = live
-        .avatars
+fn bake_avatar(avatar: &EspPreviewAvatarCapture) -> Option<EspPreviewAvatarDto> {
+    let mut meshes = avatar
+        .meshes
         .iter()
-        .find(|avatar| avatar.is_local)?
-        .user_id?;
-    let root = std::env::var_os("LOCALAPPDATA")?;
-    let path = PathBuf::from(root)
-        .join("A7OMIC")
-        .join("avatar_models")
-        .join(user_id.to_string())
-        .join("esp_preview_scene.json");
-    let metadata = std::fs::metadata(&path).ok()?;
-
-    if metadata.len() == 0 || metadata.len() > 32 * 1024 * 1024 {
+        .filter_map(bake_mesh)
+        .collect::<Vec<_>>();
+    if meshes.is_empty() {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-
-    exact_scene_from_bytes(&bytes, live)
+    align_meshes(&mut meshes, avatar.forward)?;
+    center_meshes(&mut meshes)?;
+    Some(EspPreviewAvatarDto {
+        user_id: avatar.user_id,
+        username: avatar.username.clone(),
+        health: avatar.health,
+        max_health: avatar.max_health,
+        distance: avatar.distance,
+        weapon: avatar.weapon.clone(),
+        meshes,
+    })
 }
 
-fn exact_scene_from_bytes(bytes: &[u8], live: &EspPreviewSceneDto) -> Option<EspPreviewSceneDto> {
-    let live = live.avatars.iter().find(|avatar| avatar.is_local)?;
-    let user_id = live.user_id?;
-    let mut exact = serde_json::from_slice::<EspPreviewSceneDto>(bytes).ok()?;
-
-    if exact.format != 2
-        || exact.source != "exact_local_cache"
-        || exact.avatars.len() != 1
-        || exact.textures.len() > 64
-    {
+fn align_meshes(meshes: &mut [EspPreviewMeshDto], forward: [f32; 2]) -> Option<()> {
+    let length = (forward[0] * forward[0] + forward[1] * forward[1]).sqrt();
+    if !length.is_finite() || length <= 0.00001 {
         return None;
     }
-    let texture_keys = exact
-        .textures
-        .iter()
-        .map(|texture| texture.key.as_str())
-        .collect::<std::collections::HashSet<_>>();
-    let avatar = exact.avatars.first_mut()?;
-    if !avatar.is_local
-        || avatar.user_id != Some(user_id)
-        || avatar.model_key.is_empty()
-        || avatar.model_key != live.model_key
-        || avatar.meshes.is_empty()
-        || avatar.meshes.len() > 128
-        || avatar.meshes.iter().any(|mesh| {
-            !valid_mesh(mesh)
-                || mesh
-                    .texture
-                    .as_ref()
-                    .is_some_and(|key| !texture_keys.contains(key.as_str()))
-        })
-        || exact.textures.iter().any(|texture| {
-            texture.key.is_empty()
-                || texture.key.len() > 128
-                || !matches!(
-                    texture.mime.as_str(),
-                    "image/png" | "image/jpeg" | "image/webp"
-                )
-                || texture.data.is_empty()
-                || texture.data.len() > 16 * 1024 * 1024
-                || base64::engine::general_purpose::STANDARD
-                    .decode(&texture.data)
-                    .ok()
-                    .is_none_or(|bytes| bytes.is_empty() || bytes.len() > 12 * 1024 * 1024)
-        })
-    {
-        return None;
-    }
-    avatar.username = live.username.clone();
-    avatar.display_name = live.display_name.clone();
-    avatar.health = live.health;
-    avatar.max_health = live.max_health;
-    avatar.distance = live.distance;
-    avatar.weapon = live.weapon.clone();
+    let sine = -forward[0] / length;
+    let cosine = forward[1] / length;
+    for mesh in meshes {
+        let position_bytes = base64::engine::general_purpose::STANDARD
+            .decode(&mesh.positions)
+            .ok()?;
+        let normal_bytes = base64::engine::general_purpose::STANDARD
+            .decode(&mesh.normals)
+            .ok()?;
+        let mut positions = bytemuck::try_cast_slice::<u8, f32>(&position_bytes)
+            .ok()?
+            .to_vec();
+        let mut normals = bytemuck::try_cast_slice::<u8, f32>(&normal_bytes)
+            .ok()?
+            .to_vec();
+        for point in positions.chunks_exact_mut(3) {
+            let x = point[0];
+            let z = point[2];
 
-    Some(exact)
+            point[0] = cosine * x + sine * z;
+            point[2] = -sine * x + cosine * z;
+        }
+        for normal in normals.chunks_exact_mut(3) {
+            let x = normal[0];
+            let z = normal[2];
+
+            normal[0] = cosine * x + sine * z;
+            normal[2] = -sine * x + cosine * z;
+        }
+        mesh.positions = encode_f32(&positions);
+        mesh.normals = encode_f32(&normals);
+    }
+    Some(())
 }
 
-fn valid_mesh(mesh: &EspPreviewMeshDto) -> bool {
-    if mesh.vertex_count == 0
-        || mesh.vertex_count > 2_000_000
-        || mesh.index_count == 0
-        || mesh.index_count > 12_000_000
-        || mesh.index_count % 3 != 0
+fn bake_mesh(mesh: &SkinnedMesh) -> Option<EspPreviewMeshDto> {
+    if mesh.vertices.is_empty()
+        || mesh.indices.is_empty()
+        || mesh.bones.is_empty()
+        || mesh
+            .indices
+            .iter()
+            .any(|index| *index as usize >= mesh.vertices.len())
     {
-        return false;
+        return None;
     }
-    let Some(position_bytes) = mesh.vertex_count.checked_mul(12) else {
-        return false;
-    };
-    let Some(uv_bytes) = mesh.vertex_count.checked_mul(8) else {
-        return false;
-    };
-    let Some(index_bytes) = mesh.index_count.checked_mul(4) else {
-        return false;
-    };
-    let decode = |value: &str, expected| {
-        base64::engine::general_purpose::STANDARD
-            .decode(value)
-            .ok()
-            .is_some_and(|bytes| bytes.len() == expected)
-    };
+    let mut positions = Vec::with_capacity(mesh.vertices.len() * 3);
+    let mut normals = Vec::with_capacity(mesh.vertices.len() * 3);
+    for vertex in mesh.vertices.iter() {
+        let (position, normal) = bake_vertex(vertex, mesh.bones.as_ref(), mesh.model)?;
+        positions.extend(position);
+        normals.extend(normal);
+    }
+    Some(EspPreviewMeshDto {
+        vertex_count: mesh.vertices.len(),
+        index_count: mesh.indices.len(),
+        positions: encode_f32(&positions),
+        normals: encode_f32(&normals),
+        indices: encode_u32(mesh.indices.as_ref()),
+    })
+}
 
-    decode(&mesh.positions, position_bytes)
-        && decode(&mesh.normals, position_bytes)
-        && decode(&mesh.uvs, uv_bytes)
-        && base64::engine::general_purpose::STANDARD
-            .decode(&mesh.indices)
-            .ok()
-            .filter(|bytes| bytes.len() == index_bytes)
-            .and_then(|bytes| {
-                bytemuck::try_cast_slice::<u8, u32>(&bytes)
-                    .ok()
-                    .map(|indices| {
-                        indices
-                            .iter()
-                            .all(|index| (*index as usize) < mesh.vertex_count)
-                    })
-            })
-            .unwrap_or(false)
+fn bake_vertex(vertex: &MeshVertex, bones: &[Mat4], model: Mat4) -> Option<([f32; 3], [f32; 3])> {
+    if vertex
+        .joints
+        .iter()
+        .any(|joint| *joint as usize >= bones.len())
+        || vertex
+            .weights
+            .iter()
+            .chain(vertex.position.iter())
+            .chain(vertex.normal.iter())
+            .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+    let total = vertex.weights.iter().sum::<f32>();
+    let mut position = [
+        vertex.position[0],
+        vertex.position[1],
+        vertex.position[2],
+        1.0,
+    ];
+    let mut normal = [vertex.normal[0], vertex.normal[1], vertex.normal[2], 0.0];
+    if total > 0.00001 {
+        position = [0.0; 4];
+        normal = [0.0; 4];
+        for influence in 0..4 {
+            let weight = vertex.weights[influence];
+            let bone = bones[vertex.joints[influence] as usize];
+            add_weighted(
+                &mut position,
+                transform(
+                    bone,
+                    [
+                        vertex.position[0],
+                        vertex.position[1],
+                        vertex.position[2],
+                        1.0,
+                    ],
+                ),
+                weight,
+            );
+            add_weighted(
+                &mut normal,
+                transform(
+                    bone,
+                    [vertex.normal[0], vertex.normal[1], vertex.normal[2], 0.0],
+                ),
+                weight,
+            );
+        }
+    }
+    let world_position = transform(model, position);
+    let world_normal = normalize(transform(model, normal))?;
+    if world_position.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    Some((
+        [world_position[0], world_position[1], world_position[2]],
+        world_normal,
+    ))
+}
+
+fn center_meshes(meshes: &mut [EspPreviewMeshDto]) -> Option<()> {
+    let mut minimum = [f32::INFINITY; 3];
+    let mut maximum = [f32::NEG_INFINITY; 3];
+    let mut decoded = Vec::with_capacity(meshes.len());
+    for mesh in meshes.iter() {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&mesh.positions)
+            .ok()?;
+        let positions = bytemuck::try_cast_slice::<u8, f32>(&bytes).ok()?.to_vec();
+        for point in positions.chunks_exact(3) {
+            for axis in 0..3 {
+                minimum[axis] = minimum[axis].min(point[axis]);
+                maximum[axis] = maximum[axis].max(point[axis]);
+            }
+        }
+        decoded.push(positions);
+    }
+    if minimum
+        .iter()
+        .chain(maximum.iter())
+        .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+    let offset = [
+        (minimum[0] + maximum[0]) * 0.5,
+        minimum[1],
+        (minimum[2] + maximum[2]) * 0.5,
+    ];
+    for (mesh, mut positions) in meshes.iter_mut().zip(decoded) {
+        for point in positions.chunks_exact_mut(3) {
+            for axis in 0..3 {
+                point[axis] -= offset[axis];
+            }
+        }
+        mesh.positions = encode_f32(&positions);
+    }
+    Some(())
+}
+
+fn transform(matrix: Mat4, vector: [f32; 4]) -> [f32; 4] {
+    let mut result = [0.0; 4];
+    for (row, target) in result.iter_mut().enumerate() {
+        *target = (0..4)
+            .map(|column| matrix.data[row * 4 + column] * vector[column])
+            .sum();
+    }
+    result
+}
+
+fn add_weighted(target: &mut [f32; 4], source: [f32; 4], weight: f32) {
+    for index in 0..4 {
+        target[index] += source[index] * weight;
+    }
+}
+
+fn normalize(vector: [f32; 4]) -> Option<[f32; 3]> {
+    let length = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
+    (length.is_finite() && length > 0.00001)
+        .then(|| [vector[0] / length, vector[1] / length, vector[2] / length])
+}
+
+fn encode_f32(values: &[f32]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(values))
+}
+
+fn encode_u32(values: &[u32]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(values))
 }
 
 #[cfg(test)]
-mod exact_preview_cache_tests {
+mod tests {
     use super::*;
 
-    fn exact_bytes(user_id: u64) -> (Vec<u8>, String) {
-        let positions =
-            base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(&[0.0_f32; 9]));
-        let normals =
-            base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(&[0.0_f32; 9]));
-        let indices =
-            base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(&[0_u32, 1, 2]));
-        let uvs =
-            base64::engine::general_purpose::STANDARD.encode(bytemuck::cast_slice(&[0.0_f32; 6]));
-        let value = serde_json::json!({
-            "format": 2,
-            "source": "exact_local_cache",
-            "textures": [{"key":"face","mime":"image/png","data":"iVBORw0KGgo="}],
-            "avatars": [{
-                "user_id": user_id,
-                "model_key": "1,2",
-                "username": "cached_name",
-                "display_name": "Cached Name",
-                "is_local": true,
-                "health": 100.0,
-                "max_health": 100.0,
-                "distance": 0.0,
-                "weapon": null,
-                "meshes": [{
-                    "vertex_count": 3,
-                    "index_count": 3,
-                    "positions": positions.clone(),
-                    "normals": normals,
-                    "indices": indices,
-                    "uvs": uvs,
-                    "color": [234,184,146,255],
-                    "texture": "face",
-                    "transparent": false
-                }]
-            }]
-        });
-
-        (serde_json::to_vec(&value).unwrap(), positions)
-    }
-
-    fn live_scene() -> EspPreviewSceneDto {
-        EspPreviewSceneDto {
-            format: 1,
-            source: "live".into(),
-            textures: Vec::new(),
-            avatars: vec![EspPreviewAvatarDto {
-                user_id: Some(42),
-                model_key: "1,2".into(),
-                username: "live_name".into(),
-                display_name: "Live Name".into(),
-                is_local: true,
-                health: 73.0,
-                max_health: 100.0,
-                distance: 11.0,
-                weapon: Some("Sword".into()),
-                meshes: vec![EspPreviewMeshDto {
-                    vertex_count: 3,
-                    index_count: 3,
-                    positions: "live_positions".into(),
-                    normals: "live_normals".into(),
-                    indices: "live_indices".into(),
-                    uvs: String::new(),
-                    color: [255; 4],
-                    texture: None,
-                    transparent: false,
-                }],
-            }],
+    fn identity() -> Mat4 {
+        Mat4 {
+            data: [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ],
         }
     }
 
     #[test]
-    fn exact_preview_cache_keeps_geometry_but_refreshes_live_identity() {
-        let (bytes, positions) = exact_bytes(42);
+    fn baked_vertex_matches_the_overlay_skinning_order() {
+        let vertex = MeshVertex {
+            position: [1.0, 2.0, 3.0],
+            normal: [0.0, 1.0, 0.0],
+            joints: [0, 0, 0, 0],
+            weights: [1.0, 0.0, 0.0, 0.0],
+        };
+        let mut bone = identity();
+        bone.data[3] = 4.0;
+        let mut model = identity();
+        model.data[7] = 5.0;
 
-        let exact = exact_scene_from_bytes(&bytes, &live_scene()).unwrap();
-        let avatar = &exact.avatars[0];
+        let (position, normal) = bake_vertex(&vertex, &[bone], model).unwrap();
 
-        assert_eq!(exact.source, "exact_local_cache");
-        assert_eq!(exact.textures.len(), 1);
-        assert_eq!(avatar.username, "live_name");
-        assert_eq!(avatar.display_name, "Live Name");
-        assert_eq!(avatar.health, 73.0);
-        assert_eq!(avatar.weapon.as_deref(), Some("Sword"));
-        assert_eq!(avatar.meshes[0].positions, positions);
-        assert!(!avatar.meshes[0].uvs.is_empty());
-        assert_eq!(avatar.meshes[0].texture.as_deref(), Some("face"));
+        assert_eq!(position, [5.0, 7.0, 3.0]);
+        assert_eq!(normal, [0.0, 1.0, 0.0]);
     }
 
     #[test]
-    fn exact_preview_cache_rejects_another_account() {
-        let (bytes, _) = exact_bytes(99);
+    fn preview_bake_canonicalizes_world_yaw() {
+        let vertices = Arc::from([
+            MeshVertex {
+                position: [0.0, 0.0, 0.0],
+                normal: [0.0, 1.0, 0.0],
+                joints: [0; 4],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            },
+            MeshVertex {
+                position: [1.0, 0.0, 0.0],
+                normal: [1.0, 0.0, 0.0],
+                joints: [0; 4],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            },
+            MeshVertex {
+                position: [0.0, 1.0, 0.0],
+                normal: [0.0, 1.0, 0.0],
+                joints: [0; 4],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            },
+        ]);
+        let avatar = EspPreviewAvatarCapture {
+            user_id: None,
+            username: "fixture".to_string(),
+            health: 100.0,
+            max_health: 100.0,
+            distance: 10.0,
+            weapon: None,
+            forward: [1.0, 0.0],
+            meshes: Arc::from([SkinnedMesh {
+                vertices,
+                indices: Arc::from([0, 1, 2]),
+                bones: Arc::from([identity()]),
+                model: identity(),
+                occluded_color: [255; 4],
+            }]),
+        };
+        let baked = bake_avatar(&avatar).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&baked.meshes[0].positions)
+            .unwrap();
+        let positions = bytemuck::try_cast_slice::<u8, f32>(&bytes).unwrap();
 
-        assert!(exact_scene_from_bytes(&bytes, &live_scene()).is_none());
-    }
-
-    #[test]
-    fn exact_preview_cache_rejects_a_stale_model() {
-        let (bytes, _) = exact_bytes(42);
-        let mut live = live_scene();
-
-        live.avatars[0].model_key = "1,3".into();
-
-        assert!(exact_scene_from_bytes(&bytes, &live).is_none());
-    }
-
-    #[test]
-    fn model_key_is_stable_for_reordered_duplicate_assets() {
-        assert_eq!(model_key([19, 7, 19, 12]), "7,12,19");
+        assert!(positions[3].abs() < 0.001, "forward x was not aligned");
+        assert!(positions[5] > 0.49, "forward z was not aligned");
     }
 }

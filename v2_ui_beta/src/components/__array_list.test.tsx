@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { __universal_defaults } from "../lib/__universal";
+import { __universal_defaults, type universal_settings } from "../lib/__universal";
 import { __ArrayList } from "./__array_list";
 
 describe("array list", () => {
@@ -66,6 +66,37 @@ describe("array list", () => {
     expect(screen.getByRole("complementary", { name: "Active feature array list" })).toHaveTextContent("Music Player");
     expect(screen.getByRole("complementary", { name: "Active feature array list" })).toHaveTextContent("Array List");
     expect(screen.queryByText("Player ESP")).toBeNull();
+
+  });
+
+  it("uses only confirmed fields from a partial native settings snapshot", () => {
+
+    const settings = {
+
+      combat_v2: { aimbot: { binding: { enabled: true } } },
+      esp: { enabled: false },
+      player_mods: { fly: { binding: { enabled: true } } },
+      utilities: { array_list_enabled: true, target_hud_enabled: false },
+
+    } as unknown as universal_settings;
+
+    render(<__ArrayList settings={settings} visible />);
+
+    const list = screen.getByRole("complementary", { name: "Active feature array list" });
+    expect(list).toHaveTextContent("Aimbot");
+    expect(list).toHaveTextContent("Fly");
+    expect(list).toHaveTextContent("Array List");
+    expect(list).not.toHaveTextContent("Player ESP");
+    expect(list).not.toHaveTextContent("Target HUD");
+    expect(list).not.toHaveTextContent("Radar");
+
+  });
+
+  it("renders no feature list when native settings omit optional sections", () => {
+
+    render(<__ArrayList settings={{} as universal_settings} visible />);
+
+    expect(screen.queryByRole("complementary", { name: "Active feature array list" })).toBeNull();
 
   });
 

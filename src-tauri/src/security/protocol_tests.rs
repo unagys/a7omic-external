@@ -34,10 +34,10 @@ mod tests {
     fn transcript_uses_big_endian_typed_fields() {
         let transcript = init_frame().transcript().unwrap();
         let domain_length = u32::from_be_bytes(transcript[..4].try_into().unwrap());
-        let protocol_offset = 4 + __transcript_domain.len();
+        let protocol_offset = 4 + __TRANSCRIPT_DOMAIN.len();
 
-        assert_eq!(domain_length as usize, __transcript_domain.len());
-        assert_eq!(&transcript[4..protocol_offset], __transcript_domain);
+        assert_eq!(domain_length as usize, __TRANSCRIPT_DOMAIN.len());
+        assert_eq!(&transcript[4..protocol_offset], __TRANSCRIPT_DOMAIN);
         assert_eq!(
             &transcript[protocol_offset..protocol_offset + 6],
             &[0, 0, 0, 2, 0, 1]

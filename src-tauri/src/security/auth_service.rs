@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use a7mc_client::credential;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use parking_lot::Mutex;
@@ -35,10 +36,10 @@ use crate::protocol_body::{
 };
 use crate::saved_license;
 
-const __fixture_script: &str = "11111111-1111-4111-8111-111111111111";
-const __fixture_kid: &str = "oFCDfYUHBYLM9zlLCYiEfMMSy4glm4lImfbyOc8XkaU";
-const __refresh_interval: Duration = Duration::from_secs(30);
-const __retry_interval: Duration = Duration::from_secs(2);
+const __FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
+const __FIXTURE_KID: &str = "oFCDfYUHBYLM9zlLCYiEfMMSy4glm4lImfbyOc8XkaU";
+const __REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+const __RETRY_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthBodyVersion {
@@ -113,6 +114,7 @@ struct RuntimeStart {
     lease_kid: String,
     lease_sig: [u8; 64],
     server_time_s: u64,
+    profile: Option<crate::protocol_body::AccountProfile>,
 }
 
 impl SessionLease {
@@ -151,6 +153,7 @@ impl Drop for ActiveSession {
     }
 }
 
+#[derive(Debug)]
 enum FlowError {
     Terminal(String),
     Retry(String),
@@ -163,12 +166,23 @@ impl From<String> for FlowError {
     }
 }
 
+fn validate_login_license(license: &str) -> Result<(), FlowError> {
+    credential::validate_license(license)
+        .map_err(|_| FlowError::Terminal("AUTH_DENIED".to_string()))
+}
+
+fn matches_license(expected: &[u8; 32], license: &str) -> bool {
+    let hash = Sha256::digest(license.as_bytes());
+    expected.as_slice() == &hash[..]
+}
+
 #[derive(Clone)]
 pub(crate) struct AuthFlow {
     auth: AuthControl,
     auth_lock: Arc<Mutex<()>>,
     clock: AuthClock,
     session: Arc<Mutex<Option<ActiveSession>>>,
+    license_hash: Arc<Mutex<Option<Zeroizing<[u8; 32]>>>>,
     worker_generation: Arc<AtomicU64>,
 }
 

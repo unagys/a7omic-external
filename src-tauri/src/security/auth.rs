@@ -4,8 +4,17 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::auth_clock::monotonic_ms;
+use crate::protocol_body::AccountProfile;
 
-const __max_lease_ttl_s: u64 = 90;
+const __MAX_LEASE_TTL_S: u64 = 90;
+#[cfg(debug_assertions)]
+const __DEV_SESSION_ID: &str = "00000000-0000-4000-8000-00000000d001";
+#[cfg(debug_assertions)]
+const __DEV_DEVICE_ID: &str = "00000000-0000-4000-8000-00000000d002";
+#[cfg(debug_assertions)]
+const __DEV_RELEASE_ID: &str = "00000000-0000-4000-8000-00000000d003";
+#[cfg(debug_assertions)]
+const __DEV_BUILD_ID: &str = "a7mc-dev-bypass";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,11 +63,48 @@ enum LeaseTransition {
 #[derive(Default)]
 struct AuthState {
     dto: AuthStateDto,
-    active_since_s: Option<u64>,
+    profile: Option<AccountProfile>,
     deadline_ms: Option<u64>,
+    session_since_s: Option<u64>,
     epoch: u64,
     server_time_watermark_s: Option<u64>,
     lease_sequence: Option<u64>,
+    #[cfg(debug_assertions)]
+    dev_bypass: bool,
+}
+
+impl AuthState {
+    fn is_live_at(&self, now_ms: u64) -> bool {
+        if self.dto.status != AuthStatus::Active {
+            return false;
+        }
+        #[cfg(debug_assertions)]
+        if self.dev_bypass {
+            return true;
+        }
+        self.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+    }
+
+    #[cfg(debug_assertions)]
+    fn keep_dev_active(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.deadline_ms = None;
+        self.session_since_s = None;
+        self.profile = None;
+        self.server_time_watermark_s = None;
+        self.lease_sequence = None;
+        self.dto = AuthStateDto {
+            status: AuthStatus::Active,
+            session_id: Some(__DEV_SESSION_ID.to_string()),
+            device_id: Some(__DEV_DEVICE_ID.to_string()),
+            release_id: Some(__DEV_RELEASE_ID.to_string()),
+            build_id: Some(__DEV_BUILD_ID.to_string()),
+            generation: Some("1".to_string()),
+            expires_at_s: None,
+            failure_code: None,
+            retryable: false,
+        };
+    }
 }
 
 #[derive(Clone, Default)]
@@ -80,10 +126,7 @@ impl AuthPermit {
     pub(crate) fn run_if_valid<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
         let now_ms = monotonic_ms();
         let state = self.control.inner.read();
-        (state.epoch == self.epoch
-            && state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline))
-        .then(action)
+        (state.epoch == self.epoch && state.is_live_at(now_ms)).then(action)
     }
 
     pub(crate) fn epoch(&self) -> u64 {
@@ -93,24 +136,15 @@ impl AuthPermit {
 
 impl AuthControl {
     #[cfg(debug_assertions)]
-    pub(crate) fn activate_development(&self) {
+    pub(crate) fn enable_dev_bypass(&self) {
         let mut state = self.inner.write();
-        state.epoch = state.epoch.wrapping_add(1);
-        state.active_since_s = None;
-        state.deadline_ms = Some(u64::MAX);
-        state.server_time_watermark_s = None;
-        state.lease_sequence = None;
-        state.dto = AuthStateDto {
-            status: AuthStatus::Active,
-            session_id: Some("00000000-0000-4000-8000-000000000001".to_string()),
-            device_id: Some("00000000-0000-4000-8000-000000000002".to_string()),
-            release_id: Some("00000000-0000-4000-8000-000000000003".to_string()),
-            build_id: Some("development".to_string()),
-            generation: Some("1".to_string()),
-            expires_at_s: None,
-            failure_code: None,
-            retryable: false,
-        };
+        state.dev_bypass = true;
+        state.keep_dev_active();
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn dev_bypass_enabled(&self) -> bool {
+        self.inner.read().dev_bypass
     }
 
     pub fn snapshot(&self) -> AuthStateDto {
@@ -127,22 +161,27 @@ impl AuthControl {
             .ok_or_else(|| "authentication is required".to_string())
     }
 
-    pub fn active_since_s(&self) -> Option<String> {
-        if self.snapshot().status != AuthStatus::Active {
-            return None;
+    pub(crate) fn session_since_s(&self) -> Option<u64> {
+
+        let state = self.inner.read();
+        state.is_live_at(monotonic_ms()).then_some(state.session_since_s).flatten()
+
+    }
+
+    pub(crate) fn profile_for_epoch(&self, epoch: u64) -> Result<Option<AccountProfile>, String> {
+
+        let state = self.inner.read();
+        if state.epoch != epoch || !state.is_live_at(monotonic_ms()) {
+            return Err("authentication is required".to_string());
         }
-        self.inner
-            .read()
-            .active_since_s
-            .map(|value| value.to_string())
+        Ok(state.profile.clone())
+
     }
 
     pub(crate) fn permit(&self) -> Option<AuthPermit> {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
-        (state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline))
-        .then(|| AuthPermit {
+        state.is_live_at(now_ms).then(|| AuthPermit {
             control: self.clone(),
             epoch: state.epoch,
         })
@@ -150,9 +189,14 @@ impl AuthControl {
 
     pub fn begin_auth(&self) -> u64 {
         let mut state = self.inner.write();
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            return state.epoch;
+        }
         state.epoch = state.epoch.wrapping_add(1);
-        state.active_since_s = None;
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -168,12 +212,31 @@ impl AuthControl {
         attempt_epoch: u64,
         deadline_anchor_ms: u64,
     ) -> Result<u64, String> {
-        self.activate_at(
+        self.activate_with_profile_at(
             lease,
             monotonic_ms(),
             deadline_anchor_ms,
             LeaseTransition::Initial { attempt_epoch },
+            None,
         )
+    }
+
+    pub(crate) fn activate_initial_with_profile(
+        &self,
+        lease: VerifiedLease,
+        attempt_epoch: u64,
+        deadline_anchor_ms: u64,
+        profile: Option<AccountProfile>,
+    ) -> Result<u64, String> {
+
+        self.activate_with_profile_at(
+            lease,
+            monotonic_ms(),
+            deadline_anchor_ms,
+            LeaseTransition::Initial { attempt_epoch },
+            profile,
+        )
+
     }
 
     pub(crate) fn refresh(
@@ -182,12 +245,31 @@ impl AuthControl {
         active_epoch: u64,
         deadline_anchor_ms: u64,
     ) -> Result<u64, String> {
-        self.activate_at(
+        self.activate_with_profile_at(
             lease,
             monotonic_ms(),
             deadline_anchor_ms,
             LeaseTransition::Refresh { active_epoch },
+            None,
         )
+    }
+
+    pub(crate) fn refresh_with_profile(
+        &self,
+        lease: VerifiedLease,
+        active_epoch: u64,
+        deadline_anchor_ms: u64,
+        profile: Option<AccountProfile>,
+    ) -> Result<u64, String> {
+
+        self.activate_with_profile_at(
+            lease,
+            monotonic_ms(),
+            deadline_anchor_ms,
+            LeaseTransition::Refresh { active_epoch },
+            profile,
+        )
+
     }
 
     pub fn deny(&self, failure_code: impl Into<String>) {
@@ -198,18 +280,50 @@ impl AuthControl {
         self.temporary_failure_at(failure_code.into(), monotonic_ms());
     }
 
+    pub(crate) fn refresh_failed(&self, epoch: u64, code: &str, retryable: bool) -> bool {
+        let mut state = self.inner.write();
+        if state.epoch != epoch || state.dto.status != AuthStatus::Active {
+            return false;
+        }
+        let live = state.is_live_at(monotonic_ms());
+        if live && retryable {
+            state.dto.failure_code = Some(code.to_string());
+            state.dto.retryable = true;
+            return true;
+        }
+        state.epoch = state.epoch.wrapping_add(1);
+        state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
+        state.server_time_watermark_s = None;
+        state.lease_sequence = None;
+        state.dto = AuthStateDto {
+            status: if live {
+                AuthStatus::Denied
+            } else {
+                AuthStatus::Expired
+            },
+            failure_code: Some(if live { code } else { "lease_expired" }.to_string()),
+            ..Default::default()
+        };
+        true
+    }
+
     fn temporary_failure_at(&self, failure_code: String, now_ms: u64) {
         let mut state = self.inner.write();
-        if state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
-        {
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            return;
+        }
+        if state.is_live_at(now_ms) {
             state.dto.failure_code = Some(failure_code);
             state.dto.retryable = true;
             return;
         }
         state.epoch = state.epoch.wrapping_add(1);
-        state.active_since_s = None;
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -231,6 +345,17 @@ impl AuthControl {
         deadline_anchor_ms: u64,
         transition: LeaseTransition,
     ) -> Result<u64, String> {
+        self.activate_with_profile_at(lease, now_ms, deadline_anchor_ms, transition, None)
+    }
+
+    fn activate_with_profile_at(
+        &self,
+        lease: VerifiedLease,
+        now_ms: u64,
+        deadline_anchor_ms: u64,
+        transition: LeaseTransition,
+        profile: Option<AccountProfile>,
+    ) -> Result<u64, String> {
         if lease.not_before_s > lease.server_time_s {
             return Err("lease is not active yet".to_string());
         }
@@ -241,7 +366,7 @@ impl AuthControl {
             .expires_at_s
             .checked_sub(lease.server_time_s)
             .ok_or_else(|| "lease has expired".to_string())?;
-        if ttl_s == 0 || ttl_s > __max_lease_ttl_s {
+        if ttl_s == 0 || ttl_s > __MAX_LEASE_TTL_S {
             return Err("lease lifetime is invalid".to_string());
         }
         if lease.build_id.is_empty() {
@@ -293,12 +418,13 @@ impl AuthControl {
             }
         }
         state.epoch = state.epoch.wrapping_add(1);
-        if matches!(transition, LeaseTransition::Initial { .. }) {
-            state.active_since_s = Some(lease.issued_at_s);
-        }
         state.deadline_ms = Some(deadline_ms);
+        if matches!(transition, LeaseTransition::Initial { .. }) {
+            state.session_since_s = Some(lease.issued_at_s);
+        }
         state.server_time_watermark_s = Some(lease.server_time_s);
         state.lease_sequence = Some(lease.sequence);
+        state.profile = profile;
         state.dto = AuthStateDto {
             status: AuthStatus::Active,
             session_id: Some(lease.session_id.to_string()),
@@ -315,9 +441,15 @@ impl AuthControl {
 
     fn finish(&self, status: AuthStatus, failure_code: Option<String>, retryable: bool) {
         let mut state = self.inner.write();
+        #[cfg(debug_assertions)]
+        if state.dev_bypass {
+            state.keep_dev_active();
+            return;
+        }
         state.epoch = state.epoch.wrapping_add(1);
-        state.active_since_s = None;
         state.deadline_ms = None;
+        state.session_since_s = None;
+        state.profile = None;
         state.server_time_watermark_s = None;
         state.lease_sequence = None;
         state.dto = AuthStateDto {
@@ -331,46 +463,29 @@ impl AuthControl {
     #[cfg(test)]
     fn is_active_at(&self, now_ms: u64) -> bool {
         let state = self.inner.read();
-        state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+        state.is_live_at(now_ms)
     }
 
     fn is_epoch_active(&self, epoch: u64) -> bool {
         let now_ms = monotonic_ms();
         let state = self.inner.read();
-        state.epoch == epoch
-            && state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_some_and(|deadline| now_ms < deadline)
+        state.epoch == epoch && state.is_live_at(now_ms)
     }
 
     fn snapshot_at(&self, now_ms: u64) -> AuthStateDto {
         let mut state = self.inner.write();
-        if state.dto.status == AuthStatus::Active
-            && state.deadline_ms.is_none_or(|deadline| now_ms >= deadline)
-        {
-            let transient_failure = state
-                .dto
-                .retryable
-                .then(|| state.dto.failure_code.clone())
-                .flatten();
+        if state.dto.status == AuthStatus::Active && !state.is_live_at(now_ms) {
             state.epoch = state.epoch.wrapping_add(1);
-            state.active_since_s = None;
             state.deadline_ms = None;
+            state.session_since_s = None;
+            state.profile = None;
             state.server_time_watermark_s = None;
             state.lease_sequence = None;
-            state.dto = match transient_failure {
-                Some(failure_code) => AuthStateDto {
-                    status: AuthStatus::Unavailable,
-                    failure_code: Some(failure_code),
-                    retryable: true,
-                    ..Default::default()
-                },
-                None => AuthStateDto {
-                    status: AuthStatus::Expired,
-                    failure_code: Some("lease_expired".to_string()),
-                    retryable: false,
-                    ..Default::default()
-                },
+            state.dto = AuthStateDto {
+                status: AuthStatus::Expired,
+                failure_code: Some("lease_expired".to_string()),
+                retryable: false,
+                ..Default::default()
             };
         }
         state.dto.clone()

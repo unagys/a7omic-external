@@ -5,9 +5,9 @@ use std::sync::Mutex;
 
 use uuid::{Uuid, Variant, Version};
 
-const __health_arg: &str = "--a7omic-bootstrap-health=";
-const __ready_prefix: &[u8; 26] = b"A7OMIC_BOOTSTRAP_READY_V1\0";
-const __release_arg: &str = "--a7omic-bootstrap-release=";
+const __HEALTH_ARG: &str = "--a7omic-bootstrap-health=";
+const __READY_PREFIX: &[u8; 26] = b"A7OMIC_BOOTSTRAP_READY_V1\0";
+const __RELEASE_ARG: &str = "--a7omic-bootstrap-release=";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct LaunchContext {
@@ -32,11 +32,11 @@ fn parse_launch_context(
             continue;
         };
 
-        if let Some(value) = argument.strip_prefix(__health_arg) {
+        if let Some(value) = argument.strip_prefix(__HEALTH_ARG) {
             if token.replace(value.to_string()).is_some() {
                 return Err("Duplicate bootstrapper health argument.".to_string());
             }
-        } else if let Some(value) = argument.strip_prefix(__release_arg) {
+        } else if let Some(value) = argument.strip_prefix(__RELEASE_ARG) {
             if release_id.replace(value.to_string()).is_some() {
                 return Err("Duplicate bootstrapper release argument.".to_string());
             }
@@ -88,7 +88,7 @@ fn validate_launch_policy(
         return Ok(());
     }
     let context =
-        context.ok_or_else(|| "A7OMIC must be started by its bootstrapper.".to_string())?;
+        context.ok_or_else(|| "Fatomic must be started by its bootstrapper.".to_string())?;
     let build_release_id =
         build_release_id.ok_or_else(|| "This build cannot accept a managed launch.".to_string())?;
     if context.release_id.to_string() != build_release_id {
@@ -100,8 +100,8 @@ fn validate_launch_policy(
 
 fn ready_frame(context: &LaunchContext) -> [u8; 42] {
     let mut frame = [0_u8; 42];
-    frame[..__ready_prefix.len()].copy_from_slice(__ready_prefix);
-    frame[__ready_prefix.len()..].copy_from_slice(context.release_id.as_bytes());
+    frame[..__READY_PREFIX.len()].copy_from_slice(__READY_PREFIX);
+    frame[__READY_PREFIX.len()..].copy_from_slice(context.release_id.as_bytes());
     frame
 }
 
@@ -150,8 +150,8 @@ impl BootstrapHealth {
 mod tests {
     use super::*;
 
-    const __release_id: &str = "7d45e443-f7c8-4d8f-88a7-bf27b3ab31fe";
-    const __token: &str = "0123456789abcdef0123456789abcdef";
+    const __RELEASE_ID: &str = "7d45e443-f7c8-4d8f-88a7-bf27b3ab31fe";
+    const __TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
     fn args(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
@@ -161,29 +161,29 @@ mod tests {
     fn accepts_exact_managed_launch_context() {
         let context = parse_launch_context(
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
-                &format!("--a7omic-bootstrap-release={__release_id}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
+                &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
-            Some(__release_id),
+            Some(__RELEASE_ID),
         )
         .expect("managed launch should parse")
         .expect("managed launch should produce a context");
 
-        assert_eq!(context.token, __token);
-        assert_eq!(context.release_id.to_string(), __release_id);
+        assert_eq!(context.token, __TOKEN);
+        assert_eq!(context.release_id.to_string(), __RELEASE_ID);
         assert_eq!(
             pipe_name(&context),
-            format!(r"\\.\pipe\A7omic.Bootstrap.Health.v1.{__token}")
+            format!(r"\\.\pipe\A7omic.Bootstrap.Health.v1.{__TOKEN}")
         );
-        assert_eq!(&ready_frame(&context)[..26], __ready_prefix);
+        assert_eq!(&ready_frame(&context)[..26], __READY_PREFIX);
         assert_eq!(&ready_frame(&context)[26..], context.release_id.as_bytes());
     }
 
     #[test]
     fn permits_a_direct_launch_without_bootstrap_arguments() {
         assert_eq!(
-            parse_launch_context(args(&["A7OMIC.exe"]), Some(__release_id)).unwrap(),
+            parse_launch_context(args(&["Fatomic.exe"]), Some(__RELEASE_ID)).unwrap(),
             None
         );
     }
@@ -192,38 +192,38 @@ mod tests {
     fn rejects_partial_duplicate_or_malformed_context() {
         let cases = [
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
             ]),
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-release={__release_id}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
-                &format!("--a7omic-bootstrap-health={__token}"),
-                &format!("--a7omic-bootstrap-release={__release_id}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
+                &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "A7OMIC.exe",
+                "Fatomic.exe",
                 "--a7omic-bootstrap-health=ABCDEF0123456789ABCDEF0123456789",
-                &format!("--a7omic-bootstrap-release={__release_id}"),
+                &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 "--a7omic-bootstrap-release=7D45E443-F7C8-4D8F-88A7-BF27B3AB31FE",
             ]),
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
                 "--a7omic-bootstrap-release=11111111-1111-1111-8111-111111111111",
             ]),
         ];
 
         for case in cases {
-            assert!(parse_launch_context(case, Some(__release_id)).is_err());
+            assert!(parse_launch_context(case, Some(__RELEASE_ID)).is_err());
         }
     }
 
@@ -232,9 +232,9 @@ mod tests {
         assert!(
             parse_launch_context(
                 args(&[
-                    "A7OMIC.exe",
-                    &format!("--a7omic-bootstrap-health={__token}"),
-                    &format!("--a7omic-bootstrap-release={__release_id}"),
+                    "Fatomic.exe",
+                    &format!("--a7omic-bootstrap-health={__TOKEN}"),
+                    &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
                 ]),
                 Some("c08ef263-d628-463f-a2b0-1e08fdf347be"),
             )
@@ -246,17 +246,17 @@ mod tests {
     fn release_policy_requires_a_managed_context_and_bound_build() {
         let context = parse_launch_context(
             args(&[
-                "A7OMIC.exe",
-                &format!("--a7omic-bootstrap-health={__token}"),
-                &format!("--a7omic-bootstrap-release={__release_id}"),
+                "Fatomic.exe",
+                &format!("--a7omic-bootstrap-health={__TOKEN}"),
+                &format!("--a7omic-bootstrap-release={__RELEASE_ID}"),
             ]),
-            Some(__release_id),
+            Some(__RELEASE_ID),
         )
         .unwrap();
 
-        assert!(validate_launch_policy(None, Some(__release_id), true).is_err());
+        assert!(validate_launch_policy(None, Some(__RELEASE_ID), true).is_err());
         assert!(validate_launch_policy(context.as_ref(), None, true).is_err());
-        assert!(validate_launch_policy(context.as_ref(), Some(__release_id), true).is_ok());
+        assert!(validate_launch_policy(context.as_ref(), Some(__RELEASE_ID), true).is_ok());
         assert!(validate_launch_policy(None, None, false).is_ok());
     }
 }

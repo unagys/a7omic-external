@@ -328,7 +328,7 @@ export default defineConfig({
 
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
-    setupFiles: ["./src/__test_setup.ts"],
+    setupFiles: [join(__frontend_root, "src", "__test_setup.ts")],
 
   },
   worker: {

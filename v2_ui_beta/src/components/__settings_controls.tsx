@@ -112,6 +112,7 @@ type select_props = {
   option_descriptions?: Readonly<Record<string, string>>;
   option_icon_style?: icon_style;
   option_icons?: Readonly<Record<string, string>>;
+  option_images?: Readonly<Record<string, string>>;
   option_reasons?: Readonly<Record<string, string>>;
   options?: readonly string[];
   pill?: boolean;
@@ -126,6 +127,7 @@ const __select_menu_width = 218;
 type slider_props = {
 
   disabled?: boolean;
+  fixed_decimals?: number;
   label: string;
   max?: number;
   min?: number;
@@ -489,7 +491,7 @@ export function __SettingsToggle({ checked, disabled = false, label, on_change }
 }
 
 /**begin settings select */
-export function __SettingsSelect({ appearance = "default", context_position, disabled = false, disabled_options = [], full_width = false, icon_name, icon_style = "fill", label, on_change, on_close, option_descriptions = {}, option_icon_style = "fill", option_icons = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], pill = false, shape = "default", size = "sm", value }: select_props) {
+export function __SettingsSelect({ appearance = "default", context_position, disabled = false, disabled_options = [], full_width = false, icon_name, icon_style = "fill", label, on_change, on_close, option_descriptions = {}, option_icon_style = "fill", option_icons = {}, option_images = {}, option_reasons = {}, options = [label, "Automatic", "Disabled"], pill = false, shape = "default", size = "sm", value }: select_props) {
 
   const [open, set_open]                 = useState(false);
   const [uncontrolled, set_uncontrolled] = useState(value ?? label);
@@ -624,6 +626,7 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
         {__icon_only && icon_name ? <__CentralIcon class_name="size-[17px]" icon_name={icon_name} icon_style={icon_style} tint /> : (
 
           <>
+            {option_images[__selected] && <img alt="" className="size-5 shrink-0 object-contain" src={option_images[__selected]} />}
             <span>{__selected}</span>
             <motion.span animate={{ rotate: __open ? 180 : 0 }} aria-hidden="true" className="grid size-4 place-items-center opacity-65" transition={{ duration: __reduced_motion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}><__CentralIcon class_name="size-4" icon_name="chevron-down-small" /></motion.span>
           </>
@@ -676,6 +679,7 @@ export function __SettingsSelect({ appearance = "default", context_position, dis
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         {__option_icon && <__CentralIcon class_name="size-4 opacity-80" icon_name={__option_icon} icon_style={option_icon_style} tint />}
+                        {option_images[option] && <img alt="" className="size-7 shrink-0 object-contain" src={option_images[option]} />}
                         <span className="flex min-w-0 flex-col">
                           <span className="text-[13px] leading-4 font-normal">{option}</span>
                           {__description && <span className="text-[12px] leading-[15px] font-normal text-settings-text-secondary">{__description}</span>}
@@ -1129,9 +1133,11 @@ function clamp_slider(value: number, min: number, max: number, step: number) {
 
 }
 
-function slider_value_text(value: number, step: number) {
+function slider_value_text(value: number, step: number, fixed_decimals?: number) {
 
   const __precision = slider_precision(step);
+
+  if (fixed_decimals !== undefined) return value.toFixed(fixed_decimals);
 
   return __precision === 0 ? Math.round(value).toString() : Number(value.toFixed(__precision)).toString();
 
@@ -1240,7 +1246,7 @@ export function __SettingsTextInput({ disabled = false, input_mode = "text", lab
 }
 
 /**begin settings slider */
-export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, on_change, step = 1, suffix = "%", value }: slider_props) {
+export function __SettingsSlider({ disabled = false, fixed_decimals, label, max = 100, min = 0, on_change, step = 1, suffix = "%", value }: slider_props) {
 
   const [editing, set_editing] = useState(false);
   const [draft, set_draft]     = useState("");
@@ -1265,7 +1271,7 @@ export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, 
 
     if (disabled) return;
 
-    set_draft(slider_value_text(__value, step));
+    set_draft(slider_value_text(__value, step, fixed_decimals));
     set_editing(true);
 
   }
@@ -1341,7 +1347,7 @@ export function __SettingsSlider({ disabled = false, label, max = 100, min = 0, 
 
       ) : (
 
-        <button aria-label={`Set ${label} custom value`} className="absolute inset-y-0 right-2.5 z-30 max-w-[92px] cursor-ew-resize truncate border-0 bg-transparent p-0 text-right text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none" disabled={disabled} onDoubleClick={begin_edit} onPointerCancel={stop_value_drag} onPointerDown={start_value_drag} onPointerMove={move_value_drag} onPointerUp={stop_value_drag} title="Drag to adjust; double-click to enter a custom value" type="button">{slider_value_text(__value, step)}{suffix}</button>
+        <button aria-label={`Set ${label} custom value`} className="absolute inset-y-0 right-2.5 z-30 max-w-[92px] cursor-ew-resize truncate border-0 bg-transparent p-0 text-right text-[13px] leading-4 font-semibold tabular-nums text-settings-text-primary outline-none" disabled={disabled} onDoubleClick={begin_edit} onPointerCancel={stop_value_drag} onPointerDown={start_value_drag} onPointerMove={move_value_drag} onPointerUp={stop_value_drag} title="Drag to adjust; double-click to enter a custom value" type="button">{slider_value_text(__value, step, fixed_decimals)}{suffix}</button>
 
       )}
     </div>

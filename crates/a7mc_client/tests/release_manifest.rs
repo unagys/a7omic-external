@@ -3,6 +3,7 @@ use a7mc_client::release::{
     StoredReleaseEvidence, VerifyError, update_lease_transcript, verify_bootstrapper_manifest,
     verify_manifest, verify_stored_app_release, verify_update_lease,
 };
+use a7mc_client::update::{UpdateError, download_request, ticket_request};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::pkcs8::EncodePublicKey;
@@ -16,6 +17,9 @@ const __deployment_id: &str = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const __release_id: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const __session_id: &str = "11111111-1111-4111-8111-111111111111";
 const __device_id: &str = "22222222-2222-4222-8222-222222222222";
+const __app_artifact_id: &str = "be970fac-2014-5ba4-9476-7ca4afb16c2a";
+const __core_artifact_id: &str = "64505dd3-047e-5485-9e86-1e73e938fb6b";
+const __bootstrapper_artifact_id: &str = "d2e99584-0d6d-5580-879a-93179ac4cb3b";
 
 struct Fixture {
     roots: RootSet,
@@ -97,14 +101,14 @@ fn fixture() -> Fixture {
         "1787700000",
         [
             [
-                "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                __app_artifact_id,
                 "app_exe",
                 "20941312",
                 "ERERERERERERERERERERERERERERERERERERERERERE",
                 ""
             ],
             [
-                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                __core_artifact_id,
                 "app_core",
                 "399",
                 "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM",
@@ -227,7 +231,7 @@ fn bootstrap_fixture() -> Fixture {
         "free",
         "1787700000",
         [
-            "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            __bootstrapper_artifact_id,
             "bootstrapper_exe",
             "4194304",
             "ERERERERERERERERERERERERERERERERERERERERERE",
@@ -304,6 +308,14 @@ fn signed_manifest_becomes_an_installable_release_plan() {
     assert_eq!(plan.core_build_id(), "a7mc-core-20260826.1");
     assert_eq!(plan.publisher_policy().as_str(), "free");
     assert_eq!(plan.artifacts().len(), 2);
+    assert_eq!(
+        plan.artifacts()[0].artifact_id().to_string(),
+        __app_artifact_id
+    );
+    assert_eq!(
+        plan.artifacts()[1].artifact_id().to_string(),
+        __core_artifact_id
+    );
     assert!(plan.artifacts()[0].signer_spki_sha256().is_none());
     assert_eq!(
         plan.artifacts()[0].relative_path().to_string_lossy(),
@@ -312,6 +324,88 @@ fn signed_manifest_becomes_an_installable_release_plan() {
     assert_eq!(
         plan.artifacts()[1].relative_path().to_string_lossy(),
         "assets\\a7mc\\releases\\a7mc-core-20260826.1\\core.bin"
+    );
+}
+
+#[test]
+fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
+    let release_id = Uuid::parse_str(__release_id).unwrap();
+    let plan = verify(&fixture()).unwrap();
+    for (kind, expected, artifact) in [
+        ("app_exe", __app_artifact_id, &plan.artifacts()[0]),
+        ("app_core", __core_artifact_id, &plan.artifacts()[1]),
+    ] {
+        assert_eq!(
+            Uuid::new_v5(&release_id, kind.as_bytes()).to_string(),
+            expected
+        );
+        assert_eq!(artifact.artifact_id().to_string(), expected);
+        let request = ticket_request(
+            Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap(),
+            artifact.artifact_id(),
+            0,
+            &[0; 32],
+        )
+        .unwrap();
+        let parsed: Value = serde_json::from_slice(&request).unwrap();
+        assert_eq!(parsed[2], expected);
+        let request = download_request(&[0; 32], artifact.artifact_id(), 0).unwrap();
+        let parsed: Value = serde_json::from_slice(&request).unwrap();
+        assert_eq!(parsed[2], expected);
+    }
+
+    let bootstrap = verify_bootstrap(&bootstrap_fixture()).unwrap();
+    assert_eq!(
+        Uuid::new_v5(&release_id, b"bootstrapper_exe").to_string(),
+        __bootstrapper_artifact_id
+    );
+    assert_eq!(
+        bootstrap.artifact().artifact_id().to_string(),
+        __bootstrapper_artifact_id
+    );
+    let bootstrap_id = bootstrap.artifact().artifact_id();
+    let lease_id = Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap();
+    assert!(ticket_request(lease_id, bootstrap_id, 0, &[0; 32]).is_ok());
+    assert!(download_request(&[0; 32], bootstrap_id, 0).is_ok());
+}
+
+#[test]
+fn arbitrary_or_v4_artifact_ids_stay_invalid() {
+    let mut fixture = fixture();
+    let mut manifest: Value = serde_json::from_slice(&fixture.manifest).unwrap();
+    manifest[16][0][0] = Value::from(
+        Uuid::new_v5(&Uuid::parse_str(__release_id).unwrap(), b"other_kind").to_string(),
+    );
+    resign_manifest(&mut fixture, manifest);
+    assert_eq!(
+        verify(&fixture).unwrap_err(),
+        VerifyError::Invalid("artifact id")
+    );
+
+    let v4 = Uuid::parse_str("cccccccc-cccc-4ccc-8ccc-cccccccccccc").unwrap();
+    assert_eq!(
+        ticket_request(
+            Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap(),
+            v4,
+            0,
+            &[0; 32],
+        )
+        .unwrap_err(),
+        UpdateError::Invalid("artifact id")
+    );
+    assert_eq!(
+        download_request(&[0; 32], v4, 0).unwrap_err(),
+        UpdateError::Invalid("artifact id")
+    );
+    assert_eq!(
+        ticket_request(
+            Uuid::parse_str(__app_artifact_id).unwrap(),
+            Uuid::parse_str(__app_artifact_id).unwrap(),
+            0,
+            &[0; 32],
+        )
+        .unwrap_err(),
+        UpdateError::Invalid("update lease id")
     );
 }
 
@@ -489,6 +583,10 @@ fn signed_bootstrapper_manifest_becomes_a_self_update_plan() {
         "a7mc-bootstrapper-0123456789abcdef0123456789abcdef01234567-9001"
     );
     assert_eq!(plan.artifact().size(), 4 * 1024 * 1024);
+    assert_eq!(
+        plan.artifact().artifact_id().to_string(),
+        __bootstrapper_artifact_id
+    );
     assert!(plan.artifact().signer_spki_sha256().is_none());
 }
 

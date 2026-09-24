@@ -1,0 +1,82 @@
+use super::*;
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn fly_uses_camera_basis_and_recovered_idle_velocity() {
+        let camera = Mat3 {
+            data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0],
+        };
+        assert_eq!(
+            calculate_fly_velocity(camera, MovementKeys::default(), 50.0),
+            Vec3 {
+                x: 0.0,
+                y: 2.6,
+                z: 0.0,
+            }
+        );
+        let forward = calculate_fly_velocity(
+            camera,
+            MovementKeys {
+                forward: true,
+                ..Default::default()
+            },
+            50.0,
+        );
+        assert!((magnitude(forward) - 50.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn spin_rotates_the_cached_basis() {
+        let initial = Mat3 {
+            data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        };
+        let rotated = rotate_yaw(initial, std::f32::consts::FRAC_PI_2);
+
+        assert!(rotated.data[0].abs() < 0.001);
+        assert!((rotated.data[2] - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn static_mods_verify_periodically_instead_of_rewriting_every_frame() {
+        let now = Instant::now();
+        let settings = PlayerModsSettings {
+            walkspeed_enabled: true,
+            noclip_enabled: true,
+            ..Default::default()
+        };
+
+        let steady = mod_demand(
+            &settings,
+            &settings,
+            Some(now),
+            now + Duration::from_millis(16),
+        );
+        let verify = mod_demand(
+            &settings,
+            &settings,
+            Some(now),
+            now + Duration::from_millis(500),
+        );
+
+        assert!(!steady.static_due);
+        assert!(!steady.noclip_due);
+        assert!(verify.static_due);
+        assert!(verify.noclip_due);
+    }
+
+    #[test]
+    fn fly_and_spin_keep_the_dynamic_lane_active() {
+        let now = Instant::now();
+        let settings = PlayerModsSettings {
+            fly_enabled: true,
+            ..Default::default()
+        };
+
+        assert!(mod_demand(&settings, &settings, Some(now), now).dynamic);
+    }
+}

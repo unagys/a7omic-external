@@ -6,9 +6,7 @@ src-tauri/target-*/
 bootstrapper/target/
 crates/*/target/
 tools/*/target/
-/*_tests-*/
-**/__pycache__/
-*.pyc
+/tools/a7omic_intro/build/
 work/
 src-tauri/gen/
 .codebase-memory/

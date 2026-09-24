@@ -120,11 +120,11 @@ impl Sampler {
         if unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) }
             .is_err()
         {
-            return CapabilityMetricDto::unavailable("A7OMIC CPU telemetry failed");
+            return CapabilityMetricDto::unavailable("A7omic CPU telemetry failed");
         }
         let current = (filetime(kernel), filetime(user), Instant::now());
         let Some(previous) = self.process.replace(current) else {
-            return CapabilityMetricDto::unavailable("A7OMIC CPU telemetry is warming up");
+            return CapabilityMetricDto::unavailable("A7omic CPU telemetry is warming up");
         };
         let used_100ns = current
             .0
@@ -255,7 +255,7 @@ pub(super) fn start(
     snapshot: Arc<RwLock<SystemTelemetryDto>>,
 ) -> JoinHandle<()> {
     thread::Builder::new()
-        .name("a7omic-system-telemetry".to_string())
+        .name("fatomic-system-telemetry".to_string())
         .spawn(move || {
             let mut sampler = Sampler::default();
             while !state.is_cancelled() {
@@ -292,7 +292,7 @@ fn sample_memory() -> (CapabilityMetricDto, CapabilityMetricDto) {
     {
         CapabilityMetricDto::value(counters.WorkingSetSize as f32 / (1024.0 * 1024.0))
     } else {
-        CapabilityMetricDto::unavailable("A7OMIC memory telemetry failed")
+        CapabilityMetricDto::unavailable("A7omic memory telemetry failed")
     };
 
     (ram, process_memory)

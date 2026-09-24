@@ -1,10 +1,11 @@
 use super::*;
+use std::borrow::Cow;
 
-const __frame_due_tolerance: Duration = Duration::from_micros(300);
+const __FRAME_DUE_TOLERANCE: Duration = Duration::from_micros(150);
 
-pub(super) fn frame_due(now: Instant, last: &mut Instant, interval: Duration) -> bool {
+fn frame_due(now: Instant, last: &mut Instant, interval: Duration) -> bool {
     let deadline = *last + interval;
-    if now < deadline && deadline.duration_since(now) > __frame_due_tolerance {
+    if now < deadline && deadline.duration_since(now) > __FRAME_DUE_TOLERANCE {
         return false;
     }
     *last = if now > deadline && now.duration_since(deadline) > interval {
@@ -20,16 +21,28 @@ pub(super) struct PresentationContext<'a> {
     pub(super) state: &'a SharedState,
     pub(super) active: &'a mut EngineSession,
     pub(super) active_game: &'a mut Option<Box<dyn GameRuntime>>,
-    pub(super) settings: &'a AppSettings,
-    pub(super) surface_focused: bool,
+    pub(super) capabilities: GameCapabilities,
+    pub(super) combat_settings: &'a AppSettings,
+    pub(super) ability_esp_active: bool,
+    pub(super) game_active: bool,
+    pub(super) urgent: bool,
+    pub(super) target_focused: bool,
     pub(super) now: Instant,
+    pub(super) last_ranked_update: &'a mut Instant,
     pub(super) last_players: &'a mut Instant,
+    pub(super) last_player_motion: &'a mut Instant,
     pub(super) last_render: &'a mut Instant,
     pub(super) last_metrics: &'a mut Instant,
     pub(super) renderer: &'a mut Option<PresentationWorker>,
     pub(super) bounds: WindowBounds,
+    pub(super) recorder: &'a mut GameplayRecorder,
+    pub(super) last_recorder_sample: &'a mut Instant,
+    pub(super) last_recorder_emit: &'a mut Instant,
+    pub(super) last_telemetry: &'a BallTelemetryDto,
+    pub(super) auto_parry_settings: &'a AutoParrySettings,
     pub(super) announced_staff: &'a mut HashSet<String>,
     pub(super) cadence: RuntimeCadence,
+    pub(super) game_demand: GameDemand,
     pub(super) runtime_metrics: &'a RuntimeMetrics,
 }
 
@@ -39,95 +52,155 @@ pub(super) fn update_presentation(context: PresentationContext<'_>) {
         state,
         active,
         active_game,
-        settings,
-        surface_focused,
+        capabilities,
+        combat_settings,
+        ability_esp_active,
+        game_active,
+        urgent,
+        target_focused,
         now,
+        last_ranked_update,
         last_players,
+        last_player_motion,
         last_render,
         last_metrics,
         renderer,
         bounds,
+        recorder,
+        last_recorder_sample,
+        last_recorder_emit,
+        last_telemetry,
+        auto_parry_settings,
         announced_staff,
         cadence,
+        game_demand,
         runtime_metrics,
     } = context;
-    let mut presentation_error = None;
     if let Some(renderer) = renderer.as_ref() {
+        renderer.set_cadence(cadence);
         while let Some(event) = renderer.poll_event() {
             match event {
-                PresentationEvent::Presented(fps) => active.set_render_fps(fps),
+                PresentationEvent::Presented(_presented_at) => {
+                    let fps = runtime_metrics.present_fps();
+                    active.set_render_fps(fps);
+                }
                 PresentationEvent::Failed(error) => {
-                    presentation_error = Some(error);
-                    break;
+                    record_runtime_result(
+                        app,
+                        state,
+                        Err(format!("overlay render failed: {error}")),
+                    );
                 }
             }
         }
     }
-    if let Some(error) = presentation_error {
-        renderer.take();
-        record_runtime_result(app, state, Err(format!("overlay render failed: {error}")));
-    }
-    if now.duration_since(*last_metrics) >= __live_metric_interval {
+    let mut maintenance_taken = false;
+    if now.duration_since(*last_metrics) >= __LIVE_METRIC_INTERVAL {
         *last_metrics = now;
         active.update_metrics();
+        maintenance_taken = true;
     }
-    match active.poll_player_scan() {
-        Ok(Some(snapshot)) => {
-            if let Some(game) = active_game.as_mut() {
-                if let Err(error) = game.player_roster_committed(settings, &snapshot) {
-                    record_runtime_result(app, state, Err(error));
-                }
-            }
-            sync_staff_notices(
+    if game_active {
+        match active.poll_player_scan() {
+            Ok(true) => sync_staff_notices(
                 app,
                 state,
                 active,
-                settings.application.preferences.behavior.staff_detection,
+                combat_settings
+                    .application
+                    .preferences
+                    .behavior
+                    .staff_detection,
                 announced_staff,
+            ),
+            Ok(false) => {}
+            Err(error) => record_runtime_result(app, state, Err(error)),
+        }
+    }
+    let update_players = game_active && now.duration_since(*last_players) >= ROSTER_POLL_INTERVAL;
+    let update_player_motion = game_active
+        && game_demand.full_skeleton
+        && frame_due(now, last_player_motion, cadence.render_interval());
+    let render =
+        game_active && target_focused && frame_due(now, last_render, cadence.render_interval());
+    if !target_focused {
+        active.set_render_fps(0.0);
+    }
+    if !target_focused || state.read(|current| current.menu_open) {
+        active.clear_cursor_target();
+    }
+    if update_players || update_player_motion || render {
+        let ability_esp = ability_esp_active || recorder.is_recording();
+        let settings = if combat_settings.esp.ability_esp == ability_esp {
+            Cow::Borrowed(combat_settings)
+        } else {
+            let mut settings = combat_settings.clone();
+            settings.esp.ability_esp = ability_esp;
+            Cow::Owned(settings)
+        };
+        if render {
+            let render_started = Instant::now();
+            let result = if let Some(renderer) = renderer.as_ref() {
+                let frame = match active_game.as_mut() {
+                    Some(game) => game
+                        .scene(active, settings.as_ref(), bounds)
+                        .map(|scene| scene.frame),
+                    None => Ok(RenderFrame::default()),
+                };
+                frame.and_then(|frame| renderer.submit(frame))
+            } else {
+                Ok(())
+            };
+            record_runtime_result(app, state, result);
+            runtime_metrics.record_lane(
+                RuntimeLane::Render,
+                render_started.elapsed(),
+                cadence.render_interval(),
             );
         }
-        Ok(None) => {}
-        Err(error) => record_runtime_result(app, state, Err(error)),
-    }
-    let update_players = now.duration_since(*last_players) >= __roster_poll_interval;
-    let render = surface_focused && frame_due(now, last_render, cadence.render_interval());
-    if !surface_focused {
-        active.set_render_fps(0.0);
-        if let Some(renderer) = renderer.as_mut() {
-            record_runtime_result(app, state, renderer.clear().map(|_| ()));
+        if urgent {
+            return;
+        }
+        if update_player_motion {
+            active.refresh_positions();
+        }
+        if update_players {
+            *last_players = now;
+            active.request_player_scan(settings.as_ref());
         }
     }
-    if render {
-        let target_generation = state.read(|current| current.target_generation.clone());
-        if let Some(generation) = target_generation.as_deref() {
-            crate::services::external_luavm::tick_scheduler_frame(generation, now);
-        }
-        if let Some(renderer) = renderer.as_mut() {
-            let frame = match active_game.as_mut() {
-                Some(game) => game
-                    .scene(active, settings, bounds)
-                    .map(|scene| scene.frame),
-                None => Ok(RenderFrame::default()),
-            };
-            let result = frame.and_then(|mut frame| {
-                if let Some(generation) = target_generation.as_deref() {
-                    crate::services::external_luavm::append_external_drawings(
-                        &mut frame, generation, bounds,
-                    );
-                }
-                runtime_metrics.record_frame(&frame);
-                renderer.submit(frame)
-            });
-            record_runtime_result(app, state, result);
+    if urgent {
+        return;
+    }
+    if !maintenance_taken
+        && capabilities.ranked
+        && now.duration_since(*last_ranked_update) >= Duration::from_millis(500)
+    {
+        *last_ranked_update = now;
+        let ranked = active.update_ranked_tracker(combat_settings);
+        let _ = app.emit("app://ranked-tracker-state", ranked);
+    }
+    if capabilities.recorder
+        && recorder.is_recording()
+        && now.duration_since(*last_recorder_sample) >= Duration::from_millis(8)
+    {
+        *last_recorder_sample = now;
+        if let Err(error) = recorder.observe(
+            last_telemetry,
+            active.recorder_world(),
+            target_focused,
+            auto_parry_settings.game_parry_key,
+            auto_parry_settings.parry_type == ParryType::Mouse,
+        ) {
+            let _ = recorder.stop(Some(active));
+            recorder.set_error(error.clone());
+            state.update(|current| current.error = Some(format!("recording failed: {error}")));
+            emit(app, state);
         }
     }
-    if update_players {
-        *last_players = now;
-        let profile = active_game.as_ref().map(|game| game.profile());
-        let enrichment = active_game
-            .as_ref()
-            .and_then(|game| game.player_enrichment(settings));
-        active.request_player_scan(settings, profile, enrichment);
+    if now.duration_since(*last_recorder_emit) >= Duration::from_millis(250) {
+        *last_recorder_emit = now;
+        let _ = app.emit("app://recorder-state", recorder.state());
     }
 }
 

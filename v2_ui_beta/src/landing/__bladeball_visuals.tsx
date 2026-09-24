@@ -1,88 +1,90 @@
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState } from "react";
-import { shallow_equal, use_settings } from "../lib/__use_settings";
 
 import {
   __SettingsColorPicker as __ColorPicker,
   __SettingsNotice as __Notice,
+  __SettingsSelect as __Select,
   __SettingsToggle as __Toggle,
 } from "../components/__settings_controls";
 import {
   __SettingsCard as __Card,
   __SettingsGroup,
-  __SettingsRow as __SettingRow,
+  __SettingsRow as __Row,
 } from "../components/__settings_frame";
-import type { settings_snapshot, settings_store } from "../lib/__settings_state";
+import {
+  __esp_defaults,
+  use_bladeball,
+  type bladeball_esp_settings,
+  type bladeball_patch,
+} from "../lib/__bladeball";
+import type { settings_store } from "../lib/__settings_state";
+import type { bound_feature_settings } from "../lib/__universal";
+import { __BladeBallBoundControl } from "./__bladeball_controls";
 
-export type bladeball_esp_settings = {
+function ability_binding(settings: bladeball_esp_settings): bound_feature_settings {
 
-  ability_esp: boolean;
-  ability_esp_color: string;
-  enabled: boolean;
+  return {
 
-};
+    enabled: settings.ability_esp,
+    keybind: settings.ability_esp_keybind,
+    mode: settings.ability_esp_mode,
+    notify: settings.ability_esp_notify,
 
-const __defaults: bladeball_esp_settings = {
-
-  ability_esp: false,
-  ability_esp_color: "#FFFFFF",
-  enabled: false,
-
-};
-
-function select_panel(snapshot: settings_snapshot) {
-
-  return { error: snapshot.error, loading: snapshot.loading, settings: read_settings(snapshot) };
+  };
 
 }
 
-function read_settings(snapshot: settings_snapshot) {
+function ability_patch(patch: Partial<bound_feature_settings>): bladeball_patch<bladeball_esp_settings> {
 
-  const __blade = snapshot.state?.settings.blade_ball as { esp?: bladeball_esp_settings } | undefined;
+  return {
 
-  return __blade?.esp ?? null;
+    ...(patch.enabled === undefined ? {} : { ability_esp: patch.enabled }),
+    ...(patch.enabled ? { enabled: true } : {}),
+    ...(patch.keybind === undefined ? {} : { ability_esp_keybind: patch.keybind }),
+    ...(patch.mode === undefined ? {} : { ability_esp_mode: patch.mode }),
+    ...(patch.notify === undefined ? {} : { ability_esp_notify: patch.notify }),
+
+  };
 
 }
 
 /**begin blade ball visuals */
 export function __BladeBallVisuals({ store }: { store?: settings_store | undefined }) {
 
-  const __state    = use_settings(store, select_panel, shallow_equal);
-  const __settings = __state.settings;
-  const __disabled = __settings === null || __state.loading;
-  const settings   = __settings ?? __defaults;
-  const __enabled  = settings.enabled && settings.ability_esp;
-  const [notice_hidden, set_notice_hidden] = useState(false);
+  const { settings: blade, snapshot, notice, hide_notice } = use_bladeball(store);
+  const settings = blade?.esp ?? __esp_defaults;
+  const disabled = snapshot.loading || !store || !blade?.esp;
 
-  useEffect(() => {
+  function save(patch: bladeball_patch<bladeball_esp_settings>, delayed = false) {
 
-    set_notice_hidden(false);
+    if (disabled || !store) return;
+    const update = { esp: patch };
 
-  }, [__state.error]);
-
-  function save(values: Partial<bladeball_esp_settings>) {
-
-    if (!store || __disabled) return;
-    void store.update({ blade_ball: { esp: values } });
+    if (delayed) store.queue_slider(update);
+    else void store.update(update);
 
   }
 
   return (
 
-    <div className="flex w-full flex-col gap-6" data-layout="grouped-rows">
+    <div className="flex w-full flex-col gap-6" data-blade-ball-page="ability-esp" data-layout="grouped-rows">
       <AnimatePresence>
-        {__state.error && !notice_hidden ? <__Notice description={__state.error} key={__state.error} on_close={() => set_notice_hidden(true)} title="Blade Ball visual settings unavailable" tone="warning" /> : null}
+        {notice && <__Notice description={notice} on_close={hide_notice} title="Blade Ball visual settings unavailable" tone="warning" />}
       </AnimatePresence>
-
-      <__SettingsGroup label="Ability ESP">
+      <__SettingsGroup label="ESP">
         <__Card>
-          <__SettingRow description="Draw each player's equipped ability and icon" label="Ability ESP"><__Toggle checked={__enabled} disabled={__disabled} label="Blade Ball Ability ESP enabled" on_change={(enabled) => save({ ability_esp: enabled, enabled })} /></__SettingRow>
+          <__Row label="Player ESP"><__Toggle checked={settings.enabled} disabled={disabled} label="Blade Ball Player ESP enabled" on_change={(enabled) => save({ enabled })} /></__Row>
+          <__Row label="Player Names"><__Toggle checked={settings.names} disabled={disabled} label="Blade Ball player names enabled" on_change={(names) => save({ names, ...(names ? { enabled: true } : {}) })} /></__Row>
+          <__BladeBallBoundControl binding={ability_binding(settings)} description="Draw each tracked player's equipped ability and recovered icon" disabled={disabled} label="Ability ESP" on_change={(patch) => save(ability_patch(patch))} />
+          <__Row label="Distance"><__Toggle checked={settings.distance} disabled={disabled} label="Blade Ball distance enabled" on_change={(distance) => save({ distance, ...(distance ? { enabled: true } : {}) })} /></__Row>
+          <__Row label="Layout"><__Select disabled={disabled} label="Blade Ball ESP layout" on_change={(layout) => save({ layout: layout === "External 2" ? "external_2" : "combined" })} options={["Combined", "External 2"]} value={settings.layout === "external_2" ? "External 2" : "Combined"} /></__Row>
         </__Card>
       </__SettingsGroup>
-
       <__SettingsGroup label="Colors">
         <__Card>
-          <__SettingRow description="Ability pill text color" label="Ability Color"><__ColorPicker disabled={__disabled || !__enabled} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color })} value={settings.ability_esp_color} /></__SettingRow>
+          <__Row label="Name Color"><__ColorPicker disabled={disabled || !settings.names} label="Blade Ball name color" on_change={(names_color) => save({ names_color }, true)} value={settings.names_color} /></__Row>
+          <__Row label="Ability Color"><__ColorPicker disabled={disabled || !settings.ability_esp} label="Blade Ball ability color" on_change={(ability_esp_color) => save({ ability_esp_color }, true)} value={settings.ability_esp_color} /></__Row>
+          <__Row label="Distance Color"><__ColorPicker disabled={disabled || !settings.distance} label="Blade Ball distance color" on_change={(distance_color) => save({ distance_color }, true)} value={settings.distance_color} /></__Row>
         </__Card>
       </__SettingsGroup>
     </div>

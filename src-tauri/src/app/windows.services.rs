@@ -22,9 +22,10 @@ use super::v2_window_native::{
 };
 pub(crate) use super::v2_window_state::{V2DockState, V2HitRegion};
 use super::v2_window_state::{
-    V2WindowMode, can_toggle_v2_shell, next_cursor_ignore, next_v2_shell_state,
-    should_close_v2_shell, should_show_v2_window, should_sync_bounds, should_sync_visibility,
-    should_topmost_v2_window, target_surface_bounds, update_v2_focus_gate, work_area_bounds,
+    V2WindowMode, can_toggle_v2_shell, compact_bounds, current_visibility, next_cursor_ignore,
+    next_v2_shell_state, requested_v2_shell_state, should_close_v2_shell, should_show_v2_window,
+    should_sync_bounds, should_sync_visibility, should_topmost_v2_window, target_surface_bounds,
+    update_v2_focus_gate, work_area_bounds,
 };
 
 const __v2_dock_title: &str = "A7OMIC External";
@@ -163,9 +164,12 @@ pub(crate) fn sync_v2_window(
     }
 
     let mode = V2WindowMode::parse(mode)?;
+    let login_locked = mode.is_compact();
     let info = v2_monitor(window.hwnd().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
-    let (x, y, width, height) = work_area_bounds(&info);
+    let requested_width = logical_width.ceil().min(i32::MAX as f64) as i32;
+    let requested_height = logical_height.ceil().min(i32::MAX as f64) as i32;
+    let (x, y, width, height) = compact_bounds(&info, requested_width, requested_height);
 
     let login_locked = mode == V2WindowMode::Login;
 
@@ -173,7 +177,9 @@ pub(crate) fn sync_v2_window(
     window
         .set_closable(!login_locked)
         .map_err(|error| error.to_string())?;
-    set_v2_topmost(window, login_locked).map_err(|error| error.to_string())?;
+    window
+        .set_always_on_top(login_locked)
+        .map_err(|error| error.to_string())?;
 
     place_v2(window, x, y, width, height).map_err(|error| error.to_string())
 }
@@ -304,12 +310,8 @@ pub(crate) fn start_v2_dock_visibility(
                 let menu_key_pressed = !menu_key_changed && menu_key_state & 0x0001 != 0;
                 let compact = dock_state.is_compact();
                 let login_locked = dock_state.locks_login_window();
-                let topmost = should_topmost_v2_window(login_locked, boot_complete, always_on_top);
-
-                if menu_open && !shell_open && set_v2_shell(&window, true).is_ok() {
-                    shell_open = true;
-                    focus_shell = true;
-                }
+                let boot_complete = dock_state.boot_complete.load(Ordering::Acquire);
+                let topmost = should_topmost_v2_window(login_locked, boot_complete);
 
                 if shell_open
                     && (!menu_open || should_close_v2_shell(compact, shell_open, focus_allowed))
@@ -319,8 +321,20 @@ pub(crate) fn start_v2_dock_visibility(
                     focus_shell = false;
                     state.update(|current| current.menu_open = false);
                 }
-                let toggle_allowed = !input_captured
-                    && can_toggle_v2_shell(compact, focus_allowed, capture_ready);
+                if let Some(next_open) = requested_v2_shell_state(
+                    shell_open,
+                    menu_open,
+                    compact,
+                    focus_allowed,
+                    capture_ready,
+                ) && set_v2_shell(&window, next_open).is_ok()
+                {
+                    shell_open = next_open;
+                    if next_open {
+                        release_cursor();
+                    }
+                }
+                let toggle_allowed = can_toggle_v2_shell(compact, focus_allowed, capture_ready);
 
                 if let Some(next_open) = next_v2_shell_state(
                     shell_open,
@@ -350,23 +364,24 @@ pub(crate) fn start_v2_dock_visibility(
                 } else {
                     None
                 };
-                let visibility_changed = should_sync_visibility(visible, should_show);
+                let current_visible = current_visibility(visible, window.is_visible().ok());
+                let visibility_changed = should_sync_visibility(current_visible, should_show);
 
-                if should_sync_bounds(visible, should_show, placed_bounds, next_bounds) {
+                if should_sync_bounds(current_visible, should_show, placed_bounds, next_bounds) {
                     let result = if should_show {
                         next_bounds
                             .map(|(x, y, width, height)| place_v2(&window, x, y, width, height))
                             .transpose()
                             .and_then(|_| {
                                 if visibility_changed {
-                                    set_v2_topmost(&window, topmost)
+                                    window.set_always_on_top(topmost)
                                 } else {
                                     Ok(())
                                 }
                             })
                             .and_then(|_| {
                                 if visibility_changed {
-                                    if dock_state.boot_complete.load(Ordering::Acquire) {
+                                    if boot_complete {
                                         window.eval(
                                             "window.__A7MC_V2_SHOW__ = true; window.__A7MC_V2_DOCKED__ = true; window.dispatchEvent(new Event('a7mc:v2-docked'));",
                                         )?;
@@ -434,7 +449,7 @@ pub(crate) fn start_v2_dock_visibility(
                         }
                     }
                     if topmost {
-                        let _ = set_v2_topmost(&window, true);
+                        let _ = keep_v2_above_overlay(&window);
                     }
                 }
 
@@ -475,6 +490,7 @@ fn drop_v2_window(window: &WebviewWindow, state: &V2DockState) -> tauri::Result<
     let (x, y, width, height) = work_area_bounds(&info);
 
     place_v2(window, x, y, width, height)?;
+    window.set_closable(true)?;
     state.set_docked();
     window.set_closable(true)?;
     let always_on_top = window.app_handle().state::<SharedState>().read(|current| {

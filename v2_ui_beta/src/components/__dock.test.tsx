@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __Dock } from "./__dock";
@@ -15,6 +16,19 @@ vi.mock("../lib/__bridge", () => ({
   invoke_backend: __bridge.invoke_backend,
 
 }));
+
+vi.mock("motion/react", async () => {
+
+  const __actual = await vi.importActual<typeof import("motion/react")>("motion/react");
+
+  return {
+
+    ...__actual,
+    AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
+
+  };
+
+});
 
 vi.mock("../lib/__window", () => ({
 
@@ -80,6 +94,82 @@ describe("v2 dock boot", () => {
     expect(__bridge.invoke_backend).toHaveBeenCalledWith("get_v2_boot_state");
     expect(screen.queryByText("Checking for Updates...")).toBeNull();
     expect(screen.queryByText("Updating...")).toBeNull();
+
+  });
+
+  it("allows the waiting card to expand on pointer hover", async () => {
+
+    __bridge.invoke_backend.mockResolvedValue({
+
+      roblox_running: false,
+      roblox_version: "Waiting for Roblox",
+
+    });
+    render(
+
+      <__Dock
+        active_id="home"
+        on_navigate={() => undefined}
+        on_ready={() => undefined}
+        on_waiting_change={() => undefined}
+      />,
+
+    );
+
+    await act(async () => {
+
+      await Promise.resolve();
+
+    });
+
+    const __waiting     = screen.getByLabelText("Waiting for Roblox");
+    const __description = screen.getByText("A7OMIC will attach once Roblox is open.");
+    const __frame       = __waiting.closest("[data-v2-frame='waiting']");
+
+    expect(__frame?.className).toContain("pointer-events-auto");
+    expect(__description.className).toContain("truncate");
+
+    fireEvent.pointerEnter(__waiting);
+
+    expect(__description.className).toContain("whitespace-normal");
+
+  });
+
+  it("keeps waiting when a native ready event reports an incompatible build", async () => {
+
+    __bridge.invoke_backend.mockResolvedValue({
+
+      roblox_running: false,
+      roblox_version: "version-mismatch",
+
+    });
+    render(
+
+      <__Dock
+        active_id="home"
+        on_navigate={() => undefined}
+        on_ready={() => undefined}
+        on_waiting_change={() => undefined}
+      />,
+
+    );
+
+    await act(async () => {
+
+      await Promise.resolve();
+
+    });
+    expect(screen.getByLabelText("Waiting for Roblox")).toBeTruthy();
+
+    await act(async () => {
+
+      window.dispatchEvent(new Event("a7mc:v2-roblox-ready"));
+      await Promise.resolve();
+
+    });
+
+    expect(__bridge.invoke_backend).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Waiting for Roblox")).toBeTruthy();
 
   });
 

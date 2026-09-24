@@ -1,0 +1,79 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::shared::math::{Mat3, Vec3};
+
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub(crate) struct PlayerKey {
+    pub player_address: usize,
+    pub generation: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlayerIdentity {
+    pub name: String,
+    pub display_name: String,
+    pub bot: bool,
+    pub staff_signal: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct PlayerHealth {
+    pub current: f32,
+    pub maximum: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlayerSnapshot {
+    pub key: PlayerKey,
+    pub user_id: Option<u64>,
+    pub address: usize,
+    pub character_address: usize,
+    pub name: String,
+    pub display_name: String,
+    pub teammate: bool,
+    pub bot: bool,
+    pub health: f32,
+    pub max_health: f32,
+    pub forcefield: bool,
+    pub grounded: Option<bool>,
+    pub visible: Option<bool>,
+    pub part_visibility: HashMap<String, bool>,
+    pub staff_signal: bool,
+    pub equipped_ability: Option<String>,
+    pub ability_ready: bool,
+    pub parry_ready: bool,
+    pub equipped_tool: Option<String>,
+    pub distance: f32,
+    pub position: Option<Vec3>,
+    pub root_velocity: Option<Vec3>,
+    pub parts: HashMap<String, Vec3>,
+    pub part_addresses: HashMap<String, usize>,
+    pub part_rotations: HashMap<String, Mat3>,
+    pub part_sizes: HashMap<String, Vec3>,
+    pub updated_at_ms: u64,
+    pub sequence: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlayerMotionSample {
+    pub player_address: usize,
+    pub character_address: usize,
+    pub position: Option<Vec3>,
+    pub root_velocity: Option<Vec3>,
+    pub distance: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub forcefield: bool,
+    pub grounded: Option<bool>,
+    pub parts: HashMap<String, Vec3>,
+    pub part_rotations: HashMap<String, Mat3>,
+}
+
+#[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
+pub(crate) struct PlayerRosterSnapshot {
+    pub sequence: u64,
+    pub updated_at_ms: u64,
+    pub players: Arc<[PlayerSnapshot]>,
+}

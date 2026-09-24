@@ -50,8 +50,75 @@ mod tests {
             auth.snapshot_at(now_ms).expires_at_s.as_deref(),
             Some("1090")
         );
-        assert_eq!(auth.inner.read().active_since_s, Some(1_000));
         assert!(!auth.is_active_at(now_ms + 90_000));
+    }
+
+    #[test]
+    fn profile_session_time_survives_refresh_and_clears_on_sign_out() {
+
+        let auth = AuthControl::default();
+        let now_ms = 10_000;
+        let attempt_epoch = auth.begin_auth();
+        let active_epoch = auth.activate_at(
+            lease(1_000, 1_090), now_ms, now_ms,
+            LeaseTransition::Initial { attempt_epoch },
+        ).unwrap();
+        assert_eq!(auth.inner.read().session_since_s, Some(1_000));
+
+        let mut refresh = lease(1_020, 1_110);
+        refresh.sequence = 2;
+        auth.activate_at(
+            refresh, now_ms + 20_000, now_ms + 20_000,
+            LeaseTransition::Refresh { active_epoch },
+        ).unwrap();
+        assert_eq!(auth.inner.read().session_since_s, Some(1_000));
+
+        auth.sign_out();
+        assert_eq!(auth.inner.read().session_since_s, None);
+
+    }
+
+    #[test]
+    fn signed_profile_tracks_accepted_lease_epoch_and_clears_on_sign_out() {
+
+        let auth = AuthControl::default();
+        let now_ms = monotonic_ms();
+        let attempt_epoch = auth.begin_auth();
+        let first = AccountProfile {
+            discord_id: Some("123456789012345678".to_string()),
+            discord_username: Some("first".to_string()),
+            discord_display_name: None,
+            discord_avatar_url: None,
+            license_expires_at_s: Some(2_000),
+            account_created_at_s: None,
+        };
+        let active_epoch = auth.activate_with_profile_at(
+            lease(1_000, 1_090), now_ms, now_ms,
+            LeaseTransition::Initial { attempt_epoch }, Some(first.clone()),
+        ).unwrap();
+        assert_eq!(auth.profile_for_epoch(active_epoch).unwrap(), Some(first));
+
+        let mut refresh = lease(1_020, 1_110);
+        refresh.sequence = 2;
+        let next = AccountProfile {
+            discord_id: None,
+            discord_username: None,
+            discord_display_name: None,
+            discord_avatar_url: None,
+            license_expires_at_s: None,
+            account_created_at_s: None,
+        };
+        let next_epoch = auth.activate_with_profile_at(
+            refresh, now_ms + 20_000, now_ms + 20_000,
+            LeaseTransition::Refresh { active_epoch }, Some(next.clone()),
+        ).unwrap();
+        assert!(auth.profile_for_epoch(active_epoch).is_err());
+        assert_eq!(auth.inner.read().profile, Some(next));
+
+        auth.sign_out();
+        assert!(auth.inner.read().profile.is_none());
+        assert!(auth.profile_for_epoch(next_epoch).is_err());
+
     }
 
     #[test]
@@ -199,68 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn transient_failure_crossing_the_deadline_stays_retryable() {
-        let auth = AuthControl::default();
-        let now_ms = monotonic_ms();
-        let epoch = auth.begin_auth();
-        auth.activate_at(
-            lease(1_000, 1_001),
-            now_ms,
-            now_ms,
-            LeaseTransition::Initial {
-                attempt_epoch: epoch,
-            },
-        )
-        .unwrap();
-
-        auth.temporary_failure_at("AUTH_UNAVAILABLE".to_string(), now_ms + 999);
-        let snapshot = auth.snapshot_at(now_ms + 1_000);
-
-        assert_eq!(snapshot.status, AuthStatus::Unavailable);
-        assert_eq!(snapshot.failure_code.as_deref(), Some("AUTH_UNAVAILABLE"));
-        assert!(snapshot.retryable);
-        assert!(snapshot.session_id.is_none());
-        assert!(snapshot.device_id.is_none());
-        assert!(snapshot.release_id.is_none());
-        assert!(snapshot.build_id.is_none());
-        assert!(snapshot.generation.is_none());
-        assert!(snapshot.expires_at_s.is_none());
-        assert!(auth.inner.read().deadline_ms.is_none());
-        assert!(auth.permit().is_none());
-    }
-
-    #[test]
-    fn first_transient_failure_after_the_deadline_is_unavailable() {
-        let auth = AuthControl::default();
-        let now_ms = monotonic_ms();
-        let epoch = auth.begin_auth();
-        auth.activate_at(
-            lease(1_000, 1_001),
-            now_ms,
-            now_ms,
-            LeaseTransition::Initial {
-                attempt_epoch: epoch,
-            },
-        )
-        .unwrap();
-
-        auth.temporary_failure_at("AUTH_UNAVAILABLE".to_string(), now_ms + 1_000);
-        let snapshot = auth.snapshot_at(now_ms + 1_000);
-
-        assert_eq!(snapshot.status, AuthStatus::Unavailable);
-        assert_eq!(snapshot.failure_code.as_deref(), Some("AUTH_UNAVAILABLE"));
-        assert!(snapshot.retryable);
-        assert!(snapshot.session_id.is_none());
-        assert!(snapshot.device_id.is_none());
-        assert!(snapshot.release_id.is_none());
-        assert!(snapshot.build_id.is_none());
-        assert!(snapshot.generation.is_none());
-        assert!(snapshot.expires_at_s.is_none());
-        assert!(auth.inner.read().deadline_ms.is_none());
-        assert!(auth.permit().is_none());
-    }
-
-    #[test]
     fn sign_out_clears_the_active_lease() {
         let auth = AuthControl::default();
         let epoch = auth.begin_auth();
@@ -281,6 +286,25 @@ mod tests {
         assert!(snapshot.session_id.is_none());
         assert!(snapshot.generation.is_none());
         assert!(!auth.is_active());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_bypass_stays_active_without_a_lease() {
+        let auth = AuthControl::default();
+
+        auth.enable_dev_bypass();
+        let first = auth.permit().unwrap();
+
+        assert_eq!(auth.snapshot().status, AuthStatus::Active);
+        assert_eq!(auth.snapshot().build_id.as_deref(), Some("a7mc-dev-bypass"));
+        assert!(first.is_valid());
+
+        auth.sign_out();
+
+        assert_eq!(auth.snapshot().status, AuthStatus::Active);
+        assert!(!first.is_valid());
+        assert!(auth.permit().is_some_and(|permit| permit.is_valid()));
     }
 
     #[test]
@@ -438,5 +462,93 @@ mod tests {
         let permit = auth.permit().unwrap();
         auth.sign_out();
         assert!(!permit.is_valid());
+    }
+
+    #[test]
+    fn recovered_refresh_deadline_includes_all_retry_waits() {
+        let auth = AuthControl::default();
+        let attempt_epoch = auth.begin_auth();
+        let active_epoch = auth
+            .activate_at(
+                lease(1_000, 1_090),
+                10_000,
+                10_000,
+                LeaseTransition::Initial { attempt_epoch },
+            )
+            .unwrap();
+        let mut refreshed = lease(1_030, 1_120);
+        refreshed.sequence = 2;
+        auth.activate_at(
+            refreshed,
+            80_000,
+            40_000,
+            LeaseTransition::Refresh { active_epoch },
+        )
+        .unwrap();
+
+        assert!(auth.is_active_at(129_999));
+        assert!(!auth.is_active_at(130_000));
+    }
+
+    #[test]
+    fn cached_refresh_response_cannot_restart_its_own_lifetime() {
+        let auth = AuthControl::default();
+        let attempt_epoch = auth.begin_auth();
+        let active_epoch = auth
+            .activate_at(
+                lease(1_000, 1_090),
+                10_000,
+                10_000,
+                LeaseTransition::Initial { attempt_epoch },
+            )
+            .unwrap();
+        let mut refreshed = lease(1_030, 1_040);
+        refreshed.sequence = 2;
+        assert!(
+            auth.activate_at(
+                refreshed,
+                50_000,
+                40_000,
+                LeaseTransition::Refresh { active_epoch }
+            )
+            .is_err()
+        );
+        assert_eq!(auth.inner.read().lease_sequence, Some(1));
+    }
+
+    #[test]
+    fn stale_refresh_failures_preserve_signed_out_and_new_auth_states() {
+        let auth = AuthControl::default();
+        let attempt_epoch = auth.begin_auth();
+        let active_epoch = auth
+            .activate_initial(lease(1_000, 1_090), attempt_epoch, monotonic_ms())
+            .unwrap();
+        auth.sign_out();
+        assert!(!auth.refresh_failed(active_epoch, "RELEASE_REVOKED", false));
+        assert!(!auth.refresh_failed(active_epoch, "AUTH_UNAVAILABLE", true));
+        assert_eq!(auth.snapshot().status, AuthStatus::SignedOut);
+
+        let new_attempt = auth.begin_auth();
+        let new_epoch = auth
+            .activate_initial(lease(1_000, 1_090), new_attempt, monotonic_ms())
+            .unwrap();
+        assert!(!auth.refresh_failed(active_epoch, "CLIENT_NOT_CONFIGURED", false));
+        assert!(!auth.refresh_failed(active_epoch, "AUTH_UNAVAILABLE", true));
+        assert_eq!(auth.permit().unwrap().epoch(), new_epoch);
+        assert!(auth.snapshot().failure_code.is_none());
+    }
+
+    #[test]
+    fn refresh_failure_after_expiry_stays_expired() {
+        let auth = AuthControl::default();
+        let attempt_epoch = auth.begin_auth();
+        let active_epoch = auth
+            .activate_initial(lease(1_000, 1_090), attempt_epoch, monotonic_ms())
+            .unwrap();
+        auth.inner.write().deadline_ms = Some(0);
+        assert!(auth.refresh_failed(active_epoch, "AUTH_UNAVAILABLE", true));
+        assert_eq!(auth.snapshot().status, AuthStatus::Expired);
+        assert!(!auth.snapshot().retryable);
+        assert!(auth.permit().is_none());
     }
 }

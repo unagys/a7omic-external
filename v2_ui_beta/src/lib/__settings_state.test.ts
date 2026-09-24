@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  create_settings_port,
   create_settings_store,
   type app_state,
   type settings_patch,
@@ -87,6 +88,61 @@ function deferred<value>() {
 }
 
 describe("settings state", () => {
+
+  it("applies consecutive Blade Ball hotkey events and rejects a stale toggle", async () => {
+
+    const listener: { current: ((value: app_state) => void) | null } = { current: null };
+
+    function hotkey_state(revision: number, enabled: boolean) {
+
+      const current = state(revision);
+
+      current.selected_game = "blade_ball";
+      current.settings.auto_parry = { enabled, keybind: 6, mode: "toggle" };
+      return current;
+
+    }
+
+    const store = create_settings_store({
+
+      get_state: async () => hotkey_state(1, false),
+      subscribe: async (next) => {
+
+        listener.current = next;
+        return () => undefined;
+
+      },
+      update_settings: vi.fn(),
+
+    });
+
+    await store.start();
+    listener.current?.(hotkey_state(2, true));
+    expect(store.get_snapshot().state?.settings.auto_parry).toMatchObject({ enabled: true });
+    listener.current?.(hotkey_state(3, false));
+    listener.current?.(hotkey_state(2, true));
+    expect(store.get_snapshot().state?.settings.auto_parry).toMatchObject({ enabled: false });
+    store.stop();
+
+  });
+
+  it("seeds the canonical Blade Ball contract in template mode", async () => {
+
+    const port = create_settings_port();
+    const initial = await port.get_state();
+
+    expect(initial.settings).toMatchObject({
+
+      auto_parry: { accuracy: 0.98, enabled: false },
+      player_bindings: { walkspeed: { keybind: 0, mode: "toggle", notify: false } },
+      player_mods: { walkspeed: 32, walkspeed_enabled: false },
+
+    });
+    const updated = await port.update_settings({ player_mods: { walkspeed_enabled: true } });
+
+    expect(updated.settings).toMatchObject({ player_mods: { walkspeed_enabled: true } });
+
+  });
 
   it("reuses settings across one hundred runtime-only state events", async () => {
 

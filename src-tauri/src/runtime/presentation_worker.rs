@@ -4,126 +4,125 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use tauri::{AppHandle, Window};
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 
 use crate::overlay::OverlayRenderer;
 use crate::shared::frame::RenderFrame;
-use crate::shared::latest_slot::LatestSlot;
 
-use super::{
-    HighResolutionTimer, RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit, sample_fps,
-};
-
-const __present_final_spin: Duration = Duration::from_micros(600);
+use super::{RuntimeCadence, RuntimeLane, RuntimeMetrics, SharedState, emit, wait_for_next_tick};
+use crate::shared::timer::HighResolutionTimer;
 
 #[derive(Debug)]
 struct QueuedFrame {
     generation: u64,
     frame: RenderFrame,
-    clear: bool,
+    repeat: bool,
 }
 
 #[derive(Debug, Default)]
 struct MailboxState {
     generation: u64,
     last_size: (u32, u32),
+    frame: Option<QueuedFrame>,
+}
+
+#[derive(Debug, Default)]
+struct MailboxInner {
+    state: Mutex<MailboxState>,
+    ready: Condvar,
+    dropped: AtomicU64,
 }
 
 #[derive(Clone, Debug, Default)]
 struct LatestFrameMailbox {
-    state: Arc<Mutex<MailboxState>>,
-    frame: Arc<LatestSlot<QueuedFrame>>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct PresentationAccounting {
-    dropped: Arc<AtomicU64>,
-}
-
-impl PresentationAccounting {
-    fn record_missed(&self, count: u64) {
-        if count > 0 {
-            self.dropped.fetch_add(count, Ordering::Relaxed);
-        }
-    }
-
-    fn record_failed(&self) {
-        self.record_missed(1);
-    }
-
-    fn dropped(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
-    }
+    inner: Arc<MailboxInner>,
 }
 
 impl LatestFrameMailbox {
-    fn publish(&self, frame: RenderFrame, clear: bool) -> u64 {
-        let mut state = self.state.lock();
+    fn publish(&self, frame: RenderFrame) -> u64 {
+        self.replace(frame, true)
+    }
+
+    fn replace(&self, frame: RenderFrame, repeat: bool) -> u64 {
+        let mut state = self.inner.state.lock();
         state.generation = state.generation.wrapping_add(1).max(1);
         let generation = state.generation;
         if frame.width > 0 && frame.height > 0 {
             state.last_size = (frame.width, frame.height);
         }
-        self.frame.publish(QueuedFrame {
+        let previous = state.frame.replace(QueuedFrame {
             generation,
             frame,
-            clear,
+            repeat,
         });
+        if previous.is_some() {
+            self.inner.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        drop(state);
+        self.inner.ready.notify_one();
+        drop(previous);
         generation
     }
 
     fn clear(&self) -> u64 {
-        let (width, height) = self.state.lock().last_size;
-        self.publish(
+        let (width, height) = self.inner.state.lock().last_size;
+        self.replace(
             RenderFrame {
                 width,
                 height,
                 commands: Vec::new(),
                 exact_scene: None,
-                world_scene: None,
             },
-            true,
+            false,
         )
     }
 
     fn take(&self) -> Option<QueuedFrame> {
-        self.frame.take()
+        self.inner.state.lock().frame.take()
     }
 
-    fn wait(&self) -> Option<QueuedFrame> {
-        self.frame.wait(Duration::from_millis(50))
+    fn wait(&self, running: &AtomicBool) -> Option<QueuedFrame> {
+        let mut state = self.inner.state.lock();
+        if state.frame.is_none() && running.load(Ordering::Acquire) {
+            self.inner
+                .ready
+                .wait_for(&mut state, Duration::from_millis(50));
+        }
+        state.frame.take()
     }
 
     fn wake(&self) {
-        self.frame.wake();
+        self.inner.ready.notify_one();
     }
 
     fn dropped(&self) -> u64 {
-        self.frame.dropped()
+        self.inner.dropped.load(Ordering::Relaxed)
     }
 }
 
 #[derive(Debug)]
 pub(super) enum PresentationEvent {
-    Presented(f32),
+    Presented(Instant),
     Failed(String),
+}
+
+#[derive(Default)]
+struct PresentationEvents {
+    presented: Option<Instant>,
+    error: Option<String>,
 }
 
 pub(super) struct PresentationWorker {
     mailbox: LatestFrameMailbox,
-    accounting: PresentationAccounting,
     running: Arc<AtomicBool>,
-    presented: Arc<AtomicBool>,
-    presented_generation: Arc<AtomicU64>,
-    processed_generation: Arc<AtomicU64>,
-    clear_generation: Option<u64>,
-    expected_size: Arc<Mutex<Option<(u32, u32)>>>,
-    frame_nanos: Arc<AtomicU64>,
-    events: Arc<LatestSlot<PresentationEvent>>,
+    events: Arc<Mutex<PresentationEvents>>,
+    interval_ns: Arc<AtomicU64>,
+    missed: Arc<AtomicU64>,
+    visible: AtomicBool,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -152,37 +151,23 @@ impl PresentationWorker {
     ) -> Result<Self, String> {
         let mailbox = LatestFrameMailbox::default();
         let worker_mailbox = mailbox.clone();
-        let accounting = PresentationAccounting::default();
-        let worker_accounting = accounting.clone();
         let running = Arc::new(AtomicBool::new(true));
         let worker_running = running.clone();
-        let presented = Arc::new(AtomicBool::new(false));
-        let worker_presented = presented.clone();
-        let presented_generation = Arc::new(AtomicU64::new(0));
-        let worker_presented_generation = presented_generation.clone();
-        let processed_generation = Arc::new(AtomicU64::new(0));
-        let worker_processed_generation = processed_generation.clone();
-        let expected_size = Arc::new(Mutex::new(None));
-        let worker_expected_size = expected_size.clone();
-        let frame_nanos = Arc::new(AtomicU64::new(
+        let (init_sender, init_receiver) = mpsc::sync_channel(1);
+        let events = Arc::new(Mutex::new(PresentationEvents::default()));
+        let worker_events = events.clone();
+        let interval_ns = Arc::new(AtomicU64::new(
             RuntimeCadence::for_system().render_interval().as_nanos() as u64,
         ));
-        let worker_frame_nanos = frame_nanos.clone();
-        let (init_sender, init_receiver) = mpsc::sync_channel(1);
-        let events = Arc::new(LatestSlot::default());
-        let worker_events = events.clone();
+        let worker_interval = interval_ns.clone();
+        let missed = Arc::new(AtomicU64::new(0));
+        let worker_missed = missed.clone();
         let thread = thread::Builder::new()
-            .name("a7omic-presentation".to_string())
+            .name("fatomic-presentation".to_string())
             .spawn(move || {
-                let _ =
-                    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+                let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
                 let mut renderer = match pollster::block_on(OverlayRenderer::new(window)) {
                     Ok(renderer) => {
-                        metrics.record_world_renderer(
-                            renderer.world_ready(),
-                            false,
-                            renderer.world_error(),
-                        );
                         let _ = init_sender.send(Ok(()));
                         renderer
                     }
@@ -192,112 +177,65 @@ impl PresentationWorker {
                     }
                 };
                 let timer = HighResolutionTimer::new();
-                let mut deadline = None;
-                let mut deadline_interval = Duration::ZERO;
-                let mut latest = None;
-                let mut last_presented_at = None;
-                let mut smoothed_fps = None;
-                let trace_phases = metrics.trace_enabled();
+                let native_pacing = renderer.native_pacing();
+                eprintln!("[overlay] native_frame_pacing={native_pacing}");
+                let mut current: Option<QueuedFrame> = None;
+                let mut deadline = Instant::now();
+                let mut previous = None;
                 while worker_running.load(Ordering::Acquire) {
-                    let interval =
-                        Duration::from_nanos(worker_frame_nanos.load(Ordering::Relaxed).max(1));
-                    if deadline_interval != interval {
-                        deadline = None;
-                        deadline_interval = interval;
+                    let interval = Duration::from_nanos(worker_interval.load(Ordering::Acquire));
+                    if current.is_none() {
+                        current = worker_mailbox.wait(&worker_running);
+                        deadline = Instant::now() + interval;
+                        previous = None;
+                    } else if !native_pacing {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            deadline = next_present_deadline(deadline, now, interval);
+                        } else {
+                            wait_for_next_tick(timer.as_ref(), &mut deadline, interval);
+                        }
                     }
                     if let Some(queued) = worker_mailbox.take() {
-                        latest = Some(queued);
-                    } else if latest.is_none() {
-                        latest = worker_mailbox.wait();
-                        deadline = None;
+                        current = Some(queued);
                     }
-                    if let Some(queued) = latest.as_ref() {
-                        let render_started = Instant::now();
-                        let mut present_wait = Duration::ZERO;
-                        let result = renderer.render(&queued.frame, trace_phases, || {
-                            let wait_started = Instant::now();
-                            let missed =
-                                wait_for_present_slot(timer.as_ref(), &mut deadline, interval);
-                            worker_accounting.record_missed(missed);
-                            present_wait = wait_started.elapsed();
-                        });
-                        match result {
-                            Ok(receipt) => {
-                                metrics.record_lane(
-                                    RuntimeLane::Render,
-                                    render_started.elapsed().saturating_sub(present_wait),
-                                    interval,
+                    if !worker_running.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let Some(queued) = current.as_ref() else {
+                        continue;
+                    };
+                    let render_started = Instant::now();
+                    let rendered = renderer.render(&queued.frame);
+                    let presented_at = Instant::now();
+                    metrics.record_overlay_stages(renderer.timings(), interval);
+                    metrics.record_lane(
+                        RuntimeLane::PresentRender,
+                        presented_at - render_started,
+                        interval,
+                    );
+                    match rendered {
+                        Ok(true) => {
+                            if let Some(previous) = previous {
+                                worker_missed.fetch_add(
+                                    missed_frames(previous, presented_at, interval),
+                                    Ordering::Relaxed,
                                 );
-                                metrics.record_world_renderer(
-                                    renderer.world_ready(),
-                                    receipt.world_drawn,
-                                    renderer.world_error(),
-                                );
-                                let presented_at = Instant::now();
-                                if receipt.presented {
-                                    worker_presented_generation
-                                        .store(queued.generation, Ordering::Release);
-                                    let frame_size = (queued.frame.width, queued.frame.height);
-                                    let expected = *worker_expected_size.lock();
-                                    if should_mark_surface_ready(
-                                        expected,
-                                        frame_size,
-                                        receipt.presented,
-                                    ) {
-                                        worker_presented.store(true, Ordering::Release);
-                                        metrics.record_present(queued.generation, presented_at);
-                                        if let Some(fps) = sample_fps(
-                                            &mut last_presented_at,
-                                            &mut smoothed_fps,
-                                            presented_at,
-                                        ) {
-                                            worker_events
-                                                .publish(PresentationEvent::Presented(fps));
-                                        }
-                                    }
-                                }
-                                worker_processed_generation
-                                    .store(queued.generation, Ordering::Release);
-                                if let Some(phases) = receipt.phases {
-                                    metrics.record_render_phases(
-                                        queued.generation,
-                                        interval,
-                                        phases,
-                                    );
-                                }
-                                if queued.clear && receipt.presented {
-                                    worker_presented.store(false, Ordering::Release);
-                                    metrics.pause_present();
-                                    deadline = None;
-                                    last_presented_at = None;
-                                    smoothed_fps = None;
-                                    latest = None;
-                                }
-                                if !receipt.presented {
-                                    worker_accounting.record_failed();
-                                    let missed = wait_for_present_slot(
-                                        timer.as_ref(),
-                                        &mut deadline,
-                                        interval,
-                                    );
-                                    worker_accounting.record_missed(missed);
-                                }
                             }
-                            Err(error) => {
-                                metrics.record_lane(
-                                    RuntimeLane::Render,
-                                    render_started.elapsed().saturating_sub(present_wait),
-                                    interval,
-                                );
-                                worker_accounting.record_failed();
-                                worker_running.store(false, Ordering::Release);
-                                worker_presented.store(false, Ordering::Release);
-                                metrics.pause_present();
-                                metrics.record_world_renderer(false, false, Some(&error));
-                                worker_events.publish(PresentationEvent::Failed(error));
-                                break;
-                            }
+                            previous = Some(presented_at);
+                            metrics.record_present(queued.generation, presented_at, interval);
+                            worker_events.lock().presented = Some(presented_at);
                         }
+                        Ok(false) => {
+                            worker_missed.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(error) => {
+                            worker_events.lock().error = Some(error);
+                        }
+                    }
+                    if !queued.repeat {
+                        current = None;
+                        metrics.pause_present();
                     }
                 }
             })
@@ -306,15 +244,11 @@ impl PresentationWorker {
         match init_receiver.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(())) => Ok(Self {
                 mailbox,
-                accounting,
                 running,
-                presented,
-                presented_generation,
-                processed_generation,
-                clear_generation: None,
-                expected_size,
-                frame_nanos,
                 events,
+                interval_ns,
+                missed,
+                visible: AtomicBool::new(false),
                 thread: Some(thread),
             }),
             Ok(Err(error)) => {
@@ -332,121 +266,69 @@ impl PresentationWorker {
         }
     }
 
-    pub(super) fn submit(&mut self, frame: RenderFrame) -> Result<(), String> {
+    pub(super) fn submit(&self, frame: RenderFrame) -> Result<(), String> {
         if !self.running.load(Ordering::Acquire) {
             return Err("presentation worker is stopped".to_string());
         }
-        self.clear_generation = None;
-        self.mailbox.publish(frame, false);
+        self.mailbox.publish(frame);
         Ok(())
     }
 
-    pub(super) fn set_cadence(&self, cadence: RuntimeCadence) {
-        self.frame_nanos.store(
-            cadence.render_interval().as_nanos() as u64,
-            Ordering::Relaxed,
-        );
-    }
-
-    pub(super) fn clear(&mut self) -> Result<bool, String> {
+    pub(super) fn clear(&self) -> Result<(), String> {
         if !self.running.load(Ordering::Acquire) {
             return Err("presentation worker is stopped".to_string());
         }
-        if self.mailbox.state.lock().last_size == (0, 0) {
-            return Ok(true);
-        }
-        if let Some(generation) = self.clear_generation {
-            if self.presented_generation.load(Ordering::Acquire) == generation {
-                return Ok(true);
-            }
-            if self.processed_generation.load(Ordering::Acquire) == generation {
-                self.clear_generation = None;
-            }
-        }
-        let generation = *self
-            .clear_generation
-            .get_or_insert_with(|| self.mailbox.clear());
-        Ok(self.presented_generation.load(Ordering::Acquire) == generation)
+        self.mailbox.clear();
+        Ok(())
     }
 
     pub(super) fn poll_event(&self) -> Option<PresentationEvent> {
-        self.events.take()
+        let mut events = self.events.lock();
+        events
+            .error
+            .take()
+            .map(PresentationEvent::Failed)
+            .or_else(|| events.presented.take().map(PresentationEvent::Presented))
     }
 
     pub(super) fn dropped_frames(&self) -> u64 {
-        self.accounting.dropped()
+        self.missed.load(Ordering::Relaxed)
     }
 
     pub(super) fn coalesced_frames(&self) -> u64 {
         self.mailbox.dropped()
     }
 
-    pub(super) fn is_ready(&self) -> bool {
-        self.running.load(Ordering::Acquire) && self.presented.load(Ordering::Acquire)
+    pub(super) fn set_cadence(&self, cadence: RuntimeCadence) {
+        self.interval_ns.store(
+            cadence.render_interval().as_nanos() as u64,
+            Ordering::Release,
+        );
     }
 
-    pub(super) fn require_surface_size(&self, width: u32, height: u32) {
-        *self.expected_size.lock() = Some((width, height));
-        self.presented.store(false, Ordering::Release);
-    }
-}
-
-fn should_mark_surface_ready(
-    expected_size: Option<(u32, u32)>,
-    frame_size: (u32, u32),
-    did_present: bool,
-) -> bool {
-    did_present && expected_size.is_none_or(|expected| expected == frame_size)
-}
-
-fn wait_for_present_slot(
-    timer: Option<&HighResolutionTimer>,
-    deadline: &mut Option<Instant>,
-    interval: Duration,
-) -> u64 {
-    let (wait_until, next_deadline, missed) = present_slot(*deadline, Instant::now(), interval);
-    if let Some(wait_until) = wait_until {
-        loop {
-            let remaining = wait_until.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            if remaining <= __present_final_spin {
-                std::hint::spin_loop();
-                continue;
-            }
-            let sleep = remaining - __present_final_spin;
-            if let Some(timer) = timer {
-                timer.wait(sleep);
-            } else {
-                thread::sleep(sleep);
-            }
+    pub(super) fn set_visible(&self, visible: bool) {
+        if self.visible.swap(visible, Ordering::AcqRel) && !visible {
+            self.mailbox.clear();
         }
     }
-    *deadline = Some(next_deadline);
-    missed
 }
 
-fn present_slot(
-    deadline: Option<Instant>,
-    now: Instant,
-    interval: Duration,
-) -> (Option<Instant>, Instant, u64) {
-    let Some(deadline) = deadline else {
-        return (None, now + interval, 0);
-    };
-    if deadline >= now {
-        return (Some(deadline), deadline + interval, 0);
-    }
+fn missed_frames(previous: Instant, current: Instant, interval: Duration) -> u64 {
+    (current.saturating_duration_since(previous).as_nanos() / interval.as_nanos().max(1))
+        .saturating_sub(1)
+        .min(u64::MAX as u128) as u64
+}
 
-    let interval_nanos = interval.as_nanos().max(1);
-    let slots = now.duration_since(deadline).as_nanos() / interval_nanos + 1;
-    let next_deadline = if slots > u32::MAX as u128 {
-        now + interval
-    } else {
-        deadline + interval * slots as u32
-    };
-    (None, next_deadline, slots.min(u64::MAX as u128) as u64)
+fn next_present_deadline(deadline: Instant, now: Instant, interval: Duration) -> Instant {
+    let late = now.saturating_duration_since(deadline).as_nanos();
+    let phase = Duration::from_nanos((late % interval.as_nanos().max(1)) as u64);
+    now + interval - phase
+}
+
+pub(super) fn set_presentation_visible(renderer: &Option<PresentationWorker>, visible: bool) {
+    if let Some(renderer) = renderer {
+        renderer.set_visible(visible);
+    }
 }
 
 impl Drop for PresentationWorker {
@@ -460,5 +342,5 @@ impl Drop for PresentationWorker {
 }
 
 #[cfg(test)]
-#[path = "__presentation_worker_tests.rs"]
+#[path = "__presentation_tests.rs"]
 mod tests;

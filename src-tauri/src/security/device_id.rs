@@ -7,18 +7,18 @@ use windows::Win32::Security::Cryptography::{
 use windows::core::PCWSTR;
 use zeroize::Zeroize;
 
-const __hardware_id_domain: &[u8] = b"A7MC-TPM-EK-ID-V1\0";
-pub(super) const __ek_kind_rsa: u8 = 1;
-pub(super) const __ek_kind_ecc: u8 = 2;
-const __max_ek_public_bytes: usize = 4_096;
+const __HARDWARE_ID_DOMAIN: &[u8] = b"A7MC-TPM-EK-ID-V1\0";
+pub(super) const __EK_KIND_RSA: u8 = 1;
+pub(super) const __EK_KIND_ECC: u8 = 2;
+const __MAX_EK_PUBLIC_BYTES: usize = 4_096;
 
 pub(super) fn load_hardware_id(provider: NCRYPT_PROV_HANDLE) -> Result<[u8; 32], String> {
     if let Some(public) = get_optional_bytes(provider.into(), NCRYPT_PCP_EKPUB_PROPERTY)? {
-        return hash_ek_public(__ek_kind_rsa, public);
+        return hash_ek_public(__EK_KIND_RSA, public);
     }
     let public = get_optional_bytes(provider.into(), NCRYPT_PCP_ECC_EKPUB_PROPERTY)?
         .ok_or_else(|| "TPM endorsement key is unavailable".to_string())?;
-    hash_ek_public(__ek_kind_ecc, public)
+    hash_ek_public(__EK_KIND_ECC, public)
 }
 
 fn hash_ek_public(kind: u8, mut public: Vec<u8>) -> Result<[u8; 32], String> {
@@ -28,14 +28,14 @@ fn hash_ek_public(kind: u8, mut public: Vec<u8>) -> Result<[u8; 32], String> {
 }
 
 pub(super) fn hardware_id_from_ek(kind: u8, public: &[u8]) -> Result<[u8; 32], String> {
-    if !matches!(kind, __ek_kind_rsa | __ek_kind_ecc)
+    if !matches!(kind, __EK_KIND_RSA | __EK_KIND_ECC)
         || public.is_empty()
-        || public.len() > __max_ek_public_bytes
+        || public.len() > __MAX_EK_PUBLIC_BYTES
     {
         return Err("TPM endorsement public key is invalid".to_string());
     }
     let mut digest = Sha256::new();
-    digest.update(__hardware_id_domain);
+    digest.update(__HARDWARE_ID_DOMAIN);
     digest.update([kind]);
     digest.update((public.len() as u32).to_be_bytes());
     digest.update(public);
@@ -52,7 +52,7 @@ fn get_optional_bytes(handle: NCRYPT_HANDLE, property: PCWSTR) -> Result<Option<
         }
         return Err(format!("TPM property size read failed: {error}"));
     }
-    if size == 0 || size as usize > __max_ek_public_bytes {
+    if size == 0 || size as usize > __MAX_EK_PUBLIC_BYTES {
         return Err("TPM property size is invalid".to_string());
     }
     let mut output = vec![0u8; size as usize];

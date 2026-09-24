@@ -2,30 +2,18 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::offsets;
 use crate::process::{ProcessError, ProcessIo, read_value};
-use crate::shared::shared_math::{Mat3, Vec3};
+use crate::shared::math::{Mat3, Vec3};
 
-#[path = "roblox/__attributes.rs"]
-mod __attributes;
-pub use __attributes::{AttributeValue, AttributeWriteTarget, Attributes};
-
-#[path = "roblox/__children.rs"]
-mod __children;
-pub use __children::HierarchyError;
-
-#[path = "roblox/__string.rs"]
-mod __string;
-pub use __string::read_string;
-
-const __attribute_component_map: usize = 0x38;
-const __attribute_key_name: usize = 0x8;
-const __attribute_value: usize = 0x18;
-const __attribute_size: usize = 0x58;
-const __component_stride: usize = 0x10;
-const __attribute_lane_offsets: [usize; 4] = [0, 0x8, 0x10, 0x18];
-const __max_attributes_per_lane: usize = 128;
-const __max_attribute_component_span: usize = 0x100000;
-const __min_user_address: usize = 0x1000;
-const __max_user_address: usize = 0x0000_8000_0000_0000;
+const __ATTRIBUTE_COMPONENT_MAP: usize = 0x38;
+const __ATTRIBUTE_KEY_NAME: usize = 0x8;
+const __ATTRIBUTE_VALUE: usize = 0x18;
+const __ATTRIBUTE_SIZE: usize = 0x58;
+const __COMPONENT_STRIDE: usize = 0x10;
+const __ATTRIBUTE_LANE_OFFSETS: [usize; 4] = [0, 0x8, 0x10, 0x18];
+const __MAX_ATTRIBUTES_PER_LANE: usize = 128;
+const __MAX_ATTRIBUTE_COMPONENT_SPAN: usize = 0x100000;
+const __MIN_USER_ADDRESS: usize = 0x1000;
+const __MAX_USER_ADDRESS: usize = 0x0000_8000_0000_0000;
 
 #[derive(Clone, Copy)]
 pub struct Instance<'a> {
@@ -41,26 +29,23 @@ impl<'a> Instance<'a> {
     pub fn name(&self) -> Result<String, ProcessError> {
         let container: usize = read_value(
             self.process,
-            add(self.address, offsets::instance::__name_container)?,
+            self.address + offsets::instance::name_container(),
         )?;
         if container == 0 {
             return Ok(String::new());
         }
-        read_string(self.process, add(container, offsets::instance::__name)?)
+        read_string(self.process, container + offsets::instance::name())
     }
 
     pub fn class(&self) -> Result<String, ProcessError> {
         let descriptor: usize = read_value(
             self.process,
-            self.address + offsets::instance::__class_descriptor,
+            self.address + offsets::instance::class_descriptor(),
         )?;
         if descriptor == 0 {
             return Ok(String::new());
         }
-        let name: usize = read_value(
-            self.process,
-            add(descriptor, offsets::instance::__class_name)?,
-        )?;
+        let name: usize = read_value(self.process, descriptor + offsets::instance::class_name())?;
         if name == 0 {
             return Ok(String::new());
         }
@@ -73,13 +58,13 @@ impl<'a> Instance<'a> {
         }
         let list: usize = read_value(
             self.process,
-            self.address + offsets::instance::__children_start,
+            self.address + offsets::instance::children_start(),
         )?;
         if list == 0 {
             return Ok(Vec::new());
         }
         let start: usize = read_value(self.process, list)?;
-        let end: usize = read_value(self.process, list + offsets::instance::__children_end)?;
+        let end: usize = read_value(self.process, list + offsets::instance::children_end())?;
         if start == 0 || end < start {
             return Ok(Vec::new());
         }
@@ -96,19 +81,17 @@ impl<'a> Instance<'a> {
     }
 
     pub fn find_child(&self, name: &str) -> Result<Option<Self>, ProcessError> {
-        self.find_child_by(|child| child.name().map(|child_name| child_name == name))
+        for child in self.children()? {
+            if child.name()? == name {
+                return Ok(Some(child));
+            }
+        }
+        Ok(None)
     }
 
     pub fn find_class(&self, class: &str) -> Result<Option<Self>, ProcessError> {
-        self.find_child_by(|child| child.class().map(|child_class| child_class == class))
-    }
-
-    fn find_child_by(
-        &self,
-        predicate: impl Fn(&Self) -> Result<bool, ProcessError>,
-    ) -> Result<Option<Self>, ProcessError> {
         for child in self.children()? {
-            if predicate(&child)? {
+            if child.class()? == class {
                 return Ok(Some(child));
             }
         }
@@ -116,134 +99,93 @@ impl<'a> Instance<'a> {
     }
 
     pub fn parent(&self) -> Result<Option<Self>, ProcessError> {
-        let address = read_value(self.process, self.address + offsets::instance::__parent)?;
+        let address = read_value(self.process, self.address + offsets::instance::parent())?;
         Ok((address != 0).then(|| Self::new(self.process, address)))
     }
 
     pub fn model(&self) -> Result<Option<Self>, ProcessError> {
-        let address = read_value(
-            self.process,
-            self.address + offsets::player::__model_instance,
-        )?;
-        Ok((address != 0).then(|| Self::new(self.process, address)))
-    }
-
-    pub fn primary_part(&self) -> Result<Option<Self>, ProcessError> {
-        let address = read_value(
-            self.process,
-            add(self.address, offsets::model::__primary_part)?,
-        )?;
+        let address = read_value(self.process, self.address + offsets::player::model_instance())?;
         Ok((address != 0).then(|| Self::new(self.process, address)))
     }
 
     pub fn position(&self) -> Result<Option<Vec3>, ProcessError> {
-        self.primitive_value(offsets::primitive::__position)
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(self.process, primitive + offsets::primitive::position()).map(Some)
     }
 
     pub fn primitive(&self) -> Result<Option<usize>, ProcessError> {
         let primitive: usize =
-            read_value(self.process, self.address + offsets::base_part::__primitive)?;
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
         Ok((primitive != 0).then_some(primitive))
-    }
-
-    fn primitive_value<T: bytemuck::Pod>(&self, offset: usize) -> Result<Option<T>, ProcessError> {
-        let Some(primitive) = self.primitive()? else {
-            return Ok(None);
-        };
-        read_value(self.process, primitive + offset).map(Some)
     }
 
     #[allow(dead_code)]
     pub fn rotation(&self) -> Result<Option<Mat3>, ProcessError> {
-        self.primitive_value(offsets::primitive::__rotation)
+        let Some(primitive) = self.primitive()? else {
+            return Ok(None);
+        };
+        read_value(self.process, primitive + offsets::primitive::rotation()).map(Some)
     }
 
     pub fn velocity(&self) -> Result<Option<Vec3>, ProcessError> {
-        self.primitive_value(offsets::primitive::__assembly_linear_velocity)
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(
+            self.process,
+            primitive + offsets::primitive::assembly_linear_velocity(),
+        )
+        .map(Some)
     }
 
     #[allow(dead_code)]
     pub fn size(&self) -> Result<Option<Vec3>, ProcessError> {
-        self.primitive_value(offsets::primitive::__size)
-    }
-
-    pub fn transparency(&self) -> Result<f32, ProcessError> {
-        read_value(
-            self.process,
-            self.address + offsets::base_part::__transparency,
-        )
+        let primitive: usize =
+            read_value(self.process, self.address + offsets::base_part::primitive())?;
+        if primitive == 0 {
+            return Ok(None);
+        }
+        read_value(self.process, primitive + offsets::primitive::size()).map(Some)
     }
 
     pub fn attribute_bool(&self, name: &str) -> Result<Option<bool>, ProcessError> {
         let Some(address) = self.find_attribute(name)? else {
             return Ok(None);
         };
-        read_value::<u8>(self.process, add(address, __attribute_value)?).map(|value| match value {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        })
+        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?)
+            .map(|value| Some(value != 0))
     }
 
     pub fn attribute_string(&self, name: &str) -> Result<Option<String>, ProcessError> {
         let Some(address) = self.find_attribute(name)? else {
             return Ok(None);
         };
-        read_string(self.process, add(address, __attribute_value)?).map(Some)
-    }
-
-    pub fn attribute_bool_string(
-        &self,
-        bool_name: &str,
-        string_name: &str,
-    ) -> Result<(Option<bool>, Option<String>), ProcessError> {
-        let mut bool_value = None;
-        let mut string_value = None;
-        for address in self.attribute_addresses()? {
-            let key: usize = read_value(self.process, address)?;
-            let Some(key_name) = key.checked_add(__attribute_key_name) else {
-                continue;
-            };
-            let Ok(name) = read_string(self.process, key_name) else {
-                continue;
-            };
-            if name == bool_name {
-                bool_value = match read_value::<u8>(self.process, add(address, __attribute_value)?)?
-                {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                };
-            } else if name == string_name {
-                string_value = Some(read_string(self.process, add(address, __attribute_value)?)?);
-            }
-            if bool_value.is_some() && string_value.is_some() {
-                break;
-            }
-        }
-        Ok((bool_value, string_value))
-    }
-
-    pub fn typed_attributes(&self) -> Result<Option<Attributes>, ProcessError> {
-        __attributes::read(self.process, self.address)
-    }
-
-    pub fn typed_attribute(&self, name: &str) -> Result<Option<AttributeValue>, ProcessError> {
-        __attributes::read_one(self.process, self.address, name)
-    }
-
-    pub fn attribute_write_target(
-        &self,
-        name: &str,
-    ) -> Result<Option<AttributeWriteTarget>, ProcessError> {
-        __attributes::write_target(self.process, self.address, name)
+        read_string(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
     }
 
     pub fn attribute_number(&self, name: &str) -> Result<Option<f64>, ProcessError> {
         let Some(address) = self.find_attribute(name)? else {
             return Ok(None);
         };
-        read_value(self.process, add(address, __attribute_value)?).map(Some)
+        read_value(self.process, add(address, __ATTRIBUTE_VALUE)?).map(Some)
+    }
+
+    pub fn attribute_address(&self, name: &str) -> Result<Option<usize>, ProcessError> {
+        self.find_attribute(name)
+    }
+
+    pub fn attribute_bool_at(&self, address: usize) -> Result<bool, ProcessError> {
+        read_value::<u8>(self.process, add(address, __ATTRIBUTE_VALUE)?).map(|value| value != 0)
+    }
+
+    pub fn attribute_string_at(&self, address: usize) -> Result<String, ProcessError> {
+        read_string(self.process, add(address, __ATTRIBUTE_VALUE)?)
     }
 
     pub fn attribute_names(&self) -> Result<Vec<String>, ProcessError> {
@@ -253,7 +195,7 @@ impl<'a> Instance<'a> {
             if key == 0 {
                 continue;
             }
-            let Ok(key_name) = add(key, __attribute_key_name) else {
+            let Ok(key_name) = add(key, __ATTRIBUTE_KEY_NAME) else {
                 continue;
             };
             if let Ok(name) = read_string(self.process, key_name)
@@ -293,7 +235,7 @@ impl<'a> Instance<'a> {
     fn find_attribute(&self, name: &str) -> Result<Option<usize>, ProcessError> {
         for address in self.attribute_addresses()? {
             let key: usize = read_value(self.process, address)?;
-            let Some(key_name) = key.checked_add(__attribute_key_name) else {
+            let Some(key_name) = key.checked_add(__ATTRIBUTE_KEY_NAME) else {
                 continue;
             };
             if key != 0 && read_string(self.process, key_name).ok().as_deref() == Some(name) {
@@ -305,7 +247,7 @@ impl<'a> Instance<'a> {
 
     fn attribute_addresses(&self) -> Result<Vec<usize>, ProcessError> {
         let component: usize =
-            read_value(self.process, add(self.address, __attribute_component_map)?)?;
+            read_value(self.process, add(self.address, __ATTRIBUTE_COMPONENT_MAP)?)?;
         if component == 0 {
             return Ok(Vec::new());
         }
@@ -314,12 +256,12 @@ impl<'a> Instance<'a> {
         let Some(span) = end.checked_sub(start) else {
             return Ok(Vec::new());
         };
-        if start == 0 || span == 0 || span > __max_attribute_component_span {
+        if start == 0 || span == 0 || span > __MAX_ATTRIBUTE_COMPONENT_SPAN {
             return Ok(Vec::new());
         }
 
         let mut attributes = Vec::new();
-        for component_offset in (0..span).step_by(__component_stride) {
+        for component_offset in (0..span).step_by(__COMPONENT_STRIDE) {
             let Some(component_address) = start.checked_add(component_offset) else {
                 continue;
             };
@@ -337,15 +279,15 @@ impl<'a> Instance<'a> {
                 let span = end.checked_sub(start)?;
                 (plausible_user_address(start)
                     && plausible_user_address(end)
-                    && span % __attribute_size == 0)
-                    .then_some(span / __attribute_size)
-                    .filter(|count| (1..=__max_attributes_per_lane).contains(count))
+                    && span % __ATTRIBUTE_SIZE == 0)
+                    .then_some(span / __ATTRIBUTE_SIZE)
+                    .filter(|count| (1..=__MAX_ATTRIBUTES_PER_LANE).contains(count))
             });
             if let (Some(listing), Some(count)) = (vector_start, vector_count) {
                 self.extend_attribute_addresses(listing, count, &mut attributes);
                 continue;
             }
-            for lane_offset in __attribute_lane_offsets {
+            for lane_offset in __ATTRIBUTE_LANE_OFFSETS {
                 let Some(lane_address) = entry.checked_add(lane_offset) else {
                     continue;
                 };
@@ -355,7 +297,7 @@ impl<'a> Instance<'a> {
                 if plausible_user_address(listing) {
                     self.extend_attribute_addresses(
                         listing,
-                        __max_attributes_per_lane,
+                        __MAX_ATTRIBUTES_PER_LANE,
                         &mut attributes,
                     );
                 }
@@ -373,7 +315,7 @@ impl<'a> Instance<'a> {
         attributes: &mut Vec<usize>,
     ) {
         for index in 0..count {
-            let Some(address) = listing.checked_add(index * __attribute_size) else {
+            let Some(address) = listing.checked_add(index * __ATTRIBUTE_SIZE) else {
                 break;
             };
             if read_value::<usize>(self.process, address).is_ok_and(|key| key != 0) {
@@ -384,7 +326,25 @@ impl<'a> Instance<'a> {
 }
 
 fn plausible_user_address(address: usize) -> bool {
-    (__min_user_address..__max_user_address).contains(&address)
+    (__MIN_USER_ADDRESS..__MAX_USER_ADDRESS).contains(&address)
+}
+
+pub fn read_string(process: &dyn ProcessIo, address: usize) -> Result<String, ProcessError> {
+    if address == 0 {
+        return Err(ProcessError::InvalidString);
+    }
+    let length: u64 = read_value(process, add(address, offsets::misc::string_length())?)?;
+    if length > 255 {
+        return Err(ProcessError::InvalidString);
+    }
+    let data = if length >= 16 {
+        read_value(process, address)?
+    } else {
+        address
+    };
+    let mut bytes = vec![0; length as usize];
+    process.read_bytes(data, &mut bytes)?;
+    String::from_utf8(bytes).map_err(|_| ProcessError::InvalidString)
 }
 
 fn add(address: usize, offset: usize) -> Result<usize, ProcessError> {
@@ -396,3 +356,7 @@ fn add(address: usize, offset: usize) -> Result<usize, ProcessError> {
 #[cfg(test)]
 #[path = "roblox_tests.rs"]
 mod roblox_tests;
+
+#[path = "roblox/__attributes.rs"]
+mod attributes;
+pub(crate) use attributes::AttributeCache;

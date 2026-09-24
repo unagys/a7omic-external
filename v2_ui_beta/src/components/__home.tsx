@@ -8,6 +8,7 @@ import { get_runtime_mode, has_backend, invoke_backend } from "../lib/__bridge";
 import { get_icon } from "../lib/__icon_services";
 import type { app_state, settings_patch, settings_snapshot, settings_store } from "../lib/__settings_state";
 import { shallow_equal, use_settings } from "../lib/__use_settings";
+import { select_security } from "../lib/__privacy";
 import { __Button } from "./__button";
 import { __Icon } from "./__icon";
 import { __SettingsToggle } from "./__settings_controls";
@@ -51,6 +52,13 @@ type home_state = {
   server_capacity: number | null;
   subscription_days_left?: number | null;
   thumbnail_url: string | null;
+
+};
+
+type home_state_payload = Omit<home_state, "player_roster"> & {
+
+  player_roster?: player_roster_state;
+  server_players?: readonly server_player_state[];
 
 };
 
@@ -282,7 +290,7 @@ function player_mods_from_state(value: app_state | null | undefined): player_mod
     camera_fov_enabled: mods.camera_fov.binding.enabled,
     fly_enabled: mods.fly.binding.enabled,
     fly_speed: mods.fly.value,
-    freecam_enabled: value?.settings.universal.utilities?.freecam.binding.enabled ?? false,
+    freecam_enabled: value?.settings.universal.utilities?.freecam?.binding?.enabled ?? false,
     jump_power: mods.jump_power.value,
     jump_power_enabled: mods.jump_power.binding.enabled,
     noclip_enabled: mods.noclip.enabled,
@@ -411,9 +419,19 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
   const __target_generation                              = useRef<string | null | undefined>(undefined);
   const __shared_player_mods                             = useRef("");
   const __settings_mods                                  = use_settings(store, select_home, shallow_equal);
+  const __security                                       = use_settings(store, select_security);
+  const __hide_players                                   = Boolean(__security?.streamer_mode || __security?.hide_player_identity);
+  const __hide_server                                    = Boolean(__security?.streamer_mode || __security?.hide_server_details);
+  const __visible_state                                  = state ? {
+
+    ...state,
+    ...(__hide_players ? { player: null, player_roster: { ...__loading_player_roster, status: "unavailable" as const, error: "Player identities are hidden by your privacy settings." } } : {}),
+    ...(__hide_server ? { game_name: "Hidden", thumbnail_url: null, server_capacity: null, player_count: null } : {}),
+
+  } : null;
   const __reduced_motion                                 = useReducedMotion();
   const __motion                                         = __reduced_motion ? { duration: 0 } : __enter;
-  const __game                                           = state?.game_name ?? "Roblox";
+  const __game                                           = __visible_state?.game_name ?? "Roblox";
   const __ping                                           = ping ?? state?.ping_ms ?? null;
   const __roblox_version                                 = state?.roblox_version ?? "Waiting for Roblox";
 
@@ -476,7 +494,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
       try {
 
-        const __state = await invoke_backend<home_state>("get_v2_home_state");
+        const __state = await invoke_backend<home_state_payload>("get_v2_home_state");
         if (__active) apply_home_state(__state, __version);
 
       } catch {
@@ -505,9 +523,9 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         if (__active) set_ping(payload.ping_ms);
 
       }).then(keep_listener).catch(() => undefined);
-      void listen<{ target_generation?: string | null }>("app://state", ({ payload }) => {
+      void listen<{ target_generation?: string | null; target_pid?: number | null }>("app://state", ({ payload }) => {
 
-        const generation = payload.target_generation ?? null;
+        const generation = payload.target_generation ?? (payload.target_pid ? `pid:${payload.target_pid}` : null);
 
         if (!__active || __target_generation.current === generation) return;
         __target_generation.current = generation;
@@ -579,7 +597,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
       for (let __attempt = 0; __attempt < 12; __attempt += 1) {
 
         const __version = __control_version.current;
-        const __state = await invoke_backend<home_state>("get_v2_home_state");
+        const __state = await invoke_backend<home_state_payload>("get_v2_home_state");
         apply_home_state(__state, __version);
         if (__state.roblox_version) break;
         await wait(350);
@@ -603,7 +621,7 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
     try {
 
       const __version = __control_version.current;
-      apply_home_state(await invoke_backend<home_state>("get_v2_home_state"), __version);
+      apply_home_state(await invoke_backend<home_state_payload>("get_v2_home_state"), __version);
       set_control_error("");
 
     } catch (error) {
@@ -771,7 +789,9 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
 
   }
 
-  function apply_home_state(next: home_state, control_version: number) {
+  function apply_home_state(payload: home_state_payload, control_version: number) {
+
+    let next = normalize_home_state(payload);
 
     const __freecam_enabled = player_mods_from_state(store?.get_snapshot().state)?.freecam_enabled
       ?? next.player_mods.freecam_enabled
@@ -809,12 +829,13 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         <motion.div className="absolute bottom-[86px] left-6 flex w-[760px] flex-col gap-[64px]" variants={__home_stack}>
           <__Greeting
             date={clock}
-            days_left={state?.subscription_days_left ?? null}
-            discord_name={state?.discord_name ?? state?.player?.display_name ?? (has_backend() ? "User" : "Discord User")}
+            days_left={__security?.streamer_mode || __security?.hide_account_details ? null : state?.subscription_days_left ?? null}
+            discord_name={__hide_players || __security?.hide_account_details ? "User" : state?.discord_name ?? state?.player?.display_name ?? "User"}
           />
           <__PlayerPanel
             active={active}
-            control_error={control_error}
+            key={__hide_players ? "private" : "visible"}
+            control_error={__hide_players ? "" : control_error}
             elapsed={format_elapsed(clock.getTime() - __session_started.current)}
             on_commit={patch_mods}
             on_refresh={refresh_home}
@@ -824,13 +845,12 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
             on_value={set_mods}
             ping={__ping}
             player_action_failed={player_action_failed}
-            player_action_message={player_action_message}
-            state={state}
+            player_action_message={__hide_players ? "" : player_action_message}
+            state={__visible_state}
             transition={__motion}
           />
         </motion.div>
       </div>
-      {/* archived for now
       <motion.section
         animate={{ filter: "blur(0px)", opacity: 1, x: 0 }}
         aria-label="Current game"
@@ -838,13 +858,13 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
         initial={{ filter: "blur(4px)", opacity: 0, x: 12 }}
         transition={{ ...__motion, delay: __reduced_motion ? 0 : 0.1 }}
       >
-        {state?.thumbnail_url ? (
+        {__visible_state?.thumbnail_url ? (
 
           <img
             alt=""
             aria-hidden="true"
             className="absolute inset-y-0 right-0 h-full w-[190px] object-cover opacity-85 [mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.12)_16%,rgba(0,0,0,0.72)_44%,#000_70%)] [-webkit-mask-image:linear-gradient(90deg,transparent_0%,rgba(0,0,0,0.12)_16%,rgba(0,0,0,0.72)_44%,#000_70%)]"
-            src={state.thumbnail_url}
+            src={__visible_state.thumbnail_url}
           />
 
         ) : (
@@ -874,7 +894,6 @@ export function __Home({ active = true, store }: { active?: boolean; store?: set
           onClick={run_game}
         />
       </motion.section>
-      */}
     </>
 
   );
@@ -1386,13 +1405,18 @@ function __SelectedPlayerPanel({ active_actions, action_failed, action_message, 
 
   const [avatar_failed, set_avatar_failed] = useState(false);
   const __team                             = player.team_name?.trim() ?? "";
+  const __life_state                       = player.life_state?.trim() ?? "";
+  const __relation                         = player.teammate === true ? "Teammate" : player.friend === true ? "Friend" : player.teammate === false || player.friend === false ? "Other Player" : "";
   const __actions_visible                  = Boolean(player.player_generation || !has_backend());
+  const __fling_visible                    = !has_backend();
   const __details                          = [
 
-    ...(has_player_stat(player.user_id) ? [{ icon: __player_id_icon, label: "User ID", value: player.user_id.toLocaleString() }] : []),
+    ...(has_player_stat(player.user_id) ? [{ icon: __player_id_icon, label: "User ID", value: String(player.user_id) }] : []),
     ...(has_player_stat(player.health) && has_player_stat(player.max_health) ? [{ icon: __health_icon, label: "Health", value: `${format_player_stat(player.health)} / ${format_player_stat(player.max_health)}` }] : []),
+    ...(__life_state ? [{ icon: __heart_icon, label: "State", value: __life_state.charAt(0).toUpperCase() + __life_state.slice(1) }] : []),
     ...(has_player_stat(player.distance) ? [{ icon: __distance_icon, label: "Distance", value: `${format_player_stat(player.distance)} studs` }] : []),
     ...(__team ? [{ icon: __team_icon, label: "Team", value: __team }] : []),
+    ...(__relation ? [{ icon: __team_icon, label: "Relation", value: __relation }] : []),
 
   ] as const;
   const __spectating = active_actions.includes("spectate");
@@ -1543,12 +1567,12 @@ function __SelectedPlayerPanel({ active_actions, action_failed, action_message, 
                 <span className="text-[12px] font-normal text-settings-text-primary">Spectate</span>
                 <span className="ml-auto"><__SettingsToggle checked={__spectating} label={`Spectate selected ${player.display_name}`} on_change={() => on_action("spectate")} /></span>
               </div>
-              <div className="flex h-[50px] items-center gap-2.5 rounded-[8px] bg-v2-panel-inset px-3.5" data-player-action="Track">
+              <div className={`flex h-[50px] items-center gap-2.5 bg-v2-panel-inset px-3.5 ${__fling_visible ? "rounded-[8px]" : "rounded-t-[8px] rounded-b-[18px]"}`} data-player-action="Track">
                 <__Icon class_name="size-[17px] text-settings-text-secondary" src={__track_icon} />
                 <span className="text-[12px] font-normal text-settings-text-primary">Track</span>
                 <span className="ml-auto"><__SettingsToggle checked={__tracking} label={`Track selected ${player.display_name}`} on_change={() => on_action("track")} /></span>
               </div>
-              <motion.button
+              {__fling_visible ? <motion.button
                 aria-label={`Fling selected ${player.display_name}`}
                 className="flex h-[50px] w-full cursor-pointer items-center gap-2.5 rounded-t-[8px] rounded-b-[18px] border-0 bg-v2-panel-inset px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4e8cff]"
                 data-player-action="Fling Player"
@@ -1561,7 +1585,7 @@ function __SelectedPlayerPanel({ active_actions, action_failed, action_message, 
                 <__Icon class_name="size-[17px] text-settings-text-secondary" src={__fling_icon} />
                 <span className="text-[12px] font-normal text-settings-text-primary">Fling Player</span>
                 <__Icon class_name="ml-auto size-[15px] text-settings-text-tertiary" src={__chevron_icon} />
-              </motion.button>
+              </motion.button> : null}
             </div>
           </div>
 
@@ -1856,7 +1880,11 @@ function __PlayerPanel({ active = true, control_error, elapsed, on_commit, on_pl
 
               );
 
-            }) : (
+            }) : __roster.status === "loading" && !__search ? (
+
+              <__PlayerRosterSkeleton key="roster-loading" reduced_motion={__reduced_motion} />
+
+            ) : (
 
               <motion.div
                 animate={{ filter: "blur(0px)", opacity: 1, y: 0 }}
@@ -2196,6 +2224,29 @@ function __ServerFactsSkeleton({ reduced_motion }: { reduced_motion: boolean }) 
 
 }
 
+/**begin player roster skeleton */
+function __PlayerRosterSkeleton({ reduced_motion }: { reduced_motion: boolean }) {
+
+  return (
+
+    <motion.div aria-label="Loading server players" className="grid gap-[2px]" role="status" variants={__item_variants}>
+      {[0, 1, 2].map((item) => (
+
+        <div className="grid h-[60px] grid-cols-[36px_minmax(0,1fr)] items-center gap-2 bg-v2-panel-inset px-2.5 first:rounded-t-[11px] last:rounded-b-[11px]" key={item}>
+          <__PlayerSkeletonShape class_name="size-9 rounded-full bg-v2-panel-hover" reduced_motion={reduced_motion} />
+          <div className="grid gap-2">
+            <__PlayerSkeletonShape class_name={`h-[12px] rounded-full bg-v2-panel-hover ${item === 1 ? "w-[116px]" : "w-[92px]"}`} reduced_motion={reduced_motion} />
+            <__PlayerSkeletonShape class_name={`h-[9px] rounded-full bg-v2-panel-inset-hover ${item === 2 ? "w-[72px]" : "w-[58px]"}`} reduced_motion={reduced_motion} />
+          </div>
+        </div>
+
+      ))}
+    </motion.div>
+
+  );
+
+}
+
 /**begin profile fact */
 function __ProfileFact({ label, value }: profile_fact_props) {
 
@@ -2490,6 +2541,31 @@ function get_player_roster_message(roster: player_roster_state) {
     default: return "No other players in server";
 
   }
+
+}
+
+/**begin normalize home state */
+function normalize_home_state(payload: home_state_payload): home_state {
+
+  if (payload.player_roster) return { ...payload, player_roster: payload.player_roster };
+
+  const __players = payload.server_players ?? [];
+  const __status  = payload.player ? (__players.length > 0 ? "ready" : "empty") : "unavailable";
+
+  return {
+
+    ...payload,
+    player_roster: {
+
+      error: null,
+      generation: 0,
+      players: __players,
+      status: __status,
+      updated_at_ms: Date.now(),
+
+    },
+
+  };
 
 }
 

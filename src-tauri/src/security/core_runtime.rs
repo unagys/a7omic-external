@@ -25,7 +25,7 @@ impl Drop for CorePermit {
 
 impl CorePermit {
     #[cfg(debug_assertions)]
-    pub(crate) fn development(auth: AuthPermit, capability: CoreCapability) -> Self {
+    pub(crate) fn for_dev(auth: AuthPermit, capability: CoreCapability) -> Self {
         Self {
             auth,
             capability,

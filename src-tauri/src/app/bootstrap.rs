@@ -1,11 +1,11 @@
 use tauri::webview::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder};
-use windows::Win32::Foundation::COLORREF;
-use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
 
 use super::bootstrap_health::BootstrapHealth;
 use super::commands::*;
-use super::notifications::{NotificationQueue, start_notification_test_server};
+use super::notifications::NotificationQueue;
+#[cfg(debug_assertions)]
+use super::notifications::start_notification_test_server;
 use super::single_instance::SingleInstance;
 use super::v2_home::*;
 use super::web_bridge::start_web_bridge;
@@ -13,19 +13,8 @@ use super::windows::{
     V2DockState, apply_stealth, apply_streamproof, is_v2_dock, start_v2_dock_visibility,
 };
 use crate::auth_services::{AuthControl, AuthService};
-use crate::diagnostics::{OutputLevel, OutputLog};
 use crate::runtime::RuntimeControl;
-use crate::services::external_luavm::ExternalLuaVmControl;
 use crate::state::SharedState;
-
-fn auth_service(auth: &AuthControl) -> AuthService {
-    #[cfg(debug_assertions)]
-    if std::env::var("A7MC_DEV_NO_AUTH").as_deref() == Ok("1") {
-        return AuthService::development(auth.clone());
-    }
-
-    AuthService::new(auth.clone())
-}
 
 pub(crate) fn run() {
     let Ok(bootstrap_health) = BootstrapHealth::from_env() else {
@@ -36,11 +25,11 @@ pub(crate) fn run() {
     };
     let state = SharedState::with_settings(crate::configs::load_startup());
     let auth = AuthControl::default();
-    let auth_service = auth_service(&auth);
+    #[cfg(debug_assertions)]
+    auth.enable_dev_bypass();
+    let auth_service = AuthService::new(auth.clone());
     let notification_queue = NotificationQueue::default();
     let v2_dock_state = V2DockState::default();
-    let output_log = OutputLog::default();
-    output_log.record(OutputLevel::Info, "app", "A7OMIC is starting");
     tauri::Builder::default()
         .manage(single_instance)
         .manage(state.clone())
@@ -49,13 +38,6 @@ pub(crate) fn run() {
         .manage(bootstrap_health)
         .manage(notification_queue.clone())
         .manage(v2_dock_state.clone())
-        .manage(output_log.clone())
-        .on_page_load(|webview, _| {
-            let app = webview.app_handle();
-            if let Some(state) = app.try_state::<SharedState>() {
-                apply_streamproof(app, state.inner());
-            }
-        })
         .setup(move |app| {
             let notification_width = 275.0;
             let notification_height = 62.0;
@@ -77,7 +59,7 @@ pub(crate) fn run() {
                 "notifications",
                 WebviewUrl::App("index.html?view=notifications".into()),
             )
-            .title("A7OMIC Notifications")
+            .title("Fatomic Notifications")
             .inner_size(notification_width, notification_height)
             .position(notification_x, notification_y)
             .decorations(false)
@@ -90,24 +72,24 @@ pub(crate) fn run() {
             .visible(false)
             .build()?;
             notifications
-                .set_ignore_cursor_events(false)
+                .set_ignore_cursor_events(true)
                 .map_err(|error| format!("notification cursor setup failed: {error}"))?;
             let notification_affinity = crate::platform::streamproof::apply(&notifications, true);
             if !notification_affinity.applied {
-                eprintln!(
+                return Err(format!(
                     "notification capture exclusion failed: {}",
                     notification_affinity
                         .error
                         .unwrap_or_else(|| "Windows rejected the display affinity".to_string())
-                );
+                )
+                .into());
             }
             #[cfg(debug_assertions)]
             start_notification_test_server(app.handle().clone(), notification_queue.clone());
             let overlay = WindowBuilder::new(app, "overlay")
-                .title("A7OMIC Overlay")
+                .title("Fatomic Overlay")
                 .inner_size(1.0, 1.0)
                 .decorations(false)
-                .shadow(false)
                 .transparent(true)
                 .always_on_top(true)
                 .focusable(false)
@@ -117,16 +99,10 @@ pub(crate) fn run() {
             overlay
                 .set_ignore_cursor_events(true)
                 .map_err(|error| format!("overlay cursor setup failed: {error}"))?;
-            unsafe { SetLayeredWindowAttributes(overlay.hwnd()?, COLORREF(0), 255, LWA_ALPHA) }
-                .map_err(|error| format!("overlay layered window setup failed: {error}"))?;
             let menu = app.get_webview_window("main");
             let v2_dock = menu.as_ref().is_some_and(is_v2_dock);
             apply_streamproof(app.handle(), &state);
-            super::radar_window::install(app.handle())?;
             apply_stealth(&state);
-            if let Err(error) = crate::platform::raw_input::install() {
-                eprintln!("raw input unavailable: {error}");
-            }
             if v2_dock && let Some(menu) = menu {
                 menu.set_ignore_cursor_events(true)
                     .map_err(|error| format!("v2 cursor setup failed: {error}"))?;
@@ -140,61 +116,27 @@ pub(crate) fn run() {
                 overlay,
                 !v2_dock,
             ));
-            app.manage(ExternalLuaVmControl::start(app.handle().clone()));
             start_web_bridge(app.handle().clone())?;
-            crate::diagnostics::record_output(
-                app.handle(),
-                OutputLevel::Info,
-                "app",
-                "application services are ready",
-            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            get_esp_preview_avatar,
             get_esp_preview_scene,
-            get_esp_preview_frame,
-            super::radar_window::get_vd_radar_frame,
-            super::radar_window::get_vd_radar_frame_bytes,
-            super::radar_window::get_vd_radar_geometry,
-            super::radar_window::get_vd_radar_map,
-            super::radar_window::get_vd_radar_avatar,
-            super::radar_window::report_vd_radar_metrics,
-            get_fastflag_values,
             get_universal_state,
             get_runtime_performance,
             get_runtime_trace,
-            get_output_log,
-            clear_output_log,
-            get_external_luavm_capabilities,
-            get_external_luavm_state,
-            get_external_luavm_ui,
-            set_external_luavm_ui,
-            list_external_luavm_scripts,
-            get_external_luavm_script_bytecode,
-            get_external_luavm_script_hash,
-            decompile_external_luavm_script,
-            submit_external_luavm_script,
-            cancel_external_luavm_script,
-            clear_external_luavm_history,
+            set_auto_parry_trace,
             get_v2_boot_state,
             get_v2_home_state,
-            get_v2_server_list,
-            launch_v2_server,
-            get_v2_waypoints,
-            save_v2_waypoint,
-            delete_v2_waypoint,
-            set_v2_waypoint_teleport,
-            get_v2_custom_teams,
-            save_v2_custom_team,
-            delete_v2_custom_team,
-            set_v2_custom_team_member,
-            get_v2_overlay_data,
             get_v2_explorer_state,
             set_v2_player_action,
             update_v2_home_mods,
             get_auth_state,
             get_profile_state,
+            get_fastflag_values,
+            set_input_capture,
+            panic_stop,
             report_launch_ready,
             restore_saved_login,
             login_with_license,
@@ -208,10 +150,6 @@ pub(crate) fn run() {
             select_game_profile,
             rescan_game,
             eject_game,
-            panic_stop,
-            set_macro_action,
-            set_camera_teleport,
-            set_input_capture,
             list_configs,
             save_config,
             preview_config,
@@ -223,10 +161,12 @@ pub(crate) fn run() {
             scan_workspace,
             get_workspace_nodes,
             export_workspace_dump,
+            start_gameplay_recording,
+            stop_gameplay_recording,
+            get_gameplay_recorder_state,
             take_test_notifications,
             show_notification_window,
             hide_notification_window,
-            resize_notification_window,
             finish_v2_loading,
             sync_v2_window,
             sync_v2_hit_regions,
@@ -247,16 +187,10 @@ pub(crate) fn run() {
                 if let Some(state) = window.app_handle().try_state::<SharedState>() {
                     state.update(|current| current.menu_open = false);
                 }
-                if window
-                    .app_handle()
-                    .get_webview_window("main")
-                    .is_none_or(|view| !crate::app::windows::is_v2_dock(&view))
-                {
-                    let _ = window.set_ignore_cursor_events(true);
-                    let _ = window.hide();
-                }
+                let _ = window.set_ignore_cursor_events(true);
+                let _ = window.hide();
             }
         })
         .run(tauri::generate_context!())
-        .expect("failed to run A7OMIC");
+        .expect("failed to run Fatomic");
 }

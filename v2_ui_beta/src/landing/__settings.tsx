@@ -14,6 +14,8 @@ import {
 } from "../lib/__settings_state";
 import { use_settings } from "../lib/__use_settings";
 import { __SettingsPages, type settings_page_id } from "./__settings_pages";
+import { get_hotkeys, hotkey_conflicts, hotkey_patch } from "../lib/__hotkeys";
+import { merge_settings, settings_patch_applied } from "../lib/__settings_state";
 
 type settings_props = {
 
@@ -36,6 +38,7 @@ const __base_nav_groups: readonly settings_frame_group<settings_page_id>[] = [
 
       { icon: "user", id: "profile", label: "Profile" },
       { icon: "studio-display", id: "preferences_interface", label: "Interface" },
+      { icon: "eye-open", id: "overlay", label: "Overlay" },
       { icon: "drawer-2", id: "configuration", label: "Configuration" },
       { icon: "shield-keyhole", id: "security", label: "Security" },
       { icon: "bubble-alert", id: "performance_alerts", label: "Alerts" },
@@ -76,6 +79,7 @@ const __page_labels: Record<settings_page_id, string> = {
   fflags: "FFlags",
   launch: "Launch",
   notifications: "Notifications",
+  overlay: "Overlay",
   performance: "Performance Overview",
   performance_alerts: "Performance Alerts",
   performance_runtime: "Runtime Performance",
@@ -90,26 +94,7 @@ const __page_labels: Record<settings_page_id, string> = {
 
 type save_phase = "idle" | "saving" | "saved";
 
-function is_record(value: unknown): value is Record<string, unknown> {
-
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-
-}
-
-function merge_patch<value>(left: value, right: unknown): value {
-
-  if (!is_record(left) || !is_record(right)) return right as value;
-  const next = { ...left } as Record<string, unknown>;
-
-  for (const [key, value] of Object.entries(right)) {
-
-    next[key] = is_record(next[key]) && is_record(value) ? merge_patch(next[key], value) : value;
-
-  }
-
-  return next as value;
-
-}
+const __merge_patch = merge_settings;
 
 function error_text(error: unknown) {
 
@@ -141,7 +126,7 @@ function same_settings(left: settings_snapshot, right: settings_snapshot) {
 }
 
 /**begin settings */
-export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_change, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
+export function __Settings({ hotkey_list_visible, manage_store = true, on_close, on_hotkey_list_change, on_notify, store: supplied_store }: settings_props) {
 
   const [store] = useState(() => supplied_store ?? create_settings_store(create_settings_port()));
   const [page, set_page] = useState<settings_page_id>("profile");
@@ -157,7 +142,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
   const visible_patch                    = useMemo(() => {
 
     if (!saving_patch) return draft_patch;
-    return draft_patch ? merge_patch(saving_patch, draft_patch) : saving_patch;
+    return draft_patch ? __merge_patch(saving_patch, draft_patch) : saving_patch;
 
   }, [draft_patch, saving_patch]);
   const visible_snapshot = useMemo(() => {
@@ -166,7 +151,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
     const state: app_state = {
 
       ...snapshot.state,
-      settings: merge_patch(snapshot.state.settings, visible_patch),
+      settings: __merge_patch(snapshot.state.settings, visible_patch),
 
     };
 
@@ -220,7 +205,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
 
   function stage_patch(patch: settings_patch) {
 
-    const next = merge_patch(draft_ref.current ?? {}, patch) as settings_patch;
+    const next = __merge_patch(draft_ref.current ?? {}, patch) as settings_patch;
 
     draft_ref.current = next;
     set_draft_patch(next);
@@ -236,7 +221,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
     const state: app_state = {
 
       ...snapshot.state,
-      settings: merge_patch(snapshot.state.settings, next),
+      settings: __merge_patch(snapshot.state.settings, next),
 
     };
 
@@ -247,6 +232,20 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
   function queue_slider(patch: settings_patch) {
 
     stage_patch(patch);
+
+  }
+
+  function stage_hotkey(id: string, keybind: number) {
+
+    const conflicts = hotkey_conflicts(get_hotkeys(visible_snapshot.state, true), id, keybind);
+
+    if (conflicts.length) {
+
+      on_notify({ description: `This key is already assigned to ${conflicts.map((item) => item.label).join(", ")}. Choose another key first.`, kind: "warning", title: "Shortcut conflict" });
+      return;
+
+    }
+    stage_patch(hotkey_patch(id, keybind));
 
   }
 
@@ -276,9 +275,14 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
       let receipt = await store.update(patch);
 
       if (receipt.status === "superseded" && store.barrier) receipt = await store.barrier();
+      if (receipt.status === "saved" && !settings_patch_applied(receipt.state?.settings, patch)) {
+
+        throw new Error("The backend did not confirm these settings. Your changes are still unsaved.");
+
+      }
       if (receipt.status !== "saved") {
 
-        const restored = merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
+        const restored = __merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
 
         draft_ref.current = restored;
         set_draft_patch(restored);
@@ -293,7 +297,7 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
 
     } catch (error) {
 
-      const restored = merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
+      const restored = __merge_patch(patch, draft_ref.current ?? {}) as settings_patch;
 
       draft_ref.current = restored;
       set_draft_patch(restored);
@@ -315,6 +319,8 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
 
   function close() {
 
+    if (saving_ref.current) return;
+    if (draft_ref.current && !window.confirm("Discard unsaved settings?")) return;
     draft_ref.current = null;
     set_draft_patch(null);
     on_close();
@@ -397,7 +403,9 @@ export function __Settings({ hotkey_list_visible, manage_store = true, on_close,
     >
       <__SettingsPages
         flush_slider={async () => undefined}
-        on_hotkey_change={on_hotkey_change}
+        config_locked={Boolean(visible_patch) || snapshot.save_state === "saving"}
+        on_config_loaded={store.install}
+        on_hotkey_change={stage_hotkey}
         on_notify={on_notify}
         page={page}
         queue_slider={queue_slider}

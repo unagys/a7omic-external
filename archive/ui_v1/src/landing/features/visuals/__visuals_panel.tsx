@@ -1,9 +1,9 @@
 import { motion } from "motion/react";
 
-import { __ColorPicker } from "../../../components/__color_picker";
-import { __FeatureControl } from "../../../components/__feature_control";
-import { __Select, type select_option } from "../../../components/__select";
-import { __Toggle } from "../../../components/__toggle";
+import { __ColorPicker } from "../../../components/controls/__color_picker";
+import { __FeatureControl } from "../../../components/settings/__feature_control";
+import { __Select, type select_option } from "../../../components/controls/__select";
+import { __Toggle } from "../../../components/controls/__toggle";
 import type { app_settings, settings_patch } from "../../../lib/__types";
 
 const __styles = {

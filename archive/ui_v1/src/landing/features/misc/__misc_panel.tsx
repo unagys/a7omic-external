@@ -1,5 +1,5 @@
-import { __StreamproofStatus } from "../../../components/__status";
-import { __Toggle } from "../../../components/__toggle";
+import { __StreamproofStatus } from "../../../components/feedback/__status";
+import { __Toggle } from "../../../components/controls/__toggle";
 import type { app_settings, settings_patch, streamproof_status } from "../../../lib/__types";
 
 interface __panel_props {

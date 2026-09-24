@@ -3,7 +3,6 @@ use super::*;
 impl UniversalSettings {
     pub(crate) fn migrate_legacy(&mut self, raw: &serde_json::Value) {
         self.migrate_legacy_aimbot(raw.pointer("/universal/aimbot"));
-        self.migrate_legacy_esp(raw.pointer("/universal/esp"));
         if raw.pointer("/universal/combat_v2").is_none() {
             self.combat_v2.migrate_legacy(
                 &self.aimbot,
@@ -16,17 +15,6 @@ impl UniversalSettings {
 
     pub(crate) fn migrate_legacy_aimbot(&mut self, aimbot: Option<&serde_json::Value>) {
         self.aimbot.migrate_legacy(aimbot);
-    }
-
-    pub(crate) fn migrate_legacy_esp(&mut self, esp: Option<&serde_json::Value>) {
-        let Some(esp) = esp else {
-            return;
-        };
-        if esp.get("team_esp").is_none()
-            && let Some(team_check) = esp.get("team_check").and_then(serde_json::Value::as_bool)
-        {
-            self.esp.team_esp = !team_check;
-        }
     }
 
     pub(crate) fn apply(&mut self, patch: UniversalPatch) -> Result<(), String> {
@@ -46,24 +34,15 @@ impl UniversalSettings {
         if let Some(value) = patch.esp {
             next.esp.apply(value)?;
         }
-        if let Some(value) = patch.radar {
-            next.radar.apply(value)?;
-        }
         if let Some(value) = patch.player_mods {
             next.player_mods.apply(value)?;
-        }
-        if let Some(value) = patch.world {
-            next.world.apply(value)?;
-        }
-        next.utilities.apply(patch.utilities.unwrap_or_default())?;
-        if let Some(value) = patch.npcs {
-            next.npcs = value;
         }
         if let Some(value) = patch.fastflags {
             next.fastflags.apply(value)?;
         }
-        next.validate_custom_npcs()?;
-        next.validate_custom_teams()?;
+        if let Some(value) = patch.utilities {
+            next.utilities.apply(value)?;
+        }
         *self = next;
         Ok(())
     }
@@ -275,14 +254,13 @@ impl UniversalSilentSettings {
                 notify: value.notify,
             },
             targeting,
-            fire_chance: 100,
             method: UniversalSilentMethod::PrimitiveClickRedirect,
             hold_mode: UniversalRedirectHoldMode::Manual,
             redirect_hold_ms: value.redirect_hold_ms,
         }
     }
 
-    pub(crate) fn apply(&mut self, patch: UniversalSilentV2Patch) -> Result<(), String> {
+    fn apply(&mut self, patch: UniversalSilentV2Patch) -> Result<(), String> {
         let mut next = self.clone();
         if let Some(value) = patch.binding {
             next.binding.apply(value)?;
@@ -290,15 +268,11 @@ impl UniversalSilentSettings {
         if let Some(value) = patch.targeting {
             next.targeting.apply(value)?;
         }
-        set(&mut next.fire_chance, patch.fire_chance);
         set(&mut next.method, patch.method);
         set(&mut next.hold_mode, patch.hold_mode);
         set(&mut next.redirect_hold_ms, patch.redirect_hold_ms);
         if next.redirect_hold_ms > 50 {
             return Err("Universal Silent redirect hold must be between 0 and 50 ms".to_string());
-        }
-        if next.fire_chance > 100 {
-            return Err("Universal Silent fire chance must be between 0 and 100".to_string());
         }
         *self = next;
         Ok(())
@@ -365,7 +339,6 @@ impl UniversalTargetingSettings {
         set(&mut next.air_part_enabled, patch.air_part_enabled);
         set(&mut next.air_part, patch.air_part);
         set(&mut next.team_check, patch.team_check);
-        set(&mut next.ignore_friends, patch.ignore_friends);
         set(&mut next.wallcheck, patch.wallcheck);
         set(&mut next.health_check, patch.health_check);
         set(&mut next.forcefield_check, patch.forcefield_check);

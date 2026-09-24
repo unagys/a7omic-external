@@ -6,9 +6,7 @@ use serde::Deserialize;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::MONITORINFO;
 
-use crate::settings::FeatureMode;
-
-const __v2_hit_region_limit: usize = 64;
+const __V2_HIT_REGION_LIMIT: usize = 64;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub(crate) struct V2HitRegion {
@@ -54,12 +52,12 @@ impl V2WindowMode {
         }
     }
 
-    fn is_compact(self) -> bool {
+    pub(super) fn is_compact(self) -> bool {
         self != Self::Docked
     }
 
     fn locks_login_window(self) -> bool {
-        self == Self::Login
+        self.is_compact()
     }
 }
 
@@ -118,9 +116,9 @@ impl V2DockState {
     }
 
     pub(super) fn set_hit_regions(&self, regions: Vec<V2HitRegion>) -> Result<(), String> {
-        if regions.len() > __v2_hit_region_limit {
+        if regions.len() > __V2_HIT_REGION_LIMIT {
             return Err(format!(
-                "v2 hit region count exceeds {__v2_hit_region_limit}"
+                "v2 hit region count exceeds {__V2_HIT_REGION_LIMIT}"
             ));
         }
         if regions.iter().any(|region| !region.is_valid()) {
@@ -146,14 +144,6 @@ impl V2DockState {
     }
 }
 
-pub(super) fn should_topmost_v2_window(
-    login_locked: bool,
-    boot_complete: bool,
-    always_on_top: bool,
-) -> bool {
-    login_locked || (boot_complete && always_on_top)
-}
-
 pub(super) fn work_area_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
     (
         info.rcWork.left,
@@ -161,6 +151,27 @@ pub(super) fn work_area_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
         (info.rcWork.right - info.rcWork.left).max(1),
         (info.rcWork.bottom - info.rcWork.top).max(1),
     )
+}
+
+pub(super) fn compact_bounds(
+    info: &MONITORINFO,
+    mode: V2WindowMode,
+    requested_width: i32,
+    requested_height: i32,
+) -> (i32, i32, i32, i32) {
+    let (work_x, work_y, work_width, work_height) = work_area_bounds(info);
+    let width = requested_width.clamp(1, work_width);
+    let height = requested_height.clamp(1, work_height);
+    let (x, y) = if mode == V2WindowMode::Waiting {
+        (work_x + work_width - width, work_y)
+    } else {
+        (
+            work_x + (work_width - width) / 2,
+            work_y + (work_height - height) / 2,
+        )
+    };
+
+    (x, y, width, height)
 }
 
 fn monitor_bounds(info: &MONITORINFO) -> (i32, i32, i32, i32) {
@@ -203,17 +214,37 @@ pub(super) fn can_toggle_v2_shell(compact: bool, focus_allowed: bool, capture_re
     capture_ready && (compact || focus_allowed)
 }
 
+pub(super) fn requested_v2_shell_state(
+    open: bool,
+    requested: bool,
+    compact: bool,
+    focus_allowed: bool,
+    capture_ready: bool,
+) -> Option<bool> {
+    (open != requested
+        && (!requested || can_toggle_v2_shell(compact, focus_allowed, capture_ready)))
+    .then_some(requested)
+}
+
 pub(super) fn should_show_v2_window(
     compact: bool,
-    shell_open: bool,
+    _shell_open: bool,
     focus_allowed: bool,
     capture_ready: bool,
 ) -> bool {
-    capture_ready && if compact { shell_open } else { focus_allowed }
+    compact || (capture_ready && focus_allowed)
 }
 
 pub(super) fn should_close_v2_shell(compact: bool, shell_open: bool, focus_allowed: bool) -> bool {
     !compact && shell_open && !focus_allowed
+}
+
+pub(super) fn current_visibility(cached: Option<bool>, observed: Option<bool>) -> Option<bool> {
+    observed.or(cached)
+}
+
+pub(super) fn should_topmost_v2_window(login_locked: bool, boot_complete: bool) -> bool {
+    login_locked || boot_complete
 }
 
 pub(super) fn next_cursor_ignore(
@@ -250,24 +281,6 @@ pub(super) fn update_v2_focus_gate(
     }
 
     *armed
-}
-
-pub(super) fn next_v2_shell_state(
-    open: bool,
-    key_down: bool,
-    key_pressed: bool,
-    mode: FeatureMode,
-    allowed: bool,
-    key_was_down: &mut bool,
-) -> Option<bool> {
-    let pressed = key_pressed || (key_down && !*key_was_down);
-
-    *key_was_down = key_down;
-    match mode {
-        FeatureMode::Toggle => (allowed && pressed).then_some(!open),
-        FeatureMode::Hold if open && !key_down => Some(false),
-        FeatureMode::Hold => (allowed && !open && pressed).then_some(true),
-    }
 }
 
 #[cfg(test)]

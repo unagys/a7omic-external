@@ -3,12 +3,11 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct InterfaceSettings {
-    pub always_on_top: bool,
     pub theme: String,
     pub menu_opacity: u8,
+    pub always_on_top: bool,
     pub scale: f32,
     pub motion: bool,
-    pub snow_effect: bool,
     pub background_dimming: bool,
     pub dimming_strength: u8,
     pub compact_dock: bool,
@@ -19,12 +18,11 @@ pub struct InterfaceSettings {
 impl Default for InterfaceSettings {
     fn default() -> Self {
         Self {
-            always_on_top: true,
             theme: "dark".to_string(),
             menu_opacity: 100,
+            always_on_top: true,
             scale: 1.0,
             motion: true,
-            snow_effect: false,
             background_dimming: true,
             dimming_strength: 70,
             compact_dock: false,
@@ -37,7 +35,6 @@ impl Default for InterfaceSettings {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct BehaviorSettings {
-    pub start_minimized: bool,
     pub fast_loading: bool,
     pub auto_reconnect: bool,
     pub auto_detect_roblox: bool,
@@ -50,12 +47,11 @@ pub struct BehaviorSettings {
 impl Default for BehaviorSettings {
     fn default() -> Self {
         Self {
-            start_minimized: false,
             fast_loading: true,
             auto_reconnect: false,
             auto_detect_roblox: true,
-            display_fps: true,
-            display_ping: true,
+            display_fps: false,
+            display_ping: false,
             staff_detection: false,
             hotkey_overlay_visible: true,
         }
@@ -92,11 +88,11 @@ impl Default for KeybindSettings {
             apply_active_config: 0,
             quick_launch: 0,
             menu_key_enabled: true,
-            menu_keybind: 0xBA,
+            menu_keybind: 45,
             menu_key_mode: FeatureMode::Toggle,
             menu_key_notify: false,
             panic_key_enabled: true,
-            panic_keybind: 0x7B,
+            panic_keybind: 123,
             panic_key_notify: true,
             allow_while_typing: false,
             global_shortcuts: true,
@@ -129,7 +125,7 @@ pub struct SecuritySettings {
 impl Default for SecuritySettings {
     fn default() -> Self {
         Self {
-            stream_proof: false,
+            stream_proof: true,
             stealth_mode: false,
             streamer_mode: false,
             hide_account_details: false,
@@ -269,14 +265,31 @@ pub struct ApplicationSettings {
     pub performance: PerformanceSettings,
 }
 
+impl ApplicationSettings {
+    pub(crate) fn from_legacy(value: MiscSettings) -> Self {
+        let mut settings = Self::default();
+        settings.preferences.behavior.display_fps = value.display_fps;
+        settings.preferences.behavior.display_ping = value.display_ping;
+        settings.preferences.behavior.fast_loading = value.fast_loading;
+        settings.preferences.behavior.auto_reconnect = value.auto_select_game;
+        settings.preferences.behavior.staff_detection = value.staff_detection;
+        settings.preferences.keybinds.menu_key_enabled = value.menu_key_enabled;
+        settings.preferences.keybinds.menu_keybind = value.menu_keybind;
+        settings.preferences.keybinds.menu_key_mode = value.menu_key_mode;
+        settings.preferences.keybinds.menu_key_notify = value.menu_key_notify;
+        settings.security.stream_proof = value.stream_proof;
+        settings.security.stealth_mode = value.stealth_mode;
+        settings
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct InterfacePatch {
-    pub always_on_top: Option<bool>,
     pub theme: Option<String>,
     pub menu_opacity: Option<u8>,
+    pub always_on_top: Option<bool>,
     pub scale: Option<f32>,
     pub motion: Option<bool>,
-    pub snow_effect: Option<bool>,
     pub background_dimming: Option<bool>,
     pub dimming_strength: Option<u8>,
     pub compact_dock: Option<bool>,
@@ -286,7 +299,6 @@ pub struct InterfacePatch {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BehaviorPatch {
-    pub start_minimized: Option<bool>,
     pub fast_loading: Option<bool>,
     pub auto_reconnect: Option<bool>,
     pub auto_detect_roblox: Option<bool>,

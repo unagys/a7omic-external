@@ -1,4 +1,4 @@
-import type { icon_name } from "../components/__icon";
+import type { icon_name } from "../components/icons/__icon";
 import type { game_profile } from "./__types";
 
 export type panel_key = "game_selector" | "universal_aimbot" | "universal_silent_aim" | "universal_triggerbot" | "universal_esp" | "universal_player_mods" | "universal_fastflags" | "vd_overview" | "vd_survivor" | "vd_killer" | "vd_aim" | "vd_visuals" | "vd_player" | "vd_lab" | "autoparry" | "source_parity" | "triggerbot" | "ability_triggerbot" | "auto_spam" | "manual_spam" | "ball_stats" | "esp" | "player_mods" | "fastflags" | "ranked_tracker" | "settings" | "configs" | "workspace_debug" | "design_playground";

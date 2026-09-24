@@ -279,7 +279,7 @@ mod tests {
         assert!(verify_signed_lease(&pins, &changed, &kid, &signature).is_err());
         assert_eq!(
             &transcript[..4],
-            &(__lease_domain.len() as u32).to_be_bytes()
+            &(__LEASE_DOMAIN.len() as u32).to_be_bytes()
         );
     }
 

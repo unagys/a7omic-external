@@ -17,12 +17,12 @@ pub(crate) fn run() {
 }
 
 fn validate_a7mc_release() {
-    const __fixture_script: &str = "11111111-1111-4111-8111-111111111111";
-    const __fixture_pin: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
-    const __ed25519_spki_prefix: &[u8] = &[
+    const FIXTURE_SCRIPT: &str = "11111111-1111-4111-8111-111111111111";
+    const FIXTURE_PIN: &str = "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg";
+    const ED25519_SPKI_PREFIX: &[u8] = &[
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
     ];
-    const __runtime_required: [&str; 9] = [
+    const RUNTIME_REQUIRED: [&str; 9] = [
         "A7MC_SCRIPT_ID",
         "A7MC_AUTH_RELEASE_ID",
         "A7MC_AUTH_BUILD_ID",
@@ -33,22 +33,22 @@ fn validate_a7mc_release() {
         "A7MC_SERVER_SPKI_CURRENT_B64",
         "A7MC_SERVER_SPKI_NEXT_B64",
     ];
-    const __release_required: [&str; 2] = [
+    const RELEASE_REQUIRED: [&str; 2] = [
         "A7MC_WINDOWS_SIGNING_THUMBPRINT",
         "A7MC_WINDOWS_TIMESTAMP_URL",
     ];
-    const __auth_body_version: &str = "A7MC_AUTH_BODY_VERSION";
-    const __app_release_id: &str = "A7MC_APP_RELEASE_ID";
-    const __publisher_policy: &str = "A7MC_WINDOWS_PUBLISHER_POLICY";
-    for name in __runtime_required.into_iter().chain(__release_required) {
+    const AUTH_BODY_VERSION: &str = "A7MC_AUTH_BODY_VERSION";
+    const APP_RELEASE_ID: &str = "A7MC_APP_RELEASE_ID";
+    const PUBLISHER_POLICY: &str = "A7MC_WINDOWS_PUBLISHER_POLICY";
+    for name in RUNTIME_REQUIRED.into_iter().chain(RELEASE_REQUIRED) {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    println!("cargo:rerun-if-env-changed={__auth_body_version}");
-    println!("cargo:rerun-if-env-changed={__app_release_id}");
-    println!("cargo:rerun-if-env-changed={__publisher_policy}");
-    let runtime_present = __runtime_required.map(|name| env::var_os(name).is_some());
-    let release_present = __release_required.map(|name| env::var_os(name).is_some());
-    let auth_body_version = env::var(__auth_body_version).ok();
+    println!("cargo:rerun-if-env-changed={AUTH_BODY_VERSION}");
+    println!("cargo:rerun-if-env-changed={APP_RELEASE_ID}");
+    println!("cargo:rerun-if-env-changed={PUBLISHER_POLICY}");
+    let runtime_present = RUNTIME_REQUIRED.map(|name| env::var_os(name).is_some());
+    let release_present = RELEASE_REQUIRED.map(|name| env::var_os(name).is_some());
+    let auth_body_version = env::var(AUTH_BODY_VERSION).ok();
     if let Some(value) = auth_body_version.as_deref() {
         assert!(
             matches!(value, "1" | "2" | "3"),
@@ -75,11 +75,11 @@ fn validate_a7mc_release() {
     if is_release && auth_body_version.as_deref() != Some("3") {
         panic!("release builds require A7MC auth body version 3");
     }
-    let app_release_id = env::var(__app_release_id).ok();
+    let app_release_id = env::var(APP_RELEASE_ID).ok();
     if is_release && app_release_id.is_none() {
         panic!("release builds require an A7MC app release id");
     }
-    let publisher_policy = env::var(__publisher_policy).ok();
+    let publisher_policy = env::var(PUBLISHER_POLICY).ok();
     if is_release
         && !matches!(
             publisher_policy.as_deref(),
@@ -105,7 +105,7 @@ fn validate_a7mc_release() {
     );
     assert!(!parsed_script.is_nil(), "A7MC_SCRIPT_ID cannot be nil");
     assert_ne!(
-        script_id, __fixture_script,
+        script_id, FIXTURE_SCRIPT,
         "the public A7MC fixture script cannot be compiled into a release"
     );
     for name in ["A7MC_AUTH_RELEASE_ID", "A7MC_CLIENT_RELEASE_ID"] {
@@ -132,7 +132,7 @@ fn validate_a7mc_release() {
     assert_eq!(
         env::var("A7MC_AUTH_PURPOSE").unwrap(),
         "runtime",
-        "A7OMIC builds require runtime auth purpose"
+        "Fatomic builds require runtime auth purpose"
     );
     let build_id = env::var("A7MC_AUTH_BUILD_ID").unwrap();
     validate_build_id(&build_id);
@@ -156,18 +156,18 @@ fn validate_a7mc_release() {
     }
     let current_pin = env::var("A7MC_SERVER_SPKI_CURRENT_B64").unwrap();
     assert_ne!(
-        current_pin, __fixture_pin,
+        current_pin, FIXTURE_PIN,
         "the public A7MC fixture signing key cannot be compiled into a release"
     );
     let current_spki = decode_b64(&current_pin, "A7MC_SERVER_SPKI_CURRENT_B64");
-    validate_ed25519_spki(&current_spki, __ed25519_spki_prefix);
+    validate_ed25519_spki(&current_spki, ED25519_SPKI_PREFIX);
     let next_pin = env::var("A7MC_SERVER_SPKI_NEXT_B64").unwrap();
     assert_ne!(
-        next_pin, __fixture_pin,
+        next_pin, FIXTURE_PIN,
         "the public A7MC fixture signing key cannot be compiled into a release"
     );
     let next_spki = decode_b64(&next_pin, "A7MC_SERVER_SPKI_NEXT_B64");
-    validate_ed25519_spki(&next_spki, __ed25519_spki_prefix);
+    validate_ed25519_spki(&next_spki, ED25519_SPKI_PREFIX);
     assert_ne!(next_spki, current_spki, "current and next pins must differ");
 
     let manifest_root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
@@ -197,13 +197,7 @@ fn validate_a7mc_release() {
         expected_hash.as_slice(),
         "bundled A7MC core does not match its compiled hash"
     );
-    validate_release_manifest(
-        &manifest_path,
-        &script_id,
-        &build_id,
-        core_bytes.len(),
-        &expected_hash,
-    );
+    validate_release_manifest(&manifest_path, &build_id, &expected_hash);
 }
 
 fn decode_b64(value: &str, field: &str) -> Vec<u8> {
@@ -245,53 +239,15 @@ fn manifest_string<'a>(manifest: &'a Value, field: &str) -> &'a str {
         .unwrap_or_else(|| panic!("A7MC release manifest is missing {field}"))
 }
 
-fn validate_release_manifest(
-    path: &Path,
-    script_id: &str,
-    build_id: &str,
-    ciphertext_size: usize,
-    expected_hash: &[u8],
-) {
+fn validate_release_manifest(path: &Path, build_id: &str, expected_hash: &[u8]) {
     let raw = fs::read_to_string(path)
         .unwrap_or_else(|_| panic!("configured A7MC build is missing {}", path.display()));
     let manifest: Value = serde_json::from_str(&raw)
         .unwrap_or_else(|_| panic!("{} is not valid JSON", path.display()));
-    let object = manifest
-        .as_object()
-        .unwrap_or_else(|| panic!("{} must contain a JSON object", path.display()));
-    let expected_fields = [
-        "schema",
-        "script_id",
-        "build_id",
-        "algorithm",
-        "client_version",
-        "min_client_version",
-        "ciphertext_size",
-        "cipher_hash",
-        "plain_hash",
-        "core_nonce",
-        "core_tag",
-    ];
     assert_eq!(
-        object.len(),
-        expected_fields.len(),
-        "A7MC release manifest field count is invalid"
-    );
-    assert!(
-        expected_fields
-            .iter()
-            .all(|field| object.contains_key(*field)),
-        "A7MC release manifest fields are invalid"
-    );
-    assert_eq!(
-        manifest_string(&manifest, "schema"),
-        "a7mc-release/1",
-        "A7MC release manifest schema is invalid"
-    );
-    assert_eq!(
-        manifest_string(&manifest, "script_id"),
-        script_id,
-        "A7MC release manifest script id does not match"
+        manifest.get("version").and_then(Value::as_u64),
+        Some(1),
+        "A7MC release manifest version is invalid"
     );
     assert_eq!(
         manifest_string(&manifest, "build_id"),
@@ -299,18 +255,13 @@ fn validate_release_manifest(
         "A7MC release manifest build id does not match"
     );
     assert_eq!(
-        manifest_string(&manifest, "algorithm"),
+        manifest_string(&manifest, "core_alg"),
         "aes-256-gcm",
         "A7MC release manifest cipher is invalid"
     );
     assert_eq!(
-        manifest.get("ciphertext_size").and_then(Value::as_u64),
-        u64::try_from(ciphertext_size).ok(),
-        "A7MC release manifest ciphertext size does not match"
-    );
-    assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "cipher_hash"),
+            manifest_string(&manifest, "core_cipher_sha256_b64url"),
             "manifest core cipher hash",
         ),
         expected_hash,
@@ -318,7 +269,7 @@ fn validate_release_manifest(
     );
     assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "plain_hash"),
+            manifest_string(&manifest, "core_plain_sha256_b64url"),
             "manifest core plain hash",
         )
         .len(),
@@ -327,7 +278,7 @@ fn validate_release_manifest(
     );
     assert_eq!(
         decode_b64(
-            manifest_string(&manifest, "core_nonce"),
+            manifest_string(&manifest, "core_nonce_b64url"),
             "manifest core nonce",
         )
         .len(),
@@ -335,7 +286,11 @@ fn validate_release_manifest(
         "manifest core nonce must be 12 bytes"
     );
     assert_eq!(
-        decode_b64(manifest_string(&manifest, "core_tag"), "manifest core tag",).len(),
+        decode_b64(
+            manifest_string(&manifest, "core_tag_b64url"),
+            "manifest core tag",
+        )
+        .len(),
         16,
         "manifest core tag must be 16 bytes"
     );
@@ -368,10 +323,12 @@ fn generate_offsets() {
     let manifest_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let source_path = manifest_path.join("offsets").join("__offsets.json");
     let fastflag_path = manifest_path.join("offsets").join("__fastflags.json");
-    let runtime_path = manifest_path.join("offsets").join("__runtime.json");
+    let binary_hashes_path = manifest_path.join("offsets").join("__binary_hashes.json");
+    let versions_path = manifest_path.join("offsets").join("versions");
     println!("cargo:rerun-if-changed={}", source_path.display());
     println!("cargo:rerun-if-changed={}", fastflag_path.display());
-    println!("cargo:rerun-if-changed={}", runtime_path.display());
+    println!("cargo:rerun-if-changed={}", binary_hashes_path.display());
+    println!("cargo:rerun-if-changed={}", versions_path.display());
 
     let source = fs::read_to_string(&source_path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", source_path.display()));
@@ -381,584 +338,530 @@ fn generate_offsets() {
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", fastflag_path.display()));
     let fastflag_data: Value = serde_json::from_str(&fastflag_source)
         .unwrap_or_else(|error| panic!("invalid FastFlag offsets JSON: {error}"));
-    let runtime_source = fs::read_to_string(&runtime_path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", runtime_path.display()));
-    let runtime_data: Value = serde_json::from_str(&runtime_source)
-        .unwrap_or_else(|error| panic!("invalid runtime offsets JSON: {error}"));
+    let binary_hashes_source = fs::read_to_string(&binary_hashes_path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", binary_hashes_path.display()));
+    let binary_hashes: Value = serde_json::from_str(&binary_hashes_source)
+        .unwrap_or_else(|error| panic!("invalid binary hashes JSON: {error}"));
+    let fastflag_versions_path = versions_path.join("fastflags");
+    println!(
+        "cargo:rerun-if-changed={}",
+        fastflag_versions_path.display()
+    );
     let version = data
         .get("Roblox Version")
         .and_then(Value::as_str)
         .expect("offsets JSON is missing Roblox Version");
-    let fastflag_version = fastflag_data
-        .get("Roblox Version")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Roblox Version");
-    assert_eq!(
-        version, fastflag_version,
-        "FastFlag offsets version does not match the main offset dump"
+    assert!(
+        valid_offset_version(version),
+        "offsets JSON has an invalid Roblox Version"
     );
-    let runtime_version = runtime_data
-        .get("Roblox Version")
-        .and_then(Value::as_str)
-        .expect("runtime offsets JSON is missing Roblox Version");
-    assert_eq!(
-        version, runtime_version,
-        "runtime offsets version does not match the main offset dump"
-    );
+    let mut snapshots = vec![data.clone()];
+    if versions_path.exists() {
+        let mut entries = fs::read_dir(&versions_path)
+            .expect("failed to list historical offsets")
+            .map(|entry| {
+                entry
+                    .expect("failed to read historical offset entry")
+                    .path()
+            })
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect::<Vec<_>>();
+        entries.sort();
+        for path in entries {
+            let source = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+            let snapshot: Value = serde_json::from_str(&source)
+                .unwrap_or_else(|error| panic!("invalid historical offsets JSON: {error}"));
+            let historical_version = snapshot
+                .get("Roblox Version")
+                .and_then(Value::as_str)
+                .expect("historical offsets JSON is missing Roblox Version");
+            assert!(
+                valid_offset_version(historical_version),
+                "historical Roblox Version is invalid"
+            );
+            assert_eq!(
+                path.file_stem().and_then(|name| name.to_str()),
+                Some(historical_version),
+                "historical offset filename and Roblox Version differ"
+            );
+            if let Some(existing) = snapshots
+                .iter()
+                .find(|existing| existing["Roblox Version"] == historical_version)
+            {
+                assert_eq!(
+                    existing, &snapshot,
+                    "duplicate Roblox offset version differs"
+                );
+                continue;
+            }
+            println!("cargo:rerun-if-changed={}", path.display());
+            snapshots.push(snapshot);
+        }
+    }
     let mut output = String::new();
-    writeln!(output, "pub const __client_version: &str = {version:?};").unwrap();
+    writeln!(output, "pub const CLIENT_VERSION: &str = {version:?};").unwrap();
+    writeln!(output, "pub const SUPPORTED_VERSIONS: &[&str] = &[").unwrap();
+    for snapshot in &snapshots {
+        writeln!(
+            output,
+            "    {:?},",
+            snapshot["Roblox Version"].as_str().unwrap()
+        )
+        .unwrap();
+    }
+    writeln!(output, "];").unwrap();
+    writeln!(
+        output,
+        "pub fn version_index(version: &str) -> Option<usize> {{"
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "    SUPPORTED_VERSIONS.iter().position(|candidate| *candidate == version)"
+    )
+    .unwrap();
+    writeln!(output, "}}").unwrap();
+
+    let hashes = binary_hashes
+        .as_object()
+        .expect("binary hashes JSON must be an object");
+    assert_eq!(
+        hashes.len(),
+        snapshots.len(),
+        "binary hashes and offset snapshots differ"
+    );
+    writeln!(
+        output,
+        "pub fn version_for_binary_sha256(hash: &str) -> Option<&'static str> {{"
+    )
+    .unwrap();
+    for snapshot in &snapshots {
+        let version = snapshot["Roblox Version"].as_str().unwrap();
+        let entry = &binary_hashes[version];
+        let sha256 = entry["sha256"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing executable SHA-256 for {version}"));
+        let package_md5 = entry["package_md5"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing package MD5 for {version}"));
+        assert!(
+            valid_hex_digest(sha256, 64),
+            "invalid executable SHA-256 for {version}"
+        );
+        assert!(
+            valid_hex_digest(package_md5, 32),
+            "invalid package MD5 for {version}"
+        );
+        writeln!(
+            output,
+            "    if hash.eq_ignore_ascii_case({sha256:?}) {{ return Some({version:?}); }}"
+        )
+        .unwrap();
+    }
+    writeln!(output, "    None").unwrap();
+    writeln!(output, "}}").unwrap();
 
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "data_model",
         &[
-            ("__place_id", "DataModel", "PlaceId"),
-            ("__game_id", "DataModel", "GameId"),
-            ("__job_id", "DataModel", "JobId"),
-            ("__game_loaded", "DataModel", "GameLoaded"),
-            ("__to_render_view_1", "DataModel", "ToRenderView1"),
-            ("__to_render_view_2", "DataModel", "ToRenderView2"),
-            ("__to_render_view_3", "DataModel", "ToRenderView3"),
+            ("PLACE_ID", "DataModel", "PlaceId"),
+            ("GAME_ID", "DataModel", "GameId"),
+            ("GAME_LOADED", "DataModel", "GameLoaded"),
+            ("TO_RENDER_VIEW_1", "DataModel", "ToRenderView1"),
+            ("TO_RENDER_VIEW_2", "DataModel", "ToRenderView2"),
+            ("TO_RENDER_VIEW_3", "DataModel", "ToRenderView3"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "fake_data_model",
         &[
-            ("__pointer", "FakeDataModel", "Pointer"),
-            ("__real_data_model", "FakeDataModel", "RealDataModel"),
+            ("POINTER", "FakeDataModel", "Pointer"),
+            ("REAL_DATA_MODEL", "FakeDataModel", "RealDataModel"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "visual_engine",
         &[
-            ("__pointer", "VisualEngine", "Pointer"),
-            ("__frame_counter", "VisualEngine", "FrameCounter"),
-            ("__view_matrix", "VisualEngine", "ViewMatrix"),
+            ("POINTER", "VisualEngine", "Pointer"),
+            ("FRAME_COUNTER", "VisualEngine", "FrameCounter"),
+            ("VIEW_MATRIX", "VisualEngine", "ViewMatrix"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "render_view",
-        &[("__visual_engine", "RenderView", "VisualEngine")],
+        &[("VISUAL_ENGINE", "RenderView", "VisualEngine")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "instance",
         &[
-            ("__children_end", "Instance", "ChildrenEnd"),
-            ("__children_start", "Instance", "ChildrenStart"),
-            ("__class_descriptor", "Instance", "ClassDescriptor"),
-            ("__class_name", "Instance", "ClassName"),
-            ("__name_container", "Instance", "NameContainer"),
-            ("__name", "Instance", "Name"),
-            ("__parent", "Instance", "Parent"),
+            ("CHILDREN_END", "Instance", "ChildrenEnd"),
+            ("CHILDREN_START", "Instance", "ChildrenStart"),
+            ("CLASS_DESCRIPTOR", "Instance", "ClassDescriptor"),
+            ("CLASS_NAME", "Instance", "ClassName"),
+            ("NAME_CONTAINER", "Instance", "NameContainer"),
+            ("NAME", "Instance", "Name"),
+            ("PARENT", "Instance", "Parent"),
         ],
     );
     add_module(
         &mut output,
-        &data,
-        "module_script",
-        &[
-            ("__byte_code", "ModuleScript", "ByteCode"),
-            ("__hash", "ModuleScript", "Hash"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "local_script",
-        &[
-            ("__byte_code", "LocalScript", "ByteCode"),
-            ("__hash", "LocalScript", "Hash"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "script",
-        &[
-            ("__byte_code", "Script", "ByteCode"),
-            ("__hash", "Script", "Hash"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "byte_code",
-        &[
-            ("__pointer", "ByteCode", "Pointer"),
-            ("__size", "ByteCode", "Size"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
+        &snapshots,
         "player",
         &[
-            ("__local_player", "Player", "LocalPlayer"),
-            ("__display_name", "Player", "DisplayName"),
-            ("__user_id", "Player", "UserId"),
-            ("__model_instance", "Player", "ModelInstance"),
-            ("__team", "Player", "Team"),
-            ("__min_zoom_distance", "Player", "MinZoomDistance"),
-            ("__max_zoom_distance", "Player", "MaxZoomDistance"),
-            ("__camera_mode", "Player", "CameraMode"),
+            ("LOCAL_PLAYER", "Player", "LocalPlayer"),
+            ("DISPLAY_NAME", "Player", "DisplayName"),
+            ("USER_ID", "Player", "UserId"),
+            ("MODEL_INSTANCE", "Player", "ModelInstance"),
+            ("TEAM", "Player", "Team"),
+            ("MIN_ZOOM_DISTANCE", "Player", "MinZoomDistance"),
+            ("MAX_ZOOM_DISTANCE", "Player", "MaxZoomDistance"),
+            ("CAMERA_MODE", "Player", "CameraMode"),
         ],
     );
     add_module(
         &mut output,
-        &data,
-        "model",
-        &[("__primary_part", "Model", "PrimaryPart")],
-    );
-    add_module(
-        &mut output,
-        &data,
+        &snapshots,
         "base_part",
-        &[
-            ("__primitive", "BasePart", "Primitive"),
-            ("__transparency", "BasePart", "Transparency"),
-            ("__color3", "BasePart", "Color3"),
-            ("__shape", "BasePart", "Shape"),
-        ],
+        &[("PRIMITIVE", "BasePart", "Primitive")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_part",
-        &[
-            ("__mesh_id", "MeshPart", "MeshId"),
-            ("__texture", "MeshPart", "Texture"),
-        ],
+        &[("MESH_ID", "MeshPart", "MeshId")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_content_provider",
         &[
-            ("__cache", "MeshContentProvider", "Cache"),
-            ("__lru_cache", "MeshContentProvider", "LRUCache"),
-            ("__head", "MeshContentProvider", "Head"),
-            ("__count", "MeshContentProvider", "Count"),
-            ("__cached_item", "MeshContentProvider", "CachedItem"),
-            ("__cached_item_ref", "MeshContentProvider", "CachedItemRef"),
-            ("__mesh_data", "MeshContentProvider", "MeshData"),
-            ("__mesh_data_ref", "MeshContentProvider", "MeshDataRef"),
-            ("__to_mesh_data", "MeshContentProvider", "ToMeshData"),
-            ("__asset_id", "MeshContentProvider", "AssetID"),
+            ("CACHE", "MeshContentProvider", "Cache"),
+            ("LRU_CACHE", "MeshContentProvider", "LRUCache"),
+            ("MESH_DATA", "MeshContentProvider", "MeshData"),
+            ("TO_MESH_DATA", "MeshContentProvider", "ToMeshData"),
+            ("ASSET_ID", "MeshContentProvider", "AssetID"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "mesh_data",
         &[
-            ("__vertex_start", "MeshData", "VertexStart"),
-            ("__vertex_end", "MeshData", "VertexEnd"),
-            ("__face_start", "MeshData", "FaceStart"),
-            ("__face_end", "MeshData", "FaceEnd"),
+            ("VERTEX_START", "MeshData", "VertexStart"),
+            ("VERTEX_END", "MeshData", "VertexEnd"),
+            ("FACE_START", "MeshData", "FaceStart"),
+            ("FACE_END", "MeshData", "FaceEnd"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "special_mesh",
         &[
-            ("__mesh_id", "SpecialMesh", "MeshId"),
-            ("__scale", "SpecialMesh", "Scale"),
+            ("MESH_ID", "SpecialMesh", "MeshId"),
+            ("SCALE", "SpecialMesh", "Scale"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "character_mesh",
         &[
-            ("__mesh_id", "CharacterMesh", "MeshId"),
-            ("__body_part", "CharacterMesh", "BodyPart"),
+            ("MESH_ID", "CharacterMesh", "MeshId"),
+            ("BODY_PART", "CharacterMesh", "BodyPart"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "primitive",
         &[
-            ("__position", "Primitive", "Position"),
-            ("__rotation", "Primitive", "Rotation"),
-            ("__size", "Primitive", "Size"),
+            ("POSITION", "Primitive", "Position"),
+            ("ROTATION", "Primitive", "Rotation"),
+            ("SIZE", "Primitive", "Size"),
             (
-                "__assembly_angular_velocity",
-                "Primitive",
-                "AssemblyAngularVelocity",
-            ),
-            (
-                "__assembly_linear_velocity",
+                "ASSEMBLY_LINEAR_VELOCITY",
                 "Primitive",
                 "AssemblyLinearVelocity",
             ),
-            ("__flags", "Primitive", "Flags"),
+            ("FLAGS", "Primitive", "Flags"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "humanoid",
         &[
-            ("__health", "Humanoid", "Health"),
-            ("__max_health", "Humanoid", "MaxHealth"),
-            ("__walkspeed", "Humanoid", "Walkspeed"),
-            ("__walkspeed_check", "Humanoid", "WalkspeedCheck"),
-            ("__jump_power", "Humanoid", "JumpPower"),
-            ("__jump_height", "Humanoid", "JumpHeight"),
-            ("__jump", "Humanoid", "Jump"),
-            ("__use_jump_power", "Humanoid", "UseJumpPower"),
-            ("__root_part", "Humanoid", "HumanoidRootPart"),
-            ("__camera_offset", "Humanoid", "CameraOffset"),
-            ("__auto_rotate", "Humanoid", "AutoRotate"),
-            ("__platform_stand", "Humanoid", "PlatformStand"),
+            ("HEALTH", "Humanoid", "Health"),
+            ("MAX_HEALTH", "Humanoid", "MaxHealth"),
+            ("WALKSPEED", "Humanoid", "Walkspeed"),
+            ("WALKSPEED_CHECK", "Humanoid", "WalkspeedCheck"),
+            ("JUMP_POWER", "Humanoid", "JumpPower"),
+            ("ROOT_PART", "Humanoid", "HumanoidRootPart"),
+            ("CAMERA_OFFSET", "Humanoid", "CameraOffset"),
+            ("AUTO_ROTATE", "Humanoid", "AutoRotate"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "workspace",
-        &[("__current_camera", "Workspace", "CurrentCamera")],
+        &[("CURRENT_CAMERA", "Workspace", "CurrentCamera")],
     );
     add_module(
         &mut output,
-        &data,
-        "user_input_service",
-        &[(
-            "__window_input_state",
-            "UserInputService",
-            "WindowInputState",
-        )],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "mouse_service",
-        &[
-            ("__input_object", "MouseService", "InputObject"),
-            ("__input_object_2", "MouseService", "InputObject2"),
-            ("__mouse_position", "MouseService", "MousePosition"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "window_input_state",
-        &[("__current_text_box", "WindowInputState", "CurrentTextBox")],
-    );
-    add_module(
-        &mut output,
-        &data,
+        &snapshots,
         "camera",
         &[
-            ("__position", "Camera", "Position"),
-            ("__rotation", "Camera", "Rotation"),
-            ("__field_of_view", "Camera", "FieldOfView"),
-            ("__camera_type", "Camera", "CameraType"),
-            ("__camera_subject", "Camera", "CameraSubject"),
-            ("__viewport", "Camera", "Viewport"),
+            ("POSITION", "Camera", "Position"),
+            ("ROTATION", "Camera", "Rotation"),
+            ("FIELD_OF_VIEW", "Camera", "FieldOfView"),
+            ("CAMERA_TYPE", "Camera", "CameraType"),
+            ("CAMERA_SUBJECT", "Camera", "CameraSubject"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "primitive_flags",
-        &[("__can_collide", "PrimitiveFlags", "CanCollide")],
+        &[("CAN_COLLIDE", "PrimitiveFlags", "CanCollide")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "stats_item",
-        &[("__value", "StatsItem", "Value")],
+        &[("VALUE", "StatsItem", "Value")],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "gui_object",
         &[
-            ("__enabled", "GuiObject", "ScreenGui_Enabled"),
-            ("__position", "GuiObject", "Position"),
-            ("__size", "GuiObject", "Size"),
-            ("__visible", "GuiObject", "Visible"),
-            ("__image", "GuiObject", "Image"),
-            ("__text", "GuiObject", "Text"),
-            ("__rotation", "GuiObject", "Rotation"),
+            ("ENABLED", "GuiObject", "ScreenGui_Enabled"),
+            ("POSITION", "GuiObject", "Position"),
+            ("SIZE", "GuiObject", "Size"),
+            ("VISIBLE", "GuiObject", "Visible"),
+            ("IMAGE", "GuiObject", "Image"),
+            ("TEXT", "GuiObject", "Text"),
+            ("ROTATION", "GuiObject", "Rotation"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "gui_base_2d",
         &[
-            ("__absolute_size", "GuiBase2D", "AbsoluteSize"),
-            ("__absolute_position", "GuiBase2D", "AbsolutePosition"),
-            ("__absolute_rotation", "GuiBase2D", "AbsoluteRotation"),
+            ("ABSOLUTE_SIZE", "GuiBase2D", "AbsoluteSize"),
+            ("ABSOLUTE_POSITION", "GuiBase2D", "AbsolutePosition"),
+            ("ABSOLUTE_ROTATION", "GuiBase2D", "AbsoluteRotation"),
         ],
     );
     add_module(
         &mut output,
-        &data,
-        "animator",
-        &[("__active_animations", "Animator", "ActiveAnimations")],
-    );
-    add_module(
-        &mut output,
-        &data,
+        &snapshots,
         "animation_track",
         &[
-            ("__animator", "AnimationTrack", "Animator"),
-            ("__animation", "AnimationTrack", "Animation"),
-            ("__speed", "AnimationTrack", "Speed"),
-            ("__time_position", "AnimationTrack", "TimePosition"),
-            ("__looped", "AnimationTrack", "Looped"),
-            ("__is_playing", "AnimationTrack", "IsPlaying"),
+            ("ANIMATION", "AnimationTrack", "Animation"),
+            ("SPEED", "AnimationTrack", "Speed"),
+            ("TIME_POSITION", "AnimationTrack", "TimePosition"),
+            ("IS_PLAYING", "AnimationTrack", "IsPlaying"),
         ],
     );
     add_module(
         &mut output,
-        &data,
+        &snapshots,
         "lighting",
         &[
-            ("__clock_time", "Lighting", "ClockTime"),
-            ("__brightness", "Lighting", "Brightness"),
-            ("__ambient", "Lighting", "Ambient"),
-            ("__fog_start", "Lighting", "FogStart"),
-            ("__fog_end", "Lighting", "FogEnd"),
-            ("__fog_color", "Lighting", "FogColor"),
-            ("__global_shadows", "Lighting", "GlobalShadows"),
-            ("__outdoor_ambient", "Lighting", "OutdoorAmbient"),
-            ("__sky", "Lighting", "Sky"),
-            (
-                "__exposure_compensation",
-                "Lighting",
-                "ExposureCompensation",
-            ),
+            ("CLOCK_TIME", "Lighting", "ClockTime"),
+            ("BRIGHTNESS", "Lighting", "Brightness"),
+            ("FOG_START", "Lighting", "FogStart"),
+            ("FOG_END", "Lighting", "FogEnd"),
+            ("GLOBAL_SHADOWS", "Lighting", "GlobalShadows"),
+            ("OUTDOOR_AMBIENT", "Lighting", "OutdoorAmbient"),
         ],
     );
     add_module(
         &mut output,
-        &data,
-        "sky",
-        &[
-            ("__skybox_bk", "Sky", "SkyboxBk"),
-            ("__skybox_dn", "Sky", "SkyboxDn"),
-            ("__skybox_ft", "Sky", "SkyboxFt"),
-            ("__skybox_lf", "Sky", "SkyboxLf"),
-            ("__skybox_rt", "Sky", "SkyboxRt"),
-            ("__skybox_up", "Sky", "SkyboxUp"),
-        ],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "atmosphere",
-        &[("__density", "Atmosphere", "Density")],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "blur_effect",
-        &[("__enabled", "BlurEffect", "Enabled")],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "depth_of_field_effect",
-        &[("__enabled", "DepthOfFieldEffect", "Enabled")],
-    );
-    add_module(
-        &mut output,
-        &data,
-        "color_correction_effect",
-        &[("__enabled", "ColorCorrectionEffect", "Enabled")],
-    );
-    add_module(
-        &mut output,
-        &data,
+        &snapshots,
         "misc",
         &[
-            ("__string_length", "Misc", "StringLength"),
-            ("__animation_id", "Misc", "AnimationId"),
-            ("__value", "Misc", "Value"),
+            ("STRING_LENGTH", "Misc", "StringLength"),
+            ("ANIMATION_ID", "Misc", "AnimationId"),
         ],
     );
-    add_runtime_module(&mut output, &runtime_data);
-    add_fastflag_module(&mut output, &fastflag_data);
+    let mut fastflag_snapshots = Vec::with_capacity(snapshots.len());
+    for snapshot in &snapshots {
+        let version = snapshot["Roblox Version"].as_str().unwrap();
+        let flags = if fastflag_data["Roblox Version"] == version {
+            fastflag_data.clone()
+        } else {
+            let path = fastflag_versions_path.join(format!("{version}.json"));
+            println!("cargo:rerun-if-changed={}", path.display());
+            let source = fs::read_to_string(&path).unwrap_or_else(|error| {
+                panic!(
+                    "missing FastFlag offsets for {version} at {}: {error}",
+                    path.display()
+                )
+            });
+            serde_json::from_str::<Value>(&source)
+                .unwrap_or_else(|error| panic!("invalid FastFlag offsets JSON: {error}"))
+        };
+        assert_eq!(
+            flags["Roblox Version"], version,
+            "FastFlag version mismatch"
+        );
+        fastflag_snapshots.push(flags);
+    }
+    add_fastflag_module(&mut output, &fastflag_snapshots);
 
     let output_path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("__offsets.rs");
     fs::write(&output_path, output)
         .unwrap_or_else(|error| panic!("failed to write {}: {error}", output_path.display()));
 }
 
-fn add_runtime_module(output: &mut String, data: &Value) {
-    let version = data
-        .get("Roblox Version")
-        .and_then(Value::as_str)
-        .expect("runtime offsets JSON is missing Roblox Version");
-    let executable_sha256 = data
-        .get("Executable SHA256")
-        .and_then(Value::as_str)
-        .expect("runtime offsets JSON is missing Executable SHA256");
-    assert!(
-        executable_sha256.len() == 64
-            && executable_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
-        "runtime offsets executable SHA256 is invalid"
-    );
-    let world_step_override = data
-        .get("Offsets")
-        .and_then(|offsets| offsets.get("WorldStepOverride"))
-        .and_then(Value::as_u64)
-        .expect("runtime offsets JSON is missing Offsets.WorldStepOverride");
-
-    writeln!(output, "\npub mod universal_runtime {{").unwrap();
-    writeln!(
-        output,
-        "    pub const __client_version: &str = {version:?};"
-    )
-    .unwrap();
-    writeln!(
-        output,
-        "    pub const __executable_sha256: &str = {executable_sha256:?};"
-    )
-    .unwrap();
-    writeln!(
-        output,
-        "    pub const __world_step_override: usize = 0x{world_step_override:x};"
-    )
-    .unwrap();
-    writeln!(output, "\n    pub mod lua_gc {{").unwrap();
-    for (constant, key) in [
-        ("__state_primary", "StatePrimary"),
-        ("__state_alternate", "StateAlternate"),
-        ("__state_global", "StateGlobal"),
-        ("__state_base", "StateBase"),
-        ("__state_top", "StateTop"),
-        ("__global_gc_state", "GlobalGcState"),
-        ("__global_total_bytes", "GlobalTotalBytes"),
-        ("__global_all_gc_pages", "GlobalAllGcPages"),
-        ("__page_next_all", "PageNextAll"),
-        ("__page_size", "PageSize"),
-        ("__page_block_size", "PageBlockSize"),
-        ("__page_blocks", "PageBlocks"),
-        ("__tvalue_size", "TValueSize"),
-        ("__tvalue_tag", "TValueTag"),
-        ("__node_size", "NodeSize"),
-        ("__node_key", "NodeKey"),
-        ("__node_key_tag_next", "NodeKeyTagNext"),
-        ("__table_node_mask", "TableNodeMask"),
-        ("__table_readonly", "TableReadOnly"),
-        ("__table_safeenv", "TableSafeEnv"),
-        ("__table_lsize_node", "TableLsizeNode"),
-        ("__table_size_array", "TableSizeArray"),
-        ("__table_node", "TableNode"),
-        ("__tstring_hash", "TStringHash"),
-        ("__tstring_length", "TStringLength"),
-        ("__tstring_data", "TStringData"),
-        ("__object_type", "ObjectType"),
-    ] {
-        let value = data
-            .get("Offsets")
-            .and_then(|offsets| offsets.get("LuaGc"))
-            .and_then(|section| section.get(key))
-            .and_then(Value::as_u64)
-            .unwrap_or_else(|| panic!("runtime offsets JSON is missing Offsets.LuaGc.{key}"));
-        writeln!(output, "        pub const {constant}: usize = 0x{value:x};").unwrap();
-    }
-    writeln!(output, "    }}").unwrap();
-    writeln!(output, "}}").unwrap();
-}
-
-fn add_fastflag_module(output: &mut String, data: &Value) {
-    let source = data
-        .get("Source")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Source");
-    let version = data
-        .get("Roblox Version")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Roblox Version");
-    let dumped_at = data
-        .get("Dumped At")
-        .and_then(Value::as_str)
-        .expect("FastFlag offsets JSON is missing Dumped At");
-    let list = data
-        .get("FFlagList")
-        .and_then(Value::as_object)
-        .expect("FastFlag offsets JSON is missing FFlagList");
-    let mut flags = data
-        .get("Offsets")
-        .and_then(Value::as_object)
-        .expect("FastFlag offsets JSON is missing Offsets")
-        .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str(),
-                value
-                    .as_u64()
-                    .unwrap_or_else(|| panic!("FastFlag {name} has an invalid offset")),
-            )
-        })
-        .collect::<Vec<_>>();
-    flags.sort_unstable_by_key(|(name, _)| *name);
-
+fn add_fastflag_module(output: &mut String, snapshots: &[Value]) {
     writeln!(output, "\npub mod fastflags {{").unwrap();
-    writeln!(output, "    pub const __source: &str = {source:?};").unwrap();
     writeln!(
         output,
-        "    pub const __client_version: &str = {version:?};"
+        "    pub fn client_version() -> &'static str {{ super::active_version() }}"
     )
     .unwrap();
-    writeln!(output, "    pub const __dumped_at: &str = {dumped_at:?};").unwrap();
     for (constant, key) in [
-        ("__list_pointer", "Pointer"),
-        ("__to_flag", "ToFlag"),
-        ("__to_value", "ToValue"),
+        ("LIST_POINTER", "Pointer"),
+        ("TO_FLAG", "ToFlag"),
+        ("TO_VALUE", "ToValue"),
     ] {
-        let value = list
-            .get(key)
-            .and_then(Value::as_u64)
+        writeln!(
+            output,
+            "    pub fn {}() -> usize {{",
+            constant.to_ascii_lowercase()
+        )
+        .unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for (index, snapshot) in snapshots.iter().enumerate().skip(1) {
+            let value = snapshot["FFlagList"][key]
+                .as_u64()
+                .unwrap_or_else(|| panic!("FastFlag offsets JSON is missing FFlagList.{key}"));
+            writeln!(output, "            {index} => 0x{value:x},").unwrap();
+        }
+        let value = snapshots[0]["FFlagList"][key]
+            .as_u64()
             .unwrap_or_else(|| panic!("FastFlag offsets JSON is missing FFlagList.{key}"));
-        writeln!(output, "    pub const {constant}: usize = 0x{value:x};").unwrap();
+        writeln!(output, "            _ => 0x{value:x},").unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
-    writeln!(output, "    pub const __flags: &[(&str, usize)] = &[").unwrap();
-    for (name, value) in flags {
-        writeln!(output, "        ({name:?}, 0x{value:x}),").unwrap();
+    for (index, snapshot) in snapshots.iter().enumerate() {
+        let mut flags = snapshot["Offsets"]
+            .as_object()
+            .expect("FastFlag offsets JSON is missing Offsets")
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str(),
+                    value
+                        .as_u64()
+                        .unwrap_or_else(|| panic!("FastFlag {name} has an invalid offset")),
+                )
+            })
+            .collect::<Vec<_>>();
+        flags.sort_unstable_by_key(|(name, _)| *name);
+        writeln!(output, "    const FLAGS_{index}: &[(&str, usize)] = &[").unwrap();
+        for (name, value) in flags {
+            writeln!(output, "        ({name:?}, 0x{value:x}),").unwrap();
+        }
+        writeln!(output, "    ];").unwrap();
+        writeln!(output, "    const MISSING_{index}: &[&str] = &[").unwrap();
+        for name in snapshot["Missing"]
+            .as_array()
+            .expect("FastFlag offsets JSON is missing Missing")
+        {
+            writeln!(
+                output,
+                "        {:?},",
+                name.as_str()
+                    .expect("FastFlag missing entry must be a string")
+            )
+            .unwrap();
+        }
+        writeln!(output, "    ];").unwrap();
     }
-    writeln!(output, "    ];").unwrap();
-    writeln!(output, "    pub const __missing: &[&str] = &[").unwrap();
-    for name in data
-        .get("Missing")
-        .and_then(Value::as_array)
-        .expect("FastFlag offsets JSON is missing Missing")
-    {
-        let name = name
-            .as_str()
-            .expect("FastFlag missing entry must be a string");
-        writeln!(output, "        {name:?},").unwrap();
+    for (name, ty) in [
+        ("flags", "&'static [(&'static str, usize)]"),
+        ("missing", "&'static [&'static str]"),
+    ] {
+        writeln!(output, "    pub fn {name}() -> {ty} {{").unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for index in 1..snapshots.len() {
+            writeln!(
+                output,
+                "            {index} => {}_{index},",
+                name.to_ascii_uppercase()
+            )
+            .unwrap();
+        }
+        writeln!(output, "            _ => {}_0,", name.to_ascii_uppercase()).unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
-    writeln!(output, "    ];").unwrap();
     writeln!(output, "}}").unwrap();
 }
 
-fn add_module(output: &mut String, data: &Value, module: &str, fields: &[(&str, &str, &str)]) {
+fn add_module(
+    output: &mut String,
+    snapshots: &[Value],
+    module: &str,
+    fields: &[(&str, &str, &str)],
+) {
     writeln!(output, "\npub mod {module} {{").unwrap();
     for (constant, group, key) in fields {
-        let value = read_offset(data, group, key);
-        writeln!(output, "    pub const {constant}: usize = 0x{value:x};").unwrap();
+        writeln!(output, "    #[inline]").unwrap();
+        writeln!(
+            output,
+            "    pub fn {}() -> usize {{",
+            constant.to_ascii_lowercase()
+        )
+        .unwrap();
+        writeln!(output, "        match super::active_index() {{").unwrap();
+        for (index, snapshot) in snapshots.iter().enumerate().skip(1) {
+            let value = read_offset(snapshot, group, key);
+            writeln!(output, "            {index} => 0x{value:x},").unwrap();
+        }
+        let value = read_offset(&snapshots[0], group, key);
+        writeln!(output, "            _ => 0x{value:x},").unwrap();
+        writeln!(output, "        }}").unwrap();
+        writeln!(output, "    }}").unwrap();
     }
     writeln!(output, "}}").unwrap();
+}
+
+fn valid_offset_version(version: &str) -> bool {
+    version.len() == 24
+        && version.starts_with("version-")
+        && version[8..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn valid_hex_digest(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn read_offset(data: &Value, group: &str, key: &str) -> u64 {

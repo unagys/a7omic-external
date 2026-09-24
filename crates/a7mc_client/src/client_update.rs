@@ -210,7 +210,7 @@ pub fn ticket_request(
     prior_lease_hash: &[u8; 32],
 ) -> Result<Vec<u8>, UpdateError> {
     validate_uuid(update_lease_id, "update lease id")?;
-    validate_uuid(artifact_id, "artifact id")?;
+    validate_artifact_uuid(artifact_id)?;
     encode(json!([
         1,
         update_lease_id.to_string(),
@@ -255,7 +255,7 @@ pub fn download_request(
     artifact_id: Uuid,
     offset: u64,
 ) -> Result<Vec<u8>, UpdateError> {
-    validate_uuid(artifact_id, "artifact id")?;
+    validate_artifact_uuid(artifact_id)?;
     encode(json!([
         1,
         URL_SAFE_NO_PAD.encode(ticket),
@@ -403,6 +403,13 @@ fn token(value: &str, field: &'static str) -> Result<(), UpdateError> {
 
 fn optional_uuid(value: Option<Uuid>) -> String {
     value.map(|value| value.to_string()).unwrap_or_default()
+}
+
+fn validate_artifact_uuid(value: Uuid) -> Result<(), UpdateError> {
+    if value.get_variant() != Variant::RFC4122 || value.get_version() != Some(UuidVersion::Sha1) {
+        return Err(UpdateError::Invalid("artifact id"));
+    }
+    Ok(())
 }
 
 fn validate_uuid(value: Uuid, field: &'static str) -> Result<(), UpdateError> {
