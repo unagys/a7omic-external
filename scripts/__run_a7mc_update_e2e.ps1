@@ -553,7 +553,7 @@ try {
     })
 
     [void](invoke_gate -Name 'v2_frontend' -Action {
-      $v2_root = Join-Path $repo_root 'v2_ui_beta'
+      $v2_root = Join-Path $repo_root 'apps/frontend'
 
       invoke_external -File $bun_path -Arguments @('run', 'typecheck') -WorkingDirectory $v2_root
       invoke_external -File $bun_path -Arguments @('run', 'test') -WorkingDirectory $v2_root
@@ -578,7 +578,7 @@ try {
     })
 
     [void](invoke_gate -Name 'tauri_health_contract' -Action {
-      $manifest = Join-Path $repo_root 'src-tauri/Cargo.toml'
+      $manifest = Join-Path $repo_root 'apps/desktop/Cargo.toml'
       invoke_external -File $cargo_path -Arguments @('test', '--locked', '--manifest-path', $manifest, '--lib', 'bootstrap_health') -WorkingDirectory $repo_root
       'main-app health pipe contract passed'
     })

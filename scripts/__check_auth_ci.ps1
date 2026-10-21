@@ -75,14 +75,15 @@ $version = $Matches[1]
 invoke_check 'rustup.exe' @('toolchain', 'install', $version, '--profile', 'minimal', '--component', 'rustfmt')
 invoke_check 'pwsh.exe' @('-NoLogo', '-NoProfile', '-File', 'scripts/__test_a7mc_publisher.ps1')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--lib')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', 'auth_envelope')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', 'release_manifest')
 invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'crates/a7mc_client/Cargo.toml', '--test', '__auth_lease')
 invoke_check 'bun.exe' @('install', '--frozen-lockfile', '--ignore-scripts')
-invoke_check 'bun.exe' @('install', '--cwd', 'v2_ui_beta', '--frozen-lockfile', '--ignore-scripts')
+invoke_check 'bun.exe' @('install', '--cwd', 'apps/frontend', '--frozen-lockfile', '--ignore-scripts')
 invoke_check 'bun.exe' @('run', 'build')
-invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security::auth_service::auth_refresh::tests::')
-invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security::auth::auth_tests::')
-invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'security_contract::production_release_inputs_and_outputs_stay_immutable', '--', '--exact')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'apps/desktop/Cargo.toml', '--lib', 'security::auth_service::auth_refresh::tests::')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'apps/desktop/Cargo.toml', '--lib', 'security::auth::auth_tests::')
+invoke_check 'cargo.exe' @('test', '--locked', '--manifest-path', 'apps/desktop/Cargo.toml', '--test', 'security_contract', 'production_release_inputs_and_outputs_stay_immutable', '--', '--exact')
 
 @'
 Auth regression verification completed on the PR merge revision.

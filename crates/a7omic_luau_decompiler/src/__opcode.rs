@@ -107,7 +107,6 @@ pub(crate) struct Map {
 }
 
 impl Map {
-
     pub(crate) fn decode_key(self) -> u8 {
 
         self.inverse
@@ -115,14 +114,18 @@ impl Map {
     }
 
     pub(crate) fn decode(self, encoded: u8) -> Result<Opcode, String> {
+
         let value = encoded.wrapping_mul(self.inverse);
         Opcode::from_byte(value)
+
     }
 }
 
 impl Opcode {
     pub(crate) fn from_byte(value: u8) -> Result<Self, String> {
+
         Ok(match value {
+
             0 => Self::Nop,
             1 => Self::Break,
             2 => Self::LoadNil,
@@ -215,11 +218,15 @@ impl Opcode {
             89 => Self::FastPCall,
             90 => Self::NewClass,
             _ => return Err(format!("unknown Luau opcode {value}")),
+
         })
+
     }
 
     pub(crate) fn length(self) -> usize {
+
         match self {
+
             Self::GetGlobal
             | Self::SetGlobal
             | Self::GetImport
@@ -251,26 +258,35 @@ impl Opcode {
             | Self::CmpProto
             | Self::NewClass => 2,
             _ => 1,
+
         }
+
     }
 }
 
 fn inverse(value: u8) -> Option<u8> {
+
     (1_u16..=255)
         .find(|candidate| u16::from(value) * candidate % 256 == 1)
         .map(|candidate| candidate as u8)
+
 }
 
 fn target(pc: usize, offset: i16, code_len: usize) -> bool {
+
     let target = pc as isize + isize::from(offset) + 1;
     target >= 0 && target < code_len as isize
+
 }
 
 fn constant(proto: &Proto, index: usize) -> bool {
+
     index < proto.constants.len()
+
 }
 
 fn validate_operands(proto: &Proto, pc: usize, opcode: Opcode, word: u32) -> i32 {
+
     let a = ((word >> 8) & 0xff) as usize;
     let b = ((word >> 16) & 0xff) as usize;
     let c = ((word >> 24) & 0xff) as usize;
@@ -296,18 +312,23 @@ fn validate_operands(proto: &Proto, pc: usize, opcode: Opcode, word: u32) -> i32
             | Opcode::NativeCall
     );
     if check_a {
+
         if a >= stack {
             return -100;
         }
         score += 1;
+
     }
 
     match opcode {
+
         Opcode::LoadK | Opcode::DupTable => {
+
             if !constant(proto, d as u16 as usize) {
                 return -100;
             }
             score += 2;
+
         }
         Opcode::LoadKx
         | Opcode::GetGlobal
@@ -318,29 +339,37 @@ fn validate_operands(proto: &Proto, pc: usize, opcode: Opcode, word: u32) -> i32
         | Opcode::GetUdataKs
         | Opcode::SetUdataKs
         | Opcode::NameCallUdata => {
+
             if !constant(proto, aux as usize) {
                 return -100;
             }
             score += 2;
+
         }
         Opcode::GetImport => {
+
             if !constant(proto, d as u16 as usize) {
                 return -100;
             }
             score += 2;
+
         }
         Opcode::NewClosure => {
+
             if d < 0 || d as usize >= proto.children.len() {
                 return -100;
             }
             score += 3;
+
         }
         Opcode::DupClosure => {
+
             let index = d as u16 as usize;
             if !matches!(proto.constants.get(index), Some(Constant::Closure(_))) {
                 return -100;
             }
             score += 3;
+
         }
         Opcode::Jump
         | Opcode::JumpBack
@@ -363,10 +392,12 @@ fn validate_operands(proto: &Proto, pc: usize, opcode: Opcode, word: u32) -> i32
         | Opcode::JumpXEqKN
         | Opcode::JumpXEqKS
         | Opcode::CmpProto => {
+
             if !target(pc, d, proto.code.len()) {
                 return -100;
             }
             score += 2;
+
         }
         Opcode::AddK
         | Opcode::SubK
@@ -377,25 +408,33 @@ fn validate_operands(proto: &Proto, pc: usize, opcode: Opcode, word: u32) -> i32
         | Opcode::AndK
         | Opcode::OrK
         | Opcode::IDivK => {
+
             if !constant(proto, c) {
                 return -100;
             }
             score += 1;
+
         }
         Opcode::SubRk | Opcode::DivRk => {
+
             if !constant(proto, b) {
                 return -100;
             }
             score += 1;
+
         }
         _ => {}
+
     }
     score
+
 }
 
 fn score(chunk: &Chunk, map: Map) -> Option<i64> {
+
     let mut total = 0_i64;
     for proto in &chunk.protos {
+
         if proto.code.is_empty() {
             return None;
         }
@@ -403,6 +442,7 @@ fn score(chunk: &Chunk, map: Map) -> Option<i64> {
         let mut pc = 0;
         let mut last = None;
         while pc < proto.code.len() {
+
             starts.insert(pc);
             let word = proto.code[pc];
             let opcode = map.decode(word as u8).ok()?;
@@ -413,6 +453,7 @@ fn score(chunk: &Chunk, map: Map) -> Option<i64> {
             total += i64::from(validate_operands(proto, pc, opcode, word));
             last = Some(opcode);
             pc += length;
+
         }
         if pc != proto.code.len() {
             return None;
@@ -421,6 +462,7 @@ fn score(chunk: &Chunk, map: Map) -> Option<i64> {
             total += 20;
         }
         for &start in &starts {
+
             let word = proto.code[start];
             let opcode = map.decode(word as u8).ok()?;
             let d = ((word >> 16) as u16) as i16;
@@ -448,42 +490,45 @@ fn score(chunk: &Chunk, map: Map) -> Option<i64> {
                     | Opcode::JumpXEqKS
                     | Opcode::CmpProto
             ) {
+
                 let destination = (start as isize + isize::from(d) + 1) as usize;
                 if !starts.contains(&destination) {
                     return None;
                 }
                 total += 2;
+
             }
+
         }
+
     }
     Some(total)
+
 }
 
-/**BEGIN detect opcode map */
+/**begin detect opcode map */
 pub(crate) fn detect(chunk: &Chunk) -> Result<Map, String> {
+
     let mut candidates = Vec::new();
     for multiplier in (1_u16..=255).step_by(2) {
+
         let multiplier = multiplier as u8;
         let Some(inverse) = inverse(multiplier) else {
             continue;
         };
-        let map = Map {
-            inverse,
-            multiplier,
-        };
+        let map = Map { inverse, multiplier };
         if let Some(score) = score(chunk, map) {
             candidates.push((score, map));
         }
+
     }
     candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     let Some((best_score, best)) = candidates.first().copied() else {
         return Err("Luau opcode encoding could not be identified".to_string());
     };
-    if candidates
-        .get(1)
-        .is_some_and(|(score, _)| *score == best_score)
-    {
+    if candidates.get(1).is_some_and(|(score, _)| *score == best_score) {
         return Err("Luau opcode encoding is ambiguous".to_string());
     }
     Ok(best)
+
 }

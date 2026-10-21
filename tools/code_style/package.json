@@ -1,0 +1,16 @@
+{
+  "name": "a7omic-code-style",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun ../../apps/frontend/node_modules/typescript/bin/tsc --project tsconfig.json",
+    "format": "bun src/cli.ts --write",
+    "format:check": "bun src/cli.ts --check"
+  },
+  "dependencies": {
+    "@ast-grep/lang-rust": "0.0.7",
+    "@ast-grep/napi": "0.45.3",
+    "prettier": "3.9.9"
+  }
+}

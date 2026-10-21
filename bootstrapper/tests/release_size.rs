@@ -2,6 +2,7 @@ use std::fs;
 
 #[test]
 fn release_profile_is_size_bounded_and_optional_artifact_gate_is_exact() {
+
     let manifest = include_str!("../Cargo.toml");
     for setting in [
         "opt-level = \"z\"",
@@ -32,4 +33,5 @@ fn release_profile_is_size_bounded_and_optional_artifact_gate_is_exact() {
                 .any(|window| window == forbidden)
         );
     }
+
 }

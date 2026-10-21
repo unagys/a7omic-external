@@ -1,0 +1,97 @@
+name: a7mc-code-style
+
+on:
+  pull_request:
+    branches: [main, codex/bladeball]
+    paths:
+      - .github/workflows/a7mc_code_style.yml
+      - .vscode/**
+      - tools/code_style/**
+      - rust-toolchain.toml
+      - apps/desktop/src/**
+      - apps/desktop/tests/**
+      - apps/frontend/src/**
+      - bootstrapper/src/**
+      - bootstrapper/tests/**
+      - crates/*/src/**
+      - crates/*/tests/**
+      - tools/a7mc_pack/src/**
+      - tools/a7mc_pack/tests/**
+      - apps/desktop/Cargo.toml
+      - apps/desktop/rustfmt.toml
+      - apps/frontend/package.json
+      - apps/frontend/bun.lock
+      - package.json
+      - AGENTS.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a7mc-code-style-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  style:
+    name: Reviewed owner style and golden fixtures
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Check storage headroom
+        shell: pwsh
+        run: |
+          $roots = @($env:SystemRoot, $env:GITHUB_WORKSPACE, $env:TEMP, $env:USERPROFILE) |
+            ForEach-Object { [IO.Path]::GetPathRoot($_) } | Sort-Object -Unique
+          foreach ($root in $roots) {
+            $drive = [IO.DriveInfo]::new($root)
+            if ($drive.AvailableFreeSpace -lt 35GB) {
+              throw "Style installation needs the 30 GiB floor plus 5 GiB headroom on $root."
+            }
+          }
+
+      - name: Check out the PR merge revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+
+      - name: Install the tested formatter toolchain
+        shell: pwsh
+        run: |
+          $channel = (Get-Content rust-toolchain.toml | Select-String '^\s*channel\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if (-not $channel) { throw 'rust-toolchain.toml has no pinned channel.' }
+          rustup toolchain install $channel --profile minimal --component rustfmt
+          exit $LASTEXITCODE
+
+      - name: Install locked parser and frontend compiler inputs
+        shell: pwsh
+        run: |
+          bun install --cwd apps/frontend --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun install --cwd tools/code_style --frozen-lockfile --ignore-scripts
+          exit $LASTEXITCODE
+
+      - name: Test golden fixtures and no-write guarantees
+        working-directory: tools/code_style
+        shell: pwsh
+        run: |
+          bun run test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun run typecheck
+          exit $LASTEXITCODE
+
+      - name: Compile the standalone Rust golden fixture
+        shell: pwsh
+        run: |
+          $fixture_output = Join-Path $env:RUNNER_TEMP 'a7omic-style-fixtures'
+          New-Item -ItemType Directory -Path $fixture_output -Force | Out-Null
+          rustc --edition 2024 --crate-type lib --crate-name style_fixture --emit metadata --out-dir $fixture_output tools/code_style/tests/fixtures/rust/shapes.expected.rs
+          exit $LASTEXITCODE
+
+      - name: Check reviewed owners through the complete pipeline
+        shell: pwsh
+        run: bun run format:check

@@ -1,0 +1,8 @@
+[package]
+name = "a7omic_internal_protocol"
+version = "0.1.0"
+edition = "2024"
+description = "Versioned A7OMIC native runtime ABI"
+
+[lib]
+path = "src/lib.rs"

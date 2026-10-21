@@ -1,0 +1,38 @@
+{
+  "Source": "A7OMIC verified binary analysis and live read-back probe",
+  "Roblox Version": "version-c5aecda2245e4fae",
+  "Executable SHA256": "180a023313b7733582f114f738b7b4c7048a418062433196aa1d1755029db73e",
+  "Offsets": {
+    "WorldStepOverride": 143192304,
+    "LuaGc": {
+      "StatePrimary": 1304,
+      "StateAlternate": 2008,
+      "StateGlobal": 24,
+      "StateBase": 32,
+      "StateTop": 40,
+      "GlobalGcState": 73,
+      "GlobalTotalBytes": 88,
+      "GlobalAllGcPages": 792,
+      "PageNextAll": 8,
+      "PageSize": 32,
+      "PageBlockSize": 36,
+      "PageBlocks": 64,
+      "TValueSize": 16,
+      "TValueTag": 12,
+      "NodeSize": 32,
+      "NodeKey": 16,
+      "NodeKeyTagNext": 28,
+      "TableNodeMask": 4,
+      "TableReadOnly": 5,
+      "TableSafeEnv": 6,
+      "TableLsizeNode": 7,
+      "TableSizeArray": 8,
+      "TableNode": 40,
+      "TStringHash": 16,
+      "TStringLength": 20,
+      "TStringData": 24,
+      "ObjectType": 2
+    }
+  }
+}
+

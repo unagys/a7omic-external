@@ -35,6 +35,6 @@ Each successful run contains:
 Requirements:
 
 - a running `RobloxPlayerBeta.exe` session with the model loaded
-- the repository's existing `v2_ui_beta` dependencies, including Three.js's Draco decoder
+- the repository's existing `apps/frontend` dependencies, including Three.js's Draco decoder
 - Python with NumPy and Pillow
 - Node.js

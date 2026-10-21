@@ -1,0 +1,48 @@
+{
+  "outfitConfigurations": null,
+  "outfitModel": {
+    "assets": [
+      {
+        "assetType": {
+          "id": 79,
+          "name": "[redacted string]"
+        },
+        "currentVersionId": 20280670549,
+        "id": 15093053680,
+        "name": "[redacted string]"
+      },
+      {
+        "assetType": {
+          "id": 78,
+          "name": "[redacted string]"
+        },
+        "currentVersionId": 17941687908,
+        "id": 11573370910,
+        "name": "[redacted string]"
+      }
+    ],
+    "bodyColors": {
+      "headColor": "[redacted string]",
+      "leftArmColor": "[redacted string]",
+      "leftLegColor": "[redacted string]",
+      "rightArmColor": "[redacted string]",
+      "rightLegColor": "[redacted string]",
+      "torsoColor": "[redacted string]"
+    },
+    "id": "[redacted string]",
+    "inventoryType": "[redacted string]",
+    "isEditable": false,
+    "name": "[redacted string]",
+    "outfitType": "[redacted string]",
+    "playerAvatarType": "[redacted string]",
+    "scale": {
+      "bodyType": 0.0,
+      "depth": 1.0,
+      "head": 1.0,
+      "height": 1.0,
+      "proportion": 0.0,
+      "width": 1.0
+    },
+    "universeId": null
+  }
+}

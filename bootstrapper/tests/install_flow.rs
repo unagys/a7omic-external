@@ -4,13 +4,11 @@ use std::io::Write;
 use std::path::Path;
 
 use a7mc_client::release::{
-    ArtifactRole, DelegatedManifest, LeasePolicy, OnlineKeySet, ReleaseArtifact, ReleasePolicy,
-    RootSet, update_lease_transcript, verify_manifest, verify_update_lease,
+    ArtifactRole, DelegatedManifest, LeasePolicy, OnlineKeySet, ReleaseArtifact, ReleasePolicy, RootSet,
+    update_lease_transcript, verify_manifest, verify_update_lease,
 };
 use a7mc_client::client_update::{UpdatePlanWire, UpdatePurpose};
-use a7omic_bootstrapper::install::{
-    ArtifactSource, ExecutableVerifier, InstallError, InstallStore, SignedInstallEvidence,
-};
+use a7omic_bootstrapper::install::{ArtifactSource, ExecutableVerifier, InstallError, InstallStore, SignedInstallEvidence};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::pkcs8::EncodePublicKey;
@@ -27,16 +25,11 @@ struct MemorySource {
 }
 
 impl ArtifactSource for MemorySource {
-    fn write_artifact(
-        &mut self,
-        artifact: &ReleaseArtifact,
-        output: &mut dyn Write,
-    ) -> Result<(), InstallError> {
-        let bytes = self
-            .files
-            .get(&artifact.artifact_id())
-            .ok_or(InstallError::Download)?;
+    fn write_artifact(&mut self, artifact: &ReleaseArtifact, output: &mut dyn Write) -> Result<(), InstallError> {
+
+        let bytes = self.files.get(&artifact.artifact_id()).ok_or(InstallError::Download)?;
         output.write_all(bytes).map_err(InstallError::Io)
+
     }
 }
 
@@ -44,27 +37,26 @@ struct FreePublisherVerifier;
 
 impl ExecutableVerifier for FreePublisherVerifier {
     fn verify(&self, _path: &Path, _signer_spki_sha256: &[u8; 32]) -> Result<(), InstallError> {
+
         panic!("free publisher releases must not invoke Authenticode")
+
     }
 }
 
 fn spki(signing: &SigningKey) -> Vec<u8> {
-    signing
-        .verifying_key()
-        .to_public_key_der()
-        .unwrap()
-        .as_bytes()
-        .to_vec()
+
+    signing.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec()
+
 }
 
 fn kid(spki: &[u8]) -> String {
+
     URL_SAFE_NO_PAD.encode(Sha256::digest(spki))
+
 }
 
-fn plan() -> (
-    a7mc_client::release::VerifiedReleasePlan,
-    SignedInstallEvidence,
-) {
+fn plan() -> (a7mc_client::release::VerifiedReleasePlan, SignedInstallEvidence) {
+
     let root = SigningKey::from_bytes(&[7; 32]);
     let leaf = SigningKey::from_bytes(&[8; 32]);
     let online = SigningKey::from_bytes(&[9; 32]);
@@ -128,6 +120,7 @@ fn plan() -> (
     ]))
     .unwrap();
     let manifest_signature = leaf.sign(&manifest).to_bytes();
+
     let lease = serde_json::to_vec(&json!([
         1,
         "a7mc-update-lease/2",
@@ -149,9 +142,8 @@ fn plan() -> (
         "2"
     ]))
     .unwrap();
-    let lease_signature = online
-        .sign(&update_lease_transcript(&lease).unwrap())
-        .to_bytes();
+    let lease_signature = online.sign(&update_lease_transcript(&lease).unwrap()).to_bytes();
+
     let lease_policy = LeasePolicy::new(
         Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
         Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap(),
@@ -197,18 +189,22 @@ fn plan() -> (
     })
     .unwrap();
     (plan, evidence)
+
 }
 
 fn test_root() -> std::path::PathBuf {
+
     std::env::temp_dir().join(format!(
         "a7omic-bootstrap-install-{}-{}",
         std::process::id(),
         Uuid::new_v4()
     ))
+
 }
 
 #[test]
 fn verified_plan_becomes_a_pending_immutable_version() {
+
     let root = test_root();
     let program = root.join("program");
     let state = root.join("state");
@@ -221,9 +217,7 @@ fn verified_plan_becomes_a_pending_immutable_version() {
     };
     let store = InstallStore::new(&program, &state).unwrap();
 
-    let staged = store
-        .stage(&plan, evidence, &mut source, &FreePublisherVerifier)
-        .unwrap();
+    let staged = store.stage(&plan, evidence, &mut source, &FreePublisherVerifier).unwrap();
     let installed = store.commit(staged).unwrap();
 
     let pending = installed.pending().unwrap();
@@ -232,9 +226,7 @@ fn verified_plan_becomes_a_pending_immutable_version() {
     assert_eq!(pending.release_id(), plan.release_id());
     assert_eq!(pending.app_build_id(), __app_build_id);
     assert!(installed.current().is_none());
-    let version = program
-        .join("versions")
-        .join(format!("42-{__app_build_id}"));
+    let version = program.join("versions").join(format!("42-{__app_build_id}"));
     assert_eq!(fs::read(version.join("A7OMIC.exe")).unwrap(), b"app-v42");
     assert_eq!(
         fs::read(
@@ -259,10 +251,12 @@ fn verified_plan_becomes_a_pending_immutable_version() {
     assert_eq!(store.inspect().unwrap(), installed);
 
     fs::remove_dir_all(root).unwrap();
+
 }
 
 #[test]
 fn state_corruption_and_hardlinks_fail_closed() {
+
     let root = test_root();
     let program = root.join("program");
     let state = root.join("state");
@@ -274,9 +268,7 @@ fn state_corruption_and_hardlinks_fail_closed() {
         ]),
     };
     let store = InstallStore::new(&program, &state).unwrap();
-    let staged = store
-        .stage(&plan, evidence, &mut source, &FreePublisherVerifier)
-        .unwrap();
+    let staged = store.stage(&plan, evidence, &mut source, &FreePublisherVerifier).unwrap();
     store.commit(staged).unwrap();
     let state_path = state.join("state.v1.bin");
     let hardlink = root.join("state-hardlink.bin");
@@ -290,10 +282,12 @@ fn state_corruption_and_hardlinks_fail_closed() {
     fs::write(&state_path, raw).unwrap();
     assert_eq!(store.inspect().unwrap_err(), InstallError::State);
     fs::remove_dir_all(root).unwrap();
+
 }
 
 #[test]
 fn hash_mismatch_never_creates_a_version() {
+
     let root = test_root();
     let program = root.join("program");
     let state = root.join("state");
@@ -306,17 +300,17 @@ fn hash_mismatch_never_creates_a_version() {
     };
     let store = InstallStore::new(&program, &state).unwrap();
 
-    let error = store
-        .stage(&plan, evidence, &mut source, &FreePublisherVerifier)
-        .unwrap_err();
+    let error = store.stage(&plan, evidence, &mut source, &FreePublisherVerifier).unwrap_err();
 
     assert_eq!(error.to_string(), "artifact size or hash is invalid");
     assert!(!program.join("versions").exists());
     fs::remove_dir_all(root).unwrap();
+
 }
 
 #[test]
 fn artifact_roles_never_accept_a_server_supplied_path() {
+
     let (plan, _) = plan();
 
     assert_eq!(plan.artifacts()[0].role(), ArtifactRole::AppExe);
@@ -326,10 +320,12 @@ fn artifact_roles_never_accept_a_server_supplied_path() {
             .iter()
             .all(|artifact| !artifact.relative_path().is_absolute())
     );
+
 }
 
 #[test]
 fn rewritten_local_hashes_cannot_replace_signed_evidence() {
+
     let root = test_root();
     let program = root.join("program");
     let state = root.join("state");
@@ -341,14 +337,9 @@ fn rewritten_local_hashes_cannot_replace_signed_evidence() {
         ]),
     };
     let store = InstallStore::new(&program, &state).unwrap();
-    let staged = store
-        .stage(&plan, evidence, &mut source, &FreePublisherVerifier)
-        .unwrap();
+    let staged = store.stage(&plan, evidence, &mut source, &FreePublisherVerifier).unwrap();
     store.commit(staged).unwrap();
-    let executable = program
-        .join("versions")
-        .join(format!("42-{__app_build_id}"))
-        .join("A7OMIC.exe");
+    let executable = program.join("versions").join(format!("42-{__app_build_id}")).join("A7OMIC.exe");
     fs::write(&executable, b"bad-v42").unwrap();
 
     let state_path = state.join("state.v1.bin");
@@ -368,10 +359,12 @@ fn rewritten_local_hashes_cannot_replace_signed_evidence() {
         InstallError::State
     );
     fs::remove_dir_all(root).unwrap();
+
 }
 
 #[test]
 fn recovery_removes_orphan_versions_and_staging_after_interruption() {
+
     let root = test_root();
     let program = root.join("program");
     let state = root.join("state");
@@ -383,13 +376,9 @@ fn recovery_removes_orphan_versions_and_staging_after_interruption() {
         ]),
     };
     let store = InstallStore::new(&program, &state).unwrap();
-    let staged = store
-        .stage(&plan, evidence, &mut source, &FreePublisherVerifier)
-        .unwrap();
+    let staged = store.stage(&plan, evidence, &mut source, &FreePublisherVerifier).unwrap();
     let installed = store.commit(staged).unwrap();
-    let orphan = program
-        .join("versions")
-        .join("99-a7mc-app-0123456789abcdef0123456789abcdef01234567-9002");
+    let orphan = program.join("versions").join("99-a7mc-app-0123456789abcdef0123456789abcdef01234567-9002");
     fs::create_dir_all(&orphan).unwrap();
     fs::write(orphan.join("A7OMIC.exe"), b"orphan").unwrap();
     let abandoned = program.join(".staging").join("abandoned-stage");
@@ -401,4 +390,5 @@ fn recovery_removes_orphan_versions_and_staging_after_interruption() {
     assert!(!orphan.exists());
     assert!(!abandoned.exists());
     fs::remove_dir_all(root).unwrap();
+
 }

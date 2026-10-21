@@ -75,17 +75,17 @@ jobs:
 
           & ./scripts/__sync_offsets.ps1 @params
 
-          $root_offsets = Get-Content -Raw -LiteralPath 'src-tauri/offsets/__offsets.json' | ConvertFrom-Json -AsHashtable
+          $root_offsets = Get-Content -Raw -LiteralPath 'apps/desktop/offsets/__offsets.json' | ConvertFrom-Json -AsHashtable
           $snapshot_path = if ($version -eq 'latest' -or $version -eq $root_offsets.'Roblox Version') {
-            'src-tauri/offsets/__offsets.json'
+            'apps/desktop/offsets/__offsets.json'
           } else {
-            "src-tauri/offsets/versions/$version.json"
+            "apps/desktop/offsets/versions/$version.json"
           }
           $offsets = Get-Content -Raw -LiteralPath $snapshot_path | ConvertFrom-Json -AsHashtable
-          $fastflag_path = if ($offsets.'Roblox Version' -eq (Get-Content -Raw -LiteralPath 'src-tauri/offsets/__fastflags.json' | ConvertFrom-Json -AsHashtable).'Roblox Version') {
-            'src-tauri/offsets/__fastflags.json'
+          $fastflag_path = if ($offsets.'Roblox Version' -eq (Get-Content -Raw -LiteralPath 'apps/desktop/offsets/__fastflags.json' | ConvertFrom-Json -AsHashtable).'Roblox Version') {
+            'apps/desktop/offsets/__fastflags.json'
           } else {
-            "src-tauri/offsets/versions/fastflags/$($offsets.'Roblox Version').json"
+            "apps/desktop/offsets/versions/fastflags/$($offsets.'Roblox Version').json"
           }
           $fastflags = Get-Content -Raw -LiteralPath $fastflag_path | ConvertFrom-Json -AsHashtable
           $roblox_version = [string]$offsets.'Roblox Version'
@@ -96,12 +96,12 @@ jobs:
             throw 'the generated offset snapshots do not share one valid Roblox build id'
           }
 
-          $binary_hashes = Get-Content -Raw -LiteralPath 'src-tauri/offsets/__binary_hashes.json' | ConvertFrom-Json -AsHashtable
+          $binary_hashes = Get-Content -Raw -LiteralPath 'apps/desktop/offsets/__binary_hashes.json' | ConvertFrom-Json -AsHashtable
           if ($binary_hashes[$roblox_version].sha256 -notmatch '^[0-9a-f]{64}$') {
             throw 'the generated offset snapshot has no executable SHA-256'
           }
 
-          $pending = git status --porcelain -- src-tauri/offsets/__offsets.json src-tauri/offsets/__fastflags.json src-tauri/offsets/__binary_hashes.json src-tauri/offsets/versions
+          $pending = git status --porcelain -- apps/desktop/offsets/__offsets.json apps/desktop/offsets/__fastflags.json apps/desktop/offsets/__binary_hashes.json apps/desktop/offsets/versions
           if ($LASTEXITCODE -ne 0) {
             throw "git status failed with exit code $LASTEXITCODE"
           }
@@ -123,7 +123,7 @@ jobs:
         shell: pwsh
         run: |
           git diff --check
-          cargo check --locked --lib --manifest-path src-tauri/Cargo.toml
+          cargo check --locked --lib --manifest-path apps/desktop/Cargo.toml
 
       - name: Open or update the offset pull request
         if: steps.offsets.outputs.changed == 'true'
@@ -144,7 +144,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -C $branch
-          git add -- src-tauri/offsets/__offsets.json src-tauri/offsets/__fastflags.json src-tauri/offsets/__binary_hashes.json src-tauri/offsets/versions
+          git add -- apps/desktop/offsets/__offsets.json apps/desktop/offsets/__fastflags.json apps/desktop/offsets/__binary_hashes.json apps/desktop/offsets/versions
           git commit -m "chore: sync Roblox offsets $env:ROBLOX_VERSION"
 
           $remote_line = git ls-remote --heads origin "refs/heads/$branch"

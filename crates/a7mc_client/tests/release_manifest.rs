@@ -1,7 +1,7 @@
 use a7mc_client::release::{
-    DelegatedManifest, DeploymentPurpose, LeasePolicy, OnlineKeySet, ReleasePolicy, RootSet,
-    StoredReleaseEvidence, VerifyError, update_lease_transcript, verify_bootstrapper_manifest,
-    verify_manifest, verify_stored_app_release, verify_update_lease,
+    DelegatedManifest, DeploymentPurpose, LeasePolicy, OnlineKeySet, ReleasePolicy, RootSet, StoredReleaseEvidence,
+    VerifyError, update_lease_transcript, verify_bootstrapper_manifest, verify_manifest, verify_stored_app_release,
+    verify_update_lease,
 };
 use a7mc_client::update::{UpdateError, download_request, ticket_request};
 use base64::Engine;
@@ -36,25 +36,25 @@ struct Fixture {
 }
 
 fn spki(signing: &SigningKey) -> Vec<u8> {
-    signing
-        .verifying_key()
-        .to_public_key_der()
-        .unwrap()
-        .as_bytes()
-        .to_vec()
+
+    signing.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec()
+
 }
 
 fn kid(spki: &[u8]) -> String {
+
     URL_SAFE_NO_PAD.encode(Sha256::digest(spki))
+
 }
 
 fn sign_lease(signing: &SigningKey, raw: &[u8]) -> [u8; 64] {
-    signing
-        .sign(&update_lease_transcript(raw).unwrap())
-        .to_bytes()
+
+    signing.sign(&update_lease_transcript(raw).unwrap()).to_bytes()
+
 }
 
 fn fixture() -> Fixture {
+
     let root_signing = SigningKey::from_bytes(&[7; 32]);
     let leaf_signing = SigningKey::from_bytes(&[8; 32]);
     let online_signing = SigningKey::from_bytes(&[9; 32]);
@@ -154,24 +154,20 @@ fn fixture() -> Fixture {
         lease_kid: online_kid,
         lease_signature,
     }
+
 }
 
 fn verify(fixture: &Fixture) -> Result<a7mc_client::release::VerifiedReleasePlan, VerifyError> {
+
     verify_at(fixture, __now)
+
 }
 
-fn verify_at(
-    fixture: &Fixture,
-    now_s: u64,
-) -> Result<a7mc_client::release::VerifiedReleasePlan, VerifyError> {
-    let lease_policy = LeasePolicy::new(
-        Uuid::parse_str(__session_id).unwrap(),
-        Uuid::parse_str(__device_id).unwrap(),
-        7,
-        41,
-        now_s,
-    )
-    .unwrap();
+fn verify_at(fixture: &Fixture, now_s: u64) -> Result<a7mc_client::release::VerifiedReleasePlan, VerifyError> {
+
+    let lease_policy =
+        LeasePolicy::new(Uuid::parse_str(__session_id).unwrap(), Uuid::parse_str(__device_id).unwrap(), 7, 41, now_s)
+            .unwrap();
     let deployment = verify_update_lease(
         &fixture.lease,
         &fixture.lease_kid,
@@ -189,9 +185,11 @@ fn verify_at(
     );
     let policy = ReleasePolicy::new("1.0.0", now_s)?;
     verify_manifest(&signed, &fixture.roots, &deployment, &policy)
+
 }
 
 fn stored(fixture: &Fixture) -> StoredReleaseEvidence<'_> {
+
     StoredReleaseEvidence::new(
         &fixture.lease,
         &fixture.lease_kid,
@@ -205,9 +203,11 @@ fn stored(fixture: &Fixture) -> StoredReleaseEvidence<'_> {
             &fixture.certificate_signature,
         ),
     )
+
 }
 
 fn bootstrap_fixture() -> Fixture {
+
     let mut fixture = fixture();
     let root_signing = SigningKey::from_bytes(&[7; 32]);
     let leaf_signing = SigningKey::from_bytes(&[8; 32]);
@@ -247,11 +247,11 @@ fn bootstrap_fixture() -> Fixture {
     fixture.lease = serde_json::to_vec(&lease).unwrap();
     fixture.lease_signature = sign_lease(&online_signing, &fixture.lease);
     fixture
+
 }
 
-fn verify_bootstrap(
-    fixture: &Fixture,
-) -> Result<a7mc_client::release::VerifiedBootstrapperPlan, VerifyError> {
+fn verify_bootstrap(fixture: &Fixture) -> Result<a7mc_client::release::VerifiedBootstrapperPlan, VerifyError> {
+
     let lease_policy = LeasePolicy::new_for(
         DeploymentPurpose::Bootstrapper,
         Uuid::parse_str(__session_id).unwrap(),
@@ -278,9 +278,11 @@ fn verify_bootstrap(
     );
     let policy = ReleasePolicy::new("1.0.0", __now)?;
     verify_bootstrapper_manifest(&signed, &fixture.roots, &deployment, &policy)
+
 }
 
 fn resign_manifest(fixture: &mut Fixture, manifest: Value) {
+
     fixture.manifest = serde_json::to_vec(&manifest).unwrap();
     let leaf_signing = SigningKey::from_bytes(&[8; 32]);
     fixture.manifest_signature = leaf_signing.sign(&fixture.manifest).to_bytes();
@@ -290,10 +292,12 @@ fn resign_manifest(fixture: &mut Fixture, manifest: Value) {
     fixture.lease = serde_json::to_vec(&lease).unwrap();
     let online_signing = SigningKey::from_bytes(&[9; 32]);
     fixture.lease_signature = sign_lease(&online_signing, &fixture.lease);
+
 }
 
 #[test]
 fn signed_manifest_becomes_an_installable_release_plan() {
+
     let fixture = fixture();
 
     let plan = verify(&fixture).unwrap();
@@ -325,16 +329,19 @@ fn signed_manifest_becomes_an_installable_release_plan() {
         plan.artifacts()[1].relative_path().to_string_lossy(),
         "assets\\a7mc\\releases\\a7mc-core-20260826.1\\core.bin"
     );
+
 }
 
 #[test]
 fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
+
     let release_id = Uuid::parse_str(__release_id).unwrap();
     let plan = verify(&fixture()).unwrap();
     for (kind, expected, artifact) in [
         ("app_exe", __app_artifact_id, &plan.artifacts()[0]),
         ("app_core", __core_artifact_id, &plan.artifacts()[1]),
     ] {
+
         assert_eq!(
             Uuid::new_v5(&release_id, kind.as_bytes()).to_string(),
             expected
@@ -352,6 +359,7 @@ fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
         let request = download_request(&[0; 32], artifact.artifact_id(), 0).unwrap();
         let parsed: Value = serde_json::from_slice(&request).unwrap();
         assert_eq!(parsed[2], expected);
+
     }
 
     let bootstrap = verify_bootstrap(&bootstrap_fixture()).unwrap();
@@ -367,15 +375,15 @@ fn publisher_v5_artifact_ids_round_trip_into_download_requests() {
     let lease_id = Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap();
     assert!(ticket_request(lease_id, bootstrap_id, 0, &[0; 32]).is_ok());
     assert!(download_request(&[0; 32], bootstrap_id, 0).is_ok());
+
 }
 
 #[test]
 fn arbitrary_or_v4_artifact_ids_stay_invalid() {
+
     let mut fixture = fixture();
     let mut manifest: Value = serde_json::from_slice(&fixture.manifest).unwrap();
-    manifest[16][0][0] = Value::from(
-        Uuid::new_v5(&Uuid::parse_str(__release_id).unwrap(), b"other_kind").to_string(),
-    );
+    manifest[16][0][0] = Value::from(Uuid::new_v5(&Uuid::parse_str(__release_id).unwrap(), b"other_kind").to_string());
     resign_manifest(&mut fixture, manifest);
     assert_eq!(
         verify(&fixture).unwrap_err(),
@@ -407,38 +415,38 @@ fn arbitrary_or_v4_artifact_ids_stay_invalid() {
         .unwrap_err(),
         UpdateError::Invalid("update lease id")
     );
+
 }
 
 #[test]
 fn manifest_tampering_never_reaches_the_release_parser() {
+
     let mut fixture = fixture();
-    let index = fixture
-        .manifest
-        .windows(b"1.2.3".len())
-        .position(|window| window == b"1.2.3")
-        .unwrap();
+    let index = fixture.manifest.windows(b"1.2.3".len()).position(|window| window == b"1.2.3").unwrap();
     fixture.manifest[index + 4] = b'4';
 
     let error = verify(&fixture).unwrap_err();
 
     assert_eq!(error, VerifyError::ManifestSignature);
+
 }
 
 #[test]
 fn update_lease_accepts_only_the_typed_lp_transcript_signature() {
+
     let mut fixture = fixture();
-    fixture.lease_signature = SigningKey::from_bytes(&[9; 32])
-        .sign(&fixture.lease)
-        .to_bytes();
+    fixture.lease_signature = SigningKey::from_bytes(&[9; 32]).sign(&fixture.lease).to_bytes();
 
     assert_eq!(verify(&fixture).unwrap_err(), VerifyError::LeaseSignature);
 
     fixture.lease_signature = sign_lease(&SigningKey::from_bytes(&[9; 32]), &fixture.lease);
     assert!(verify(&fixture).is_ok());
+
 }
 
 #[test]
 fn update_lease_transcript_matches_the_backend_fixture() {
+
     let raw = serde_json::to_vec(&json!([
         1,
         "a7mc-update-lease/2",
@@ -462,30 +470,31 @@ fn update_lease_transcript_matches_the_backend_fixture() {
     .unwrap();
 
     let transcript = update_lease_transcript(&raw).unwrap();
-    let digest = Sha256::digest(&transcript)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let digest = Sha256::digest(&transcript).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
 
     assert_eq!(transcript.len(), 320);
     assert_eq!(
         digest,
         "047be8f539999637ffd7981324f2195b7c3413758b4cd2b232b3dbc6beab47c0"
     );
+
 }
 
 #[test]
 fn invalid_offline_root_signature_rejects_the_delegation() {
+
     let mut fixture = fixture();
     fixture.certificate_signature[0] ^= 1;
 
     let error = verify(&fixture).unwrap_err();
 
     assert_eq!(error, VerifyError::DelegationSignature);
+
 }
 
 #[test]
 fn deployment_outside_the_certificate_range_is_rejected() {
+
     let mut fixture = fixture();
     let mut certificate: Value = serde_json::from_slice(&fixture.certificate).unwrap();
     certificate.as_array_mut().unwrap()[10] = Value::from("41");
@@ -496,24 +505,27 @@ fn deployment_outside_the_certificate_range_is_rejected() {
     let error = verify(&fixture).unwrap_err();
 
     assert_eq!(error, VerifyError::DelegationScope);
+
 }
 
 #[test]
 fn free_publisher_policy_rejects_a_signer_pin() {
+
     let mut fixture = fixture();
     let mut manifest: Value = serde_json::from_slice(&fixture.manifest).unwrap();
-    manifest.as_array_mut().unwrap()[16].as_array_mut().unwrap()[0]
-        .as_array_mut()
-        .unwrap()[4] = Value::from("IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI");
+    manifest.as_array_mut().unwrap()[16].as_array_mut().unwrap()[0].as_array_mut().unwrap()[4] =
+        Value::from("IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI");
     resign_manifest(&mut fixture, manifest);
 
     let error = verify(&fixture).unwrap_err();
 
     assert_eq!(error, VerifyError::Invalid("publisher signer"));
+
 }
 
 #[test]
 fn expired_delegation_is_rejected_even_with_valid_signatures() {
+
     let mut fixture = fixture();
     let mut certificate: Value = serde_json::from_slice(&fixture.certificate).unwrap();
     certificate.as_array_mut().unwrap()[13] = Value::from("1787700050");
@@ -524,16 +536,17 @@ fn expired_delegation_is_rejected_even_with_valid_signatures() {
     let error = verify(&fixture).unwrap_err();
 
     assert_eq!(error, VerifyError::DelegationExpired);
+
 }
 
 #[test]
 fn expiry_is_exclusive_for_lease_and_delegation() {
+
     let mut lease_fixture = fixture();
     let mut lease: Value = serde_json::from_slice(&lease_fixture.lease).unwrap();
     lease.as_array_mut().unwrap()[16] = Value::from(__now.to_string());
     lease_fixture.lease = serde_json::to_vec(&lease).unwrap();
-    lease_fixture.lease_signature =
-        sign_lease(&SigningKey::from_bytes(&[9; 32]), &lease_fixture.lease);
+    lease_fixture.lease_signature = sign_lease(&SigningKey::from_bytes(&[9; 32]), &lease_fixture.lease);
 
     assert_eq!(
         verify(&lease_fixture).unwrap_err(),
@@ -544,34 +557,38 @@ fn expiry_is_exclusive_for_lease_and_delegation() {
     let mut certificate: Value = serde_json::from_slice(&cert_fixture.certificate).unwrap();
     certificate.as_array_mut().unwrap()[13] = Value::from(__now.to_string());
     cert_fixture.certificate = serde_json::to_vec(&certificate).unwrap();
-    cert_fixture.certificate_signature = SigningKey::from_bytes(&[7; 32])
-        .sign(&cert_fixture.certificate)
-        .to_bytes();
+    cert_fixture.certificate_signature = SigningKey::from_bytes(&[7; 32]).sign(&cert_fixture.certificate).to_bytes();
 
     assert_eq!(
         verify(&cert_fixture).unwrap_err(),
         VerifyError::DelegationExpired
     );
+
 }
 
 #[test]
 fn app_build_and_version_label_are_cross_bound_to_source_sha() {
+
     for (index, value) in [
         (8, "0123456789abcdef0123456789abcdef01234567-9001"),
         (8, "a7mc-app-0123456789abcdef0123456789abcdef01234567-09001"),
         (7, "version-fedcba9876543210"),
     ] {
+
         let mut fixture = fixture();
         let mut manifest: Value = serde_json::from_slice(&fixture.manifest).unwrap();
         manifest.as_array_mut().unwrap()[index] = Value::from(value);
         resign_manifest(&mut fixture, manifest);
 
         assert!(verify(&fixture).is_err());
+
     }
+
 }
 
 #[test]
 fn signed_bootstrapper_manifest_becomes_a_self_update_plan() {
+
     let fixture = bootstrap_fixture();
 
     let plan = verify_bootstrap(&fixture).unwrap();
@@ -588,10 +605,12 @@ fn signed_bootstrapper_manifest_becomes_a_self_update_plan() {
         __bootstrapper_artifact_id
     );
     assert!(plan.artifact().signer_spki_sha256().is_none());
+
 }
 
 #[test]
 fn app_delegation_cannot_authorize_a_bootstrapper_manifest() {
+
     let mut fixture = bootstrap_fixture();
     let root_signing = SigningKey::from_bytes(&[7; 32]);
     let mut certificate: Value = serde_json::from_slice(&fixture.certificate).unwrap();
@@ -603,10 +622,12 @@ fn app_delegation_cannot_authorize_a_bootstrapper_manifest() {
         verify_bootstrap(&fixture).unwrap_err(),
         VerifyError::DelegationScope
     );
+
 }
 
 #[test]
 fn bootstrapper_lease_and_artifact_limits_are_enforced() {
+
     let mut ticket_fixture = bootstrap_fixture();
     let online_signing = SigningKey::from_bytes(&[9; 32]);
     let mut lease: Value = serde_json::from_slice(&ticket_fixture.lease).unwrap();
@@ -630,29 +651,23 @@ fn bootstrapper_lease_and_artifact_limits_are_enforced() {
 
     let mut undersized = bootstrap_fixture();
     let mut manifest: Value = serde_json::from_slice(&undersized.manifest).unwrap();
-    manifest.as_array_mut().unwrap()[13].as_array_mut().unwrap()[2] =
-        Value::from((1024 * 1024_u64 - 1).to_string());
+    manifest.as_array_mut().unwrap()[13].as_array_mut().unwrap()[2] = Value::from((1024 * 1024_u64 - 1).to_string());
     resign_manifest(&mut undersized, manifest);
     assert_eq!(
         verify_bootstrap(&undersized).unwrap_err(),
         VerifyError::Invalid("bootstrapper artifact")
     );
+
 }
 
 #[test]
 fn stored_release_evidence_is_still_bound_to_the_current_device_generation() {
+
     let fixture = fixture();
     let device = Uuid::parse_str(__device_id).unwrap();
 
-    let plan = verify_stored_app_release(
-        &stored(&fixture),
-        &fixture.online,
-        &fixture.roots,
-        "1.0.0",
-        device,
-        7,
-    )
-    .unwrap();
+    let plan =
+        verify_stored_app_release(&stored(&fixture), &fixture.online, &fixture.roots, "1.0.0", device, 7).unwrap();
     assert_eq!(plan.deployment_sequence(), 42);
 
     assert_eq!(
@@ -679,4 +694,5 @@ fn stored_release_evidence_is_still_bound_to_the_current_device_generation() {
         .unwrap_err(),
         VerifyError::Invalid("stored lease device binding")
     );
+
 }

@@ -416,7 +416,7 @@ $repo_prefix    = $repo_root.TrimEnd('\', '/') + [System.IO.Path]::DirectorySepa
 $payload_full   = [System.IO.Path]::GetFullPath($PayloadRoot)
 $payload_parent = Split-Path -Parent $payload_full
 $payload_leaf   = Split-Path -Leaf $payload_full
-$core_root      = Join-Path $repo_root "src-tauri/assets/a7mc/releases/$CoreBuildId"
+$core_root      = Join-Path $repo_root "apps/desktop/assets/a7mc/releases/$CoreBuildId"
 $manifest_path  = Join-Path $core_root 'release_manifest.json'
 $core_path      = Join-Path $core_root 'core.bin'
 $runner_temp    = [System.IO.Path]::GetFullPath($env:RUNNER_TEMP)
@@ -425,7 +425,7 @@ $target_root    = Join-Path $runner_temp "a7mc-app-target-$AppBuildId"
 $bootstrap_target_root = Join-Path $runner_temp "a7mc-bootstrap-target-$BootstrapperBuildId"
 $app_path       = Join-Path $target_root 'release/a7omic.exe'
 $bootstrapper_path = Join-Path $bootstrap_target_root 'release/A7omicBootstrapper.exe'
-$tauri_config   = Join-Path $repo_root 'src-tauri/tauri.conf.json'
+$tauri_config   = Join-Path $repo_root 'apps/desktop/tauri.conf.json'
 
 if (-not (Test-Path -LiteralPath $tauri_config -PathType Leaf)) {
   throw 'production V2 Tauri configuration is missing'
@@ -612,7 +612,7 @@ try {
     throw 'frozen root Bun install failed on the isolated release runner'
   }
 
-  Push-Location (Join-Path $repo_root 'v2_ui_beta')
+  Push-Location (Join-Path $repo_root 'apps/frontend')
 
   try {
     & bun install --frozen-lockfile --ignore-scripts

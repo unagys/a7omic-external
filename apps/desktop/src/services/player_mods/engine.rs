@@ -1,0 +1,275 @@
+use super::*;
+
+impl PlayerModsEngine {
+    pub(crate) fn invalidate(&mut self) {
+
+        // ownership changed; dropping leases must not write to the previous incarnation.
+        *self = Self::default();
+
+    }
+
+    pub fn state(&self) -> PlayerModsStateDto {
+
+        self.state.clone()
+
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(
+        &mut self,
+        process: &TargetProcess,
+        workspace: usize,
+        local_player: usize,
+        settings: &PlayerModsSettings,
+        foreground: bool,
+        keys: MovementKeys,
+        now: Instant,
+    ) -> PlayerModsStateDto {
+
+        let previous_state = self.state.clone();
+        let demand = mod_demand(settings, &self.last_settings, self.last_verify, now);
+        self.state = PlayerModsStateDto {
+            status: if foreground {
+                "ready".to_string()
+            } else {
+                "background".to_string()
+            },
+            foreground,
+            updated_at_ms: unix_ms(),
+            ..Default::default()
+        };
+        if !foreground {
+
+            self.restore(process);
+            self.state.foreground = false;
+            return self.state();
+
+        }
+        let needs_update = settings.walkspeed_enabled
+            || settings.jump_power_enabled
+            || settings.camera_fov_enabled
+            || settings.noclip_enabled
+            || settings.fly_enabled
+            || settings.spinbot_enabled
+            || self.previous_walkspeed
+            || self.previous_jump_power
+            || self.previous_fov
+            || self.previous_fly
+            || self.previous_noclip
+            || self.previous_spinbot;
+        if !needs_update {
+
+            self.state.status = "idle".to_string();
+            self.last_settings = settings.clone();
+            return self.state();
+
+        }
+
+        if !demand.static_due && !demand.noclip_due && !demand.dynamic {
+
+            self.state = previous_state;
+            self.state.foreground = true;
+            self.state.updated_at_ms = unix_ms();
+            return self.state();
+
+        }
+
+        let refresh_addresses = demand.static_due
+            || self.last_character == 0
+            || self.last_humanoid == 0
+            || self.last_camera == 0
+            || self.last_root_primitive == 0;
+        let addresses = if refresh_addresses {
+
+            let resolved = resolve(process, workspace, local_player);
+            let Ok(addresses) = resolved else {
+
+                self.state.status = "unavailable".to_string();
+                self.state.last_error = resolved.err();
+                return self.state();
+
+            };
+            self.last_verify = Some(now);
+            addresses
+
+        } else {
+            PlayerAddresses {
+                character: self.last_character,
+                humanoid: self.last_humanoid,
+                root_primitive: self.last_root_primitive,
+                camera: self.last_camera,
+            }
+        };
+        let character_changed = self.last_character != 0 && self.last_character != addresses.character;
+        if character_changed {
+
+            self.noclip_parts.clear();
+            self.noclip_discovered_at = None;
+            self.noclip_children_header = None;
+
+        }
+        self.last_character = addresses.character;
+        self.last_humanoid = addresses.humanoid;
+        self.last_camera = addresses.camera;
+        if self.last_root_primitive != 0 && self.last_root_primitive != addresses.root_primitive {
+
+            self.spin_initial = None;
+            self.spin_started = None;
+
+        }
+        self.last_root_primitive = addresses.root_primitive;
+
+        self.update_static(process, &addresses, settings, demand.static_due);
+
+        if settings.noclip_enabled && (demand.noclip_due || character_changed) {
+
+            self.state.noclip_applied = self.apply_noclip(process, addresses.character, now);
+            self.previous_noclip = true;
+
+        } else if settings.noclip_enabled {
+            self.state.noclip_applied = self.previous_noclip;
+        } else if self.previous_noclip {
+            self.previous_noclip = !self.restore_collision(process);
+        }
+
+        if settings.fly_enabled {
+            match process.read::<Mat3>(addresses.camera + offsets::camera::rotation()) {
+
+                Ok(camera) => {
+
+                    let velocity = calculate_fly_velocity(camera, keys, settings.fly_speed);
+                    let result = self.fly_velocity.apply(
+                        process,
+                        addresses.root_primitive + offsets::primitive::assembly_linear_velocity(),
+                        velocity,
+                    );
+                    self.state.fly_applied = self.record(result);
+                    self.previous_fly = self.fly_velocity.active();
+
+                }
+                Err(error) => self.fail(error.to_string()),
+
+            }
+        } else if self.previous_fly {
+
+            let result = self.fly_velocity.restore(process);
+            self.record(result);
+            self.previous_fly = self.fly_velocity.active();
+
+        }
+
+        if settings.spinbot_enabled {
+
+            if !self.previous_spinbot || self.spin_initial.is_none() {
+                match process.read::<Mat3>(addresses.root_primitive + offsets::primitive::rotation()) {
+
+                    Ok(rotation) => {
+
+                        self.spin_initial = Some(rotation);
+                        self.spin_started = Some(now);
+
+                    }
+                    Err(error) => self.fail(error.to_string()),
+
+                }
+            }
+            if let (Some(initial), Some(started)) = (self.spin_initial, self.spin_started) {
+
+                let angle = now.saturating_duration_since(started).as_secs_f32() * settings.spinbot_speed;
+                let next = rotate_yaw(initial, angle);
+                let result =
+                    self.spin_rotation.apply(process, addresses.root_primitive + offsets::primitive::rotation(), next);
+                self.state.spinbot_applied = self.record(result);
+
+            }
+            self.previous_spinbot = self.spin_rotation.active();
+
+        } else {
+
+            let result = self.spin_rotation.restore(process);
+            self.record(result);
+            self.spin_initial = None;
+            self.spin_started = None;
+            self.previous_spinbot = self.spin_rotation.active();
+
+        }
+
+        if self.state.last_error.is_some() {
+            self.state.status = "error".to_string();
+        } else if settings.walkspeed_enabled
+            || settings.jump_power_enabled
+            || settings.camera_fov_enabled
+            || settings.noclip_enabled
+            || settings.fly_enabled
+            || settings.spinbot_enabled
+        {
+            self.state.status = "applied".to_string();
+        }
+        self.last_settings = settings.clone();
+        self.state()
+
+    }
+
+    pub fn restore(&mut self, process: &dyn ProcessMemory) -> PlayerModsStateDto {
+
+        self.state = PlayerModsStateDto {
+            status: "restoring".to_string(),
+            foreground: true,
+            updated_at_ms: unix_ms(),
+            ..Default::default()
+        };
+        let mut restored = self.restore_static(process);
+        let fly = self.fly_velocity.restore(process);
+        restored &= self.record(fly);
+        let spin = self.spin_rotation.restore(process);
+        restored &= self.record(spin);
+        restored &= self.restore_collision(process);
+        let writes = self.state.writes;
+        let last_error = self.state.last_error.clone();
+        if restored {
+            *self = Self::default();
+        }
+        self.state.status = if last_error.is_some() {
+            "restore_error".to_string()
+        } else {
+            "restored".to_string()
+        };
+        self.state.writes = writes;
+        self.state.last_error = last_error;
+        self.state.updated_at_ms = unix_ms();
+        self.state()
+
+    }
+
+    pub(super) fn fail(&mut self, error: String) {
+
+        if self.state.last_error.is_none() {
+            self.state.last_error = Some(error);
+        }
+
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ModDemand {
+    pub(super) static_due: bool,
+    pub(super) noclip_due: bool,
+    pub(super) dynamic: bool,
+}
+
+pub(super) fn mod_demand(
+    settings: &PlayerModsSettings,
+    previous: &PlayerModsSettings,
+    last_verify: Option<Instant>,
+    now: Instant,
+) -> ModDemand {
+
+    let changed = settings != previous;
+    let verify = last_verify.is_none_or(|last| now.saturating_duration_since(last) >= verify_interval);
+    ModDemand {
+        static_due: changed || verify,
+        noclip_due: (settings.noclip_enabled || previous.noclip_enabled) && (changed || verify),
+        dynamic: settings.fly_enabled || settings.spinbot_enabled,
+    }
+
+}

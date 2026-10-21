@@ -182,7 +182,7 @@ async function basis_module(root) {
 
   const folder = path.join(
     root,
-    "v2_ui_beta",
+    "apps/frontend",
     "node_modules",
     "three",
     "examples",

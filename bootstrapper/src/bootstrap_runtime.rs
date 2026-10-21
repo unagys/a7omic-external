@@ -6,25 +6,22 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use a7mc_client::auth_envelope::{open_response, seal_request};
 use a7mc_client::client_update::{
     LeaseRefresh, PurposeState, ResolveResponse, TelemetryEvent, UpdatePurpose, download_request,
-    parse_resolve_response, parse_telemetry_response, parse_ticket_response, resolve_request,
-    telemetry_request, ticket_request,
+    parse_resolve_response, parse_telemetry_response, parse_ticket_response, resolve_request, telemetry_request,
+    ticket_request,
 };
 use a7mc_client::device::{DeviceIdentity, TpmDeviceIdentity};
 use a7mc_client::protocol::{Frame, Operation, ServerPins};
 use a7mc_client::protocol_body::{
     AuthIdentity, AuthPurpose, ErrorAction, LeaseClaimsV2, classify_error, init_request_v3,
-    parse_bootstrapper_start_response, parse_error, parse_init_response, parse_lease_v2,
-    signed_lease_v2_hash, start_request_v3, validate_bootstrapper_start_binding,
-    validate_init_binding_v3, verify_signed_lease_v2,
+    parse_bootstrapper_start_response, parse_error, parse_init_response, parse_lease_v2, signed_lease_v2_hash,
+    start_request_v3, validate_bootstrapper_start_binding, validate_init_binding_v3, verify_signed_lease_v2,
 };
 use a7mc_client::release::{
-    DelegatedManifest, DeploymentPurpose, LeasePolicy, OnlineKeySet, ReleaseArtifact,
-    ReleasePolicy, RootSet, VerifiedReleasePlan, verify_bootstrapper_manifest, verify_manifest,
-    verify_stored_app_release, verify_stored_bootstrapper_release, verify_update_lease,
+    DelegatedManifest, DeploymentPurpose, LeasePolicy, OnlineKeySet, ReleaseArtifact, ReleasePolicy, RootSet,
+    VerifiedReleasePlan, verify_bootstrapper_manifest, verify_manifest, verify_stored_app_release,
+    verify_stored_bootstrapper_release, verify_update_lease,
 };
-use a7mc_client::session_crypto::{
-    SessionKeys, SessionWrapContext, WrappedSession, unwrap_bootstrapper_session,
-};
+use a7mc_client::session_crypto::{SessionKeys, SessionWrapContext, WrappedSession, unwrap_bootstrapper_session};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
@@ -33,87 +30,46 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::bootstrap_http::HttpClient;
 use crate::install::{
-    ArtifactSource, BootstrapperPointer, ExecutableVerifier, InstallError, InstallStore,
-    ReleasePointer, SignedInstallEvidence,
+    ArtifactSource, BootstrapperPointer, ExecutableVerifier, InstallError, InstallStore, ReleasePointer,
+    SignedInstallEvidence,
 };
 use crate::launch;
 use crate::trust::AuthenticodeVerifier;
 use crate::ui::{UiHandle, UiMode, UiUpdate};
 
-const __NETWORK_ERROR: &str = "network_error";
-const __HASH_MISMATCH: &str = "hash_mismatch";
-const __SIGNATURE_MISMATCH: &str = "signature_mismatch";
-const __INSTALL_FAILED: &str = "install_failed";
-const __LAUNCH_FAILED: &str = "launch_failed";
-const __ROLLBACK_FAILED: &str = "rollback_failed";
+const __network_error: &str = "network_error";
+const __hash_mismatch: &str = "hash_mismatch";
+const __signature_mismatch: &str = "signature_mismatch";
+const __install_failed: &str = "install_failed";
+const __launch_failed: &str = "launch_failed";
+const __rollback_failed: &str = "rollback_failed";
 
 #[cfg(test)]
-mod telemetry_tests {
-    use super::*;
-
-    #[test]
-    fn failure_codes_encode_as_canonical_telemetry_tokens() {
-
-        for (event_name, error_code) in [
-            ("download_failed", __NETWORK_ERROR),
-            ("verify_failed", __HASH_MISMATCH),
-            ("verify_failed", __SIGNATURE_MISMATCH),
-            ("install_failed", __INSTALL_FAILED),
-            ("launch_failed", __LAUNCH_FAILED),
-            ("rollback_failed", __ROLLBACK_FAILED),
-        ] {
-            let event = TelemetryEvent {
-                event_id: Uuid::new_v4(),
-                attempt_id: Uuid::new_v4(),
-                event_name,
-                deployment_id: Uuid::new_v4(),
-                release_id: Uuid::new_v4(),
-                error_code: Some(error_code),
-                bytes: 0,
-                duration_ms: 1,
-            };
-            let body = telemetry_request(&event, &[1; 32]).unwrap();
-            let fields: serde_json::Value = serde_json::from_slice(&body).unwrap();
-
-            assert_eq!(fields[3], event_name);
-            assert_eq!(fields[6], error_code);
-        }
-
-    }
-}
+#[path = "../tests/unit/bootstrap_runtime/__inline_telemetry_tests.rs"]
+mod telemetry_tests;
 
 pub struct RuntimeError {
     pub message: String,
     pub forget_login: bool,
 }
 
-pub fn run(
-    ui: &UiHandle,
-    license: &str,
-    authenticated: impl FnOnce() -> Result<(), ()>,
-) -> Result<(), RuntimeError> {
-    let config =
-        Config::load().map_err(|_| failure("This bootstrapper build is not configured.", false))?;
-    let http =
-        HttpClient::new().map_err(|_| failure("Luaegis is unavailable right now.", false))?;
-    let device = TpmDeviceIdentity::load_or_create()
-        .map_err(|_| failure("A hardware-backed device key is required.", false))?;
+pub fn run(ui: &UiHandle, license: &str, authenticated: impl FnOnce() -> Result<(), ()>) -> Result<(), RuntimeError> {
+
+    let config = Config::load().map_err(|_| failure("This bootstrapper build is not configured.", false))?;
+    let http = HttpClient::new().map_err(|_| failure("Luaegis is unavailable right now.", false))?;
+    let device =
+        TpmDeviceIdentity::load_or_create().map_err(|_| failure("A hardware-backed device key is required.", false))?;
     let mut session = authenticate(&config, &http, &device, license)?;
     authenticated().map_err(|_| failure("Your verified login could not be saved.", false))?;
 
-    ui.publish(UiUpdate::busy(
-        "Checking for updates...",
-        "Resolving the signed stable deployment…",
-    ));
-    let store = InstallStore::for_current_user()
-        .map_err(|_| failure("The local update directory is unavailable.", false))?;
-    let recovered = store
-        .recover()
-        .map_err(|_| failure("The local update state is invalid.", false))?;
+    ui.publish(UiUpdate::busy("Checking for updates...", "Resolving the signed stable deployment…"));
+    let store =
+        InstallStore::for_current_user().map_err(|_| failure("The local update directory is unavailable.", false))?;
+    let recovered = store.recover().map_err(|_| failure("The local update state is invalid.", false))?;
     if let Some(pending) = recovered.bootstrapper_pending()
-        && (pending.release_id() != config.client_release_id
-            || pending.build_id() != config.client_build_id)
+        && (pending.release_id() != config.client_release_id || pending.build_id() != config.client_build_id)
     {
+
         let plan = verify_bootstrapper_pointer(&config, &session, pending)?;
         let next = crate::self_update::next_path(&store);
         store
@@ -122,10 +78,10 @@ pub fn run(
         crate::self_update::begin_swap(&store, pending, &plan, &next)
             .map_err(|_| failure("The pending bootstrapper could not resume.", false))?;
         std::process::exit(0);
+
     }
     let finishing_self_update = recovered.bootstrapper_pending().is_some_and(|pending| {
-        pending.release_id() == config.client_release_id
-            && pending.build_id() == config.client_build_id
+        pending.release_id() == config.client_release_id && pending.build_id() == config.client_build_id
     });
     let state = store
         .reconcile_bootstrapper(config.client_release_id, &config.client_build_id)
@@ -134,27 +90,21 @@ pub fn run(
         crate::self_update::finish_healthy(&store)
             .map_err(|_| failure("The previous bootstrapper could not be retired.", false))?;
     }
+
     let app_state = purpose_state(&state)?;
     let bootstrap_running = state.bootstrapper_current();
     let bootstrap_failed = state.bootstrapper_failed();
     let bootstrap_state = PurposeState::new(
         bootstrap_running.map(|pointer| pointer.deployment_id()),
-        bootstrap_running
-            .map(|pointer| pointer.deployment_sequence())
-            .unwrap_or(0),
+        bootstrap_running.map(|pointer| pointer.deployment_sequence()).unwrap_or(0),
         state.highest_seen_bootstrapper_deployment_sequence(),
         bootstrap_running.map(|pointer| pointer.release_id()),
         bootstrap_failed.map(|pointer| pointer.deployment_id()),
         bootstrap_failed.map(|pointer| pointer.release_id()),
     )
     .map_err(|_| failure("The bootstrapper update state is invalid.", false))?;
-    let body = resolve_request(
-        env!("CARGO_PKG_VERSION"),
-        &app_state,
-        &bootstrap_state,
-        &session.lease_hash,
-    )
-    .map_err(|_| failure("The update request could not be created.", false))?;
+    let body = resolve_request(env!("CARGO_PKG_VERSION"), &app_state, &bootstrap_state, &session.lease_hash)
+        .map_err(|_| failure("The update request could not be created.", false))?;
     let response_body = device_control(
         &http,
         &device,
@@ -164,11 +114,13 @@ pub fn run(
         session.lease.sequence + 1,
         body,
     )?;
-    let response = parse_resolve_response(&response_body)
-        .map_err(|_| failure("The signed update response is invalid.", false))?;
+    let response =
+        parse_resolve_response(&response_body).map_err(|_| failure("The signed update response is invalid.", false))?;
 
     let (target, launch_event) = match response {
+
         ResolveResponse::Current { refresh, .. } => {
+
             advance_session(&config, &mut session, refresh)?;
             let target = state
                 .launch_pointer()
@@ -176,20 +128,26 @@ pub fn run(
                 .ok_or_else(|| failure("No signed A7OMIC release is installed.", false))?;
             let attempt = Attempt::new(&target);
             (target, LaunchEvent::Cold(attempt))
+
         }
         ResolveResponse::Update { refresh, plan, .. } => {
+
             advance_session(&config, &mut session, refresh)?;
             let evidence = SignedInstallEvidence::from_wire(&plan)
                 .map_err(|_| failure("The signed installation evidence is invalid.", false))?;
             let deployment_purpose = match plan.purpose {
+
                 UpdatePurpose::App => DeploymentPurpose::App,
                 UpdatePurpose::Bootstrapper => DeploymentPurpose::Bootstrapper,
+
             };
             let highest = match deployment_purpose {
+
                 DeploymentPurpose::App => state.highest_seen_deployment_sequence(),
                 DeploymentPurpose::Bootstrapper => {
                     state.highest_seen_bootstrapper_deployment_sequence()
                 }
+
             };
             let lease_policy = LeasePolicy::new_for(
                 deployment_purpose,
@@ -220,7 +178,9 @@ pub fn run(
                 ReleasePolicy::new(env!("CARGO_PKG_VERSION"), session.clock.now_s())
                     .map_err(|_| failure("The release policy is invalid.", false))?;
             match plan.purpose {
+
                 UpdatePurpose::App => {
+
                     let verified =
                         verify_manifest(&signed, &config.roots, &deployment, &release_policy)
                             .map_err(|_| {
@@ -239,8 +199,10 @@ pub fn run(
                         &attempt,
                     )?;
                     (target, LaunchEvent::Updated(attempt))
+
                 }
                 UpdatePurpose::Bootstrapper => {
+
                     let verified = verify_bootstrapper_manifest(
                         &signed,
                         &config.roots,
@@ -258,21 +220,17 @@ pub fn run(
                         verified,
                         evidence,
                     );
+
                 }
+
             }
+
         }
+
     };
 
-    launch_target(
-        ui,
-        &http,
-        &device,
-        &config,
-        &mut session,
-        &store,
-        target,
-        launch_event,
-    )
+    launch_target(ui, &http, &device, &config, &mut session, &store, target, launch_event)
+
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -286,6 +244,7 @@ fn install_bootstrapper(
     plan: a7mc_client::release::VerifiedBootstrapperPlan,
     evidence: SignedInstallEvidence,
 ) -> Result<(), RuntimeError> {
+
     ui.publish(UiUpdate {
         status: "Updating · 0%".to_string(),
         detail: "Downloading the signed bootstrapper release…".to_string(),
@@ -294,6 +253,7 @@ fn install_bootstrapper(
     });
     let next = crate::self_update::next_path(store);
     match fs::symlink_metadata(&next) {
+
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
             return Err(failure("The self-update staging path is unsafe.", false));
         }
@@ -301,6 +261,7 @@ fn install_bootstrapper(
             .map_err(|_| failure("The old self-update stage could not be removed.", false))?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(failure("The self-update staging path is invalid.", false)),
+
     }
     let file = OpenOptions::new()
         .write(true)
@@ -322,12 +283,10 @@ fn install_bootstrapper(
         received: 0,
         verifying_published: false,
     };
-    source.download(
-        plan.artifact().artifact_id(),
-        plan.artifact().size(),
-        &mut output,
-    )?;
+
+    source.download(plan.artifact().artifact_id(), plan.artifact().size(), &mut output)?;
     drop(source);
+
     output
         .flush()
         .and_then(|_| output.file.sync_all())
@@ -340,12 +299,14 @@ fn install_bootstrapper(
             .verify(&next, signer)
             .map_err(|_| failure("The self-update publisher is invalid.", false))?;
     }
+
     let pointer = store
         .record_bootstrapper_pending(&plan, evidence)
         .map_err(|_| failure("The self-update state could not be committed.", false))?;
     crate::self_update::begin_swap(store, &pointer, &plan, &next)
         .map_err(|_| failure("The self-update restart could not be prepared.", false))?;
     std::process::exit(0)
+
 }
 
 struct DigestWriter {
@@ -357,35 +318,35 @@ struct DigestWriter {
 
 impl DigestWriter {
     fn new(file: std::fs::File, limit: u64) -> Self {
-        Self {
-            file,
-            digest: Sha256::new(),
-            limit,
-            written: 0,
-        }
+
+        Self { file, digest: Sha256::new(), limit, written: 0 }
+
     }
 
     fn hash(&self) -> [u8; 32] {
+
         self.digest.clone().finalize().into()
+
     }
 }
 
 impl Write for DigestWriter {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+
         if buffer.len() as u64 > self.limit.saturating_sub(self.written) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "self-update exceeded signed size",
-            ));
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "self-update exceeded signed size"));
         }
         let written = self.file.write(buffer)?;
         self.digest.update(&buffer[..written]);
         self.written = self.written.saturating_add(written as u64);
         Ok(written)
+
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
+
         self.file.flush()
+
     }
 }
 
@@ -395,14 +356,10 @@ fn authenticate(
     device: &TpmDeviceIdentity,
     license: &str,
 ) -> Result<Session, RuntimeError> {
+
     let identity = config.identity();
-    let init_body = init_request_v3(
-        &identity,
-        device.hardware_id(),
-        device.sign_spki(),
-        device.wrap_spki(),
-    )
-    .map_err(|_| failure("The authentication request is invalid.", false))?;
+    let init_body = init_request_v3(&identity, device.hardware_id(), device.sign_spki(), device.wrap_spki())
+        .map_err(|_| failure("The authentication request is invalid.", false))?;
     let init_frame = Frame::init_request(system_time_s()?, init_body, license.as_bytes())
         .map_err(|_| failure("The authentication request could not be sealed.", false))?;
     let sealed = seal_request(init_frame, license, license.as_bytes())
@@ -410,14 +367,8 @@ fn authenticate(
     let wire = http
         .post_control(Operation::Init, None, &sealed.wire, Some(license))
         .map_err(|_| failure("Luaegis is unavailable right now.", false))?;
-    let response = open_response(
-        &wire.wire,
-        license,
-        license.as_bytes(),
-        &sealed.frame,
-        &config.pins,
-    )
-    .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
+    let response = open_response(&wire.wire, license, license.as_bytes(), &sealed.frame, &config.pins)
+        .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
     if wire.status != 200 {
         return Err(server_failure(wire.status, &response.body));
     }
@@ -426,14 +377,9 @@ fn authenticate(
     validate_init_binding_v3(&init, &identity, device.sign_spki(), device.wrap_spki())
         .map_err(|_| failure("The session challenge does not match this build.", false))?;
 
-    let start_body = start_request_v3(
-        &init.challenge,
-        device.hardware_id(),
-        device.sign_spki(),
-        device.wrap_spki(),
-        &identity,
-    )
-    .map_err(|_| failure("The session request is invalid.", false))?;
+    let start_body =
+        start_request_v3(&init.challenge, device.hardware_id(), device.sign_spki(), device.wrap_spki(), &identity)
+            .map_err(|_| failure("The session request is invalid.", false))?;
     let start_frame = Frame::device_request(
         Operation::Start,
         init.server_time_s,
@@ -444,23 +390,16 @@ fn authenticate(
         |hash| device.sign_hash(hash),
     )
     .map_err(|_| failure("The session request could not be signed.", false))?;
-    let start_request_hash = start_frame
-        .request_hash()
-        .map_err(|_| failure("The session request hash is invalid.", false))?;
+    let start_request_hash =
+        start_frame.request_hash().map_err(|_| failure("The session request hash is invalid.", false))?;
     let outer = Zeroizing::new(URL_SAFE_NO_PAD.encode(init.pre_session_secret));
     let sealed = seal_request(start_frame, &outer, &init.pre_session_secret)
         .map_err(|_| failure("The session request could not be sealed.", false))?;
     let wire = http
         .post_control(Operation::Start, Some(init.session_id), &sealed.wire, None)
         .map_err(|_| failure("Luaegis is unavailable right now.", false))?;
-    let response = open_response(
-        &wire.wire,
-        &outer,
-        &init.pre_session_secret,
-        &sealed.frame,
-        &config.pins,
-    )
-    .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
+    let response = open_response(&wire.wire, &outer, &init.pre_session_secret, &sealed.frame, &config.pins)
+        .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
     if wire.status != 200 {
         return Err(server_failure(wire.status, &response.body));
     }
@@ -468,13 +407,8 @@ fn authenticate(
         .map_err(|_| failure("Luaegis returned an invalid bootstrapper session.", false))?;
     validate_bootstrapper_start_binding(&start, &init, &identity)
         .map_err(|_| failure("The session does not match this bootstrapper.", false))?;
-    verify_signed_lease_v2(
-        &config.pins,
-        &start.lease_claims,
-        &start.lease_kid,
-        &start.lease_sig,
-    )
-    .map_err(|_| failure("The signed session lease is invalid.", false))?;
+    verify_signed_lease_v2(&config.pins, &start.lease_claims, &start.lease_kid, &start.lease_sig)
+        .map_err(|_| failure("The signed session lease is invalid.", false))?;
     let keys = unwrap_bootstrapper_session(
         device,
         &SessionWrapContext {
@@ -495,14 +429,8 @@ fn authenticate(
         },
     )
     .map_err(|_| failure("The hardware-bound session could not be opened.", false))?;
-    Session::new(
-        keys,
-        start.lease_claims,
-        start.lease,
-        start.lease_kid,
-        start.lease_sig,
-        start.server_time_s,
-    )
+    Session::new(keys, start.lease_claims, start.lease, start.lease_kid, start.lease_sig, start.server_time_s)
+
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -517,17 +445,9 @@ fn install_app(
     evidence: SignedInstallEvidence,
     attempt: &Attempt,
 ) -> Result<ReleasePointer, RuntimeError> {
+
     let total = plan.artifacts().iter().map(ReleaseArtifact::size).sum();
-    emit_telemetry(
-        http,
-        device,
-        config,
-        session,
-        attempt,
-        "download_started",
-        None,
-        0,
-    )?;
+    emit_telemetry(http, device, config, session, attempt, "download_started", None, 0)?;
     ui.publish(UiUpdate {
         status: "Updating · 0%".to_string(),
         detail: "Receiving signed release bytes…".to_string(),
@@ -548,86 +468,53 @@ fn install_app(
         received: 0,
         verifying_published: false,
     };
+
     let staged = match store.stage(&plan, evidence, &mut source, &AuthenticodeVerifier) {
+
         Ok(staged) => staged,
         Err(error) => {
+
             let (event, code) = match error {
-                InstallError::Download => ("download_failed", __NETWORK_ERROR),
-                InstallError::Integrity => ("verify_failed", __HASH_MISMATCH),
-                InstallError::Signature => ("verify_failed", __SIGNATURE_MISMATCH),
-                _ => ("install_failed", __INSTALL_FAILED),
+
+                InstallError::Download => ("download_failed", __network_error),
+                InstallError::Integrity => ("verify_failed", __hash_mismatch),
+                InstallError::Signature => ("verify_failed", __signature_mismatch),
+                _ => ("install_failed", __install_failed),
+
             };
             let received = source.received;
             drop(source);
-            let _ = emit_telemetry(
-                http,
-                device,
-                config,
-                session,
-                attempt,
-                event,
-                Some(code),
-                received,
-            );
+            let _ = emit_telemetry(http, device, config, session, attempt, event, Some(code), received);
             return Err(install_failure(error));
+
         }
+
     };
     drop(source);
-    emit_telemetry(
-        http,
-        device,
-        config,
-        session,
-        attempt,
-        "download_ok",
-        None,
-        total,
-    )?;
-    emit_telemetry(
-        http,
-        device,
-        config,
-        session,
-        attempt,
-        "verify_ok",
-        None,
-        total,
-    )?;
+
+    emit_telemetry(http, device, config, session, attempt, "download_ok", None, total)?;
+    emit_telemetry(http, device, config, session, attempt, "verify_ok", None, total)?;
     let installed = match store.commit_with(staged, || {
-        ui.publish(UiUpdate::busy(
-            "Installing...",
-            "Switching to the verified version atomically…",
-        ));
+        ui.publish(UiUpdate::busy("Installing...", "Switching to the verified version atomically…"));
     }) {
+
         Ok(installed) => installed,
         Err(error) => {
-            let _ = emit_telemetry(
-                http,
-                device,
-                config,
-                session,
-                attempt,
-                "install_failed",
-                Some(__INSTALL_FAILED),
-                total,
-            );
+
+            let _ =
+                emit_telemetry(http, device, config, session, attempt, "install_failed", Some(__install_failed), total);
             return Err(install_failure(error));
+
         }
+
     };
-    emit_telemetry(
-        http,
-        device,
-        config,
-        session,
-        attempt,
-        "install_ok",
-        None,
-        total,
-    )?;
+
+    emit_telemetry(http, device, config, session, attempt, "install_ok", None, total)?;
     installed
         .pending()
         .cloned()
         .ok_or_else(|| failure("The installed release was not committed.", false))
+
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -641,20 +528,17 @@ fn launch_target(
     target: ReleasePointer,
     launch_event: LaunchEvent,
 ) -> Result<(), RuntimeError> {
-    if !crate::webview::is_present()
-        .map_err(|_| failure("The WebView2 prerequisite could not be checked.", false))?
-    {
+
+    if !crate::webview::is_present().map_err(|_| failure("The WebView2 prerequisite could not be checked.", false))? {
         return Err(failure("Microsoft WebView2 is required.", false));
     }
-    ui.publish(UiUpdate::busy(
-        "Starting...",
-        "Waiting for the signed release to report ready…",
-    ));
+    ui.publish(UiUpdate::busy("Starting...", "Waiting for the signed release to report ready…"));
     let plan = verify_pointer(config, session, &target)?;
     let executable = store
         .verify_installed(&target, &plan, &AuthenticodeVerifier)
         .map_err(|_| failure("The installed executable is invalid.", false))?;
     if launch::launch_and_wait(&executable, target.release_id()).is_ok() {
+
         store
             .mark_ready(&target)
             .map_err(|_| failure("The ready release state could not be saved.", false))?;
@@ -665,44 +549,31 @@ fn launch_target(
             mode: UiMode::Ready,
         });
         let (attempt, event_name) = match &launch_event {
+
             LaunchEvent::Cold(attempt) => (attempt, "cold_launch_ok"),
             LaunchEvent::Updated(attempt) => (attempt, "launch_ok"),
+
         };
         emit_telemetry(http, device, config, session, attempt, event_name, None, 0)?;
         return Ok(());
+
     }
 
     let attempt = launch_event.attempt();
-    let _ = emit_telemetry(
-        http,
-        device,
-        config,
-        session,
-        attempt,
-        "launch_failed",
-        Some(__LAUNCH_FAILED),
-        0,
-    );
+    let _ = emit_telemetry(http, device, config, session, attempt, "launch_failed", Some(__launch_failed), 0);
 
-    ui.publish(UiUpdate::busy(
-        "Rolling back",
-        "The new release did not become ready. Restoring the signed fallback…",
-    ));
+    ui.publish(UiUpdate::busy("Rolling back", "The new release did not become ready. Restoring the signed fallback…"));
     let fallback = match store.rollback(&target) {
+
         Ok(fallback) => fallback,
         Err(_) => {
-            let _ = emit_telemetry(
-                http,
-                device,
-                config,
-                session,
-                attempt,
-                "rollback_failed",
-                Some(__ROLLBACK_FAILED),
-                0,
-            );
+
+            let _ =
+                emit_telemetry(http, device, config, session, attempt, "rollback_failed", Some(__rollback_failed), 0);
             return Err(failure("Rollback state is invalid.", false));
+
         }
+
     }
     .ok_or_else(|| {
         failure(
@@ -720,6 +591,7 @@ fn launch_target(
         .mark_ready(&fallback)
         .map_err(|_| failure("The fallback ready state could not be saved.", false))?;
     Ok(())
+
 }
 
 struct Attempt {
@@ -731,21 +603,25 @@ struct Attempt {
 
 impl Attempt {
     fn new(pointer: &ReleasePointer) -> Self {
+
         Self {
             id: Uuid::new_v4(),
             deployment_id: pointer.deployment_id(),
             release_id: pointer.release_id(),
             started: Instant::now(),
         }
+
     }
 
     fn new_verified(plan: &VerifiedReleasePlan) -> Self {
+
         Self {
             id: Uuid::new_v4(),
             deployment_id: plan.deployment_id(),
             release_id: plan.release_id(),
             started: Instant::now(),
         }
+
     }
 }
 
@@ -756,9 +632,11 @@ enum LaunchEvent {
 
 impl LaunchEvent {
     fn attempt(&self) -> &Attempt {
+
         match self {
             Self::Cold(attempt) | Self::Updated(attempt) => attempt,
         }
+
     }
 }
 
@@ -767,6 +645,7 @@ fn verify_pointer(
     session: &Session,
     pointer: &ReleasePointer,
 ) -> Result<VerifiedReleasePlan, RuntimeError> {
+
     verify_stored_app_release(
         &pointer.evidence().stored(),
         &config.online,
@@ -776,21 +655,24 @@ fn verify_pointer(
         session.lease.generation,
     )
     .map_err(|_| failure("The installed release evidence is invalid.", false))
+
 }
 
 pub(crate) fn verify_bootstrapper_pointer_compiled(
     pointer: &BootstrapperPointer,
 ) -> Result<a7mc_client::release::VerifiedBootstrapperPlan, String> {
+
     let config = Config::load()?;
     let http = HttpClient::new()?;
     let device = TpmDeviceIdentity::load_or_create().map_err(|error| error.to_string())?;
-    let credentials = a7mc_client::credential::DpapiCredentialStore::for_current_user()
-        .map_err(|error| error.to_string())?;
+    let credentials =
+        a7mc_client::credential::DpapiCredentialStore::for_current_user().map_err(|error| error.to_string())?;
     let license = a7mc_client::credential::CredentialStore::load(&credentials)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "self-update login is unavailable".to_string())?;
     let session = authenticate(&config, &http, &device, &license).map_err(|error| error.message)?;
     verify_bootstrapper_pointer(&config, &session, pointer).map_err(|error| error.message)
+
 }
 
 fn verify_bootstrapper_pointer(
@@ -798,6 +680,7 @@ fn verify_bootstrapper_pointer(
     session: &Session,
     pointer: &BootstrapperPointer,
 ) -> Result<a7mc_client::release::VerifiedBootstrapperPlan, RuntimeError> {
+
     verify_stored_bootstrapper_release(
         &pointer.evidence().stored(),
         &config.online,
@@ -807,6 +690,7 @@ fn verify_bootstrapper_pointer(
         session.lease.generation,
     )
     .map_err(|_| failure("The bootstrapper installation evidence is invalid.", false))
+
 }
 
 struct NetworkSource<'a> {
@@ -825,49 +709,36 @@ struct NetworkSource<'a> {
 }
 
 impl ArtifactSource for NetworkSource<'_> {
-    fn write_artifact(
-        &mut self,
-        artifact: &ReleaseArtifact,
-        output: &mut dyn Write,
-    ) -> Result<(), InstallError> {
-        self.download(artifact.artifact_id(), artifact.size(), output)
-            .map_err(|_| InstallError::Download)
+    fn write_artifact(&mut self, artifact: &ReleaseArtifact, output: &mut dyn Write) -> Result<(), InstallError> {
+
+        self.download(artifact.artifact_id(), artifact.size(), output).map_err(|_| InstallError::Download)
+
     }
 
     fn begin_verification(&mut self, _artifact: &ReleaseArtifact) {
+
         if !self.verifying_published {
+
             self.verifying_published = true;
-            self.ui.publish(UiUpdate::busy(
-                "Verifying...",
-                "Checking exact hashes and publisher policy…",
-            ));
+            self.ui.publish(UiUpdate::busy("Verifying...", "Checking exact hashes and publisher policy…"));
+
         }
+
     }
 }
 
 impl NetworkSource<'_> {
-    fn download(
-        &mut self,
-        artifact_id: Uuid,
-        size: u64,
-        output: &mut dyn Write,
-    ) -> Result<(), RuntimeError> {
+    fn download(&mut self, artifact_id: Uuid, size: u64, output: &mut dyn Write) -> Result<(), RuntimeError> {
+
         let mut offset = 0u64;
         loop {
+
             let used = self.tickets.get(&artifact_id).copied().unwrap_or_default();
             if used >= 4 || self.tickets.values().sum::<u64>() >= self.max_tickets {
-                return Err(failure(
-                    "The signed artifact ticket limit was exceeded.",
-                    false,
-                ));
+                return Err(failure("The signed artifact ticket limit was exceeded.", false));
             }
-            let ticket_body = ticket_request(
-                self.update_lease_id,
-                artifact_id,
-                offset,
-                &self.session.lease_hash,
-            )
-            .map_err(|_| failure("The artifact ticket request is invalid.", false))?;
+            let ticket_body = ticket_request(self.update_lease_id, artifact_id, offset, &self.session.lease_hash)
+                .map_err(|_| failure("The artifact ticket request is invalid.", false))?;
             let response = device_control(
                 self.http,
                 self.device,
@@ -895,8 +766,8 @@ impl NetworkSource<'_> {
             )
             .map_err(|_| failure("The artifact download request could not be signed.", false))?;
             let outer = Zeroizing::new(URL_SAFE_NO_PAD.encode(self.session.secret.as_ref()));
-            let sealed =
-                seal_request(request, &outer, self.session.secret.as_ref()).map_err(|_| {
+            let sealed = seal_request(request, &outer, self.session.secret.as_ref())
+                .map_err(|_| {
                     failure("The artifact download request could not be sealed.", false)
                 })?;
             let base = self.completed;
@@ -908,6 +779,7 @@ impl NetworkSource<'_> {
                 size,
                 output,
                 |received, _| {
+
                     observed = received;
                     self.ui.publish(UiUpdate {
                         status: format!(
@@ -922,14 +794,18 @@ impl NetworkSource<'_> {
                         progress: Some((base.saturating_add(received), self.total)),
                         mode: UiMode::Busy,
                     });
+
                 },
             );
             self.received = base.saturating_add(observed);
             match result {
+
                 Ok(_) => {
+
                     self.completed = self.completed.saturating_add(size);
                     self.received = self.completed;
                     return Ok(());
+
                 }
                 Err(_) if observed < size => {
                     offset = observed;
@@ -937,8 +813,11 @@ impl NetworkSource<'_> {
                 Err(_) => {
                     return Err(failure("The signed artifact download failed.", false));
                 }
+
             }
+
         }
+
     }
 }
 
@@ -951,6 +830,7 @@ fn device_control(
     sequence: u64,
     body: Vec<u8>,
 ) -> Result<Vec<u8>, RuntimeError> {
+
     let request = Frame::device_request(
         operation,
         session.clock.now_s(),
@@ -965,25 +845,15 @@ fn device_control(
     let sealed = seal_request(request, &outer, session.secret.as_ref())
         .map_err(|_| failure("The A7MC request could not be sealed.", false))?;
     let wire = http
-        .post_control(
-            operation,
-            Some(session.lease.session_id),
-            &sealed.wire,
-            None,
-        )
+        .post_control(operation, Some(session.lease.session_id), &sealed.wire, None)
         .map_err(|_| failure("Luaegis is unavailable right now.", false))?;
-    let mut response = open_response(
-        &wire.wire,
-        &outer,
-        session.secret.as_ref(),
-        &sealed.frame,
-        pins,
-    )
-    .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
+    let mut response = open_response(&wire.wire, &outer, session.secret.as_ref(), &sealed.frame, pins)
+        .map_err(|_| failure("Luaegis returned an invalid signed response.", false))?;
     if wire.status != 200 {
         return Err(server_failure(wire.status, &response.body));
     }
     Ok(std::mem::take(&mut response.body))
+
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -997,6 +867,7 @@ fn emit_telemetry(
     error_code: Option<&str>,
     bytes: u64,
 ) -> Result<(), RuntimeError> {
+
     let duration_ms = u64::try_from(attempt.started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let body = telemetry_request(
         &TelemetryEvent {
@@ -1024,22 +895,15 @@ fn emit_telemetry(
     let refresh = parse_telemetry_response(&response)
         .map_err(|_| failure("Update telemetry returned an invalid response.", false))?;
     advance_session(config, session, refresh)
+
 }
 
-fn advance_session(
-    config: &Config,
-    session: &mut Session,
-    refresh: LeaseRefresh,
-) -> Result<(), RuntimeError> {
-    let next = parse_lease_v2(&refresh.lease_raw)
-        .map_err(|_| failure("The refreshed session lease is invalid.", false))?;
-    verify_signed_lease_v2(
-        &config.pins,
-        &next,
-        &refresh.lease_kid,
-        &refresh.lease_signature,
-    )
-    .map_err(|_| failure("The refreshed session signature is invalid.", false))?;
+fn advance_session(config: &Config, session: &mut Session, refresh: LeaseRefresh) -> Result<(), RuntimeError> {
+
+    let next =
+        parse_lease_v2(&refresh.lease_raw).map_err(|_| failure("The refreshed session lease is invalid.", false))?;
+    verify_signed_lease_v2(&config.pins, &next, &refresh.lease_kid, &refresh.lease_signature)
+        .map_err(|_| failure("The refreshed session signature is invalid.", false))?;
     let previous = &session.lease;
     if refresh.generation != previous.generation
         || next.session_id != previous.session_id
@@ -1057,17 +921,10 @@ fn advance_session(
         || refresh.server_time_s < next.not_before_s
         || refresh.server_time_s >= next.expires_at_s
     {
-        return Err(failure(
-            "The refreshed session changed identity or sequence.",
-            false,
-        ));
+        return Err(failure("The refreshed session changed identity or sequence.", false));
     }
-    let hash = signed_lease_v2_hash(
-        &refresh.lease_raw,
-        &refresh.lease_kid,
-        &refresh.lease_signature,
-    )
-    .map_err(|_| failure("The refreshed session chain is invalid.", false))?;
+    let hash = signed_lease_v2_hash(&refresh.lease_raw, &refresh.lease_kid, &refresh.lease_signature)
+        .map_err(|_| failure("The refreshed session chain is invalid.", false))?;
     session.lease_raw.zeroize();
     session.lease = next;
     session.lease_raw = refresh.lease_raw;
@@ -1076,22 +933,23 @@ fn advance_session(
     session.lease_hash = hash;
     session.clock.accept(refresh.server_time_s);
     Ok(())
+
 }
 
 fn purpose_state(state: &crate::install::InstalledState) -> Result<PurposeState, RuntimeError> {
+
     let running = state.launch_pointer();
     let failed = state.failed();
     PurposeState::new(
         running.map(ReleasePointer::deployment_id),
-        running
-            .map(ReleasePointer::deployment_sequence)
-            .unwrap_or(0),
+        running.map(ReleasePointer::deployment_sequence).unwrap_or(0),
         state.highest_seen_deployment_sequence(),
         running.map(ReleasePointer::release_id),
         failed.map(ReleasePointer::deployment_id),
         failed.map(ReleasePointer::release_id),
     )
     .map_err(|_| failure("The installed deployment state is invalid.", false))
+
 }
 
 struct Session {
@@ -1113,6 +971,7 @@ impl Session {
         lease_signature: [u8; 64],
         server_time_s: u64,
     ) -> Result<Self, RuntimeError> {
+
         let lease_hash = signed_lease_v2_hash(&lease_raw, &lease_kid, &lease_signature)
             .map_err(|_| failure("The signed session chain is invalid.", false))?;
         Ok(Self {
@@ -1124,6 +983,7 @@ impl Session {
             lease_hash,
             clock: SignedClock::new(server_time_s),
         })
+
     }
 }
 
@@ -1134,20 +994,22 @@ struct SignedClock {
 
 impl SignedClock {
     fn new(server_time_s: u64) -> Self {
-        Self {
-            server_time_s,
-            anchor: Instant::now(),
-        }
+
+        Self { server_time_s, anchor: Instant::now() }
+
     }
 
     fn now_s(&self) -> u64 {
-        self.server_time_s
-            .saturating_add(self.anchor.elapsed().as_secs())
+
+        self.server_time_s.saturating_add(self.anchor.elapsed().as_secs())
+
     }
 
     fn accept(&mut self, server_time_s: u64) {
+
         self.server_time_s = server_time_s;
         self.anchor = Instant::now();
+
     }
 }
 
@@ -1165,6 +1027,7 @@ struct Config {
 
 impl Config {
     fn load() -> Result<Self, String> {
+
         if option_env!("A7MC_AUTH_PURPOSE") != Some("bootstrapper") {
             return Err("auth purpose is missing".to_string());
         }
@@ -1172,22 +1035,16 @@ impl Config {
         if script_id.to_string() == "11111111-1111-4111-8111-111111111111" {
             return Err("fixture script id".to_string());
         }
-        let auth_release_id =
-            compiled_uuid(option_env!("A7MC_AUTH_RELEASE_ID"), "auth release id")?;
+        let auth_release_id = compiled_uuid(option_env!("A7MC_AUTH_RELEASE_ID"), "auth release id")?;
         let auth_build_id = compiled_text(option_env!("A7MC_AUTH_BUILD_ID"), "auth build id")?;
-        let auth_binding_hash =
-            compiled_array(option_env!("A7MC_AUTH_BINDING_HASH_B64"), "auth binding")?;
-        let client_release_id =
-            compiled_uuid(option_env!("A7MC_CLIENT_RELEASE_ID"), "client release id")?;
-        let client_build_id =
-            compiled_text(option_env!("A7MC_CLIENT_BUILD_ID"), "client build id")?;
+        let auth_binding_hash = compiled_array(option_env!("A7MC_AUTH_BINDING_HASH_B64"), "auth binding")?;
+        let client_release_id = compiled_uuid(option_env!("A7MC_CLIENT_RELEASE_ID"), "client release id")?;
+        let client_build_id = compiled_text(option_env!("A7MC_CLIENT_BUILD_ID"), "client build id")?;
         let current = compiled_b64(option_env!("A7MC_SERVER_SPKI_CURRENT_B64"), "server pin")?;
         let next = compiled_b64(option_env!("A7MC_SERVER_SPKI_NEXT_B64"), "next server pin")?;
         if current == next
-            || URL_SAFE_NO_PAD.encode(&current)
-                == "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
-            || URL_SAFE_NO_PAD.encode(&next)
-                == "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+            || URL_SAFE_NO_PAD.encode(&current) == "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+            || URL_SAFE_NO_PAD.encode(&next) == "MCowBQYDK2VwAyEAA6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
         {
             return Err("server pin rotation is invalid".to_string());
         }
@@ -1200,14 +1057,14 @@ impl Config {
             client_release_id,
             client_build_id,
             pins: ServerPins::from_spki(&spkis)?,
-            online: OnlineKeySet::from_spki(&spkis)
-                .map_err(|error| format!("online update pins: {error}"))?,
-            roots: RootSet::from_compiled()
-                .map_err(|error| format!("offline update roots: {error}"))?,
+            online: OnlineKeySet::from_spki(&spkis).map_err(|error| format!("online update pins: {error}"))?,
+            roots: RootSet::from_compiled().map_err(|error| format!("offline update roots: {error}"))?,
         })
+
     }
 
     fn identity(&self) -> AuthIdentity<'_> {
+
         AuthIdentity {
             script_id: self.script_id,
             client_version: env!("CARGO_PKG_VERSION"),
@@ -1218,10 +1075,12 @@ impl Config {
             client_build_id: &self.client_build_id,
             purpose: AuthPurpose::Bootstrapper,
         }
+
     }
 }
 
 fn server_failure(status: u16, raw: &[u8]) -> RuntimeError {
+
     let Ok(error) = parse_error(raw) else {
         return failure("Luaegis returned an invalid signed error.", false);
     };
@@ -1239,67 +1098,71 @@ fn server_failure(status: u16, raw: &[u8]) -> RuntimeError {
             | "DEVICE_ALREADY_BOUND"
     );
     let message = match action {
+
         ErrorAction::RetryWhileLeaseValid => "Luaegis is temporarily unavailable.",
         ErrorAction::UpdateRequired => "This bootstrapper must be updated.",
         _ => "This license or device was not accepted.",
+
     };
     failure(message, forget)
+
 }
 
 fn install_failure(_error: InstallError) -> RuntimeError {
+
     failure("The verified release could not be installed.", false)
+
 }
 
 fn system_time_s() -> Result<u64, RuntimeError> {
+
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .map_err(|_| failure("The system clock is invalid.", false))
+
 }
 
 fn compiled_uuid(value: Option<&str>, field: &str) -> Result<Uuid, String> {
-    let value = value
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| field.to_string())?;
+
+    let value = value.filter(|value| !value.is_empty()).ok_or_else(|| field.to_string())?;
     let parsed = Uuid::parse_str(value).map_err(|_| field.to_string())?;
     if parsed.to_string() != value {
         return Err(field.to_string());
     }
     Ok(parsed)
+
 }
 
 fn compiled_text(value: Option<&str>, field: &str) -> Result<String, String> {
-    let value = value
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| field.to_string())?;
+
+    let value = value.filter(|value| !value.is_empty()).ok_or_else(|| field.to_string())?;
     if !value.is_ascii() || value.len() > 128 {
         return Err(field.to_string());
     }
     Ok(value.to_string())
+
 }
 
 fn compiled_b64(value: Option<&str>, field: &str) -> Result<Vec<u8>, String> {
-    let value = value
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| field.to_string())?;
-    let decoded = URL_SAFE_NO_PAD
-        .decode(value)
-        .map_err(|_| field.to_string())?;
+
+    let value = value.filter(|value| !value.is_empty()).ok_or_else(|| field.to_string())?;
+    let decoded = URL_SAFE_NO_PAD.decode(value).map_err(|_| field.to_string())?;
     if URL_SAFE_NO_PAD.encode(&decoded) != value {
         return Err(field.to_string());
     }
     Ok(decoded)
+
 }
 
 fn compiled_array(value: Option<&str>, field: &str) -> Result<[u8; 32], String> {
-    compiled_b64(value, field)?
-        .try_into()
-        .map_err(|_| field.to_string())
+
+    compiled_b64(value, field)?.try_into().map_err(|_| field.to_string())
+
 }
 
 fn failure(message: impl Into<String>, forget_login: bool) -> RuntimeError {
-    RuntimeError {
-        message: message.into(),
-        forget_login,
-    }
+
+    RuntimeError { message: message.into(), forget_login }
+
 }

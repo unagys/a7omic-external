@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "typeRoots": ["../../apps/frontend/node_modules/@types"],
+    "paths": {
+      "react": ["../../apps/frontend/node_modules/@types/react"],
+      "react/jsx-runtime": ["../../apps/frontend/node_modules/@types/react/jsx-runtime"]
+    }
+  },
+  "include": ["src", "tests/fixtures/frontend/*.tsx"]
+}

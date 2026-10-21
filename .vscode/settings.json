@@ -1,0 +1,25 @@
+{
+  "[rust]": { "editor.formatOnSave": false },
+  "[typescript]": { "editor.formatOnSave": false },
+  "[typescriptreact]": { "editor.formatOnSave": false },
+  "explorer.sortOrder": "type",
+  "files.exclude": {
+    "**/.git": true,
+    "**/node_modules": true,
+    "**/__pycache__": true,
+    ".pytest_cache": true,
+    ".serena": true,
+    ".stfolder": true,
+    ".w7bridge": true,
+    "dist": true,
+    "work": true,
+    "apps/*/target": true,
+    "apps/desktop/target-*": true,
+    "bootstrapper/target": true,
+    "crates/*/target": true,
+    "tools/*/target": true,
+    "apps/*/gen": true,
+    "apps/frontend/dist": true,
+    "tools/a7omic_intro/build": true
+  }
+}

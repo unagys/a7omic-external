@@ -4,12 +4,10 @@ use serde_json::json;
 
 use super::*;
 
-pub fn init_request(
-    release: &ReleaseIdentity<'_>,
-    sign_spki: &[u8],
-    wrap_spki: &[u8],
-) -> Result<Vec<u8>, String> {
+pub fn init_request(release: &ReleaseIdentity<'_>, sign_spki: &[u8], wrap_spki: &[u8]) -> Result<Vec<u8>, String> {
+
     validate_release(release)?;
+
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
     }
@@ -27,6 +25,7 @@ pub fn init_request(
         STANDARD.encode(wrap_spki),
         "claimed"
     ]))
+
 }
 
 pub fn init_request_v2(
@@ -35,6 +34,7 @@ pub fn init_request_v2(
     sign_spki: &[u8],
     wrap_spki: &[u8],
 ) -> Result<Vec<u8>, String> {
+
     validate_release(release)?;
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
@@ -55,6 +55,7 @@ pub fn init_request_v2(
         STANDARD.encode(wrap_spki),
         "claimed"
     ]))
+
 }
 
 pub fn init_request_v3(
@@ -63,6 +64,7 @@ pub fn init_request_v3(
     sign_spki: &[u8],
     wrap_spki: &[u8],
 ) -> Result<Vec<u8>, String> {
+
     validate_auth_identity(identity)?;
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
@@ -86,6 +88,7 @@ pub fn init_request_v3(
         identity.client_release_id.to_string(),
         identity.client_build_id
     ]))
+
 }
 
 pub fn start_request(
@@ -94,6 +97,7 @@ pub fn start_request(
     wrap_spki: &[u8],
     release: &ReleaseIdentity<'_>,
 ) -> Result<Vec<u8>, String> {
+
     validate_release(release)?;
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
@@ -107,6 +111,7 @@ pub fn start_request(
         release.build_id,
         URL_SAFE_NO_PAD.encode(release.cipher_hash)
     ]))
+
 }
 
 pub fn start_request_v2(
@@ -116,6 +121,7 @@ pub fn start_request_v2(
     wrap_spki: &[u8],
     release: &ReleaseIdentity<'_>,
 ) -> Result<Vec<u8>, String> {
+
     validate_release(release)?;
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
@@ -131,6 +137,7 @@ pub fn start_request_v2(
         release.build_id,
         URL_SAFE_NO_PAD.encode(release.cipher_hash)
     ]))
+
 }
 
 pub fn start_request_v3(
@@ -140,6 +147,7 @@ pub fn start_request_v3(
     wrap_spki: &[u8],
     identity: &AuthIdentity<'_>,
 ) -> Result<Vec<u8>, String> {
+
     validate_auth_identity(identity)?;
     if sign_spki.len() != 91 || wrap_spki.len() != 91 {
         return Err("device public key length is invalid".to_string());
@@ -158,6 +166,7 @@ pub fn start_request_v3(
         identity.client_release_id.to_string(),
         identity.client_build_id
     ]))
+
 }
 
 pub fn refresh_request(
@@ -167,6 +176,7 @@ pub fn refresh_request(
     client_version: &str,
     build_id: &str,
 ) -> Result<Vec<u8>, String> {
+
     require_uuid(device_id)?;
     require_semver(client_version)?;
     require_token(build_id, "build id")?;
@@ -181,4 +191,5 @@ pub fn refresh_request(
         client_version,
         build_id
     ]))
+
 }

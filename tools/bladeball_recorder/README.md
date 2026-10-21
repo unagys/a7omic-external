@@ -33,6 +33,24 @@ No video, audio, or chat messages are captured. Player and target names become s
 
 ## Start
 
+### Focused ability evidence
+
+Use the existing verified session config to record a bounded observation window:
+
+```powershell
+python -B -m tools.bladeball_recorder.__ability --config work/your_session/config.json --output work/your_session/freeze_baseline.jsonl --ability Freeze --phase baseline --seconds 10
+```
+
+Repeat with separate output files and `--phase active` while the selected actor triggers the ability, then `--phase recovery` after its effect ends. The supported labels are `Bounty`, `Telekinesis`, `Freeze`, and `Martyrdom`. Use `--actor` with a session alias to observe another caster. `--include-runtime` additionally observes direct Runtime effects.
+
+The labels describe the user's capture phase. They do not establish ability activation. Equipped ability also remains separate from activation evidence. Every capture verifies the exact process, executable version, account, and game identity. It observes at most 96 nodes per sample, limits each child list to 32 recorded entries, samples at most five times per second, and caps output at 8 MiB plus its small session header. Missing Runtime discovery retries are bounded. Ball evidence continues when the selected actor dies so Martyrdom effects can be investigated. Existing output files are never overwritten.
+
+Run the command from the repository root. This collector is an offline investigation tool and does not change the application's presentation cadence or send gameplay inputs.
+
+For successive user-triggered abilities, add `--listen` with a fresh output filename. The listener follows the observed equipped ability and logs changes in attributes and effect identities rather than every motion sample. It continues until explicitly stopped, keeps a sibling `.status.json` file with its process ID and current observation, and pauses if the verified target becomes unavailable. It never attaches to a replacement process automatically. The event log is capped at 64 MiB. At that limit, observation continues in the status file. `--ability` and `--phase` remain capture labels and do not determine which ability is considered active.
+
+### Gameplay recorder
+
 Python 3.11 or newer, Windows x64, and the repository's matching Roblox offsets are required. Use a task-owned directory under `work/` with `config.json` containing:
 
 ```json

@@ -111,8 +111,8 @@ if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 0) {
 }
 
 foreach ($relative in @(
-  "src-tauri/assets/a7mc/releases/$BuildId/core.bin",
-  "src-tauri/assets/a7mc/releases/$BuildId/release_manifest.json"
+  "apps/desktop/assets/a7mc/releases/$BuildId/core.bin",
+  "apps/desktop/assets/a7mc/releases/$BuildId/release_manifest.json"
 )) {
   & $git.Source -C $repo_root ls-files --error-unmatch -- $relative *> $null
 
@@ -121,7 +121,7 @@ foreach ($relative in @(
   }
 }
 
-$release_prefix = "src-tauri/assets/a7mc/releases/$BuildId/"
+$release_prefix = "apps/desktop/assets/a7mc/releases/$BuildId/"
 $release_files  = @(& $git.Source -C $repo_root ls-tree -r --name-only HEAD -- $release_prefix)
 
 if (

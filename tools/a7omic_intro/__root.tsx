@@ -18,8 +18,8 @@ function window_opacity(frame: number, start: number, end: number) {
 
 }
 
-/**BEGIN intro */
-export function __Intro() {
+/**begin intro */
+export function __intro() {
 
   const frame = useCurrentFrame();
   const [font_ready] = useState(() => delayRender('Load brand typeface'));
@@ -83,15 +83,15 @@ export function __Intro() {
 
 }
 
-/**BEGIN root */
-export function __Root() {
+/**begin root */
+export function __root() {
 
   return (
 
-    <Composition id="A7omicIntro" component={__Intro} durationInFrames={720} fps={60} width={1920} height={1080} />
+    <Composition id="A7omicIntro" component={__intro} durationInFrames={720} fps={60} width={1920} height={1080} />
 
   );
 
 }
 
-registerRoot(__Root);
+registerRoot(__root);

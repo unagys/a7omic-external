@@ -1,0 +1,11 @@
+[package]
+name = "a7omic_internal_runtime"
+version = "0.1.0"
+edition = "2024"
+description = "A7OMIC native DLL lifecycle"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+a7omic_internal_protocol = { path = "../a7omic_internal_protocol" }

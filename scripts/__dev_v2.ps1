@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 
 $repo       = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$viteBin    = [IO.Path]::GetFullPath((Join-Path $repo 'v2_ui_beta\node_modules\.bin\vite.exe'))
-$viteScript = [IO.Path]::GetFullPath((Join-Path $repo 'v2_ui_beta\node_modules\vite\bin\vite.js'))
+$viteBin    = [IO.Path]::GetFullPath((Join-Path $repo 'apps/frontend\node_modules\.bin\vite.exe'))
+$viteScript = [IO.Path]::GetFullPath((Join-Path $repo 'apps/frontend\node_modules\vite\bin\vite.js'))
 $listener   = @(Get-NetTCPConnection -State Listen -LocalPort 1111 -ErrorAction SilentlyContinue | Select-Object -First 1)
 
 if ($listener.Count -gt 0) {
@@ -21,5 +21,5 @@ if ($listener.Count -gt 0) {
 }
 
 $bun = (Get-Command bun.cmd -ErrorAction Stop).Path
-& $bun run --cwd v2_ui_beta dev
+& $bun run --cwd apps/frontend dev
 exit $LASTEXITCODE

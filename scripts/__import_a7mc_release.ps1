@@ -21,8 +21,8 @@ if ($PSVersionTable.PSVersion -lt [Version]'7.4') {
 }
 Add-Type -AssemblyName System.Security
 $repo = Split-Path -Parent $PSScriptRoot
-$manifestPath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\release_manifest.json"
-$corePath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\core.bin"
+$manifestPath = Join-Path $repo "apps/desktop\assets\a7mc\releases\$BuildId\release_manifest.json"
+$corePath = Join-Path $repo "apps/desktop\assets\a7mc\releases\$BuildId\core.bin"
 $packerManifest = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
 $packerExe = Join-Path $repo 'tools\a7mc_pack\target\release\a7mc_pack.exe'
 $secretRoot = Join-Path $env:LOCALAPPDATA 'A7OMIC\release-secrets'

@@ -57,10 +57,14 @@ pub enum PublisherPolicy {
 
 impl PublisherPolicy {
     pub fn as_str(self) -> &'static str {
+
         match self {
+
             Self::Free => "free",
             Self::TrustedPublisher => "trusted_publisher",
+
         }
+
     }
 }
 
@@ -76,27 +80,39 @@ pub struct ReleaseArtifact {
 
 impl ReleaseArtifact {
     pub fn artifact_id(&self) -> Uuid {
+
         self.artifact_id
+
     }
 
     pub fn role(&self) -> ArtifactRole {
+
         self.role
+
     }
 
     pub fn size(&self) -> u64 {
+
         self.size
+
     }
 
     pub fn sha256(&self) -> &[u8; 32] {
+
         &self.sha256
+
     }
 
     pub fn signer_spki_sha256(&self) -> Option<&[u8; 32]> {
+
         self.signer_spki_sha256.as_ref()
+
     }
 
     pub fn relative_path(&self) -> &Path {
+
         &self.relative_path
+
     }
 }
 
@@ -110,19 +126,27 @@ pub struct DeploymentFallback {
 
 impl DeploymentFallback {
     pub fn deployment_id(&self) -> Uuid {
+
         self.deployment_id
+
     }
 
     pub fn deployment_sequence(&self) -> u64 {
+
         self.deployment_sequence
+
     }
 
     pub fn release_id(&self) -> Uuid {
+
         self.release_id
+
     }
 
     pub fn manifest_sha256(&self) -> &[u8; 32] {
+
         &self.manifest_sha256
+
     }
 }
 
@@ -144,51 +168,75 @@ pub struct VerifiedDeployment {
 
 impl VerifiedDeployment {
     pub fn lease_id(&self) -> Uuid {
+
         self.lease_id
+
     }
 
     pub fn session_id(&self) -> Uuid {
+
         self.session_id
+
     }
 
     pub fn device_id(&self) -> Uuid {
+
         self.device_id
+
     }
 
     pub fn generation(&self) -> u64 {
+
         self.generation
+
     }
 
     pub fn deployment_id(&self) -> Uuid {
+
         self.deployment_id
+
     }
 
     pub fn deployment_sequence(&self) -> u64 {
+
         self.deployment_sequence
+
     }
 
     pub fn release_id(&self) -> Uuid {
+
         self.release_id
+
     }
 
     pub fn manifest_sha256(&self) -> &[u8; 32] {
+
         &self.manifest_sha256
+
     }
 
     pub fn fallback(&self) -> Option<&DeploymentFallback> {
+
         self.fallback.as_ref()
+
     }
 
     pub fn expires_at_s(&self) -> u64 {
+
         self.expires_at_s
+
     }
 
     pub fn max_tickets(&self) -> u64 {
+
         self.max_tickets
+
     }
 
     pub fn purpose(&self) -> DeploymentPurpose {
+
         self.purpose
+
     }
 }
 
@@ -218,19 +266,27 @@ pub struct BootstrapperArtifact {
 
 impl BootstrapperArtifact {
     pub fn artifact_id(&self) -> Uuid {
+
         self.artifact_id
+
     }
 
     pub fn size(&self) -> u64 {
+
         self.size
+
     }
 
     pub fn sha256(&self) -> &[u8; 32] {
+
         &self.sha256
+
     }
 
     pub fn signer_spki_sha256(&self) -> Option<&[u8; 32]> {
+
         self.signer_spki_sha256.as_ref()
+
     }
 }
 
@@ -249,133 +305,197 @@ pub struct VerifiedBootstrapperPlan {
 
 impl VerifiedBootstrapperPlan {
     pub fn update_lease_id(&self) -> Uuid {
+
         self.deployment.lease_id()
+
     }
 
     pub fn max_tickets(&self) -> u64 {
+
         self.deployment.max_tickets()
+
     }
 
     pub fn deployment_id(&self) -> Uuid {
+
         self.deployment.deployment_id()
+
     }
 
     pub fn deployment_sequence(&self) -> u64 {
+
         self.deployment.deployment_sequence()
+
     }
 
     pub fn release_id(&self) -> Uuid {
+
         self.deployment.release_id()
+
     }
 
     pub fn manifest_sha256(&self) -> &[u8; 32] {
+
         self.deployment.manifest_sha256()
+
     }
 
     pub fn version(&self) -> &Version {
+
         &self.version
+
     }
 
     pub fn version_label(&self) -> &str {
+
         &self.version_label
+
     }
 
     pub fn build_id(&self) -> &str {
+
         &self.build_id
+
     }
 
     pub fn source_commit(&self) -> &str {
+
         &self.source_commit
+
     }
 
     pub fn minimum_current_version(&self) -> &Version {
+
         &self.minimum_current_version
+
     }
 
     pub fn publisher_policy(&self) -> PublisherPolicy {
+
         self.publisher_policy
+
     }
 
     pub fn created_at_s(&self) -> u64 {
+
         self.created_at_s
+
     }
 
     pub fn artifact(&self) -> &BootstrapperArtifact {
+
         &self.artifact
+
     }
 }
 
 impl VerifiedReleasePlan {
     pub fn update_lease_id(&self) -> Uuid {
+
         self.deployment.lease_id()
+
     }
 
     pub fn max_tickets(&self) -> u64 {
+
         self.deployment.max_tickets()
+
     }
 
     pub fn deployment_id(&self) -> Uuid {
+
         self.deployment.deployment_id()
+
     }
 
     pub fn deployment_sequence(&self) -> u64 {
+
         self.deployment.deployment_sequence()
+
     }
 
     pub fn release_id(&self) -> Uuid {
+
         self.deployment.release_id()
+
     }
 
     pub fn manifest_sha256(&self) -> &[u8; 32] {
+
         self.deployment.manifest_sha256()
+
     }
 
     pub fn fallback(&self) -> Option<&DeploymentFallback> {
+
         self.deployment.fallback()
+
     }
 
     pub fn app_version(&self) -> &Version {
+
         &self.app_version
+
     }
 
     pub fn version_label(&self) -> &str {
+
         &self.version_label
+
     }
 
     pub fn app_build_id(&self) -> &str {
+
         &self.app_build_id
+
     }
 
     pub fn core_build_id(&self) -> &str {
+
         &self.core_build_id
+
     }
 
     pub fn source_commit(&self) -> &str {
+
         &self.source_commit
+
     }
 
     pub fn runtime_auth_release_id(&self) -> Uuid {
+
         self.runtime_auth_release_id
+
     }
 
     pub fn runtime_auth_build_id(&self) -> &str {
+
         &self.runtime_auth_build_id
+
     }
 
     pub fn minimum_bootstrap_version(&self) -> &Version {
+
         &self.minimum_bootstrap_version
+
     }
 
     pub fn publisher_policy(&self) -> PublisherPolicy {
+
         self.publisher_policy
+
     }
 
     pub fn created_at_s(&self) -> u64 {
+
         self.created_at_s
+
     }
 
     pub fn artifacts(&self) -> &[ReleaseArtifact; 2] {
+
         &self.artifacts
+
     }
 }
 
@@ -397,6 +517,7 @@ impl LeasePolicy {
         highest_seen_deployment_sequence: u64,
         now_s: u64,
     ) -> Result<Self, VerifyError> {
+
         Self::new_for(
             DeploymentPurpose::App,
             session_id,
@@ -405,6 +526,7 @@ impl LeasePolicy {
             highest_seen_deployment_sequence,
             now_s,
         )
+
     }
 
     pub fn new_for(
@@ -415,6 +537,7 @@ impl LeasePolicy {
         highest_seen_deployment_sequence: u64,
         now_s: u64,
     ) -> Result<Self, VerifyError> {
+
         validate_uuid(session_id, "session id")?;
         validate_uuid(device_id, "device id")?;
         if generation == 0 || now_s == 0 {
@@ -428,6 +551,7 @@ impl LeasePolicy {
             now_s,
             purpose,
         })
+
     }
 }
 
@@ -439,16 +563,14 @@ pub struct ReleasePolicy {
 
 impl ReleasePolicy {
     pub fn new(bootstrap_version: &str, now_s: u64) -> Result<Self, VerifyError> {
+
         let raw_version = bootstrap_version;
-        let bootstrap_version =
-            Version::parse(raw_version).map_err(|_| VerifyError::Invalid("bootstrap version"))?;
+        let bootstrap_version = Version::parse(raw_version).map_err(|_| VerifyError::Invalid("bootstrap version"))?;
         if bootstrap_version.to_string() != raw_version || now_s == 0 {
             return Err(VerifyError::Invalid("release policy"));
         }
-        Ok(Self {
-            bootstrap_version,
-            now_s,
-        })
+        Ok(Self { bootstrap_version, now_s })
+
     }
 }
 
@@ -459,39 +581,39 @@ pub struct RootSet {
 
 impl RootSet {
     pub fn from_spki(spkis: &[Vec<u8>]) -> Result<Self, VerifyError> {
-        Ok(Self {
-            roots: parse_keys(spkis, 2, "offline root")?,
-        })
+
+        Ok(Self { roots: parse_keys(spkis, 2, "offline root")? })
+
     }
 
     pub fn from_compiled() -> Result<Self, VerifyError> {
-        let current_root = compiled_b64(
-            option_env!("A7MC_UPDATE_ROOT_CURRENT_SPKI_B64"),
-            "current offline root",
-        )?;
+
+        let current_root = compiled_b64(option_env!("A7MC_UPDATE_ROOT_CURRENT_SPKI_B64"), "current offline root")?;
         let current_kid = option_env!("A7MC_UPDATE_ROOT_CURRENT_KID")
             .filter(|value| !value.is_empty())
             .ok_or(VerifyError::TrustNotConfigured)?;
         require_compiled_kid(&current_root, current_kid, "current offline root kid")?;
         let mut roots = vec![current_root];
-        if let Some(next) = compiled_optional_b64(
-            option_env!("A7MC_UPDATE_ROOT_NEXT_SPKI_B64"),
-            "next offline root",
-        )? {
+        if let Some(next) = compiled_optional_b64(option_env!("A7MC_UPDATE_ROOT_NEXT_SPKI_B64"), "next offline root")? {
+
             let next_kid = option_env!("A7MC_UPDATE_ROOT_NEXT_KID")
                 .filter(|value| !value.is_empty())
                 .ok_or(VerifyError::TrustNotConfigured)?;
             require_compiled_kid(&next, next_kid, "next offline root kid")?;
             roots.push(next);
+
         } else if option_env!("A7MC_UPDATE_ROOT_NEXT_KID").is_some() {
             return Err(VerifyError::TrustNotConfigured);
         }
         Self::from_spki(&roots)
+
     }
 
     fn verify_root(&self, kid: &str, raw: &[u8], signature: &[u8; 64]) -> Result<(), VerifyError> {
+
         let key = self.roots.get(kid).ok_or(VerifyError::UnknownRoot)?;
         verify_signature(key, raw, signature).map_err(|_| VerifyError::DelegationSignature)
+
     }
 }
 
@@ -502,14 +624,16 @@ pub struct OnlineKeySet {
 
 impl OnlineKeySet {
     pub fn from_spki(spkis: &[Vec<u8>]) -> Result<Self, VerifyError> {
-        Ok(Self {
-            keys: parse_keys(spkis, 4, "online key")?,
-        })
+
+        Ok(Self { keys: parse_keys(spkis, 4, "online key")? })
+
     }
 
     fn verify(&self, kid: &str, raw: &[u8], signature: &[u8; 64]) -> Result<(), VerifyError> {
+
         let key = self.keys.get(kid).ok_or(VerifyError::UnknownOnlineKey)?;
         verify_signature(key, raw, signature).map_err(|_| VerifyError::LeaseSignature)
+
     }
 }
 
@@ -536,12 +660,9 @@ impl<'a> StoredReleaseEvidence<'a> {
         lease_signature: &'a [u8; 64],
         manifest: DelegatedManifest<'a>,
     ) -> Self {
-        Self {
-            lease_raw,
-            lease_kid,
-            lease_signature,
-            manifest,
-        }
+
+        Self { lease_raw, lease_kid, lease_signature, manifest }
+
     }
 }
 
@@ -554,6 +675,7 @@ impl<'a> DelegatedManifest<'a> {
         certificate_root_kid: &'a str,
         certificate_root_signature: &'a [u8; 64],
     ) -> Self {
+
         Self {
             manifest_raw,
             manifest_leaf_kid,
@@ -562,6 +684,7 @@ impl<'a> DelegatedManifest<'a> {
             certificate_root_kid,
             certificate_root_signature,
         }
+
     }
 }
 
@@ -604,23 +727,20 @@ pub fn verify_update_lease(
     online: &OnlineKeySet,
     policy: &LeasePolicy,
 ) -> Result<VerifiedDeployment, VerifyError> {
+
     size(raw, __max_lease_bytes)?;
     let transcript = update_lease_transcript(raw)?;
     online.verify(kid, &transcript, signature)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
-    {
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain {
         return Err(VerifyError::Invalid("update lease identity"));
     }
     let lease_id = uuid(&fields[2], "lease id")?;
     let session_id = uuid(&fields[3], "session id")?;
     let device_id = uuid(&fields[4], "device id")?;
     let generation = positive_decimal(&fields[5], "lease generation")?;
-    if session_id != policy.session_id
-        || device_id != policy.device_id
-        || generation != policy.generation
-    {
+    if session_id != policy.session_id || device_id != policy.device_id || generation != policy.generation {
         return Err(VerifyError::Invalid("lease binding"));
     }
     let deployment_id = uuid(&fields[6], "deployment id")?;
@@ -644,8 +764,10 @@ pub fn verify_update_lease(
     }
     let max_tickets = positive_decimal(&fields[17], "max tickets")?;
     let ticket_limit = match policy.purpose {
+
         DeploymentPurpose::App => __max_tickets,
         DeploymentPurpose::Bootstrapper => __max_bootstrapper_tickets,
+
     };
     if max_tickets > ticket_limit {
         return Err(VerifyError::Invalid("max tickets"));
@@ -664,6 +786,7 @@ pub fn verify_update_lease(
         max_tickets,
         purpose: policy.purpose,
     })
+
 }
 
 pub fn verify_stored_app_release(
@@ -674,27 +797,19 @@ pub fn verify_stored_app_release(
     expected_device_id: Uuid,
     expected_generation: u64,
 ) -> Result<VerifiedReleasePlan, VerifyError> {
+
     let (session_id, device_id, generation, deployment_sequence, not_before_s) =
         stored_lease_policy(evidence.lease_raw)?;
     if device_id != expected_device_id || generation != expected_generation {
         return Err(VerifyError::Invalid("stored lease device binding"));
     }
-    let policy = LeasePolicy::new(
-        session_id,
-        device_id,
-        generation,
-        deployment_sequence.saturating_sub(1),
-        not_before_s,
-    )?;
-    let deployment = verify_update_lease(
-        evidence.lease_raw,
-        evidence.lease_kid,
-        evidence.lease_signature,
-        online,
-        &policy,
-    )?;
+    let policy =
+        LeasePolicy::new(session_id, device_id, generation, deployment_sequence.saturating_sub(1), not_before_s)?;
+    let deployment =
+        verify_update_lease(evidence.lease_raw, evidence.lease_kid, evidence.lease_signature, online, &policy)?;
     let release_policy = ReleasePolicy::new(bootstrap_version, not_before_s)?;
     verify_manifest(&evidence.manifest, roots, &deployment, &release_policy)
+
 }
 
 pub fn verify_stored_bootstrapper_release(
@@ -705,6 +820,7 @@ pub fn verify_stored_bootstrapper_release(
     expected_device_id: Uuid,
     expected_generation: u64,
 ) -> Result<VerifiedBootstrapperPlan, VerifyError> {
+
     let (session_id, device_id, generation, deployment_sequence, not_before_s) =
         stored_lease_policy(evidence.lease_raw)?;
     if device_id != expected_device_id || generation != expected_generation {
@@ -718,23 +834,19 @@ pub fn verify_stored_bootstrapper_release(
         deployment_sequence.saturating_sub(1),
         not_before_s,
     )?;
-    let deployment = verify_update_lease(
-        evidence.lease_raw,
-        evidence.lease_kid,
-        evidence.lease_signature,
-        online,
-        &policy,
-    )?;
+    let deployment =
+        verify_update_lease(evidence.lease_raw, evidence.lease_kid, evidence.lease_signature, online, &policy)?;
     let release_policy = ReleasePolicy::new(bootstrap_version, not_before_s)?;
     verify_bootstrapper_manifest(&evidence.manifest, roots, &deployment, &release_policy)
+
 }
 
 fn stored_lease_policy(raw: &[u8]) -> Result<(Uuid, Uuid, u64, u64, u64), VerifyError> {
+
     size(raw, __max_lease_bytes)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
-    {
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain {
         return Err(VerifyError::Invalid("update lease identity"));
     }
     Ok((
@@ -744,14 +856,15 @@ fn stored_lease_policy(raw: &[u8]) -> Result<(Uuid, Uuid, u64, u64, u64), Verify
         positive_decimal(&fields[7], "deployment sequence")?,
         positive_decimal(&fields[15], "lease not before")?,
     ))
+
 }
 
 pub fn update_lease_transcript(raw: &[u8]) -> Result<Vec<u8>, VerifyError> {
+
     size(raw, __max_lease_bytes)?;
     let value = canonical_json(raw)?;
     let fields = array(&value, 18, "update lease shape")?;
-    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain
-    {
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "update lease domain")? != __lease_domain {
         return Err(VerifyError::Invalid("update lease identity"));
     }
     let lease_id = uuid(&fields[2], "lease id")?;
@@ -779,23 +892,28 @@ pub fn update_lease_transcript(raw: &[u8]) -> Result<Vec<u8>, VerifyError> {
     push_lp(&mut transcript, release_id.as_bytes())?;
     push_lp(&mut transcript, &manifest_sha256)?;
     match fallback {
+
         Some(fallback) => {
+
             push_lp(&mut transcript, fallback.deployment_id.as_bytes())?;
             push_lp(&mut transcript, &fallback.deployment_sequence.to_be_bytes())?;
             push_lp(&mut transcript, fallback.release_id.as_bytes())?;
             push_lp(&mut transcript, &fallback.manifest_sha256)?;
+
         }
         None => {
             for _ in 0..4 {
                 push_lp(&mut transcript, &[])?;
             }
         }
+
     }
     push_lp(&mut transcript, &issued_at_s.to_be_bytes())?;
     push_lp(&mut transcript, &not_before_s.to_be_bytes())?;
     push_lp(&mut transcript, &expires_at_s.to_be_bytes())?;
     push_lp(&mut transcript, &max_tickets.to_be_bytes())?;
     Ok(transcript)
+
 }
 
 pub fn verify_manifest(
@@ -804,27 +922,20 @@ pub fn verify_manifest(
     deployment: &VerifiedDeployment,
     policy: &ReleasePolicy,
 ) -> Result<VerifiedReleasePlan, VerifyError> {
+
     if deployment.purpose != DeploymentPurpose::App {
         return Err(VerifyError::Invalid("deployment purpose"));
     }
     size(signed.certificate_raw, __max_delegation_bytes)?;
-    roots.verify_root(
-        signed.certificate_root_kid,
-        signed.certificate_raw,
-        signed.certificate_root_signature,
-    )?;
+    roots.verify_root(signed.certificate_root_kid, signed.certificate_raw, signed.certificate_root_signature)?;
     let delegation = parse_delegation(signed.certificate_raw, deployment, policy, __purpose)?;
     if signed.manifest_leaf_kid != delegation.leaf_kid {
         return Err(VerifyError::DelegationScope);
     }
 
     size(signed.manifest_raw, __max_manifest_bytes)?;
-    verify_signature(
-        &delegation.leaf_key,
-        signed.manifest_raw,
-        signed.manifest_signature,
-    )
-    .map_err(|_| VerifyError::ManifestSignature)?;
+    verify_signature(&delegation.leaf_key, signed.manifest_raw, signed.manifest_signature)
+        .map_err(|_| VerifyError::ManifestSignature)?;
     let raw_sha256: [u8; 32] = Sha256::digest(signed.manifest_raw).into();
     if raw_sha256 != deployment.manifest_sha256 {
         return Err(VerifyError::Invalid("manifest binding"));
@@ -884,6 +995,7 @@ pub fn verify_manifest(
         created_at_s,
         artifacts,
     })
+
 }
 
 pub fn verify_bootstrapper_manifest(
@@ -892,32 +1004,20 @@ pub fn verify_bootstrapper_manifest(
     deployment: &VerifiedDeployment,
     policy: &ReleasePolicy,
 ) -> Result<VerifiedBootstrapperPlan, VerifyError> {
+
     if deployment.purpose != DeploymentPurpose::Bootstrapper {
         return Err(VerifyError::Invalid("deployment purpose"));
     }
     size(signed.certificate_raw, __max_delegation_bytes)?;
-    roots.verify_root(
-        signed.certificate_root_kid,
-        signed.certificate_raw,
-        signed.certificate_root_signature,
-    )?;
-    let delegation = parse_delegation(
-        signed.certificate_raw,
-        deployment,
-        policy,
-        __bootstrapper_purpose,
-    )?;
+    roots.verify_root(signed.certificate_root_kid, signed.certificate_raw, signed.certificate_root_signature)?;
+    let delegation = parse_delegation(signed.certificate_raw, deployment, policy, __bootstrapper_purpose)?;
     if signed.manifest_leaf_kid != delegation.leaf_kid {
         return Err(VerifyError::DelegationScope);
     }
 
     size(signed.manifest_raw, __max_manifest_bytes)?;
-    verify_signature(
-        &delegation.leaf_key,
-        signed.manifest_raw,
-        signed.manifest_signature,
-    )
-    .map_err(|_| VerifyError::ManifestSignature)?;
+    verify_signature(&delegation.leaf_key, signed.manifest_raw, signed.manifest_signature)
+        .map_err(|_| VerifyError::ManifestSignature)?;
     let raw_sha256: [u8; 32] = Sha256::digest(signed.manifest_raw).into();
     if raw_sha256 != deployment.manifest_sha256 {
         return Err(VerifyError::Invalid("manifest binding"));
@@ -971,6 +1071,7 @@ pub fn verify_bootstrapper_manifest(
         created_at_s,
         artifact,
     })
+
 }
 
 struct Delegation {
@@ -986,11 +1087,10 @@ fn parse_delegation(
     policy: &ReleasePolicy,
     expected_purpose: &'static str,
 ) -> Result<Delegation, VerifyError> {
+
     let value = canonical_json(raw)?;
     let fields = array(&value, 14, "delegation shape")?;
-    if fields[0].as_u64() != Some(1)
-        || string(&fields[1], "delegation domain")? != __delegation_domain
-    {
+    if fields[0].as_u64() != Some(1) || string(&fields[1], "delegation domain")? != __delegation_domain {
         return Err(VerifyError::Invalid("delegation identity"));
     }
     let leaf_kid = canonical_digest_text(&fields[2], "leaf kid")?.0;
@@ -999,8 +1099,7 @@ fn parse_delegation(
     if calculated_kid != leaf_kid {
         return Err(VerifyError::Invalid("leaf kid"));
     }
-    let leaf_key = VerifyingKey::from_public_key_der(&leaf_spki)
-        .map_err(|_| VerifyError::Invalid("leaf SPKI"))?;
+    let leaf_key = VerifyingKey::from_public_key_der(&leaf_spki).map_err(|_| VerifyError::Invalid("leaf SPKI"))?;
     if string(&fields[4], "repository")? != __repo
         || string(&fields[5], "workflow")? != __workflow
         || string(&fields[6], "ref")? != __ref_name
@@ -1028,12 +1127,8 @@ fn parse_delegation(
     {
         return Err(VerifyError::DelegationExpired);
     }
-    Ok(Delegation {
-        leaf_kid,
-        leaf_key,
-        not_before_s,
-        expires_at_s,
-    })
+    Ok(Delegation { leaf_kid, leaf_key, not_before_s, expires_at_s })
+
 }
 
 fn parse_bootstrapper_artifact(
@@ -1041,6 +1136,7 @@ fn parse_bootstrapper_artifact(
     release_id: Uuid,
     publisher_policy: PublisherPolicy,
 ) -> Result<BootstrapperArtifact, VerifyError> {
+
     let fields = array(value, 5, "bootstrapper artifact")?;
     let artifact_id = artifact_uuid(&fields[0], release_id, "bootstrapper_exe")?;
     if string(&fields[1], "artifact role")? != "bootstrapper_exe" {
@@ -1053,18 +1149,16 @@ fn parse_bootstrapper_artifact(
     let sha256 = digest(&fields[3], "artifact hash")?;
     let signer = string(&fields[4], "artifact signer")?;
     let signer_spki_sha256 = match publisher_policy {
+
         PublisherPolicy::Free if signer.is_empty() => None,
         PublisherPolicy::TrustedPublisher if !signer.is_empty() => {
             Some(decode_digest(signer, "artifact signer")?)
         }
         _ => return Err(VerifyError::Invalid("publisher signer")),
+
     };
-    Ok(BootstrapperArtifact {
-        artifact_id,
-        size,
-        sha256,
-        signer_spki_sha256,
-    })
+    Ok(BootstrapperArtifact { artifact_id, size, sha256, signer_spki_sha256 })
+
 }
 
 fn parse_artifacts(
@@ -1073,28 +1167,16 @@ fn parse_artifacts(
     core_build_id: &str,
     publisher_policy: PublisherPolicy,
 ) -> Result<[ReleaseArtifact; 2], VerifyError> {
+
     let fields = array(value, 2, "artifact set")?;
-    let app = parse_artifact(
-        &fields[0],
-        ArtifactRole::AppExe,
-        release_id,
-        core_build_id,
-        publisher_policy,
-    )?;
-    let core = parse_artifact(
-        &fields[1],
-        ArtifactRole::AppCore,
-        release_id,
-        core_build_id,
-        publisher_policy,
-    )?;
+    let app = parse_artifact(&fields[0], ArtifactRole::AppExe, release_id, core_build_id, publisher_policy)?;
+    let core = parse_artifact(&fields[1], ArtifactRole::AppCore, release_id, core_build_id, publisher_policy)?;
     if app.artifact_id == core.artifact_id {
         return Err(VerifyError::Invalid("duplicate artifact id"));
     }
-    app.size
-        .checked_add(core.size)
-        .ok_or(VerifyError::Invalid("artifact size"))?;
+    app.size.checked_add(core.size).ok_or(VerifyError::Invalid("artifact size"))?;
     Ok([app, core])
+
 }
 
 fn parse_artifact(
@@ -1104,16 +1186,21 @@ fn parse_artifact(
     core_build_id: &str,
     publisher_policy: PublisherPolicy,
 ) -> Result<ReleaseArtifact, VerifyError> {
+
     let fields = array(value, 5, "artifact")?;
     let expected_kind = match expected_role {
+
         ArtifactRole::AppExe => "app_exe",
         ArtifactRole::AppCore => "app_core",
+
     };
     let artifact_id = artifact_uuid(&fields[0], release_id, expected_kind)?;
     let role = match string(&fields[1], "artifact role")? {
+
         "app_exe" => ArtifactRole::AppExe,
         "app_core" => ArtifactRole::AppCore,
         _ => return Err(VerifyError::Invalid("artifact role")),
+
     };
     if role != expected_role {
         return Err(VerifyError::Invalid("artifact order"));
@@ -1122,20 +1209,26 @@ fn parse_artifact(
     let sha256 = digest(&fields[3], "artifact hash")?;
     let signer = string(&fields[4], "artifact signer")?;
     let (signer_spki_sha256, relative_path) = match role {
+
         ArtifactRole::AppExe => {
+
             if size > __max_app_bytes {
                 return Err(VerifyError::Invalid("app artifact"));
             }
             let signer = match publisher_policy {
+
                 PublisherPolicy::Free if signer.is_empty() => None,
                 PublisherPolicy::TrustedPublisher if !signer.is_empty() => {
                     Some(decode_digest(signer, "artifact signer")?)
                 }
                 _ => return Err(VerifyError::Invalid("publisher signer")),
+
             };
             (signer, PathBuf::from("A7OMIC.exe"))
+
         }
         ArtifactRole::AppCore => {
+
             if size > __max_core_bytes || !signer.is_empty() {
                 return Err(VerifyError::Invalid("core artifact"));
             }
@@ -1145,7 +1238,9 @@ fn parse_artifact(
             path.push(core_build_id);
             path.push("core.bin");
             (None, path)
+
         }
+
     };
     Ok(ReleaseArtifact {
         artifact_id,
@@ -1155,6 +1250,7 @@ fn parse_artifact(
         signer_spki_sha256,
         relative_path,
     })
+
 }
 
 fn parse_fallback(
@@ -1162,10 +1258,8 @@ fn parse_fallback(
     deployment_id: Uuid,
     deployment_sequence: u64,
 ) -> Result<Option<DeploymentFallback>, VerifyError> {
-    let fields = values
-        .iter()
-        .map(|value| string(value, "fallback"))
-        .collect::<Result<Vec<_>, _>>()?;
+
+    let fields = values.iter().map(|value| string(value, "fallback")).collect::<Result<Vec<_>, _>>()?;
     if fields.iter().all(|value| value.is_empty()) {
         return Ok(None);
     }
@@ -1185,6 +1279,7 @@ fn parse_fallback(
         release_id: fallback_release_id,
         manifest_sha256: fallback_hash,
     }))
+
 }
 
 fn parse_keys(
@@ -1192,66 +1287,78 @@ fn parse_keys(
     maximum: usize,
     field: &'static str,
 ) -> Result<HashMap<String, VerifyingKey>, VerifyError> {
+
     if spkis.is_empty() || spkis.len() > maximum {
         return Err(VerifyError::Invalid(field));
     }
     let mut keys = HashMap::with_capacity(spkis.len());
     for spki in spkis {
-        let key =
-            VerifyingKey::from_public_key_der(spki).map_err(|_| VerifyError::Invalid(field))?;
+
+        let key = VerifyingKey::from_public_key_der(spki).map_err(|_| VerifyError::Invalid(field))?;
         let kid = URL_SAFE_NO_PAD.encode(Sha256::digest(spki));
         if keys.insert(kid, key).is_some() {
             return Err(VerifyError::Invalid(field));
         }
+
     }
     Ok(keys)
+
 }
 
 fn verify_signature(key: &VerifyingKey, raw: &[u8], signature: &[u8; 64]) -> Result<(), ()> {
+
     let signature = Signature::from_slice(signature).map_err(|_| ())?;
     key.verify_strict(raw, &signature).map_err(|_| ())
+
 }
 
 fn size(raw: &[u8], maximum: usize) -> Result<(), VerifyError> {
+
     if raw.is_empty() || raw.len() > maximum {
         return Err(VerifyError::TooLarge);
     }
     Ok(())
+
 }
 
 fn canonical_json(raw: &[u8]) -> Result<Value, VerifyError> {
+
     let value: Value = serde_json::from_slice(raw).map_err(|_| VerifyError::Invalid("JSON"))?;
     if serde_json::to_vec(&value).map_err(|_| VerifyError::Invalid("JSON"))? != raw {
         return Err(VerifyError::NotCanonical);
     }
     Ok(value)
+
 }
 
-fn array<'a>(
-    value: &'a Value,
-    length: usize,
-    field: &'static str,
-) -> Result<&'a [Value], VerifyError> {
+fn array<'a>(value: &'a Value, length: usize, field: &'static str) -> Result<&'a [Value], VerifyError> {
+
     value
         .as_array()
         .filter(|fields| fields.len() == length)
         .map(Vec::as_slice)
         .ok_or(VerifyError::Invalid(field))
+
 }
 
 fn string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, VerifyError> {
+
     let value = value.as_str().ok_or(VerifyError::Invalid(field))?;
     if !value.is_ascii() {
         return Err(VerifyError::Invalid(field));
     }
     Ok(value)
+
 }
 
 fn positive_decimal(value: &Value, field: &'static str) -> Result<u64, VerifyError> {
+
     decimal_text(string(value, field)?, field, false)
+
 }
 
 fn decimal_text(value: &str, field: &'static str, allow_zero: bool) -> Result<u64, VerifyError> {
+
     if value.is_empty()
         || (!allow_zero && value == "0")
         || (value.len() > 1 && value.starts_with('0'))
@@ -1260,9 +1367,11 @@ fn decimal_text(value: &str, field: &'static str, allow_zero: bool) -> Result<u6
         return Err(VerifyError::Invalid(field));
     }
     value.parse().map_err(|_| VerifyError::Invalid(field))
+
 }
 
 fn artifact_uuid(value: &Value, release_id: Uuid, kind: &str) -> Result<Uuid, VerifyError> {
+
     let text = string(value, "artifact id")?;
     let parsed = Uuid::parse_str(text).map_err(|_| VerifyError::Invalid("artifact id"))?;
     if parsed.to_string() != text
@@ -1273,53 +1382,63 @@ fn artifact_uuid(value: &Value, release_id: Uuid, kind: &str) -> Result<Uuid, Ve
         return Err(VerifyError::Invalid("artifact id"));
     }
     Ok(parsed)
+
 }
 
 fn uuid(value: &Value, field: &'static str) -> Result<Uuid, VerifyError> {
+
     uuid_text(string(value, field)?, field)
+
 }
 
 fn uuid_text(value: &str, field: &'static str) -> Result<Uuid, VerifyError> {
+
     let parsed = Uuid::parse_str(value).map_err(|_| VerifyError::Invalid(field))?;
     validate_uuid(parsed, field)?;
     if parsed.to_string() != value {
         return Err(VerifyError::Invalid(field));
     }
     Ok(parsed)
+
 }
 
 fn validate_uuid(value: Uuid, field: &'static str) -> Result<(), VerifyError> {
+
     if value.get_variant() != Variant::RFC4122 || value.get_version() != Some(UuidVersion::Random) {
         return Err(VerifyError::Invalid(field));
     }
     Ok(())
+
 }
 
 fn version(value: &Value, field: &'static str) -> Result<Version, VerifyError> {
+
     let value = string(value, field)?;
     let parsed = Version::parse(value).map_err(|_| VerifyError::Invalid(field))?;
     if parsed.to_string() != value {
         return Err(VerifyError::Invalid(field));
     }
     Ok(parsed)
+
 }
 
 fn build_id(value: &Value, field: &'static str) -> Result<String, VerifyError> {
+
     let value = string(value, field)?;
     if value.is_empty()
         || value.len() > __max_build_id_bytes
         || value.ends_with(['.', ' '])
         || matches!(value, "." | "..")
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
     {
         return Err(VerifyError::Invalid(field));
     }
     Ok(value.to_string())
+
 }
 
 fn validate_app_build_id(value: &str, source_commit: &str) -> Result<(), VerifyError> {
+
     let run_id = value
         .strip_prefix("a7mc-app-")
         .and_then(|value| value.strip_prefix(source_commit))
@@ -1327,9 +1446,11 @@ fn validate_app_build_id(value: &str, source_commit: &str) -> Result<(), VerifyE
         .ok_or(VerifyError::Invalid("app build id"))?;
     decimal_text(run_id, "app build id", false)?;
     Ok(())
+
 }
 
 fn validate_bootstrapper_build_id(value: &str, source_commit: &str) -> Result<(), VerifyError> {
+
     let run_id = value
         .strip_prefix("a7mc-bootstrapper-")
         .and_then(|value| value.strip_prefix(source_commit))
@@ -1337,103 +1458,100 @@ fn validate_bootstrapper_build_id(value: &str, source_commit: &str) -> Result<()
         .ok_or(VerifyError::Invalid("bootstrapper build id"))?;
     decimal_text(run_id, "bootstrapper build id", false)?;
     Ok(())
+
 }
 
 fn label(value: &Value) -> Result<String, VerifyError> {
+
     let value = string(value, "version label")?;
-    if value.is_empty()
-        || value.len() > __max_label_bytes
-        || !value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
-    {
+    if value.is_empty() || value.len() > __max_label_bytes || !value.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
         return Err(VerifyError::Invalid("version label"));
     }
     Ok(value.to_string())
+
 }
 
 fn source_commit(value: &Value) -> Result<String, VerifyError> {
+
     let value = string(value, "source commit")?;
-    if value.len() != 40
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if value.len() != 40 || !value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
         return Err(VerifyError::Invalid("source commit"));
     }
     Ok(value.to_string())
+
 }
 
 fn publisher_policy(value: &Value) -> Result<PublisherPolicy, VerifyError> {
+
     match string(value, "publisher policy")? {
+
         "free" => Ok(PublisherPolicy::Free),
         "trusted_publisher" => Ok(PublisherPolicy::TrustedPublisher),
         _ => Err(VerifyError::Invalid("publisher policy")),
+
     }
+
 }
 
 fn digest(value: &Value, field: &'static str) -> Result<[u8; 32], VerifyError> {
+
     canonical_digest_text(value, field).map(|(_, digest)| digest)
+
 }
 
-fn canonical_digest_text(
-    value: &Value,
-    field: &'static str,
-) -> Result<(String, [u8; 32]), VerifyError> {
+fn canonical_digest_text(value: &Value, field: &'static str) -> Result<(String, [u8; 32]), VerifyError> {
+
     let text = string(value, field)?;
     Ok((text.to_string(), decode_digest(text, field)?))
+
 }
 
 fn decode_digest(value: &str, field: &'static str) -> Result<[u8; 32], VerifyError> {
-    let decoded = URL_SAFE_NO_PAD
-        .decode(value)
-        .map_err(|_| VerifyError::Invalid(field))?;
+
+    let decoded = URL_SAFE_NO_PAD.decode(value).map_err(|_| VerifyError::Invalid(field))?;
     if URL_SAFE_NO_PAD.encode(&decoded) != value {
         return Err(VerifyError::Invalid(field));
     }
     decoded.try_into().map_err(|_| VerifyError::Invalid(field))
+
 }
 
 fn canonical_b64(value: &Value, field: &'static str) -> Result<Vec<u8>, VerifyError> {
+
     let text = string(value, field)?;
-    let decoded = URL_SAFE_NO_PAD
-        .decode(text)
-        .map_err(|_| VerifyError::Invalid(field))?;
+    let decoded = URL_SAFE_NO_PAD.decode(text).map_err(|_| VerifyError::Invalid(field))?;
     if decoded.is_empty() || URL_SAFE_NO_PAD.encode(&decoded) != text {
         return Err(VerifyError::Invalid(field));
     }
     Ok(decoded)
+
 }
 
 fn compiled_b64(value: Option<&'static str>, field: &'static str) -> Result<Vec<u8>, VerifyError> {
-    let value = value
-        .filter(|value| !value.is_empty())
-        .ok_or(VerifyError::TrustNotConfigured)?;
-    let decoded = URL_SAFE_NO_PAD
-        .decode(value)
-        .map_err(|_| VerifyError::Invalid(field))?;
+
+    let value = value.filter(|value| !value.is_empty()).ok_or(VerifyError::TrustNotConfigured)?;
+    let decoded = URL_SAFE_NO_PAD.decode(value).map_err(|_| VerifyError::Invalid(field))?;
     if URL_SAFE_NO_PAD.encode(&decoded) != value {
         return Err(VerifyError::Invalid(field));
     }
     Ok(decoded)
+
 }
 
-fn compiled_optional_b64(
-    value: Option<&'static str>,
-    field: &'static str,
-) -> Result<Option<Vec<u8>>, VerifyError> {
+fn compiled_optional_b64(value: Option<&'static str>, field: &'static str) -> Result<Option<Vec<u8>>, VerifyError> {
+
     match value {
+
         Some(value) if !value.is_empty() => compiled_b64(Some(value), field).map(Some),
         _ => Ok(None),
+
     }
+
 }
 
-fn require_compiled_kid(
-    spki: &[u8],
-    configured: &str,
-    field: &'static str,
-) -> Result<(), VerifyError> {
-    let decoded = URL_SAFE_NO_PAD
-        .decode(configured)
-        .map_err(|_| VerifyError::Invalid(field))?;
+fn require_compiled_kid(spki: &[u8], configured: &str, field: &'static str) -> Result<(), VerifyError> {
+
+    let decoded = URL_SAFE_NO_PAD.decode(configured).map_err(|_| VerifyError::Invalid(field))?;
     if decoded.len() != 32
         || URL_SAFE_NO_PAD.encode(&decoded) != configured
         || URL_SAFE_NO_PAD.encode(Sha256::digest(spki)) != configured
@@ -1441,12 +1559,14 @@ fn require_compiled_kid(
         return Err(VerifyError::Invalid(field));
     }
     Ok(())
+
 }
 
 fn push_lp(output: &mut Vec<u8>, value: &[u8]) -> Result<(), VerifyError> {
-    let length =
-        u32::try_from(value.len()).map_err(|_| VerifyError::Invalid("transcript field"))?;
+
+    let length = u32::try_from(value.len()).map_err(|_| VerifyError::Invalid("transcript field"))?;
     output.extend_from_slice(&length.to_be_bytes());
     output.extend_from_slice(value);
     Ok(())
+
 }
