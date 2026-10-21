@@ -111,15 +111,15 @@ function assert_no_core_changes {
 
   $core_paths = @(
     $Paths | Where-Object {
-      $_ -like 'src-tauri/a7mc-core/*' -or
-      $_ -like 'src-tauri/assets/a7mc/releases/*' -or
+      $_ -like 'apps/desktop/a7mc-core/*' -or
+      $_ -like 'apps/desktop/assets/a7mc/releases/*' -or
       $_ -like 'tools/a7mc_pack/*' -or
       $_ -ceq 'crates/a7mc_client/src/core_crypto.rs' -or
-      $_ -ceq 'src-tauri/build.rs' -or
-      $_ -ceq 'src-tauri/build/support.rs' -or
-      $_ -ceq 'src-tauri/src/security/auth_release.rs' -or
-      $_ -ceq 'src-tauri/src/security/core_crypto.rs' -or
-      $_ -ceq 'src-tauri/src/security/core_runtime.rs' -or
+      $_ -ceq 'apps/desktop/build.rs' -or
+      $_ -ceq 'apps/desktop/build/support.rs' -or
+      $_ -ceq 'apps/desktop/src/security/auth_release.rs' -or
+      $_ -ceq 'apps/desktop/src/security/core_crypto.rs' -or
+      $_ -ceq 'apps/desktop/src/security/core_runtime.rs' -or
       $_ -cin @(
         'scripts/__prepare_a7mc_core_release.ps1',
         'scripts/__promote_a7mc_core_release.ps1',
@@ -153,8 +153,8 @@ function get_non_test_paths {
         $path -match '(?:^|/)(?:tests?|.+_tests?|.+_spec)\.rs$' -or
         $path -match '^scripts/__test_[^/]+\.ps1$' -or
         $path -cin @(
-          'src-tauri/src/architecture_contract.rs',
-          'src-tauri/src/security_contract.rs'
+          'apps/desktop/tests/architecture_contract.rs',
+          'apps/desktop/tests/security_contract.rs'
         ) -or
         $path -match '\.(?:md|mdx|snap|txt)$'
       )
@@ -199,15 +199,15 @@ function run_range_fixture {
     & git -C $fixture_root add -- src/app.ts
     & git -C $fixture_root commit --quiet -m 'fixture app change'
 
-    $auth_directory = Join-Path $fixture_root 'src-tauri/src/security'
+    $auth_directory = Join-Path $fixture_root 'apps/desktop/src/security'
     [void][System.IO.Directory]::CreateDirectory($auth_directory)
     [System.IO.File]::WriteAllText((Join-Path $auth_directory 'auth_release.rs'), "pub const FIXTURE: bool = true;$([Environment]::NewLine)")
-    & git -C $fixture_root add -- src-tauri/src/security/auth_release.rs
+    & git -C $fixture_root add -- apps/desktop/src/security/auth_release.rs
     & git -C $fixture_root commit --quiet -m 'fixture auth release change'
 
     [System.IO.File]::Delete((Join-Path $app_directory 'app.ts'))
     [System.IO.File]::Delete((Join-Path $auth_directory 'auth_release.rs'))
-    & git -C $fixture_root add -u -- src/app.ts src-tauri/src/security/auth_release.rs
+    & git -C $fixture_root add -u -- src/app.ts apps/desktop/src/security/auth_release.rs
     & git -C $fixture_root commit --quiet -m 'fixture reverted changes'
     $head = (& git -C $fixture_root rev-parse HEAD).Trim()
 
@@ -216,7 +216,7 @@ function run_range_fixture {
     if (
       $paths.Count -ne 2 -or
       $paths -cnotcontains 'src/app.ts' -or
-      $paths -cnotcontains 'src-tauri/src/security/auth_release.rs'
+      $paths -cnotcontains 'apps/desktop/src/security/auth_release.rs'
     ) {
       throw "multi-commit range fixture lost an earlier pushed change: $($paths -join ', ')"
     }
@@ -225,14 +225,14 @@ function run_range_fixture {
       $paths
       'src/__test_setup.ts'
       'scripts/__test_a7mc_update_e2e.ps1'
-      'v2_ui_beta/src/loader.test.tsx'
-      'src-tauri/src/security_contract.rs'
+      'apps/frontend/src/loader.test.tsx'
+      'apps/desktop/tests/security_contract.rs'
     ))
 
     if (
       $filtered.Count -ne 2 -or
       $filtered -cnotcontains 'src/app.ts' -or
-      $filtered -cnotcontains 'src-tauri/src/security/auth_release.rs'
+      $filtered -cnotcontains 'apps/desktop/src/security/auth_release.rs'
     ) {
       throw "test-only exclusion fixture failed: $($filtered -join ', ')"
     }
@@ -422,8 +422,8 @@ $required_files = @(
   'scripts/__run_a7mc_update_e2e.ps1',
   'scripts/__test_a7mc_update_e2e.ps1',
   'scripts/__verify_a7mc_core_candidate.ps1',
-  'src-tauri/Cargo.lock',
-  'src-tauri/Cargo.toml',
+  'apps/desktop/Cargo.lock',
+  'apps/desktop/Cargo.toml',
   'tools/a7mc_pack/Cargo.lock',
   'tools/a7mc_pack/Cargo.toml'
 )
@@ -440,7 +440,7 @@ assert_no_tracked_credentials -Root $repo_root
 assert_core_publish_boundary -Root $repo_root
 
 $package_path = Join-Path $repo_root 'package.json'
-$cargo_path   = Join-Path $repo_root 'src-tauri/Cargo.toml'
+$cargo_path   = Join-Path $repo_root 'apps/desktop/Cargo.toml'
 $bootstrapper_cargo_path = Join-Path $repo_root 'bootstrapper/Cargo.toml'
 $package      = Get-Content -LiteralPath $package_path -Raw | ConvertFrom-Json
 $web_version  = [string]$package.version
@@ -459,7 +459,7 @@ if ($bootstrapper_version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9
   throw "bootstrapper version is not a release semver: $bootstrapper_version"
 }
 
-$release_root = Join-Path $repo_root 'src-tauri/assets/a7mc/releases'
+$release_root = Join-Path $repo_root 'apps/desktop/assets/a7mc/releases'
 $release_candidates = @()
 
 foreach ($release_directory in Get-ChildItem -LiteralPath $release_root -Directory) {
@@ -498,13 +498,13 @@ if ($release_candidates.Count -eq 0) {
 }
 
 $changed_release_paths = @(
-  $changed_paths | Where-Object { $_ -like 'src-tauri/assets/a7mc/releases/*' }
+  $changed_paths | Where-Object { $_ -like 'apps/desktop/assets/a7mc/releases/*' }
 )
 
 $changed_build_ids = @(
   $changed_release_paths |
     ForEach-Object {
-      if ($_ -match '^src-tauri/assets/a7mc/releases/([^/]+)/(?:core\.bin|release_manifest\.json)$') {
+      if ($_ -match '^apps/desktop/assets/a7mc/releases/([^/]+)/(?:core\.bin|release_manifest\.json)$') {
         $Matches[1]
       }
     } |
@@ -542,7 +542,7 @@ $release_relevant_paths = @(
   $non_test_paths | Where-Object {
     $path = [string]$_
 
-    if ($path -like 'v2_ui_beta/*') {
+    if ($path -like 'apps/frontend/*') {
       return $true
     }
 
@@ -556,7 +556,7 @@ $release_relevant_paths = @(
 
     return (
       $path -like 'src/*' -or
-      $path -like 'src-tauri/*' -or
+      $path -like 'apps/desktop/*' -or
       $path -ceq '.github/CODEOWNERS' -or
       $path -ceq '.github/workflows/a7mc_update_release.yml' -or
       $path -cin @(

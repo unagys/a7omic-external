@@ -100,7 +100,9 @@ if (-not (Test-Path -LiteralPath $tauri -PathType Leaf)) {
 
 Push-Location $repo
 try {
-    $tauriArgs = @('dev', '--config', 'src-tauri/tauri.conf.json')
+    $env:TAURI_APP_PATH = 'apps/desktop'
+    $env:TAURI_FRONTEND_PATH = '.'
+    $tauriArgs = @('dev')
     if ($NoWatch) { $tauriArgs += '--no-watch' }
     & $tauri @tauriArgs
     $exitCode = $LASTEXITCODE

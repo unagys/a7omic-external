@@ -9,14 +9,14 @@ const capturePath = path.resolve(process.argv[2]);
 const capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
 const matches = JSON.parse(fs.readFileSync(path.resolve(process.argv[3]), 'utf8'));
 const cache = JSON.parse(fs.readFileSync(path.resolve(process.argv[4]), 'utf8')).rows;
-const decoderPath = path.join(root, 'v2_ui_beta', 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'draco_decoder.js');
+const decoderPath = path.join(root, 'apps/frontend', 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'draco_decoder.js');
 const decoderSource = fs.readFileSync(decoderPath, 'utf8');
 const decoderModule = { exports: {} };
 new Function('module', 'exports', 'require', '__dirname', '__filename', decoderSource)(decoderModule, decoderModule.exports, require, path.dirname(decoderPath), decoderPath);
-const DracoDecoderModule = decoderModule.exports;
+const draco_decoder_module = decoderModule.exports;
 const outputRoot = path.resolve(process.argv[5]);
 
-function assetId(value) {
+function asset_id(value) {
   const found = String(value || '').match(/\d+/g);
   return found ? found[found.length - 1] : '';
 }
@@ -85,7 +85,7 @@ function choose(row) {
   return null;
 }
 
-function safeName(value) {
+function safe_name(value) {
   return String(value || 'part').replace(/[^a-zA-Z0-9_.-]+/g, '_');
 }
 
@@ -99,11 +99,11 @@ function transform(vertex, part, sourceBounds, origin) {
   ];
 }
 
-function writeObj(file, groups) {
+function write_obj(file, groups) {
   const lines = ['# persistent local Roblox geometry snapshot'];
   let offset = 1;
   for (const group of groups) {
-    lines.push(`o ${safeName(group.name)}`);
+    lines.push(`o ${safe_name(group.name)}`);
     for (const vertex of group.vertices) lines.push(`v ${vertex[0]} ${vertex[1]} ${vertex[2]}`);
     for (const face of group.faces) lines.push(`f ${face[0] + offset} ${face[1] + offset} ${face[2] + offset}`);
     offset += group.vertices.length;
@@ -115,7 +115,7 @@ async function main() {
   fs.mkdirSync(outputRoot, { recursive: true });
   const model = capture.model;
   if (!model) throw new Error(`model not found: ${capture.capture.selector}`);
-  const module = await DracoDecoderModule();
+  const module = await draco_decoder_module();
   const cacheByKey = new Map(cache.map((row) => [row.key, row]));
   const matchByAsset = new Map(matches.rows.map((row) => [row.asset_id, row]));
   const geometryCache = new Map();
@@ -128,7 +128,7 @@ async function main() {
   const usedKeys = new Set();
 
   for (const part of visibleParts) {
-    const identifier = assetId(part.mesh_id);
+    const identifier = asset_id(part.mesh_id);
     let geometry;
     let selected = null;
     let source = 'native_part';
@@ -156,7 +156,7 @@ async function main() {
       if (!usedKeys.has(selected.key)) {
         usedKeys.add(selected.key);
         fs.writeFileSync(path.join(geometryFolder, `${selected.key}.mesh`), geometry.mesh);
-        writeObj(path.join(geometryFolder, `${selected.key}.obj`), [{ name: selected.key, vertices: geometry.vertices, faces: geometry.faces }]);
+        write_obj(path.join(geometryFolder, `${selected.key}.obj`), [{ name: selected.key, vertices: geometry.vertices, faces: geometry.faces }]);
       }
     } else {
       geometry = cube();
@@ -206,7 +206,7 @@ async function main() {
     geometry_cache_keys: [...usedKeys].sort(),
     parts: partRows,
   };
-  if (groups.length) writeObj(path.join(outputRoot, 'model.obj'), groups);
+  if (groups.length) write_obj(path.join(outputRoot, 'model.obj'), groups);
   fs.writeFileSync(path.join(outputRoot, 'model.snapshot.json'), JSON.stringify(capture, null, 2));
   fs.writeFileSync(path.join(outputRoot, 'model.manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(`model: parts=${groups.length} vertices=${manifest.vertices} faces=${manifest.faces} unresolved=${manifest.unresolved_mesh_parts}`);

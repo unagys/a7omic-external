@@ -22,19 +22,40 @@ function map_property {
     }
 }
 
+function check_required_offsets {
+    param($Data, [string]$BuildSource)
+
+    $fields = [regex]::Matches($BuildSource, '\(\s*"[^"]+"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)')
+    if ($fields.Count -eq 0) {
+        throw "The build source has no required offset fields."
+    }
+    $missing = foreach ($field in $fields) {
+        $group = $field.Groups[1].Value
+        $key = $field.Groups[2].Value
+        if (-not $Data.Offsets.Contains($group) -or -not $Data.Offsets[$group].Contains($key)) {
+            "$group.$key"
+        }
+    }
+    if (@($missing).Count -ne 0) {
+        throw "The new Roblox build is missing required offsets: $($missing -join ', ')."
+    }
+}
+
 $verified_frame_counters = @{
     "version-4310300497aa4917" = 16
     "version-f5a60436d48947d3" = 16
+    "version-02c37bc51a384b8f" = 16
+    "version-cec3ad5889b447cf" = 16
 }
 $metadata_url = "https://www.rbxoffsets.com/api/v1/windows/offsets/$Version"
 $upstream_url = "https://offsets.imtheo.lol/offsets.json"
 $client_url   = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer"
 $repo_root    = Split-Path -Parent $PSScriptRoot
-$target       = Join-Path $repo_root "src-tauri\offsets\__offsets.json"
-$fastflag_target = Join-Path $repo_root "src-tauri\offsets\__fastflags.json"
-$binary_hash_target = Join-Path $repo_root "src-tauri\offsets\__binary_hashes.json"
-$versions_root = Join-Path $repo_root "src-tauri\offsets\versions"
-$fastflag_assets = Join-Path $repo_root "src-tauri\assets\fastflags"
+$target       = Join-Path $repo_root "apps/desktop\offsets\__offsets.json"
+$fastflag_target = Join-Path $repo_root "apps/desktop\offsets\__fastflags.json"
+$binary_hash_target = Join-Path $repo_root "apps/desktop\offsets\__binary_hashes.json"
+$versions_root = Join-Path $repo_root "apps/desktop\offsets\versions"
+$fastflag_assets = Join-Path $repo_root "apps/desktop\assets\fastflags"
 $current_source = if (Test-Path -LiteralPath $target) {
     Get-Content -Raw -LiteralPath $target
 } else {
@@ -70,6 +91,17 @@ if ($Version -ne "latest" -and $null -ne $root_data -and $root_data."Roblox Vers
     $current_data = if ($null -ne $current_source) { $current_source | ConvertFrom-Json -AsHashtable } else { $null }
     $current_fastflag_source = if (Test-Path -LiteralPath $fastflag_target) { Get-Content -Raw -LiteralPath $fastflag_target } else { $null }
     $current_fastflag_data = if ($null -ne $current_fastflag_source) { $current_fastflag_source | ConvertFrom-Json -AsHashtable } else { $null }
+}
+$verified_game_ids = @{
+    "version-2366ba214ec740ca" = 384
+}
+$verified_velocities = @{
+    "version-2366ba214ec740ca" = 564
+    "version-4310300497aa4917" = 580
+    # getter 0xdc plus reflected adapter 0x158 for this exact client.
+    "version-02c37bc51a384b8f" = 564
+    # getter 0xdc plus reflected adapter 0x158 for this exact client.
+    "version-cec3ad5889b447cf" = 564
 }
 $source_url   = "https://www.rbxoffsets.com/api/v1/windows/offsets/$metadata_version/json"
 $fastflag_url = "https://www.rbxoffsets.com/api/v1/windows/fflags/$metadata_version/json"
@@ -172,6 +204,17 @@ if ($actual_hash -ne $expected_hash) {
     }
 }
 
+if ($verified_game_ids.ContainsKey($data."Roblox Version")) {
+    # reflected getter and adapter resolve to 0x180 for this exact client.
+    $data.Offsets.DataModel["GameId"] = $verified_game_ids[$data."Roblox Version"]
+}
+if ($verified_velocities.ContainsKey($data."Roblox Version")) {
+    if ($null -eq $data.Offsets.LinearVelocity) {
+        $data.Offsets["LinearVelocity"] = [ordered]@{}
+    }
+    $data.Offsets.LinearVelocity["VectorVelocity"] = $verified_velocities[$data."Roblox Version"]
+}
+
 if ($null -eq $data.Offsets.VisualEngine.FrameCounter) {
     $frame_counter = $VerifiedFrameCounter
     if ($null -eq $frame_counter -and $verified_frame_counters.ContainsKey($data."Roblox Version")) {
@@ -224,7 +267,6 @@ foreach ($alias in $legacy_offset_aliases) {
     }
 }
 
-$missing_offset_keys = @()
 if ($null -ne $current_data) {
     foreach ($group in (map_properties $current_data.Offsets)) {
         $incoming_group = map_property $data.Offsets $group.Name
@@ -239,15 +281,12 @@ if ($null -ne $current_data) {
                 $current_data."Roblox Version" -eq $data."Roblox Version"
             ) {
                 $incoming_group.Value[$key.Name] = $key.Value
-            } elseif ($null -eq $incoming_group -or $null -eq (map_property $incoming_group.Value $key.Name)) {
-                $missing_offset_keys += "$($group.Name).$($key.Name)"
             }
         }
     }
 }
-if ($missing_offset_keys.Count -ne 0) {
-    throw "The new Roblox build is missing required vendored offsets: $($missing_offset_keys -join ', ')."
-}
+$build_source = Get-Content -Raw -LiteralPath (Join-Path $repo_root "apps/desktop/build/support.rs")
+check_required_offsets -Data $data -BuildSource $build_source
 
 if ($null -ne $current_data -and $current_data."Roblox Version" -eq $data."Roblox Version") {
     foreach ($group in (map_properties $current_data.Offsets)) {
@@ -483,8 +522,8 @@ function write_utf8_atomic {
 
 }
 
-$root_target = Join-Path $repo_root "src-tauri\offsets\__offsets.json"
-$root_fastflag_target = Join-Path $repo_root "src-tauri\offsets\__fastflags.json"
+$root_target = Join-Path $repo_root "apps/desktop\offsets\__offsets.json"
+$root_fastflag_target = Join-Path $repo_root "apps/desktop\offsets\__fastflags.json"
 if ($target -eq $root_target) {
     if ((Get-Content -Raw -LiteralPath $root_target) -ne $root_source -or
         (Get-Content -Raw -LiteralPath $root_fastflag_target) -ne $root_fastflag_source) {

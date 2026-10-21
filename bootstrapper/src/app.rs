@@ -50,31 +50,37 @@ pub struct LaunchTarget {
 
 impl LaunchTarget {
     pub fn new(release_id: Uuid, release_sequence: u64) -> Result<Self, BootstrapError> {
+
         if release_sequence == 0
             || release_id.get_variant() != Variant::RFC4122
             || release_id.get_version() != Some(Version::Random)
         {
             return Err(BootstrapError::State);
         }
-        Ok(Self {
-            release_id,
-            release_sequence,
-        })
+
+        Ok(Self { release_id, release_sequence })
+
     }
 
     pub fn from_plan(plan: &VerifiedReleasePlan) -> Self {
+
         Self {
             release_id: plan.release_id(),
             release_sequence: plan.deployment_sequence(),
         }
+
     }
 
     pub fn release_id(&self) -> Uuid {
+
         self.release_id
+
     }
 
     pub fn release_sequence(&self) -> u64 {
+
         self.release_sequence
+
     }
 }
 
@@ -142,59 +148,64 @@ impl<'a> Bootstrapper<'a> {
         self_update: &'a mut dyn SelfUpdateGate,
         phases: &'a mut dyn PhaseSink,
     ) -> Self {
-        Self {
-            session,
-            resolver,
-            store,
-            launcher,
-            self_update,
-            phases,
-        }
+
+        Self { session, resolver, store, launcher, self_update, phases }
+
     }
 
     pub fn run(&mut self) -> Result<Outcome, BootstrapError> {
+
         self.phases.publish(Phase::CheckingSession);
         let installed = self.store.recover()?;
         match self.session.restore()? {
+
             SessionStatus::SignInRequired => {
+
                 self.phases.publish(Phase::SignIn);
                 return Ok(Outcome::SignInRequired);
+
             }
             SessionStatus::Active => {}
+
         }
 
         self.phases.publish(Phase::CheckingUpdate);
         let target = match self.resolver.resolve(&installed)? {
+
             ReleaseDecision::Current => self.store.current_target(&installed)?,
             ReleaseDecision::Update(plan) => self.store.install(&plan)?,
             ReleaseDecision::BootstrapUpdateRequired => {
+
                 self.phases.publish(Phase::UpdatingBootstrapper);
                 self.self_update.prepare_and_restart()?;
                 return Ok(Outcome::Restarting);
+
             }
+
         };
 
         self.launch(target)
+
     }
 
     fn launch(&mut self, target: LaunchTarget) -> Result<Outcome, BootstrapError> {
+
         self.phases.publish(Phase::Launching);
         if self.launcher.launch_and_wait(&target).is_ok() {
+
             self.store.mark_ready(&target)?;
             self.phases.publish(Phase::Ready);
             return Ok(Outcome::Launched);
+
         }
 
         self.phases.publish(Phase::RollingBack);
-        let fallback = self
-            .store
-            .rollback(&target)?
-            .ok_or(BootstrapError::Launch)?;
-        self.launcher
-            .launch_and_wait(&fallback)
-            .map_err(|_| BootstrapError::Rollback)?;
+        let fallback = self.store.rollback(&target)?.ok_or(BootstrapError::Launch)?;
+        self.launcher.launch_and_wait(&fallback).map_err(|_| BootstrapError::Rollback)?;
+
         self.store.mark_ready(&fallback)?;
         self.phases.publish(Phase::Ready);
         Ok(Outcome::RolledBack)
+
     }
 }

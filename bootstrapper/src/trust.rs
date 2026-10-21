@@ -4,14 +4,12 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::Security::Cryptography::{
-    CERT_PUBLIC_KEY_INFO, CRYPT_ENCODE_OBJECT_FLAGS, CryptEncodeObjectEx, X509_ASN_ENCODING,
-    X509_PUBLIC_KEY_INFO,
+    CERT_PUBLIC_KEY_INFO, CRYPT_ENCODE_OBJECT_FLAGS, CryptEncodeObjectEx, X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO,
 };
 use windows::Win32::Security::WinTrust::{
-    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
-    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN,
-    WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
-    WTHelperProvDataFromStateData, WinVerifyTrust,
+    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
+    WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
+    WTD_UI_NONE, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
 };
 use windows::core::PCWSTR;
 
@@ -21,15 +19,20 @@ pub struct AuthenticodeVerifier;
 
 impl ExecutableVerifier for AuthenticodeVerifier {
     fn verify(&self, path: &Path, signer_spki_sha256: &[u8; 32]) -> Result<(), InstallError> {
+
         verify(path, Some(signer_spki_sha256)).map_err(|_| InstallError::Signature)
+
     }
 }
 
 pub fn verify_trusted(path: &Path) -> Result<(), String> {
+
     verify(path, None)
+
 }
 
 fn verify(path: &Path, expected: Option<&[u8; 32]>) -> Result<(), String> {
+
     let path = wide(path.as_os_str().to_string_lossy().as_ref());
     let mut file = WINTRUST_FILE_INFO {
         cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -48,18 +51,15 @@ fn verify(path: &Path, expected: Option<&[u8; 32]>) -> Result<(), String> {
         ..Default::default()
     };
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    let status = unsafe {
-        WinVerifyTrust(
-            HWND::default(),
-            &mut action,
-            (&mut data as *mut WINTRUST_DATA).cast(),
-        )
-    };
+    let status = unsafe { WinVerifyTrust(HWND::default(), &mut action, (&mut data as *mut WINTRUST_DATA).cast()) };
     if status != 0 {
+
         close(&mut action, &mut data);
         return Err("Authenticode chain validation failed".to_string());
+
     }
     let result = (|| {
+
         let provider = unsafe { WTHelperProvDataFromStateData(data.hWVTStateData) };
         if provider.is_null() {
             return Err("Authenticode provider state is missing".to_string());
@@ -108,18 +108,24 @@ fn verify(path: &Path, expected: Option<&[u8; 32]>) -> Result<(), String> {
             return Err("Authenticode signer SPKI does not match the manifest".to_string());
         }
         Ok(())
+
     })();
     close(&mut action, &mut data);
     result
+
 }
 
 fn close(action: &mut windows::core::GUID, data: &mut WINTRUST_DATA) {
+
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     unsafe {
         let _ = WinVerifyTrust(HWND::default(), action, (data as *mut WINTRUST_DATA).cast());
     }
+
 }
 
 fn wide(value: &str) -> Vec<u16> {
+
     value.encode_utf16().chain(Some(0)).collect()
+
 }

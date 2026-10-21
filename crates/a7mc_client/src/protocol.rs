@@ -14,7 +14,7 @@ use uuid::{Variant, Version};
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use zeroize::Zeroize;
 
-const __host: &str = "ext.luaegis.net";
+pub const auth_host: &str = "ext.luaegis.net";
 const __method: &str = "POST";
 const __transcript_domain: &[u8] = b"A7MC-AUTH-TRANSCRIPT-V1";
 const __hkdf_salt_domain: &[u8] = b"lua-aegis/a7mc-desktop/1";
@@ -37,7 +37,9 @@ pub enum Operation {
 
 impl Operation {
     fn text(self) -> &'static str {
+
         match self {
+
             Self::Init => "init",
             Self::Start => "start",
             Self::Refresh => "refresh",
@@ -45,11 +47,15 @@ impl Operation {
             Self::UpdateTicket => "update_ticket",
             Self::UpdateDownload => "update_download",
             Self::UpdateTelemetry => "update_telemetry",
+
         }
+
     }
 
     fn parse(value: &str) -> Result<Self, String> {
+
         match value {
+
             "init" => Ok(Self::Init),
             "start" => Ok(Self::Start),
             "refresh" => Ok(Self::Refresh),
@@ -58,11 +64,15 @@ impl Operation {
             "update_download" => Ok(Self::UpdateDownload),
             "update_telemetry" => Ok(Self::UpdateTelemetry),
             _ => Err("protocol operation is invalid".to_string()),
+
         }
+
     }
 
     pub fn path(self, session_id: Option<Uuid>) -> Result<String, String> {
+
         match (self, session_id) {
+
             (Self::Init, _) => Ok("/api/v9/auth/init".to_string()),
             (Self::Start, Some(session_id)) => Ok(format!("/api/v9/auth/start/{session_id}")),
             (Self::Refresh, Some(_)) => Ok("/api/v9/heartbeat".to_string()),
@@ -71,7 +81,9 @@ impl Operation {
             (Self::UpdateDownload, Some(_)) => Ok("/api/v9/update/download".to_string()),
             (Self::UpdateTelemetry, Some(_)) => Ok("/api/v9/update/telemetry".to_string()),
             _ => Err("protocol path identity is invalid".to_string()),
+
         }
+
     }
 }
 
@@ -83,18 +95,26 @@ pub enum Direction {
 
 impl Direction {
     fn text(self) -> &'static str {
+
         match self {
+
             Self::ClientToServer => "c2s",
             Self::ServerToClient => "s2c",
+
         }
+
     }
 
     fn parse(value: &str) -> Result<Self, String> {
+
         match value {
+
             "c2s" => Ok(Self::ClientToServer),
             "s2c" => Ok(Self::ServerToClient),
             _ => Err("protocol direction is invalid".to_string()),
+
         }
+
     }
 }
 
@@ -116,16 +136,20 @@ pub struct Frame {
 
 impl Drop for Frame {
     fn drop(&mut self) {
+
         self.body.zeroize();
+
     }
 }
 
 impl Frame {
     pub fn init_request(timestamp_s: u64, body: Vec<u8>, ikm: &[u8]) -> Result<Self, String> {
+
         let mut frame = Self::request_base(Operation::Init, timestamp_s, 0, None, body)?;
         frame.set_mac(ikm)?;
         frame.validate_roles()?;
         Ok(frame)
+
     }
 
     pub fn device_request(
@@ -137,22 +161,23 @@ impl Frame {
         ikm: &[u8],
         signer: impl FnOnce(&[u8; 32]) -> Result<[u8; 64], String>,
     ) -> Result<Self, String> {
+
         if operation == Operation::Init {
             return Err("device request operation is invalid".to_string());
         }
-        let mut frame =
-            Self::request_base(operation, timestamp_s, sequence, Some(session_id), body)?;
+        let mut frame = Self::request_base(operation, timestamp_s, sequence, Some(session_id), body)?;
         frame.set_mac(ikm)?;
         let hash: [u8; 32] = Sha256::digest(frame.transcript()?).into();
         let signature = signer(&hash)?;
-        let parsed = P256Signature::from_slice(&signature)
-            .map_err(|_| "device signature scalar is invalid".to_string())?;
+        let parsed =
+            P256Signature::from_slice(&signature).map_err(|_| "device signature scalar is invalid".to_string())?;
         if parsed.normalize_s().is_some() {
             return Err("device signature is not low-S".to_string());
         }
         frame.client_sig = Some(signature);
         frame.validate_roles()?;
         Ok(frame)
+
     }
 
     fn request_base(
@@ -162,6 +187,7 @@ impl Frame {
         session_id: Option<Uuid>,
         body: Vec<u8>,
     ) -> Result<Self, String> {
+
         if timestamp_s == 0 {
             return Err("protocol timestamp is invalid".to_string());
         }
@@ -184,14 +210,15 @@ impl Frame {
         }
         require_canonical_array(&frame.body)?;
         Ok(frame)
+
     }
 
     pub fn parse(raw: &[u8]) -> Result<Self, String> {
+
         if raw.len() > __max_raw_frame {
             return Err("protocol frame is too large".to_string());
         }
-        let value: Value = serde_json::from_slice(raw)
-            .map_err(|_| "protocol frame JSON is invalid".to_string())?;
+        let value: Value = serde_json::from_slice(raw).map_err(|_| "protocol frame JSON is invalid".to_string())?;
         if serde_json::to_vec(&value).map_err(|_| "protocol frame is invalid".to_string())? != raw {
             return Err("protocol frame is not canonical".to_string());
         }
@@ -208,10 +235,7 @@ impl Frame {
         let nonce = decode_array::<32>(as_ascii_string(&fields[4], "nonce")?, "nonce")?;
         let sequence = parse_decimal(as_ascii_string(&fields[5], "sequence")?)?;
         let session_id = parse_optional_uuid(as_ascii_string(&fields[6], "session id")?)?;
-        let request_hash = decode_optional_array::<32>(
-            as_ascii_string(&fields[7], "request hash")?,
-            "request hash",
-        )?;
+        let request_hash = decode_optional_array::<32>(as_ascii_string(&fields[7], "request hash")?, "request hash")?;
         let body = decode_canonical(as_ascii_string(&fields[8], "body")?)?;
         if body.len() > body_limit(operation) {
             return Err("protocol body is too large".to_string());
@@ -219,14 +243,10 @@ impl Frame {
         require_canonical_array(&body)?;
         let mac = decode_array::<32>(as_ascii_string(&fields[9], "mac")?, "mac")?;
         let kid = optional_ascii(as_ascii_string(&fields[10], "kid")?);
-        let server_sig = decode_optional_array::<64>(
-            as_ascii_string(&fields[11], "server signature")?,
-            "server signature",
-        )?;
-        let client_sig = decode_optional_array::<64>(
-            as_ascii_string(&fields[12], "client signature")?,
-            "client signature",
-        )?;
+        let server_sig =
+            decode_optional_array::<64>(as_ascii_string(&fields[11], "server signature")?, "server signature")?;
+        let client_sig =
+            decode_optional_array::<64>(as_ascii_string(&fields[12], "client signature")?, "client signature")?;
         let frame = Self {
             operation,
             direction,
@@ -243,9 +263,11 @@ impl Frame {
         };
         frame.validate_roles()?;
         Ok(frame)
+
     }
 
     pub fn serialize(&self) -> Result<Vec<u8>, String> {
+
         self.validate_roles()?;
         if self.body.len() > body_limit(self.operation) {
             return Err("protocol body is too large".to_string());
@@ -282,20 +304,21 @@ impl Frame {
                     .unwrap_or_default(),
             ),
         ]);
-        let raw = serde_json::to_vec(&fields)
-            .map_err(|_| "protocol frame serialization failed".to_string())?;
+        let raw = serde_json::to_vec(&fields).map_err(|_| "protocol frame serialization failed".to_string())?;
         if raw.len() > __max_raw_frame {
             return Err("protocol frame is too large".to_string());
         }
         Ok(raw)
+
     }
 
     pub fn transcript(&self) -> Result<Vec<u8>, String> {
+
         let path = self.operation.path(self.session_id)?;
         let mut output = Vec::with_capacity(512 + self.body.len());
         push_lp(&mut output, __transcript_domain)?;
         push_lp(&mut output, &1u16.to_be_bytes())?;
-        push_lp(&mut output, __host.as_bytes())?;
+        push_lp(&mut output, auth_host.as_bytes())?;
         push_lp(&mut output, __method.as_bytes())?;
         push_lp(&mut output, path.as_bytes())?;
         push_lp(&mut output, self.operation.text().as_bytes())?;
@@ -303,56 +326,49 @@ impl Frame {
         push_lp(&mut output, &self.timestamp_s.to_be_bytes())?;
         push_lp(&mut output, &self.nonce)?;
         push_lp(&mut output, &self.sequence.to_be_bytes())?;
-        push_lp(
-            &mut output,
-            self.session_id
-                .as_ref()
-                .map(|value| value.as_bytes().as_slice())
-                .unwrap_or_default(),
-        )?;
-        push_lp(
-            &mut output,
-            self.request_hash
-                .as_ref()
-                .map(<[u8; 32]>::as_slice)
-                .unwrap_or_default(),
-        )?;
-        push_lp(
-            &mut output,
-            self.kid.as_deref().unwrap_or_default().as_bytes(),
-        )?;
+        push_lp(&mut output, self.session_id.as_ref().map(|value| value.as_bytes().as_slice()).unwrap_or_default())?;
+        push_lp(&mut output, self.request_hash.as_ref().map(<[u8; 32]>::as_slice).unwrap_or_default())?;
+        push_lp(&mut output, self.kid.as_deref().unwrap_or_default().as_bytes())?;
         push_lp(&mut output, &Sha256::digest(&self.body))?;
         Ok(output)
+
     }
 
     pub fn request_hash(&self) -> Result<[u8; 32], String> {
+
         if self.direction != Direction::ClientToServer {
             return Err("request hash requires a client frame".to_string());
         }
         Ok(Sha256::digest(self.transcript()?).into())
+
     }
 
     pub fn set_mac(&mut self, ikm: &[u8]) -> Result<(), String> {
+
         let transcript = self.transcript()?;
         self.mac = calculate_mac(ikm, self.operation, self.direction, &transcript)?;
         Ok(())
+
     }
 
     pub fn verify_mac(&self, ikm: &[u8]) -> Result<(), String> {
+
         let key = derive_hmac_key(ikm, self.operation, self.direction)?;
-        let mut mac = HmacSha256::new_from_slice(&key)
-            .map_err(|_| "protocol HMAC key is invalid".to_string())?;
+        let mut mac = HmacSha256::new_from_slice(&key).map_err(|_| "protocol HMAC key is invalid".to_string())?;
         mac.update(&self.transcript()?);
-        mac.verify_slice(&self.mac)
-            .map_err(|_| "protocol HMAC verification failed".to_string())
+        mac.verify_slice(&self.mac).map_err(|_| "protocol HMAC verification failed".to_string())
+
     }
 
     fn validate_roles(&self) -> Result<(), String> {
+
         if self.timestamp_s == 0 {
             return Err("protocol timestamp is invalid".to_string());
         }
         match self.direction {
+
             Direction::ClientToServer => {
+
                 if self.request_hash.is_some() || self.kid.is_some() || self.server_sig.is_some() {
                     return Err("client frame contains server-only fields".to_string());
                 }
@@ -362,8 +378,10 @@ impl Frame {
                 if self.operation != Operation::Init && self.client_sig.is_none() {
                     return Err("device signature is missing".to_string());
                 }
+
             }
             Direction::ServerToClient => {
+
                 if self.request_hash.is_none()
                     || self.kid.is_none()
                     || self.server_sig.is_none()
@@ -372,17 +390,16 @@ impl Frame {
                     return Err("server authentication fields are invalid".to_string());
                 }
                 decode_array::<32>(self.kid.as_deref().unwrap_or_default(), "kid")?;
+
             }
+
         }
         match (self.operation, self.direction) {
-            (Operation::Init, Direction::ClientToServer)
-                if self.sequence == 0 && self.session_id.is_none() =>
-            {
+
+            (Operation::Init, Direction::ClientToServer) if self.sequence == 0 && self.session_id.is_none() => {
                 Ok(())
             }
-            (Operation::Init, Direction::ServerToClient)
-                if self.sequence == 0 && self.session_id.is_some() =>
-            {
+            (Operation::Init, Direction::ServerToClient) if self.sequence == 0 && self.session_id.is_some() => {
                 Ok(())
             }
             (Operation::Start, _) if self.sequence == 1 && self.session_id.is_some() => Ok(()),
@@ -395,18 +412,21 @@ impl Frame {
                 _,
             ) if self.sequence >= 2 && self.session_id.is_some() => Ok(()),
             _ => Err("protocol sequence or session identity is invalid".to_string()),
+
         }
+
     }
 }
 
 fn body_limit(operation: Operation) -> usize {
+
     match operation {
+
         Operation::Init | Operation::Start | Operation::Refresh => __max_auth_body,
-        Operation::UpdateResolve
-        | Operation::UpdateTicket
-        | Operation::UpdateDownload
-        | Operation::UpdateTelemetry => __max_update_body,
+        Operation::UpdateResolve | Operation::UpdateTicket | Operation::UpdateDownload | Operation::UpdateTelemetry => __max_update_body,
+
     }
+
 }
 
 #[path = "protocol_verification.rs"]
@@ -415,5 +435,5 @@ use verification::*;
 pub use verification::{ServerPins, random_nonce, verify_response};
 
 #[cfg(test)]
-#[path = "protocol_tests.rs"]
+#[path = "../tests/unit/protocol_tests.rs"]
 mod protocol_tests;

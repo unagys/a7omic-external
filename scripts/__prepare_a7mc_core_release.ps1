@@ -47,7 +47,7 @@ if (-not $?) {
   throw 'core preparation failed'
 }
 
-$release_root  = Join-Path $repo_root "src-tauri/assets/a7mc/releases/$BuildId"
+$release_root  = Join-Path $repo_root "apps/desktop/assets/a7mc/releases/$BuildId"
 $manifest_path = Join-Path $release_root 'release_manifest.json'
 $core_path     = Join-Path $release_root 'core.bin'
 

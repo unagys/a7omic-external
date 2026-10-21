@@ -1,0 +1,159 @@
+{
+  "avatarInventoryItems": [
+    {
+      "acquisitionTime": "[redacted string]",
+      "availabilityStatus": "[redacted string]",
+      "itemCategory": {
+        "itemSubType": 1,
+        "itemType": 2
+      },
+      "itemId": 131929496,
+      "itemName": "[redacted string]",
+      "outfitDetail": {
+        "assets": [
+          {
+            "assetType": {
+              "id": 79,
+              "name": "[redacted string]"
+            },
+            "id": 10725826963,
+            "supportsHeadShapes": true
+          },
+          {
+            "assetType": {
+              "id": 78,
+              "name": "[redacted string]"
+            },
+            "id": 10725833199
+          },
+          {
+            "assetType": {
+              "id": 27,
+              "name": "[redacted string]"
+            },
+            "id": 86500008
+          },
+          {
+            "assetType": {
+              "id": 29,
+              "name": "[redacted string]"
+            },
+            "id": 86500054
+          },
+          {
+            "assetType": {
+              "id": 28,
+              "name": "[redacted string]"
+            },
+            "id": 86500036
+          },
+          {
+            "assetType": {
+              "id": 30,
+              "name": "[redacted string]"
+            },
+            "id": 86500064
+          },
+          {
+            "assetType": {
+              "id": 31,
+              "name": "[redacted string]"
+            },
+            "id": 86500078
+          },
+          {
+            "assetType": {
+              "id": 41,
+              "name": "[redacted string]"
+            },
+            "id": 62234425
+          }
+        ],
+        "bodyColor3s": {
+          "headColor3": "[redacted string]",
+          "leftArmColor3": "[redacted string]",
+          "leftLegColor3": "[redacted string]",
+          "rightArmColor3": "[redacted string]",
+          "rightLegColor3": "[redacted string]",
+          "torsoColor3": "[redacted string]"
+        },
+        "playerAvatarType": "[redacted string]",
+        "scales": {
+          "bodyType": 0.0,
+          "depth": 1.0,
+          "head": 1.0,
+          "height": 1.0,
+          "proportion": 0.0,
+          "width": 1.0
+        }
+      }
+    },
+    {
+      "acquisitionTime": "[redacted string]",
+      "availabilityStatus": "[redacted string]",
+      "itemCategory": {
+        "itemSubType": 1,
+        "itemType": 2
+      },
+      "itemId": 131830044,
+      "itemName": "[redacted string]",
+      "outfitDetail": {
+        "assets": [
+          {
+            "assetType": {
+              "id": 27,
+              "name": "[redacted string]"
+            },
+            "id": 376532000
+          },
+          {
+            "assetType": {
+              "id": 29,
+              "name": "[redacted string]"
+            },
+            "id": 376530220
+          },
+          {
+            "assetType": {
+              "id": 28,
+              "name": "[redacted string]"
+            },
+            "id": 376531012
+          },
+          {
+            "assetType": {
+              "id": 30,
+              "name": "[redacted string]"
+            },
+            "id": 376531300
+          },
+          {
+            "assetType": {
+              "id": 31,
+              "name": "[redacted string]"
+            },
+            "id": 376531703
+          }
+        ],
+        "bodyColor3s": {
+          "headColor3": "[redacted string]",
+          "leftArmColor3": "[redacted string]",
+          "leftLegColor3": "[redacted string]",
+          "rightArmColor3": "[redacted string]",
+          "rightLegColor3": "[redacted string]",
+          "torsoColor3": "[redacted string]"
+        },
+        "playerAvatarType": "[redacted string]",
+        "scales": {
+          "bodyType": 0.0,
+          "depth": 1.0,
+          "head": 1.0,
+          "height": 1.0,
+          "proportion": 0.0,
+          "width": 1.0
+        }
+      }
+    }
+  ],
+  "nextPageToken": null
+}

@@ -1,0 +1,5 @@
+let flags = SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+
+// safety: establish the live window/lifecycle invariant in the owning adapter.
+unsafe { SetWindowPos(hwnd, None, 0, 0, 0, 0, flags) }
+    .map_err(|error| format!("Windows could not refresh the notification frame: {error}"))?;

@@ -31,7 +31,7 @@ if ($PSVersionTable.PSVersion -lt [Version]'7.4') {
 Add-Type -AssemblyName System.Security
 Add-Type -AssemblyName System.Net.Http
 $repo = Split-Path -Parent $PSScriptRoot
-$releaseRoot = Join-Path $repo 'src-tauri\assets\a7mc\releases'
+$releaseRoot = Join-Path $repo 'apps/desktop\assets\a7mc\releases'
 if (-not $BuildId -and (Test-Path -LiteralPath $releaseRoot -PathType Container)) {
     $candidates = @(Get-ChildItem -LiteralPath $releaseRoot -Directory | Where-Object {
         (Test-Path -LiteralPath (Join-Path $_.FullName 'core.bin') -PathType Leaf) -and
@@ -55,7 +55,7 @@ $cargo = Join-Path $toolchainBin 'cargo.exe'
 $rustc = Join-Path $toolchainBin 'rustc.exe'
 $rustdoc = Join-Path $toolchainBin 'rustdoc.exe'
 $clientTarget = if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
-    Join-Path $repo 'src-tauri\target'
+    Join-Path $repo 'apps/desktop\target'
 } else {
     $env:CARGO_TARGET_DIR
 }

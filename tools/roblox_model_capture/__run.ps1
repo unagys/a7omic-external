@@ -74,9 +74,9 @@ function get_model {
         }
     }
 
-    $decoder = Join-Path $repo_root "v2_ui_beta/node_modules/three/examples/jsm/libs/draco/draco_decoder.js"
+    $decoder = Join-Path $repo_root "apps/frontend/node_modules/three/examples/jsm/libs/draco/draco_decoder.js"
     if (-not (Test-Path -LiteralPath $decoder)) {
-        throw "Three.js Draco decoder is missing. Install the existing v2_ui_beta dependencies first."
+        throw "Three.js Draco decoder is missing. Install the existing apps/frontend dependencies first."
     }
 
     run_step $python @("-c", "import numpy; from PIL import Image")

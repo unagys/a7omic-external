@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OFFSETS = json.loads((ROOT / "src-tauri" / "offsets" / "__offsets.json").read_text(encoding="utf-8"))["Offsets"]
+OFFSETS = json.loads((ROOT / "apps/desktop" / "offsets" / "__offsets.json").read_text(encoding="utf-8"))["Offsets"]
 
 PROCESS_QUERY_INFORMATION = 0x0400
 PROCESS_VM_READ = 0x0010

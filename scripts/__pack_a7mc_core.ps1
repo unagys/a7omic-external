@@ -21,8 +21,8 @@ if ($PSVersionTable.PSVersion -lt [Version]'7.4') {
     throw 'PowerShell 7.4 or newer is required for binary-safe A7MC tooling'
 }
 $repo = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $repo 'src-tauri\a7mc-core\core.wat'
-$output = Join-Path $repo 'src-tauri\assets\a7mc'
+$source = Join-Path $repo 'apps/desktop\a7mc-core\core.wat'
+$output = Join-Path $repo 'apps/desktop\assets\a7mc'
 $releaseRoot = Join-Path $output 'releases'
 $releasePath = Join-Path $releaseRoot $BuildId
 $stagingPath = Join-Path $output ".staging-$BuildId-$([Guid]::NewGuid().ToString('N'))"

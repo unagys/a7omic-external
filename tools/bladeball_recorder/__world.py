@@ -129,6 +129,8 @@ class World:
                     address = listing + index * 0x58
                     tag = self.p.ptr(address + 0x10)
                     if not self.p.base <= tag < self.p.base + self.p.module_size:
+                        if vector:
+                            continue
                         break
                     key = self.p.ptr(address)
                     name = self.p.string(key + 8) if key else None
@@ -142,6 +144,8 @@ class World:
                         elif name in {"CooldownExpiration", "ServerParryCount", "ParryTime", "AbilityDurationStart"}:
                             self.tags[tag] = "number"
                     else:
+                        if vector:
+                            continue
                         break
         return found
 
@@ -281,7 +285,7 @@ class World:
                 continue
             before = self.attributes(ball, True)
             item = {"id": ball, "motion": self.motion(ball), "attributes": self.attributes(ball, not full),
-                    "command_velocity": self.p.floats(velocity + 0x244) if velocity else None,
+                    "command_velocity": self.p.floats(velocity + self.off("LinearVelocity", "VectorVelocity")) if velocity else None,
                     "geometry": self.signals.geometry(ball)}
             if item["attributes"].get("realBall") is not True:
                 continue

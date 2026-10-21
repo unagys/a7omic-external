@@ -110,7 +110,7 @@ function invoke_verifier {
 }
 
 $repo_root      = (Resolve-Path -LiteralPath (Split-Path -Parent $PSScriptRoot)).Path
-$release_root   = Join-Path $repo_root "src-tauri/assets/a7mc/releases/$BuildId"
+$release_root   = Join-Path $repo_root "apps/desktop/assets/a7mc/releases/$BuildId"
 $manifest_path  = Join-Path $release_root 'release_manifest.json'
 $core_path      = Join-Path $release_root 'core.bin'
 $secret_path    = Join-Path $env:LOCALAPPDATA "A7OMIC/release-secrets/$BuildId.dek.dpapi"

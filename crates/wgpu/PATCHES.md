@@ -2,7 +2,7 @@
 
 This directory contains the published wgpu 25.0.2 crate, with its original MIT and
 Apache-2.0 licenses. The application and egui-wgpu use this copy through the
-`[patch.crates-io]` entry in `src-tauri/Cargo.toml`.
+`[patch.crates-io]` entry in `apps/desktop/Cargo.toml`.
 
 Source: https://static.crates.io/crates/wgpu/wgpu-25.0.2.crate
 

@@ -4,13 +4,15 @@
   "version": "1.0.0",
   "packageManager": "bun@1.3.14",
   "scripts": {
-    "app:build": "tauri build",
+    "format": "bun tools/code_style/src/cli.ts --write",
+    "format:check": "bun tools/code_style/src/cli.ts --check",
+    "app:build": "bun scripts/__tauri_build.mjs",
     "app:dev": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/__dev_a7mc.ps1",
     "release:e2e": "pwsh.exe -NoLogo -NoProfile -File scripts/__run_a7mc_update_e2e.ps1 -Mode full",
-    "dev": "bun run --cwd v2_ui_beta dev",
-    "test": "bun run --cwd v2_ui_beta test",
-    "typecheck": "bun run --cwd v2_ui_beta typecheck",
-    "build": "bun run --cwd v2_ui_beta build"
+    "dev": "bun run --cwd apps/frontend dev",
+    "test": "bun run --cwd apps/frontend test",
+    "typecheck": "bun run --cwd apps/frontend typecheck",
+    "build": "bun run --cwd apps/frontend build"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4"

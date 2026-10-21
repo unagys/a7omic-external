@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "A7OMIC Internal",
+  "version": "0.1.0",
+  "identifier": "com.a7omic.internal",
+  "build": {},
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../desktop/icons_v2/icon.ico", "../desktop/icons_v2/icon.png"]
+  }
+}

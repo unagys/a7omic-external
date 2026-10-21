@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "source_sword": "Base Sword",
+  "sword": "Prince Blade",
+  "assets": [
+    {
+      "source_id": 15295911948,
+      "replacement_id": 14911535488,
+      "kind": "mesh",
+      "filename": "14911535488.bin",
+      "encoding": "gzip",
+      "bytes": 39214,
+      "sha256": "10c91e32091acb3383a6f9da0b55eeebe20ee7e48a70f28b487dad8887cba6e2",
+      "payload_bytes": 100101,
+      "payload_sha256": "ef081b88f86f178f430e1098c066417b4b3b52efac987b356357d2c5ff2ff65a"
+    },
+    {
+      "source_id": 443853675,
+      "replacement_id": 14911535565,
+      "kind": "texture",
+      "filename": "14911535565.bin",
+      "encoding": "gzip",
+      "bytes": 85692,
+      "sha256": "d1c61446d8952c426a1c036061f613efb8a7196dd0d7a9add9fad971abfb4bdb",
+      "payload_bytes": 85644,
+      "payload_sha256": "0828b2dc5cff5aeb1c72d2d76d71bbc029e03572287b3dbf382db8d8df0db91e"
+    }
+  ]
+}

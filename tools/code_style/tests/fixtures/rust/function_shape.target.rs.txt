@@ -1,0 +1,11 @@
+fn apply_notification_style(window: &Window) -> Result<(), StyleError> {
+
+    let bounds = read_bounds(window)?;
+    validate_bounds(bounds)?;
+
+    apply_region(window, bounds)?;
+    apply_backdrop_policy(window)?;
+
+    refresh_frame(window)
+
+}

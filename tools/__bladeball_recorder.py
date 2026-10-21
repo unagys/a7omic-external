@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8-sig"))
     root = Path(__file__).resolve().parents[1]
-    offsets_path = root / "src-tauri/offsets/__offsets.json"
+    offsets_path = root / "apps/desktop/offsets/__offsets.json"
     offsets = json.loads(offsets_path.read_text(encoding="utf-8-sig"))
     identity = json.loads((root / config["identity_file"]).read_text(encoding="utf-8-sig"))
     process = Process(config["pid"], config["creation_filetime"])

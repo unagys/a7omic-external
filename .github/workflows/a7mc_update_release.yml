@@ -16,10 +16,10 @@ on:
       - crates/**
       - bootstrapper/**
       - src/**
-      - v2_ui_beta/**
-      - src-tauri/**
+      - apps/frontend/**
+      - apps/desktop/**
       - tools/a7mc_pack/**
-      - scripts/__a7mc_core_ceremony.md
+      - docs/operations/__a7mc_core_ceremony.md
       - scripts/__build_a7mc_update.ps1
       - scripts/__qualify_a7mc_update.ps1
       - scripts/__check_a7mc_update_payload.ps1
@@ -27,7 +27,7 @@ on:
       - scripts/__test_a7mc_publisher.ps1
       - scripts/__run_a7mc_update_e2e.ps1
       - scripts/__test_a7mc_update_e2e.ps1
-      - scripts/__a7mc_update_e2e.md
+      - docs/operations/__a7mc_update_e2e.md
       - scripts/__prepare_a7mc_core_release.ps1
       - scripts/__promote_a7mc_core_release.ps1
       - scripts/__publish_a7mc_core_candidate.ps1
@@ -146,7 +146,7 @@ jobs:
 
       - name: Install V2 Bun dependencies without scripts
         shell: pwsh
-        working-directory: v2_ui_beta
+        working-directory: apps/frontend
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run frozen Bun checks
@@ -159,7 +159,7 @@ jobs:
 
       - name: Run frozen V2 Bun checks
         shell: pwsh
-        working-directory: v2_ui_beta
+        working-directory: apps/frontend
         run: |
           bun run typecheck
           bun run test
@@ -169,10 +169,10 @@ jobs:
       - name: Run frozen Cargo checks
         shell: pwsh
         run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
-          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --lib
+          cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml --lib
+          cargo clippy --locked --manifest-path apps/desktop/Cargo.toml --all-targets --all-features
+          cargo build --locked --manifest-path apps/desktop/Cargo.toml --lib
           cargo test --locked --manifest-path tools/a7mc_pack/Cargo.toml
           cargo clippy --locked --manifest-path tools/a7mc_pack/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path crates/a7mc_client/Cargo.toml
@@ -184,7 +184,7 @@ jobs:
         shell: pwsh
         run: |
           cargo install cargo-audit --version 0.22.2 --locked
-          cargo audit --file src-tauri/Cargo.lock
+          cargo audit --file apps/desktop/Cargo.lock
           cargo audit --file tools/a7mc_pack/Cargo.lock
           cargo audit --file crates/a7mc_client/Cargo.lock
           cargo audit --file bootstrapper/Cargo.lock

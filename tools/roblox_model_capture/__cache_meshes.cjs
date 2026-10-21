@@ -3,7 +3,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
 const cacheRoot = path.join(process.env.LOCALAPPDATA, 'Roblox', 'rbx-storage');
-const decoderPath = path.join(root, 'v2_ui_beta', 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'draco_decoder.js');
+const decoderPath = path.join(root, 'apps/frontend', 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'draco_decoder.js');
 const outPath = path.resolve(process.argv[2] || path.join(root, 'work', 'roblox_model_capture', 'cache_meshes.json'));
 const decoderSource = fs.readFileSync(decoderPath, 'utf8');
 const decoderModule = { exports: {} };
@@ -14,9 +14,9 @@ new Function('module', 'exports', 'require', '__dirname', '__filename', decoderS
   path.dirname(decoderPath),
   decoderPath,
 );
-const DracoDecoderModule = decoderModule.exports;
+const draco_decoder_module = decoderModule.exports;
 
-function cacheFiles() {
+function cache_files() {
   const files = [];
   for (const entry of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^[0-9a-f]{2}$/i.test(entry.name)) continue;
@@ -39,7 +39,7 @@ function payload(buffer) {
   return { mesh, draco: mesh.subarray(draco) };
 }
 
-function decodeBounds(module, bytes) {
+function decode_bounds(module, bytes) {
   const decoder = new module.Decoder();
   const input = new module.DecoderBuffer();
   input.Init(new Int8Array(bytes), bytes.length);
@@ -91,16 +91,16 @@ function decodeBounds(module, bytes) {
 
 async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const module = await DracoDecoderModule();
+  const module = await draco_decoder_module();
   const rows = [];
   let scanned = 0;
-  for (const file of cacheFiles()) {
+  for (const file of cache_files()) {
     const bytes = fs.readFileSync(file);
     const data = payload(bytes);
     if (!data) continue;
     scanned++;
     try {
-      const geometry = decodeBounds(module, data.draco);
+      const geometry = decode_bounds(module, data.draco);
       if (!geometry) continue;
       const stat = fs.statSync(file);
       rows.push({

@@ -37,10 +37,14 @@ pub enum AuthPurpose {
 
 impl AuthPurpose {
     pub fn as_str(self) -> &'static str {
+
         match self {
+
             Self::Runtime => "runtime",
             Self::Bootstrapper => "bootstrapper",
+
         }
+
     }
 }
 
@@ -61,8 +65,10 @@ pub struct InitResponse {
 
 impl Drop for InitResponse {
     fn drop(&mut self) {
+
         self.challenge.zeroize();
         self.pre_session_secret.zeroize();
+
     }
 }
 
@@ -206,6 +212,7 @@ pub enum ErrorAction {
 }
 
 fn validate_auth_identity(identity: &AuthIdentity<'_>) -> Result<(), String> {
+
     require_uuid(identity.script_id)?;
     require_uuid(identity.auth_release_id)?;
     require_uuid(identity.client_release_id)?;
@@ -213,30 +220,30 @@ fn validate_auth_identity(identity: &AuthIdentity<'_>) -> Result<(), String> {
     require_token(identity.auth_build_id, "auth build id")?;
     require_token(identity.client_build_id, "client build id")?;
     Ok(())
+
 }
 
 pub fn parse_init_response(raw: &[u8]) -> Result<InitResponse, String> {
+
     let fields = fields(raw, 14)?;
     require_literal(&fields[0], 1u64, "init version")?;
+
     let session_id = parse_uuid(string(&fields[1], "session id")?)?;
     let challenge = decode_array(string(&fields[2], "challenge")?, "challenge")?;
-    let pre_session_secret = decode_array(
-        string(&fields[3], "pre-session secret")?,
-        "pre-session secret",
-    )?;
+    let pre_session_secret = decode_array(string(&fields[3], "pre-session secret")?, "pre-session secret")?;
     let pre_session_expires_at_s = decimal(string(&fields[4], "pre-session expiry")?)?;
     let server_time_s = decimal(string(&fields[5], "server time")?)?;
     let device_state = string(&fields[6], "device state")?;
     if device_state != "new" && device_state != "known" {
         return Err("device state is invalid".to_string());
     }
-    let sign_thumbprint =
-        optional_array(string(&fields[7], "sign thumbprint")?, "sign thumbprint")?;
-    let wrap_thumbprint =
-        optional_array(string(&fields[8], "wrap thumbprint")?, "wrap thumbprint")?;
+    let sign_thumbprint = optional_array(string(&fields[7], "sign thumbprint")?, "sign thumbprint")?;
+    let wrap_thumbprint = optional_array(string(&fields[8], "wrap thumbprint")?, "wrap thumbprint")?;
     match (device_state, sign_thumbprint, wrap_thumbprint) {
+
         ("new", None, None) | ("known", Some(_), Some(_)) => {}
         _ => return Err("device state identity is inconsistent".to_string()),
+
     }
     if string(&fields[9], "assurance")? != "claimed" {
         return Err("device assurance is invalid".to_string());
@@ -263,9 +270,11 @@ pub fn parse_init_response(raw: &[u8]) -> Result<InitResponse, String> {
         cipher_hash,
         min_client_version,
     })
+
 }
 
 pub fn parse_start_response(raw: &[u8]) -> Result<StartResponse, String> {
+
     let fields = fields(raw, 16)?;
     require_literal(&fields[0], 1u64, "start version")?;
     let device_id = parse_uuid(string(&fields[1], "device id")?)?;
@@ -281,19 +290,13 @@ pub fn parse_start_response(raw: &[u8]) -> Result<StartResponse, String> {
     if string(&fields[5], "wrap algorithm")? != "p256-hkdf-sha256-aes256gcm-v1" {
         return Err("device wrap algorithm is invalid".to_string());
     }
-    let server_sec1 = decode_array(
-        string(&fields[6], "server ephemeral key")?,
-        "server ephemeral key",
-    )?;
+    let server_sec1 = decode_array(string(&fields[6], "server ephemeral key")?, "server ephemeral key")?;
     if server_sec1[0] != 4 {
         return Err("server ephemeral key is not uncompressed SEC1".to_string());
     }
     let wrap_salt = decode_array(string(&fields[7], "wrap salt")?, "wrap salt")?;
     let wrap_iv = decode_array(string(&fields[8], "wrap iv")?, "wrap iv")?;
-    let wrapped_ciphertext = decode_array(
-        string(&fields[9], "wrapped ciphertext")?,
-        "wrapped ciphertext",
-    )?;
+    let wrapped_ciphertext = decode_array(string(&fields[9], "wrapped ciphertext")?, "wrapped ciphertext")?;
     let wrap_tag = decode_array(string(&fields[10], "wrap tag")?, "wrap tag")?;
     let lease = decode(string(&fields[11], "lease")?, "lease")?;
     let lease_claims = parse_lease(&lease)?;
@@ -320,9 +323,11 @@ pub fn parse_start_response(raw: &[u8]) -> Result<StartResponse, String> {
         lease_sig,
         server_time_s,
     })
+
 }
 
 pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStartResponse, String> {
+
     let fields = fields(raw, 17)?;
     require_literal(&fields[0], 4u64, "bootstrapper start version")?;
     let device_id = parse_uuid(string(&fields[1], "device id")?)?;
@@ -336,19 +341,14 @@ pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStart
     if string(&fields[5], "session wrap algorithm")? != "p256-hkdf-sha256-aes256gcm-session-v1" {
         return Err("session wrap algorithm is invalid".to_string());
     }
-    let server_sec1 = decode_array(
-        string(&fields[6], "server ephemeral key")?,
-        "server ephemeral key",
-    )?;
+    let server_sec1 = decode_array(string(&fields[6], "server ephemeral key")?, "server ephemeral key")?;
     if server_sec1[0] != 4 {
         return Err("server ephemeral key is not uncompressed SEC1".to_string());
     }
     let wrap_salt = decode_array(string(&fields[7], "wrap salt")?, "wrap salt")?;
     let wrap_iv = decode_array(string(&fields[8], "wrap iv")?, "wrap iv")?;
-    let wrapped_session_ciphertext = decode_array(
-        string(&fields[9], "wrapped session ciphertext")?,
-        "wrapped session ciphertext",
-    )?;
+    let wrapped_session_ciphertext =
+        decode_array(string(&fields[9], "wrapped session ciphertext")?, "wrapped session ciphertext")?;
     let wrap_tag = decode_array(string(&fields[10], "wrap tag")?, "wrap tag")?;
     let lease = decode(string(&fields[11], "lease")?, "lease")?;
     let lease_claims = parse_lease_v2(&lease)?;
@@ -378,9 +378,11 @@ pub fn parse_bootstrapper_start_response(raw: &[u8]) -> Result<BootstrapperStart
         server_time_s,
         profile,
     })
+
 }
 
 pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartResponseV3, String> {
+
     let fields = fields(raw, 17)?;
     require_literal(&fields[0], 3u64, "start version")?;
     let device_id = parse_uuid(string(&fields[1], "device id")?)?;
@@ -396,19 +398,13 @@ pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartRespons
     if string(&fields[5], "wrap algorithm")? != "p256-hkdf-sha256-aes256gcm-v1" {
         return Err("device wrap algorithm is invalid".to_string());
     }
-    let server_sec1 = decode_array(
-        string(&fields[6], "server ephemeral key")?,
-        "server ephemeral key",
-    )?;
+    let server_sec1 = decode_array(string(&fields[6], "server ephemeral key")?, "server ephemeral key")?;
     if server_sec1[0] != 4 {
         return Err("server ephemeral key is not uncompressed SEC1".to_string());
     }
     let wrap_salt = decode_array(string(&fields[7], "wrap salt")?, "wrap salt")?;
     let wrap_iv = decode_array(string(&fields[8], "wrap iv")?, "wrap iv")?;
-    let wrapped_ciphertext = decode_array(
-        string(&fields[9], "wrapped ciphertext")?,
-        "wrapped ciphertext",
-    )?;
+    let wrapped_ciphertext = decode_array(string(&fields[9], "wrapped ciphertext")?, "wrapped ciphertext")?;
     let wrap_tag = decode_array(string(&fields[10], "wrap tag")?, "wrap tag")?;
     let lease = decode(string(&fields[11], "lease")?, "lease")?;
     let lease_claims = parse_lease_v2(&lease)?;
@@ -439,9 +435,11 @@ pub fn parse_runtime_start_response_v3(raw: &[u8]) -> Result<RuntimeStartRespons
         server_time_s,
         profile,
     })
+
 }
 
 pub fn parse_refresh_response(raw: &[u8]) -> Result<RefreshResponse, String> {
+
     let fields = fields(raw, 8)?;
     require_literal(&fields[0], 1u64, "refresh version")?;
     if string(&fields[1], "refresh status")? != "ok" {
@@ -469,9 +467,11 @@ pub fn parse_refresh_response(raw: &[u8]) -> Result<RefreshResponse, String> {
         lease_sig,
         server_time_s,
     })
+
 }
 
 pub fn parse_refresh_response_v2(raw: &[u8]) -> Result<RefreshResponseV2, String> {
+
     let fields = fields(raw, 9)?;
     require_literal(&fields[0], 2u64, "refresh version")?;
     if string(&fields[1], "refresh status")? != "ok" {
@@ -500,12 +500,14 @@ pub fn parse_refresh_response_v2(raw: &[u8]) -> Result<RefreshResponseV2, String
         server_time_s,
         profile,
     })
+
 }
 
 pub fn parse_lease(raw: &[u8]) -> Result<LeaseClaims, String> {
+
     let fields = fields(raw, 14)?;
     require_literal(&fields[0], 1u64, "lease version")?;
-    if string(&fields[1], "lease host")? != "ext.luaegis.net" {
+    if string(&fields[1], "lease host")? != crate::protocol::auth_host {
         return Err("lease host is invalid".to_string());
     }
     let session_id = parse_uuid(string(&fields[2], "lease session id")?)?;
@@ -514,10 +516,7 @@ pub fn parse_lease(raw: &[u8]) -> Result<LeaseClaims, String> {
     let release_id = parse_uuid(string(&fields[5], "lease release id")?)?;
     let build_id = string(&fields[6], "lease build id")?;
     require_token(build_id, "lease build id")?;
-    let cipher_hash = decode_array(
-        string(&fields[7], "lease cipher hash")?,
-        "lease cipher hash",
-    )?;
+    let cipher_hash = decode_array(string(&fields[7], "lease cipher hash")?, "lease cipher hash")?;
     let plain_hash = decode_array(string(&fields[8], "lease plain hash")?, "lease plain hash")?;
     let min_client_version = require_semver(string(&fields[9], "lease minimum client version")?)?;
     let issued_at_s = decimal(string(&fields[10], "lease issue time")?)?;
@@ -527,9 +526,7 @@ pub fn parse_lease(raw: &[u8]) -> Result<LeaseClaims, String> {
     if generation == 0 || sequence == 0 {
         return Err("lease generation or sequence is invalid".to_string());
     }
-    let lifetime_s = expires_at_s
-        .checked_sub(issued_at_s)
-        .ok_or_else(|| "lease time window is invalid".to_string())?;
+    let lifetime_s = expires_at_s.checked_sub(issued_at_s).ok_or_else(|| "lease time window is invalid".to_string())?;
     if issued_at_s > not_before_s || not_before_s >= expires_at_s || lifetime_s > 90 {
         return Err("lease time window is invalid".to_string());
     }
@@ -547,12 +544,14 @@ pub fn parse_lease(raw: &[u8]) -> Result<LeaseClaims, String> {
         expires_at_s,
         sequence,
     })
+
 }
 
 pub fn parse_lease_v2(raw: &[u8]) -> Result<LeaseClaimsV2, String> {
+
     let fields = fields(raw, 17)?;
     require_literal(&fields[0], 2u64, "lease version")?;
-    if string(&fields[1], "lease host")? != "ext.luaegis.net" {
+    if string(&fields[1], "lease host")? != crate::protocol::auth_host {
         return Err("lease host is invalid".to_string());
     }
     let session_id = parse_uuid(string(&fields[2], "lease session id")?)?;
@@ -561,22 +560,23 @@ pub fn parse_lease_v2(raw: &[u8]) -> Result<LeaseClaimsV2, String> {
     let auth_release_id = parse_uuid(string(&fields[5], "auth release id")?)?;
     let auth_build_id = string(&fields[6], "auth build id")?;
     require_token(auth_build_id, "auth build id")?;
-    let auth_binding_hash = decode_array(
-        string(&fields[7], "auth binding hash")?,
-        "auth binding hash",
-    )?;
+    let auth_binding_hash = decode_array(string(&fields[7], "auth binding hash")?, "auth binding hash")?;
     let purpose = match string(&fields[14], "lease purpose")? {
+
         "runtime" => AuthPurpose::Runtime,
         "bootstrapper" => AuthPurpose::Bootstrapper,
         _ => return Err("lease purpose is invalid".to_string()),
+
     };
     let plain_hash_text = string(&fields[8], "plain hash")?;
     let plain_hash = match purpose {
+
         AuthPurpose::Bootstrapper if plain_hash_text.is_empty() => None,
         AuthPurpose::Runtime if !plain_hash_text.is_empty() => {
             Some(decode_array(plain_hash_text, "plain hash")?)
         }
         _ => return Err("lease plain hash is invalid for its purpose".to_string()),
+
     };
     let min_client_version = require_semver(string(&fields[9], "minimum client version")?)?;
     let issued_at_s = decimal(string(&fields[10], "lease issue time")?)?;
@@ -589,9 +589,7 @@ pub fn parse_lease_v2(raw: &[u8]) -> Result<LeaseClaimsV2, String> {
     if generation == 0 || sequence == 0 {
         return Err("lease generation or sequence is invalid".to_string());
     }
-    let lifetime_s = expires_at_s
-        .checked_sub(issued_at_s)
-        .ok_or_else(|| "lease time window is invalid".to_string())?;
+    let lifetime_s = expires_at_s.checked_sub(issued_at_s).ok_or_else(|| "lease time window is invalid".to_string())?;
     if issued_at_s > not_before_s || not_before_s >= expires_at_s || lifetime_s > 90 {
         return Err("lease time window is invalid".to_string());
     }
@@ -612,6 +610,7 @@ pub fn parse_lease_v2(raw: &[u8]) -> Result<LeaseClaimsV2, String> {
         client_release_id,
         client_build_id: client_build_id.to_string(),
     })
+
 }
 
 #[path = "protocol_body_helpers.rs"]
@@ -628,5 +627,5 @@ pub use requests::*;
 pub use validation::*;
 
 #[cfg(test)]
-#[path = "protocol_body_tests.rs"]
+#[path = "../tests/unit/protocol_body_tests.rs"]
 mod protocol_body_tests;

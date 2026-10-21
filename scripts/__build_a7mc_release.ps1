@@ -34,11 +34,11 @@ if ($PSVersionTable.PSVersion -lt [Version]'7.4') {
 }
 Add-Type -AssemblyName System.Net.Http
 $repo = Split-Path -Parent $PSScriptRoot
-$manifestPath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\release_manifest.json"
-$corePath = Join-Path $repo "src-tauri\assets\a7mc\releases\$BuildId\core.bin"
+$manifestPath = Join-Path $repo "apps/desktop\assets\a7mc\releases\$BuildId\release_manifest.json"
+$corePath = Join-Path $repo "apps/desktop\assets\a7mc\releases\$BuildId\core.bin"
 $releaseKeyPath = Join-Path $env:LOCALAPPDATA "A7OMIC\release-secrets\$BuildId.dek.dpapi"
 $backendReceiptPath = Join-Path $repo "artifacts\a7mc\$BuildId.backend_registration.json"
-$cargoManifest = Join-Path $repo 'src-tauri\Cargo.toml'
+$cargoManifest = Join-Path $repo 'apps/desktop\Cargo.toml'
 $packerManifest = Join-Path $repo 'tools\a7mc_pack\Cargo.toml'
 $package = Get-Content -Raw -LiteralPath (Join-Path $repo 'package.json') | ConvertFrom-Json
 if ([string]$package.packageManager -notmatch '^bun@(\d+\.\d+\.\d+)$') {
@@ -167,7 +167,7 @@ function assert_git_release_state {
 
 }
 
-$buildLockPath = Join-Path $repo 'src-tauri\target\.a7mc-build.lock'
+$buildLockPath = Join-Path $repo 'apps/desktop\target\.a7mc-build.lock'
 $buildLockStream = $null
 $nodeModulesPath = Join-Path $repo 'node_modules'
 $nodeModulesBackup = $null
@@ -229,11 +229,11 @@ $requiredTracked = @(
     'bun.lock',
     'package.json',
     'rust-toolchain.toml',
-    'src-tauri/Cargo.lock',
-    'src-tauri/build.rs',
-    'src-tauri/a7mc-core/core.wat',
-    "src-tauri/assets/a7mc/releases/$BuildId/core.bin",
-    "src-tauri/assets/a7mc/releases/$BuildId/release_manifest.json",
+    'apps/desktop/Cargo.lock',
+    'apps/desktop/build.rs',
+    'apps/desktop/a7mc-core/core.wat',
+    "apps/desktop/assets/a7mc/releases/$BuildId/core.bin",
+    "apps/desktop/assets/a7mc/releases/$BuildId/release_manifest.json",
     'scripts/__pack_a7mc_core.ps1',
     'scripts/__import_a7mc_release.ps1',
     'scripts/__build_a7mc_release.ps1',
@@ -323,7 +323,7 @@ if ($LASTEXITCODE -ne 0 -or $cargoAuditVersion -cne "cargo-audit $expectedCargoA
     throw "A7MC release requires cargo-audit $expectedCargoAudit"
 }
 
-$targetRoot = Join-Path $repo 'src-tauri\target'
+$targetRoot = Join-Path $repo 'apps/desktop\target'
 $staleNodeBackups = @(Get-ChildItem -LiteralPath $targetRoot -Directory -Filter '.a7mc-node-modules-*' -ErrorAction SilentlyContinue)
 if ($staleNodeBackups.Count -ne 0) {
     throw 'stale A7MC node_modules backup requires operator recovery before release'
@@ -376,7 +376,7 @@ run_gate 'Rust formatting' $cargo @('fmt', '--manifest-path', $cargoManifest, '-
 run_gate 'Rust tests' $cargo @('test', '--locked', '--manifest-path', $cargoManifest, '--lib')
 run_gate 'Rust lint' $cargo @('clippy', '--locked', '--manifest-path', $cargoManifest, '--lib', '--', '-D', 'warnings')
 run_gate 'Rust build' $cargo @('build', '--locked', '--manifest-path', $cargoManifest, '--lib')
-run_gate 'Rust dependency audit' $cargoAudit @('audit', '--file', (Join-Path $repo 'src-tauri\Cargo.lock'))
+run_gate 'Rust dependency audit' $cargoAudit @('audit', '--file', (Join-Path $repo 'apps/desktop\Cargo.lock'))
 run_gate 'core packer tests' $cargo @('test', '--locked', '--manifest-path', $packerManifest)
 run_gate 'core packer lint' $cargo @('clippy', '--locked', '--manifest-path', $packerManifest, '--', '-D', 'warnings')
 run_gate 'core packer dependency audit' $cargoAudit @('audit', '--file', (Join-Path $repo 'tools\a7mc_pack\Cargo.lock'))
@@ -403,7 +403,7 @@ run_gate 'A7MC production preflight' $powershell @(
 [void](assert_git_release_state -ExpectedCommit $releaseCommit -ExpectedTag $releaseTag -ExpectedTagSignerFingerprint $ReleaseTagSignerFingerprint)
 
 $configPath = Join-Path ([IO.Path]::GetTempPath()) "a7mc-tauri-$PID-$([Guid]::NewGuid().ToString('N')).json"
-$releaseTarget = Join-Path $repo "src-tauri\target\a7mc-release-$BuildId-$([Guid]::NewGuid().ToString('N'))"
+$releaseTarget = Join-Path $repo "apps/desktop\target\a7mc-release-$BuildId-$([Guid]::NewGuid().ToString('N'))"
 $override = @{
     bundle = @{
         active = $true
@@ -521,7 +521,7 @@ try {
     Copy-Item -LiteralPath $releaseKeyPath -Destination (Join-Path $archiveRoot 'release_dek.dpapi')
     Copy-Item -LiteralPath $backendReceiptPath -Destination (Join-Path $archiveRoot 'backend_registration.json')
     Copy-Item -LiteralPath (Join-Path $repo 'bun.lock') -Destination (Join-Path $archiveRoot 'bun.lock')
-    Copy-Item -LiteralPath (Join-Path $repo 'src-tauri\Cargo.lock') -Destination (Join-Path $archiveRoot 'app_Cargo.lock')
+    Copy-Item -LiteralPath (Join-Path $repo 'apps/desktop\Cargo.lock') -Destination (Join-Path $archiveRoot 'app_Cargo.lock')
     Copy-Item -LiteralPath (Join-Path $repo 'tools\a7mc_pack\Cargo.lock') -Destination (Join-Path $archiveRoot 'packer_Cargo.lock')
     $appMetadata = & $cargo metadata --locked --offline --format-version 1 --manifest-path $cargoManifest
     if ($LASTEXITCODE -ne 0) {
@@ -746,7 +746,7 @@ try {
     }
     if ($null -ne $releaseTarget -and (Test-Path -LiteralPath $releaseTarget)) {
         $resolvedReleaseTarget = [IO.Path]::GetFullPath($releaseTarget)
-        $resolvedTargetRoot = [IO.Path]::GetFullPath((Join-Path $repo 'src-tauri\target')).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+        $resolvedTargetRoot = [IO.Path]::GetFullPath((Join-Path $repo 'apps/desktop\target')).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
         if (-not $resolvedReleaseTarget.StartsWith($resolvedTargetRoot, [StringComparison]::OrdinalIgnoreCase) -or
             -not (Split-Path -Leaf $resolvedReleaseTarget).StartsWith("a7mc-release-$BuildId-", [StringComparison]::Ordinal)) {
             throw 'A7MC release target cleanup escaped the Cargo target root'

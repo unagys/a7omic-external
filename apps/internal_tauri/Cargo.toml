@@ -1,0 +1,27 @@
+[package]
+name = "a7omic_internal"
+version = "0.1.0"
+description = "A7OMIC internal backend host"
+authors = ["Fatomic"]
+edition = "2024"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[lib]
+name = "a7omic_internal"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.4", features = [] }
+
+[dependencies]
+a7omic_internal_protocol = { path = "../../crates/a7omic_internal_protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tauri = { version = "2.8", features = [] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }

@@ -14,6 +14,7 @@ from bladeball_recorder.__world import World
 from bladeball_recorder.__capture import InputEdges
 from bladeball_recorder.__signals import FrameRate
 from bladeball_recorder.__trajectory import describe
+from bladeball_recorder.__ability import AbilityCapture, signal_view, signal_delta
 from __bladeball_recording_audit import records, angle
 
 
@@ -195,6 +196,185 @@ class RecorderTests(unittest.TestCase):
         self.assertIsNone(world.signals.metrics(True)["local_ping_ms"])
         self.assertIsNone(world.signals.metrics(True)["roblox_render_fps"])
         self.assertEqual(world.signals.metrics(False), {"state": "paused", "reason": "local_not_observed_alive"})
+
+
+class AbilityCaptureTests(unittest.TestCase):
+    def test_listener_ignores_motion_only_changes(self):
+
+        sample = {"equipped_ability": "Freeze", "balls": [{"path": "Balls/ball", "id": 1,
+                  "attributes": {"realBall": True}, "motion": {"velocity": [0, 0, 0]}}]}
+        before = signal_view(sample)
+        sample["balls"][0]["motion"]["velocity"] = [10, 0, 0]
+        self.assertIsNone(signal_delta(before, signal_view(sample)))
+
+    def test_listener_records_ability_switch_and_signal_removal(self):
+
+        sample = {"equipped_ability": "Freeze", "balls": [{"path": "Balls/ball", "id": 1,
+                  "attributes": {"realBall": True, "Frozen": True}}]}
+        before = signal_view(sample)
+        sample["equipped_ability"] = "Telekinesis"
+        del sample["balls"][0]["attributes"]["Frozen"]
+        delta = signal_delta(before, signal_view(sample))
+        self.assertEqual(delta["equipped_ability"], "Telekinesis")
+        self.assertNotIn("Frozen", delta["changed"]["Balls/ball"]["attributes"])
+        sample["balls"] = []
+        self.assertEqual(signal_delta(before, signal_view(sample))["removed"], ["Balls/ball"])
+
+    def make_world(self):
+
+        class Memory:
+            def __init__(self):
+
+                self.parents = {2016: 1000, 3016: 2000, 4016: 3000, 5016: 6000,
+                                7016: 1000, 8016: 3000, 9016: 10000}
+
+            def ptr(self, address):
+
+                return self.parents.get(address, 0)
+
+        class ObservedWorld:
+            def __init__(self):
+
+                self.p = Memory()
+                self.workspace, self.alive_folder, self.players, self.balls_folder = 1000, 2000, 10000, 6000
+                self.actors = [{"id": "local", "player": 9000, "model": 3000}]
+                self.balls = [(5000, 0)]
+                self.attribute_cache = {}
+                self.alive = True
+                self.names = {3000: "owner", 4000: "marker", 5000: "ball", 7000: "Runtime", 8000: "effect"}
+                self.child_lists = {3000: [4000, 8000], 5000: [], 7000: []}
+                self.child_reads = {}
+                self.find_reads = 0
+                self.attribute_reads = []
+
+            def off(self, group, name):
+
+                return 16
+
+            def name(self, address):
+
+                return self.names.get(address, "unknown")
+
+            def class_name(self, address):
+
+                return "Model" if address == 3000 else "Part"
+
+            def alias(self, name):
+
+                return "local" if name == "owner" else name
+
+            def attributes(self, address):
+
+                self.attribute_reads.append(address)
+                if address == 5000:
+                    return {"realBall": True}
+                return {"CurrentlyEquippedAbility": "Freeze"} if address == 9000 else {}
+
+            def motion(self, address):
+
+                return {"position": [0, 0, 0], "velocity": [0, 0, 0]}
+
+            def children(self, address):
+
+                self.child_reads[address] = self.child_reads.get(address, 0) + 1
+                return self.child_lists.get(address, [])
+
+            def find(self, address, name):
+
+                self.find_reads += 1
+                return 7000 if name == "Runtime" and 7000 in self.names else 0
+
+            def health_if_alive(self, actor):
+
+                return 100 if self.alive else None
+
+        return ObservedWorld()
+
+    def test_ability_capture_reads_each_child_list_once_per_pass(self):
+
+        world = self.make_world()
+        result = AbilityCapture(world).sample("Freeze", "local")
+        self.assertTrue(result["requested_ability_equipped"])
+        self.assertEqual(result["character"]["name"], "local")
+        self.assertTrue(all(reads == 1 for reads in world.child_reads.values()))
+
+    def test_ability_capture_rejects_detached_children(self):
+
+        world = self.make_world()
+        world.p.parents[4016] = 999
+        result = AbilityCapture(world).sample("Freeze", "local")
+        self.assertEqual([child["name"] for child in result["character"]["children"]], ["effect"])
+        self.assertNotIn(4000, world.attribute_reads)
+
+    def test_ability_capture_enforces_global_node_bound(self):
+
+        world = self.make_world()
+        result = AbilityCapture(world, max_nodes=1).sample("Freeze", "local")
+        self.assertEqual(result["nodes_read"], 1)
+        self.assertTrue(result["bounded"])
+        self.assertEqual(world.child_reads, {5000: 1})
+
+    def test_martyrdom_capture_keeps_ball_evidence_after_actor_death(self):
+
+        world = self.make_world()
+        world.alive = False
+        result = AbilityCapture(world).sample("Martyrdom", "local")
+        self.assertFalse(result["actor_alive"])
+        self.assertEqual(result["character"]["state"], "actor_unavailable")
+        self.assertEqual(result["balls"][0]["state"], "observed")
+        self.assertNotIn(3000, world.attribute_reads)
+
+    def test_ability_capture_does_not_discover_disabled_runtime(self):
+
+        world = self.make_world()
+        AbilityCapture(world).sample("Freeze", "local")
+        self.assertEqual(world.find_reads, 0)
+
+    def test_ability_capture_caches_runtime_and_bounds_missing_retries(self):
+
+        world = self.make_world()
+        capture = AbilityCapture(world)
+        capture.sample("Freeze", "local", include_runtime=True)
+        capture.sample("Freeze", "local", include_runtime=True)
+        self.assertEqual(world.find_reads, 1)
+        del world.names[7000]
+        capture.sample("Freeze", "local", include_runtime=True)
+        capture.sample("Freeze", "local", include_runtime=True)
+        self.assertEqual(world.find_reads, 2)
+
+    def test_ability_capture_invalidates_runtime_on_reparenting(self):
+
+        world = self.make_world()
+        capture = AbilityCapture(world)
+        capture.sample("Freeze", "local", include_runtime=True)
+        world.p.parents[7016] = 999
+        result = capture.sample("Freeze", "local", include_runtime=True)
+        self.assertEqual(result["runtime"]["state"], "detached")
+        self.assertEqual(world.find_reads, 2)
+
+    def test_ability_capture_rejects_identity_change_during_read(self):
+
+        world = self.make_world()
+        original = world.attributes
+
+        def changed(address):
+
+            result = original(address)
+            if address == 3000:
+                world.p.parents[3016] = 999
+            return result
+
+        world.attributes = changed
+        result = AbilityCapture(world).sample("Freeze", "local")
+        self.assertEqual(result["character"], {"state": "identity_changed_during_read"})
+
+    def test_stationary_ball_does_not_confirm_any_ability(self):
+
+        world = self.make_world()
+        result = AbilityCapture(world).sample("Telekinesis", "local")
+        self.assertEqual(result["balls"][0]["motion"]["velocity"], [0, 0, 0])
+        self.assertFalse(result["requested_ability_equipped"])
+        self.assertNotIn("ability_active", result)
 
 
 if __name__ == "__main__":

@@ -5,28 +5,25 @@ use std::path::Path;
 use a7mc_client::protocol::random_nonce;
 use uuid::Uuid;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
-    TokenUser,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_INBOUND, ReadFile,
 };
 use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateProcessW, GetCurrentProcess, OpenProcessToken, PROCESS_CREATION_FLAGS,
-    PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForMultipleObjects,
-    WaitForSingleObject,
+    CreateEventW, CreateProcessW, GetCurrentProcess, OpenProcessToken, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+    STARTUPINFOW, TerminateProcess, WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
@@ -35,6 +32,7 @@ const __ready_bytes: usize = 42;
 const __health_timeout_ms: u32 = 20_000;
 
 pub fn harden_dll_search() -> Result<(), String> {
+
     use windows::Win32::System::LibraryLoader::{
         LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
     };
@@ -43,18 +41,18 @@ pub fn harden_dll_search() -> Result<(), String> {
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
             .map_err(|error| format!("DLL search policy failed: {error}"))
     }
+
 }
 
 pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
-    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("A7OMIC.exe")
-    {
+
+    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("A7OMIC.exe") {
         return Err("launch executable path is invalid".to_string());
     }
+
     let token_bytes = random_nonce()?;
-    let token = token_bytes[..16]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let token = token_bytes[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+
     let pipe_name = format!(r"\\.\pipe\A7omic.Bootstrap.Health.v1.{token}");
     let security = PipeSecurity::current_user()?;
     let pipe_name_wide = wide(&pipe_name);
@@ -70,6 +68,7 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             Some(&security.attributes),
         ))?
     };
+
     let application = wide(path.as_os_str().to_string_lossy().as_ref());
     let mut command = wide(&format!(
         "\"{}\" --a7omic-bootstrap-health={} --a7omic-bootstrap-release={}",
@@ -77,14 +76,9 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
         token,
         release_id
     ));
-    let current = path
-        .parent()
-        .ok_or_else(|| "launch working directory is invalid".to_string())?;
+    let current = path.parent().ok_or_else(|| "launch working directory is invalid".to_string())?;
     let current = wide(current.as_os_str().to_string_lossy().as_ref());
-    let startup = STARTUPINFOW {
-        cb: size_of::<STARTUPINFOW>() as u32,
-        ..Default::default()
-    };
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut process = PROCESS_INFORMATION::default();
     unsafe {
         CreateProcessW(
@@ -101,10 +95,12 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
         )
         .map_err(|error| format!("A7OMIC launch failed: {error}"))?;
     }
+
     let process_handle = OwnedHandle::new(process.hProcess)?;
     let _thread_handle = OwnedHandle::new(process.hThread)?;
 
     let ready = (|| {
+
         connect(&pipe, &process_handle)?;
         let mut client_pid = 0u32;
         unsafe {
@@ -122,59 +118,68 @@ pub fn launch_and_wait(path: &Path, release_id: Uuid) -> Result<u32, String> {
             return Err("A7OMIC health frame does not match the signed release".to_string());
         }
         Ok(())
+
     })();
     if let Err(error) = ready {
+
         unsafe {
+
             let _ = TerminateProcess(process_handle.0, 0xA7);
             let _ = WaitForSingleObject(process_handle.0, 5_000);
+
         }
         return Err(error);
+
     }
+
     Ok(process.dwProcessId)
+
 }
 
 fn connect(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<(), String> {
+
     let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
         .map_err(|error| format!("health event creation failed: {error}"))?;
     let event = OwnedHandle::new(event)?;
-    let mut overlapped = OVERLAPPED {
-        hEvent: event.0,
-        ..Default::default()
-    };
+    let mut overlapped = OVERLAPPED { hEvent: event.0, ..Default::default() };
     let connected = match unsafe { ConnectNamedPipe(pipe.0, Some(&mut overlapped)) } {
+
         Ok(()) => true,
         Err(error) if error.code() == HRESULT::from_win32(ERROR_PIPE_CONNECTED.0) => true,
         Err(error) if error.code() == HRESULT::from_win32(ERROR_IO_PENDING.0) => false,
         Err(error) => return Err(format!("health pipe connect failed: {error}")),
+
     };
     if !connected {
         wait_io(pipe, process, &event, &overlapped, "health pipe connection")?;
     }
     Ok(())
+
 }
 
 fn read_ready(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<[u8; __ready_bytes], String> {
+
     let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
         .map_err(|error| format!("health event creation failed: {error}"))?;
     let event = OwnedHandle::new(event)?;
     let mut frame = [0u8; __ready_bytes];
-    let mut overlapped = OVERLAPPED {
-        hEvent: event.0,
-        ..Default::default()
-    };
-    let immediate = match unsafe { ReadFile(pipe.0, Some(&mut frame), None, Some(&mut overlapped)) }
-    {
+    let mut overlapped = OVERLAPPED { hEvent: event.0, ..Default::default() };
+    let immediate = match unsafe { ReadFile(pipe.0, Some(&mut frame), None, Some(&mut overlapped)) } {
+
         Ok(()) => true,
         Err(error) if error.code() == HRESULT::from_win32(ERROR_IO_PENDING.0) => false,
         Err(error) => return Err(format!("health frame read failed: {error}")),
+
     };
     let read = if immediate {
+
         let mut transferred = 0u32;
         unsafe {
             GetOverlappedResult(pipe.0, &overlapped, &mut transferred, true)
                 .map_err(|error| format!("health frame completion failed: {error}"))?;
         }
         transferred
+
     } else {
         wait_io(pipe, process, &event, &overlapped, "health frame")?
     };
@@ -182,6 +187,7 @@ fn read_ready(pipe: &OwnedHandle, process: &OwnedHandle) -> Result<[u8; __ready_
         return Err("health frame length is invalid".to_string());
     }
     Ok(frame)
+
 }
 
 fn wait_io(
@@ -191,8 +197,8 @@ fn wait_io(
     overlapped: &OVERLAPPED,
     label: &str,
 ) -> Result<u32, String> {
-    let result =
-        unsafe { WaitForMultipleObjects(&[event.0, process.0], false, __health_timeout_ms) };
+
+    let result = unsafe { WaitForMultipleObjects(&[event.0, process.0], false, __health_timeout_ms) };
     if result == WAIT_TIMEOUT {
         return Err(format!("{label} timed out"));
     }
@@ -205,6 +211,7 @@ fn wait_io(
             .map_err(|error| format!("{label} completion failed: {error}"))?;
     }
     Ok(transferred)
+
 }
 
 struct PipeSecurity {
@@ -214,6 +221,7 @@ struct PipeSecurity {
 
 impl PipeSecurity {
     fn current_user() -> Result<Self, String> {
+
         let mut token = HANDLE::default();
         unsafe {
             OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)
@@ -229,14 +237,8 @@ impl PipeSecurity {
         }
         let mut buffer = vec![0u8; needed as usize];
         unsafe {
-            GetTokenInformation(
-                token.0,
-                TokenUser,
-                Some(buffer.as_mut_ptr().cast()),
-                needed,
-                &mut needed,
-            )
-            .map_err(|error| format!("current-user SID query failed: {error}"))?;
+            GetTokenInformation(token.0, TokenUser, Some(buffer.as_mut_ptr().cast()), needed, &mut needed)
+                .map_err(|error| format!("current-user SID query failed: {error}"))?;
         }
         let user = unsafe { &*(buffer.as_ptr().cast::<TOKEN_USER>()) };
         let mut sid = PWSTR::null();
@@ -245,18 +247,12 @@ impl PipeSecurity {
                 .map_err(|error| format!("current-user SID conversion failed: {error}"))?;
         }
         let sid_guard = LocalAllocation(sid.0.cast());
-        let sid_text = unsafe { sid.to_string() }
-            .map_err(|_| "current-user SID text is invalid".to_string())?;
+        let sid_text = unsafe { sid.to_string() }.map_err(|_| "current-user SID text is invalid".to_string())?;
         let sddl = wide(&format!("D:P(A;;GA;;;SY)(A;;GA;;;{sid_text})"));
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                PCWSTR(sddl.as_ptr()),
-                1,
-                &mut descriptor,
-                None,
-            )
-            .map_err(|error| format!("health pipe DACL failed: {error}"))?;
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), 1, &mut descriptor, None)
+                .map_err(|error| format!("health pipe DACL failed: {error}"))?;
         }
         drop(sid_guard);
         Ok(Self {
@@ -267,14 +263,17 @@ impl PipeSecurity {
             },
             descriptor,
         })
+
     }
 }
 
 impl Drop for PipeSecurity {
     fn drop(&mut self) {
+
         unsafe {
             let _ = windows::Win32::Foundation::LocalFree(Some(HLOCAL(self.descriptor.0)));
         }
+
     }
 }
 
@@ -282,9 +281,11 @@ struct LocalAllocation(*mut c_void);
 
 impl Drop for LocalAllocation {
     fn drop(&mut self) {
+
         unsafe {
             let _ = windows::Win32::Foundation::LocalFree(Some(HLOCAL(self.0)));
         }
+
     }
 }
 
@@ -292,21 +293,27 @@ struct OwnedHandle(HANDLE);
 
 impl OwnedHandle {
     fn new(handle: HANDLE) -> Result<Self, String> {
+
         if handle.is_invalid() {
             return Err("Windows handle creation failed".to_string());
         }
         Ok(Self(handle))
+
     }
 }
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
+
         unsafe {
             let _ = CloseHandle(self.0);
         }
+
     }
 }
 
 fn wide(value: &str) -> Vec<u16> {
+
     value.encode_utf16().chain(Some(0)).collect()
+
 }

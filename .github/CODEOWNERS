@@ -3,7 +3,7 @@
 /.github/CODEOWNERS @bimoraa
 /.github/workflows/ @bimoraa
 /scripts/__build_a7mc_release.ps1 @bimoraa
-/scripts/__a7mc_core_ceremony.md @bimoraa
+/docs/operations/__a7mc_core_ceremony.md @bimoraa
 /scripts/__build_a7mc_update.ps1 @bimoraa
 /scripts/__qualify_a7mc_update.ps1 @bimoraa
 /scripts/__check_a7mc_update_payload.ps1 @bimoraa
@@ -15,12 +15,12 @@
 /scripts/__verify_a7mc_core_candidate.ps1 @bimoraa
 /scripts/__run_a7mc_update_e2e.ps1 @bimoraa
 /scripts/__test_a7mc_update_e2e.ps1 @bimoraa
-/scripts/__a7mc_update_e2e.md @bimoraa
+/docs/operations/__a7mc_update_e2e.md @bimoraa
 /tools/a7mc_pack/ @bimoraa
 /bootstrapper/ @bimoraa
 /crates/a7mc_client/ @bimoraa
-/src-tauri/build.rs @bimoraa
-/src-tauri/build/ @bimoraa
-/src-tauri/a7mc-core/ @bimoraa
-/src-tauri/src/security/ @bimoraa
-/src-tauri/assets/a7mc/releases/ @bimoraa
+/apps/desktop/build.rs @bimoraa
+/apps/desktop/build/ @bimoraa
+/apps/desktop/a7mc-core/ @bimoraa
+/apps/desktop/src/security/ @bimoraa
+/apps/desktop/assets/a7mc/releases/ @bimoraa
